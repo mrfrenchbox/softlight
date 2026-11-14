@@ -26,7 +26,10 @@ Modes d'emploi : [creer-des-effets.md](creer-des-effets.md) et [materiaux-isf.md
 - **Surfaces** : les réglages du média pour cette surface seulement (le même média peut tourner plus vite ailleurs), l'opacité, la correction de couleur, la fusion (Normal ou Addition) et les découpes. Le **Calage** regroupe :
   - la grille fine (3 × 3, 4 × 4 ou 6 × 6 points, en losanges violets à glisser) ;
   - les bords adoucis ;
-  - l'image dans la surface : zoom, décalage, rotation.
+  - l'image dans la surface : zoom, décalage, rotation ;
+  - les coordonnées exactes des coins.
+  
+  La section **Ajuster** (aussi au clic droit sur la surface) place l'image Étirée, Remplie ou Entière, met la surface au format du média, lui fait remplir une sortie ou la remet droite, et étale une image sur un groupe.
 - **Groupes** : ils mélangent surfaces et projecteurs, dans un ordre réglable. On peut mettre un même média sur toutes les surfaces, ou étaler une seule image sur tout le groupe, et régler l'opacité ou les effets de toutes à la fois.
 - **Sorties** : l'écran de diffusion (plein écran sur le projecteur, ou fenêtre de test) et la résolution. Le calage comprend la mire (grille, blanc, couleurs), la rotation, les miroirs, la luminosité, le fondu de bord gauche / droite avec son gamma, et le retard.
 

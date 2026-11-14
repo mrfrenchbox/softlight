@@ -122,6 +122,7 @@ pub fn calibration_section(ui: &mut Ui, show: &mut Show, index: usize) {
     }
     let frame = &mut surface.frame;
     let feather = &mut surface.feather;
+    // Fit buttons are drawn by the inspector right after this section.
     number(ui, "Bords adoucis", feather, 0.0..=0.3, "Fond l'image vers le noir près des bords et des découpes, pour cacher un calage imparfait");
     ui.label(RichText::new("Image dans la surface").small().color(theme::TEXT_MUTED));
     number(ui, "Zoom", &mut frame.zoom, 0.25..=4.0, "1 : toute l'image · plus : on agrandit une partie");
@@ -131,6 +132,41 @@ pub fn calibration_section(ui: &mut Ui, show: &mut Show, index: usize) {
     if !frame.is_plain() && ui.small_button("Image entière, droite").clicked() {
         *frame = crate::surfaces::PictureFrame::default();
     }
+}
+
+/// Exact positions of a surface's corners, in metres on the plan, for
+/// precise placement (a click-drag on a value moves it finely).
+pub fn corner_fields(ui: &mut Ui, show: &mut Show, index: usize) {
+    const MAX_FIELDS: usize = 12;
+    let Some(surface) = show.surfaces.get_mut(index) else { return };
+    let handles = surface.shape.handles();
+    if handles.len() > MAX_FIELDS {
+        return;
+    }
+    egui::CollapsingHeader::new(RichText::new("Coins (en mètres)").small().color(theme::TEXT_MUTED))
+        .id_salt(("corners", index))
+        .show(ui, |ui| {
+            let names = match surface.shape {
+                crate::surfaces::Shape::Quad(_) => vec!["Haut gauche", "Haut droit", "Bas droit", "Bas gauche"],
+                crate::surfaces::Shape::Ellipse { .. } => vec!["Bord droit", "Bord bas"],
+                _ => Vec::new(),
+            };
+            for (i, mut point) in handles.into_iter().enumerate() {
+                let label = names.get(i).map_or_else(|| format!("Point {}", i + 1), |n| (*n).to_owned());
+                let changed = ui
+                    .horizontal(|ui| {
+                        ui.add_sized([crate::widgets::LABEL_WIDTH, theme::ROW_HEIGHT], egui::Label::new(RichText::new(label).color(theme::TEXT_MUTED)));
+                        let x = ui.add(egui::DragValue::new(&mut point.x).speed(0.005).max_decimals(3).prefix("x ")).changed();
+                        let y = ui.add(egui::DragValue::new(&mut point.y).speed(0.005).max_decimals(3).prefix("y ")).changed();
+                        x || y
+                    })
+                    .inner;
+                if changed && !surface.locked {
+                    surface.shape.set_handle(i, point);
+                }
+            }
+            ui.label(RichText::new("Sur le plan : flèches du clavier pour déplacer le coin choisi (Maj : ×10), Ctrl en glissant pour un réglage fin, Alt pour couper l'aimant.").small().color(theme::TEXT_FAINT));
+        });
 }
 
 fn number(ui: &mut Ui, label: &str, value: &mut f32, range: std::ops::RangeInclusive<f32>, tip: &str) {

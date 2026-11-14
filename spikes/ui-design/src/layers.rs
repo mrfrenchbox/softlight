@@ -132,6 +132,17 @@ impl Layers {
         self.gpu.as_ref()?.preview.as_ref().map(|(_, id, _)| *id)
     }
 
+    /// Width per height of a media's picture: a file's own size, or the
+    /// shape materials are drawn in.
+    #[must_use]
+    pub fn media_aspect(&self, media: &Media) -> f32 {
+        const DRAWN: f32 = 16.0 / 9.0;
+        match &media.source {
+            Source::File(path) => self.gpu.as_ref().and_then(|g| g.sources.get(path)).map_or(DRAWN, |(t, _)| aspect_of(t.size)),
+            Source::Shader(_) => DRAWN,
+        }
+    }
+
     /// Why a shader cannot run on the graphics card, if it cannot.
     #[must_use]
     pub fn shader_error(&self, media: &Media) -> Option<&str> {
@@ -157,7 +168,6 @@ impl Layers {
         } else {
             surface.stage_to_local(pos)
         };
-        let uv = surface.frame.picture_uv(uv);
         let [r, g, b, _] = sample(&chain.samples, uv)?;
         let opacity = show.output.number(Setting::SurfaceOpacity(index), 1.0).clamp(0.0, 1.0);
         let dim = |c: u8| crate::render::byte(f32::from(c) / 255.0 * opacity);
@@ -228,9 +238,9 @@ impl Gpu {
         let Some((media_index, media)) = show.output.media(Setting::SurfaceMedia(index)).and_then(|m| show.library.get(m).map(|e| (m, e))) else { return };
         let params = show.surface_params(index, media_index);
         let mut current = 0;
-        if !draw_media(&mut self.programs, &mut self.sources, &self.copy, &self.rainbow, frame, encoder, assets, media, &params, &chain.work[0]) {
+        let Some(picture_aspect) = draw_media(&mut self.programs, &mut self.sources, &self.copy, &self.rainbow, frame, encoder, assets, media, &params, &chain.work[0]) else {
             return;
-        }
+        };
         for slot in show.output.effects(Setting::SurfaceEffects(index)) {
             let Some(Source::Shader(effect)) = show.library.get(slot.media).map(|m| &m.source) else { continue };
             let effect_params = show.media_params(slot.media);
@@ -240,7 +250,7 @@ impl Gpu {
                 current = 1 - current;
             }
         }
-        let correction = correction_params(show, index);
+        let correction = correction_params(show, index, picture_aspect);
         let pass = Pass { source: &self.correction, params: &correction, images: &[&chain.work[current].view], target: &chain.picture, mix: 1.0 };
         self.programs.record(frame.device, encoder, &pass, &frame.clock);
         let shrink = Pass { source: &self.copy, params: &Params::default(), images: &[&chain.picture.view], target: &chain.small, mix: 1.0 };
@@ -318,8 +328,8 @@ impl Gpu {
     }
 }
 
-/// Draws a media (shader, image or video) into `target`. Returns whether
-/// something was drawn.
+/// Draws a media (shader, image or video) into `target`. Returns the
+/// picture's own width per height when something was drawn.
 #[allow(clippy::too_many_arguments)] // the pieces of one frame, passed apart to satisfy the borrow checker
 fn draw_media(
     programs: &mut Programs,
@@ -332,23 +342,25 @@ fn draw_media(
     media: &Media,
     params: &Params,
     target: &Target,
-) -> bool {
+) -> Option<f32> {
+    let drawn = |ok: bool, aspect: f32| ok.then_some(aspect);
+    let target_aspect = aspect_of(target.size);
     match &media.source {
         Source::Shader(source) if media.category == Category::Effect => {
             // An effect alone has nothing below it: show it on a rainbow.
             let pass = Pass { source: rainbow, params: &Params::default(), images: &[], target, mix: 1.0 };
             programs.record(frame.device, encoder, &pass, &frame.clock);
             let _ = source;
-            true
+            Some(target_aspect)
         }
         Source::Shader(source) => {
             let pass = Pass { source, params, images: &[], target, mix: 1.0 };
-            programs.record(frame.device, encoder, &pass, &frame.clock)
+            drawn(programs.record(frame.device, encoder, &pass, &frame.clock), target_aspect)
         }
         Source::File(path) => {
             let Some(picture) = assets.frame(path, media.category == Category::Video) else {
                 crate::gpu_programs::clear(encoder, &target.view);
-                return false;
+                return None;
             };
             let entry = sources.entry(path.clone()).or_insert_with(|| (Target::new(frame.device, "file", picture.size), 0));
             if entry.0.size != picture.size {
@@ -358,8 +370,9 @@ fn draw_media(
                 upload(frame.queue, &entry.0, picture.rgba);
                 entry.1 = picture.version;
             }
+            let aspect = aspect_of(entry.0.size);
             let pass = Pass { source: copy, params: &Params::default(), images: &[&entry.0.view], target, mix: 1.0 };
-            programs.record(frame.device, encoder, &pass, &frame.clock)
+            drawn(programs.record(frame.device, encoder, &pass, &frame.clock), aspect)
         }
     }
 }
@@ -376,12 +389,27 @@ fn draw_effect_demo(programs: &mut Programs, rainbow: &ShaderSource, frame: &Fra
 
 /// The colour correction of a surface, as the correction shader's inputs
 /// (input 0 is the picture).
-fn correction_params(show: &Show, index: usize) -> Params {
+fn correction_params(show: &Show, index: usize, picture_aspect: f32) -> Params {
     let mut params = Params::default();
     for (slot, adjust) in Adjust::ALL.into_iter().enumerate() {
         params.values[slot + 1][0] = show.output.number(Setting::SurfaceAdjust(index, adjust), adjust.neutral());
     }
+    // The picture frame: inputs 5 to 11 of the correction shader.
+    let frame = show.surfaces.get(index).map(|s| s.frame).unwrap_or_default();
+    let surface_aspect = show.surface_aspect(index);
+    let size = frame.picture_size(surface_aspect, picture_aspect);
+    let values = [surface_aspect, size.x, size.y, frame.zoom, frame.rotation, frame.offset.x, frame.offset.y];
+    for (slot, value) in values.into_iter().enumerate() {
+        params.values[5 + slot][0] = value;
+    }
     params
+}
+
+/// Width per height of a picture size.
+fn aspect_of((w, h): (u32, u32)) -> f32 {
+    #[allow(clippy::cast_precision_loss)] // picture sizes
+    let aspect = w.max(1) as f32 / h.max(1) as f32;
+    aspect
 }
 
 fn upload(queue: &wgpu::Queue, target: &Target, rgba: &[u8]) {

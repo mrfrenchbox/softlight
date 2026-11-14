@@ -11,6 +11,7 @@ mod bars;
 mod builtin_shaders;
 mod canvas;
 mod canvas_draw;
+mod canvas_grab;
 mod capture;
 mod demo;
 mod fine_mesh;
@@ -33,11 +34,13 @@ mod outputs;
 mod palette;
 mod panels;
 mod pen;
+mod picture_fit;
 mod render;
 mod scenes_ui;
 mod sidebar;
 mod state;
 mod surface_draw;
+mod surface_fit_ui;
 mod surfaces;
 mod svg;
 mod theme;
@@ -179,6 +182,14 @@ impl DesignApp {
                     wall.feather = 0.04;
                 }
                 self.show.focus = Focus::Surface(1);
+                self.show.tab = Tab::Surfaces;
+            }
+            Some("fit") => {
+                // The central screen shows its fractal whole, with bars.
+                if let Some(screen) = self.show.surfaces.get_mut(0) {
+                    screen.frame.fit = surfaces::Fit::Contain;
+                }
+                self.show.focus = Focus::Surface(0);
                 self.show.tab = Tab::Surfaces;
             }
             Some("group") => {

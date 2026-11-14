@@ -331,6 +331,49 @@ impl Show {
         self.output.index(Setting::SurfaceSpan(surface)).and_then(|g| self.group_bounds(g)).unwrap_or_else(own)
     }
 
+    /// Real width per height of what a surface's picture covers: the group's
+    /// area when the picture is spread, otherwise the surface itself.
+    #[must_use]
+    pub fn surface_aspect(&self, surface: usize) -> f32 {
+        if self.output.index(Setting::SurfaceSpan(surface)).is_some() {
+            let bounds = self.picture_bounds(surface);
+            return (bounds.width() / bounds.height().max(1e-3)).max(1e-3);
+        }
+        self.surfaces.get(surface).map_or(1.0, |s| s.shape.physical_aspect())
+    }
+
+    /// Makes a surface cover an output's zone exactly.
+    pub fn fit_surface_to_output(&mut self, surface: usize, output: usize) {
+        let Some(zone) = self.outputs.get(output).map(|o| o.region) else { return };
+        if let Some(s) = self.surfaces.get_mut(surface) {
+            s.shape.fit_into(zone);
+        }
+    }
+
+    /// Gives a surface the media's proportions: a straight rectangle with
+    /// the same centre and width.
+    pub fn shape_surface_like_media(&mut self, surface: usize, media_aspect: f32) {
+        let Some(s) = self.surfaces.get_mut(surface) else { return };
+        let bounds = egui::Rect::from_points(&s.shape.outline());
+        let width = bounds.width();
+        s.shape.fit_into(egui::Rect::from_center_size(bounds.center(), Vec2::new(width, width / media_aspect.max(1e-3))));
+    }
+
+    /// Straightens a surface into the rectangle around it.
+    pub fn straighten_surface(&mut self, surface: usize) {
+        if let Some(s) = self.surfaces.get_mut(surface) {
+            let bounds = egui::Rect::from_points(&s.shape.outline());
+            s.shape.fit_into(bounds);
+        }
+    }
+
+    /// The output whose zone holds most of a surface, if any.
+    #[must_use]
+    pub fn output_of_surface(&self, surface: usize) -> Option<usize> {
+        let center = self.surfaces.get(surface).map(|s| egui::Rect::from_points(&s.shape.outline()).center())?;
+        self.outputs.iter().position(|o| o.region.contains(center))
+    }
+
     /// Value of a fixture attribute as sent out (before master and blackout).
     #[must_use]
     pub fn attr(&self, fixture: usize, attribute: crate::fixtures::Attribute) -> f32 {

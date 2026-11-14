@@ -9,6 +9,7 @@ use egui::{Align2, CornerRadius, Pos2, Rect, RichText, Sense, Ui, Vec2};
 use egui_phosphor::regular as icon;
 
 use crate::canvas_draw::{self, Highlight, Scene, Transform};
+use crate::canvas_grab::{self, Grab};
 use crate::layers::Layers;
 use crate::model::{Focus, Mode, STAGE_SIZE, Show};
 use crate::outputs;
@@ -33,11 +34,8 @@ enum Drag {
     Lasso(Pos2, Pos2),
     Fixtures,
     Surface(usize),
-    Handle(usize, usize),
-    /// Surface, cut-out, point.
-    CutoutHandle(usize, usize, usize),
-    /// Surface, point of the fine warp grid.
-    WarpHandle(usize, usize),
+    /// A corner, cut-out point or warp point being placed.
+    Point(Grab),
     OutputCorner(usize, usize),
     Output(usize),
 }
@@ -61,6 +59,12 @@ pub struct CanvasState {
     drag: Option<Drag>,
     locate: Option<(usize, f64)>,
     context_target: Option<Hit>,
+    /// A stage area to frame in the view on the next frame.
+    zoom_to: Option<Rect>,
+    /// The point last grabbed, which the arrow keys move.
+    active: Option<Grab>,
+    /// Snapping guides of the point being dragged.
+    guides: Vec<[Pos2; 2]>,
 }
 
 impl CanvasState {
@@ -74,6 +78,9 @@ pub fn canvas(ui: &mut Ui, show: &mut Show, state: &mut CanvasState, layers: &La
     let rect = ui.available_rect_before_wrap();
     let response = ui.allocate_rect(rect, Sense::click_and_drag());
     let time = ui.input(|i| i.time);
+    if let Some(area) = state.zoom_to.take() {
+        state.transform = Some(frame_area(rect, area));
+    }
     let mut t = *state.transform.get_or_insert_with(|| fit(rect));
     navigate(ui, &response, &mut t);
     state.transform = Some(t);
@@ -87,7 +94,15 @@ pub fn canvas(ui: &mut Ui, show: &mut Show, state: &mut CanvasState, layers: &La
     } else {
         interact(ui, &response, show, state, (hit, t));
         drop_media(&response, show, t);
-        context_menu(&response, show, state, hit, time);
+        context_menu(&response, show, state, (hit, time), layers);
+        let focused = match show.focus {
+            Focus::Surface(i) => Some(i),
+            _ => None,
+        };
+        if state.active.is_some_and(|g| Some(g.surface()) != focused) {
+            state.active = None;
+        }
+        canvas_grab::nudge(ui, show, state.active, focused, t);
     }
 
     let painter = ui.painter_at(rect);
@@ -104,6 +119,15 @@ pub fn canvas(ui: &mut Ui, show: &mut Show, state: &mut CanvasState, layers: &La
     };
     surface_draw::draw_surfaces(&painter, &scene, selected_surface, show.mode == Mode::Edit);
     outputs::draw_frames(&painter, show, t);
+    if show.layout_editable() && show.aids.pen.is_none() {
+        let hovered = if state.drag.is_some() { None } else { grab_of(hit) };
+        canvas_grab::draw_hover(&painter, show, t, hovered, selected_surface);
+    }
+    if let Some(Drag::Point(grab)) = state.drag
+        && let Some(at) = grab.position(show)
+    {
+        canvas_grab::draw_drag(&painter, t, at, &state.guides);
+    }
     for index in 0..show.elements.len() {
         let hl = Highlight {
             selected: show.focus == Focus::Fixtures && show.selection.contains(&index),
@@ -134,6 +158,14 @@ fn fit(rect: Rect) -> Transform {
         origin: rect.center() - STAGE_SIZE * zoom / 2.0,
         zoom,
     }
+}
+
+/// Shows a stage area as large as possible in the view, with a margin.
+fn frame_area(view: Rect, area: Rect) -> Transform {
+    let margin = theme::UNIT * 8.0;
+    let size = area.size().max(Vec2::splat(0.1));
+    let zoom = ((view.width() - margin * 2.0) / size.x).min((view.height() - margin * 2.0) / size.y).clamp(MIN_ZOOM, MAX_ZOOM * 2.0);
+    Transform { origin: view.center() - area.center().to_vec2() * zoom, zoom }
 }
 
 fn navigate(ui: &Ui, response: &egui::Response, t: &mut Transform) {
@@ -173,6 +205,9 @@ fn hit_test(show: &Show, t: Transform, pointer: Pos2) -> Hit {
         if let Some(point) = surface_draw::warp_handle_at(surface, t, pointer) {
             return Hit::WarpHandle(index, point);
         }
+    }
+    if editing && let Some((surface, corner)) = canvas_grab::corner_at(show, t, pointer) {
+        return Hit::Handle(surface, corner);
     }
     if let Focus::Output(index) = show.focus
         && editing
@@ -223,6 +258,9 @@ fn interact(
     if response.clicked() {
         click(show, hit, additive);
     }
+    if (response.clicked() || response.drag_started_by(egui::PointerButton::Primary)) && let Some(grab) = grab_of(hit) {
+        state.active = Some(grab);
+    }
     if response.drag_started_by(egui::PointerButton::Primary) {
         state.drag = start_drag(response, show, hit, additive);
     }
@@ -234,7 +272,33 @@ fn interact(
             lasso_select(show, t, Rect::from_two_pos(from, to), additive);
         }
         state.drag = None;
+        state.guides.clear();
     }
+}
+
+/// The point under the pointer, if it is one that can be placed.
+const fn grab_of(hit: Hit) -> Option<Grab> {
+    match hit {
+        Hit::Handle(s, h) => Some(Grab::Corner(s, h)),
+        Hit::CutoutHandle(s, c, p) => Some(Grab::Cutout(s, c, p)),
+        Hit::WarpHandle(s, p) => Some(Grab::Warp(s, p)),
+        _ => None,
+    }
+}
+
+/// Moves a point with the pointer: snapped to nearby corners and aligned
+/// with them (Alt: free), or slowly for fine placement (Ctrl).
+fn drag_point(response: &egui::Response, show: &mut Show, state: &mut CanvasState, grab: Grab, t: Transform) {
+    let (fine, free) = response.ctx.input(|i| (i.modifiers.command, i.modifiers.alt));
+    let Some(current) = grab.position(show) else { return };
+    let target = if fine {
+        current + response.drag_delta() / t.zoom * canvas_grab::FINE
+    } else {
+        response.interact_pointer_pos().map_or(current, |p| t.to_stage(p))
+    };
+    let snapped = if fine || free { canvas_grab::Snap { point: target, guides: Vec::new() } } else { canvas_grab::snap(show, grab, target, t) };
+    state.guides = snapped.guides;
+    grab.place(show, snapped.point);
 }
 
 fn click(show: &mut Show, hit: Hit, additive: bool) {
@@ -266,9 +330,10 @@ fn start_drag(
 ) -> Option<Drag> {
     let editing = show.mode == Mode::Edit;
     match hit {
-        Hit::Handle(surface, handle) => Some(Drag::Handle(surface, handle)),
-        Hit::CutoutHandle(surface, cutout, point) => Some(Drag::CutoutHandle(surface, cutout, point)),
-        Hit::WarpHandle(surface, point) => Some(Drag::WarpHandle(surface, point)),
+        Hit::Handle(..) | Hit::CutoutHandle(..) | Hit::WarpHandle(..) => grab_of(hit).map(|grab| {
+            show.focus = Focus::Surface(grab.surface());
+            Drag::Point(grab)
+        }),
         Hit::OutputCorner(output, corner) => Some(Drag::OutputCorner(output, corner)),
         Hit::Fixture(index) if editing => {
             if !show.selection.contains(&index) || show.focus != Focus::Fixtures {
@@ -317,25 +382,7 @@ fn continue_drag(
                 s.shape.translate(delta);
             }
         }
-        Some(Drag::Handle(index, handle)) => {
-            if let (Some(s), Some(p)) = (show.surfaces.get_mut(index), pointer) {
-                s.shape.set_handle(handle, p);
-            }
-        }
-        Some(Drag::CutoutHandle(index, cutout, point)) => {
-            if let (Some(s), Some(p)) = (show.surfaces.get_mut(index), pointer) {
-                // Near the horizon of a steep perspective, keep the point close to the surface.
-                let uv = s.stage_to_local(p).clamp(Pos2::new(-0.5, -0.5), Pos2::new(1.5, 1.5));
-                if let Some(target) = s.cutouts.get_mut(cutout).and_then(|c| c.points.get_mut(point)) {
-                    *target = uv;
-                }
-            }
-        }
-        Some(Drag::WarpHandle(index, point)) => {
-            if let (Some(s), Some(p)) = (show.surfaces.get_mut(index), pointer) {
-                s.set_warp_point(point, p);
-            }
-        }
+        Some(Drag::Point(grab)) => drag_point(response, show, state, grab, t),
         Some(Drag::OutputCorner(index, corner)) => {
             if let (Some(o), Some(p)) = (show.outputs.get_mut(index), pointer) {
                 outputs::drag_corner(o, corner, p);
@@ -387,13 +434,7 @@ fn drop_media(response: &egui::Response, show: &mut Show, t: Transform) {
     show.focus = Focus::Surface(index);
 }
 
-fn context_menu(
-    response: &egui::Response,
-    show: &mut Show,
-    state: &mut CanvasState,
-    hit: Hit,
-    time: f64,
-) {
+fn context_menu(response: &egui::Response, show: &mut Show, state: &mut CanvasState, (hit, time): (Hit, f64), layers: &Layers) {
     if response.secondary_clicked() {
         state.context_target = Some(hit);
         match hit {
@@ -409,7 +450,7 @@ fn context_menu(
     response.context_menu(|ui| match state.context_target {
         Some(Hit::Fixture(index)) => fixture_menu(ui, show, state, index, time),
         Some(Hit::Surface(index) | Hit::Handle(index, _) | Hit::CutoutHandle(index, ..) | Hit::WarpHandle(index, _)) => {
-            crate::inspector::surface_actions(ui, show, index)
+            surface_menu(ui, show, state, layers, index);
         }
         _ => canvas_menu(ui, show, state),
     });
@@ -448,6 +489,20 @@ fn fixture_menu(ui: &mut Ui, show: &mut Show, state: &mut CanvasState, index: us
         show.new_cue_from_selection();
         ui.close();
     }
+}
+
+/// Right-click on a surface: fit actions first, as in MadMapper.
+fn surface_menu(ui: &mut Ui, show: &mut Show, state: &mut CanvasState, layers: &Layers, index: usize) {
+    let Some(surface) = show.surfaces.get(index) else { return };
+    ui.label(RichText::new(&surface.name).strong());
+    let bounds = Rect::from_points(&surface.stage_outline());
+    crate::surface_fit_ui::fit_actions(ui, show, layers, index, true);
+    ui.separator();
+    if ui.button(format!("{}  Zoomer sur la surface", icon::MAGNIFYING_GLASS_PLUS)).clicked() {
+        state.zoom_to = Some(bounds);
+        ui.close();
+    }
+    crate::inspector::surface_actions(ui, show, index);
 }
 
 fn canvas_menu(ui: &mut Ui, show: &mut Show, state: &mut CanvasState) {

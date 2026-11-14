@@ -83,10 +83,6 @@ pub fn surface_mesh(scene: &Scene<'_>, index: usize) -> Mesh {
         for vertex in &mut shape_mesh.vertices {
             vertex.uv = egui::epaint::WHITE_UV;
         }
-    } else if !surface.frame.is_plain() {
-        for vertex in &mut shape_mesh.vertices {
-            vertex.uv = surface.frame.picture_uv(vertex.uv);
-        }
     }
     shape_mesh
 }
@@ -211,7 +207,7 @@ fn draw_warp_grid(painter: &Painter, surface: &Surface, t: Transform) {
 /// Point of the fine warp grid under a screen point.
 #[must_use]
 pub fn warp_handle_at(surface: &Surface, t: Transform, pointer: Pos2) -> Option<usize> {
-    surface.warp_points().iter().position(|p| t.to_screen(*p).distance(pointer) <= HANDLE_RADIUS + 3.0)
+    surface.warp_points().iter().position(|p| t.to_screen(*p).distance(pointer) <= crate::canvas_grab::GRAB_RADIUS)
 }
 
 /// Point of a cut-out under a screen point: (cut-out, point).
@@ -221,7 +217,7 @@ pub fn cutout_handle_at(surface: &Surface, t: Transform, pointer: Pos2) -> Optio
         cutout
             .points
             .iter()
-            .position(|uv| t.to_screen(surface.local_to_stage(*uv)).distance(pointer) <= HANDLE_RADIUS + 3.0)
+            .position(|uv| t.to_screen(surface.local_to_stage(*uv)).distance(pointer) <= crate::canvas_grab::GRAB_RADIUS)
             .map(|p| (c, p))
     })
 }
@@ -240,7 +236,7 @@ pub fn handle_at(surface: &Surface, t: Transform, pointer: Pos2) -> Option<usize
         .shape
         .handles()
         .iter()
-        .position(|h| t.to_screen(*h).distance(pointer) <= HANDLE_RADIUS + 3.0)
+        .position(|h| t.to_screen(*h).distance(pointer) <= crate::canvas_grab::GRAB_RADIUS)
 }
 
 fn fraction(i: usize) -> f32 {

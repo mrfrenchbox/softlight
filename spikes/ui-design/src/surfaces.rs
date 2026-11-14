@@ -46,40 +46,7 @@ pub struct Surface {
     pub frame: PictureFrame,
 }
 
-/// Which part of the picture a surface shows: zoom, offset and turn of the
-/// image inside the surface, like MadMapper's input settings. Shared by all
-/// scenes, like the shape.
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub struct PictureFrame {
-    /// 1 shows the whole picture; 2 shows half of it, twice as big.
-    pub zoom: f32,
-    /// Shift of the picture, as a part of its size.
-    pub offset: Vec2,
-    /// Turn of the picture, in degrees.
-    pub rotation: f32,
-}
-
-impl Default for PictureFrame {
-    fn default() -> Self {
-        Self { zoom: 1.0, offset: Vec2::ZERO, rotation: 0.0 }
-    }
-}
-
-impl PictureFrame {
-    /// Point of the picture shown at surface coordinates `uv`.
-    #[must_use]
-    pub fn picture_uv(&self, uv: Pos2) -> Pos2 {
-        let center = Pos2::new(0.5, 0.5);
-        let d = (uv - center) / self.zoom.max(0.05);
-        let (sin, cos) = self.rotation.to_radians().sin_cos();
-        center + Vec2::new(d.x * cos - d.y * sin, d.x * sin + d.y * cos) + self.offset
-    }
-
-    #[must_use]
-    pub fn is_plain(&self) -> bool {
-        *self == Self::default()
-    }
-}
+pub use crate::picture_fit::{Fit, PictureFrame};
 
 /// A hole in one surface, drawn like a quad or point by point. Its points
 /// are in the surface's own coordinates (0..1 across it), so the hole
@@ -211,6 +178,37 @@ impl Shape {
         let b = egui::Rect::from_points(&self.outline());
         let size = b.size().max(Vec2::splat(1e-3));
         Pos2::new((p.x - b.left()) / size.x, (p.y - b.top()) / size.y)
+    }
+
+    /// Real width per height of the shape: for a quad, its average edges
+    /// (so a quad seen in perspective keeps the wall's proportions).
+    #[must_use]
+    pub fn physical_aspect(&self) -> f32 {
+        let aspect = match self {
+            Self::Quad(c) => (c[0].distance(c[1]) + c[3].distance(c[2])) / (c[0].distance(c[3]) + c[1].distance(c[2])).max(1e-3),
+            other => {
+                let b = egui::Rect::from_points(&other.outline());
+                b.width() / b.height().max(1e-3)
+            }
+        };
+        aspect.max(1e-3)
+    }
+
+    /// Moves and stretches the shape to fill `rect` exactly; a quad becomes
+    /// that rectangle.
+    pub fn fit_into(&mut self, rect: egui::Rect) {
+        let from = egui::Rect::from_points(&self.outline());
+        let size = from.size().max(Vec2::splat(1e-3));
+        let map = |p: Pos2| rect.min + (p - from.min) / size * rect.size();
+        match self {
+            Self::Quad(c) => *c = [rect.left_top(), rect.right_top(), rect.right_bottom(), rect.left_bottom()],
+            Self::Triangle(p) => p.iter_mut().for_each(|q| *q = map(*q)),
+            Self::Polygon(p) => p.iter_mut().for_each(|q| *q = map(*q)),
+            Self::Ellipse { center, radius } => {
+                *center = rect.center();
+                *radius = rect.size() / 2.0;
+            }
+        }
     }
 
     /// The outline in the shape's own coordinates.

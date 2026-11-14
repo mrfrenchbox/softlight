@@ -19,7 +19,7 @@ pub fn inspector(ui: &mut Ui, show: &mut Show, layers: &Layers, monitors: &mut V
         .auto_shrink(false)
         .show(ui, |ui| match show.focus {
             Focus::Media(index) => media_panel(ui, show, index, layers),
-            Focus::Surface(index) => surface_panel(ui, show, index),
+            Focus::Surface(index) => surface_panel(ui, show, index, layers),
             Focus::Output(index) => crate::inspector_output::output_panel(ui, show, index, layers, monitors),
             Focus::Group(index) => crate::inspector_groups::group_panel(ui, show, index),
             Focus::Scene(index) => scene_panel(ui, show, index),
@@ -89,7 +89,7 @@ fn preview(ui: &mut Ui, texture: Option<egui::TextureId>) {
 
 // ---------------------------------------------------------------- surface
 
-fn surface_panel(ui: &mut Ui, show: &mut Show, index: usize) {
+fn surface_panel(ui: &mut Ui, show: &mut Show, index: usize, layers: &Layers) {
     let Some(surface) = show.surfaces.get_mut(index) else {
         return;
     };
@@ -121,7 +121,10 @@ fn surface_panel(ui: &mut Ui, show: &mut Show, index: usize) {
     ui.add_enabled_ui(editable, |ui| {
         crate::inspector_surface::cutouts_section(ui, show, index);
         crate::inspector_surface::calibration_section(ui, show, index);
+        crate::inspector_surface::corner_fields(ui, show, index);
     });
+    section_header(ui, "Ajuster", None);
+    crate::surface_fit_ui::fit_actions(ui, show, layers, index, false);
     let mut visible = show.live.get(Setting::SurfaceVisible(index)) != Some(&Value::Flag(false));
     ui.horizontal(|ui| {
         if ui.checkbox(&mut visible, "Visible").changed() {
