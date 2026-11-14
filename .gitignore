@@ -1,0 +1,6 @@
+/target
+**/*.rs.bk
+*.pdb
+/spikes/**/results/
+/spikes/**/samples/
+!/spikes/gdtf-import/Generic@RGBW8@test.gdtf

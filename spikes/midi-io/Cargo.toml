@@ -1,0 +1,13 @@
+[package]
+name = "spike-midi"
+description = "Spike 5: MIDI input and feedback output on Windows and macOS"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+midir = "0.11.1"
+
+[lints]
+workspace = true

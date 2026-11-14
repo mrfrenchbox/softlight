@@ -1,0 +1,12 @@
+[package]
+name = "sl-dmx"
+description = "DMX universes and network protocol encoding (Art-Net, sACN) for softlight"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+
+[lints]
+workspace = true

@@ -1,0 +1,13 @@
+[package]
+name = "spike-gdtf"
+description = "Spike 4: reads real GDTF files and prints what softlight would need from them"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+gdtf = "0.3.0"
+
+[lints]
+workspace = true

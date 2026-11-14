@@ -1,0 +1,14 @@
+[package]
+name = "spike-dmx-timing"
+description = "Spike 1: measures how regularly Art-Net frames go out at 44 Hz over many universes"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+sl-dmx = { path = "../../crates/sl-dmx" }
+thread-priority = "3.1.1"
+
+[lints]
+workspace = true
