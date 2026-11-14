@@ -5,6 +5,7 @@
 use egui::{Color32, CornerRadius, RichText, Sense, Ui, Vec2};
 use egui_phosphor::regular as icon;
 
+use crate::fixtures::Attribute;
 use crate::layers::Layers;
 use crate::media::Category;
 use crate::model::{Focus, Kind, Show, Tab};
@@ -27,11 +28,12 @@ pub struct SidebarState {
     pub category: Option<Category>,
 }
 
-const TABS: [(Tab, &str, &str); 6] = [
+const TABS: [(Tab, &str, &str); 7] = [
     (Tab::Surfaces, icon::SQUARES_FOUR, "Surfaces"),
     (Tab::Spots, icon::FLASHLIGHT, "Lyres"),
     (Tab::Washes, icon::LIGHTBULB, "Wash"),
     (Tab::Bars, icon::LINE_SEGMENT, "Barres LED"),
+    (Tab::Groups, icon::STACK, "Groupes"),
     (Tab::Outputs, icon::MONITOR, "Sorties"),
     (Tab::Media, icon::FILM_STRIP, "Médias"),
 ];
@@ -72,6 +74,7 @@ pub fn side_bar(ui: &mut Ui, show: &mut Show, state: &mut SidebarState, layers: 
             Tab::Spots => fixture_list(ui, show, Kind::Spot, &state.search),
             Tab::Washes => fixture_list(ui, show, Kind::Wash, &state.search),
             Tab::Bars => fixture_list(ui, show, Kind::LedBar, &state.search),
+            Tab::Groups => crate::inspector_groups::group_list(ui, show),
             Tab::Outputs => crate::outputs::output_list(ui, show),
             Tab::Media => library(ui, show, state, layers),
         });
@@ -108,6 +111,7 @@ fn tab_count(show: &Show, tab: Tab) -> usize {
         Tab::Spots => show.kind_members(Kind::Spot).count(),
         Tab::Washes => show.kind_members(Kind::Wash).count(),
         Tab::Bars => show.kind_members(Kind::LedBar).count(),
+        Tab::Groups => show.groups.len(),
         Tab::Outputs => show.outputs.len(),
         Tab::Media => show.library.len(),
     }
@@ -117,7 +121,7 @@ fn tab_count(show: &Show, tab: Tab) -> usize {
 fn fixture_list(ui: &mut Ui, show: &mut Show, kind: Kind, search: &str) {
     let needle = search.to_lowercase();
     for group in 0..show.groups.len() {
-        if show.groups[group].kind != kind {
+        if show.groups[group].kind != Some(kind) {
             continue;
         }
         let members: Vec<usize> = show
@@ -158,7 +162,9 @@ fn fixture_row(ui: &mut Ui, show: &mut Show, index: usize) {
     let level = show.fixture_level(index);
     let color = show.fixture_color(index);
     let mapped = show.output.flag(Setting::FixturePixelMap(index));
-    let moving = show.output.flag(Setting::FixtureMoving(index));
+    let moving = [Attribute::Pan, Attribute::Tilt]
+        .into_iter()
+        .any(|a| show.output.effect(Setting::AttrFx(index, a)).is_some());
     let e = &show.elements[index];
     let response = ui
         .horizontal(|ui| {

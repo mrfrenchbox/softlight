@@ -49,7 +49,7 @@ impl Capture {
         if !self.scripted && now > SCRIPT_AT {
             self.scripted = true;
             let extra = self.extra.as_deref();
-            let focus = ["surface", "media", "look"]
+            let focus = ["surface", "media", "look", "group", "spots", "output"]
                 .into_iter()
                 .find(|f| extra == Some(*f));
             return Step::Script {

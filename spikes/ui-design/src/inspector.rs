@@ -5,23 +5,23 @@
 use egui::{Color32, CornerRadius, RichText, Sense, Ui, Vec2};
 use egui_phosphor::regular as icon;
 
-use crate::canvas_draw::Scene as DrawScene;
 use crate::layers::Layers;
 use crate::media::Category;
 use crate::model::{Clip, Focus, Show};
-use crate::outputs::{DISPLAYS, RESOLUTIONS};
+use crate::output_window::Monitor;
 use crate::sidebar::category_icon;
 use crate::state::{EffectSlot, Setting, Value};
 use crate::theme;
-use crate::widgets::{chip, origin_chip, param_row, section_header};
+use crate::widgets::{chip, origin_chip, section_header, setting_row};
 
-pub fn inspector(ui: &mut Ui, show: &mut Show, layers: &Layers) {
+pub fn inspector(ui: &mut Ui, show: &mut Show, layers: &Layers, monitors: &mut Vec<Monitor>) {
     egui::ScrollArea::vertical()
         .auto_shrink(false)
         .show(ui, |ui| match show.focus {
             Focus::Media(index) => media_panel(ui, show, index, layers),
             Focus::Surface(index) => surface_panel(ui, show, index),
-            Focus::Output(index) => output_panel(ui, show, index, layers),
+            Focus::Output(index) => crate::inspector_output::output_panel(ui, show, index, layers, monitors),
+            Focus::Group(index) => crate::inspector_groups::group_panel(ui, show, index),
             Focus::Scene(index) => scene_panel(ui, show, index),
             Focus::Cue(index) => cue_panel(ui, show, index),
             Focus::Fixtures => crate::inspector_fixtures::fixtures_panel(ui, show),
@@ -44,18 +44,21 @@ fn media_panel(ui: &mut Ui, show: &mut Show, index: usize, layers: &Layers) {
     ui.label(RichText::new(media.explanation()).color(theme::TEXT_MUTED));
     let sliders = media.sliders();
     if !sliders.is_empty() {
-        section_header(ui, "Réglages (mémorisés dans les scènes)", None);
+        section_header(ui, "Réglages par défaut", None);
+        hint(ui, "Pour toutes les surfaces qui le jouent, mémorisés dans la scène. Piano : contrôle MIDI · Métronome : bouge au tempo.");
         for (param, label) in sliders {
-            let value = show.media_params(index).get(param);
-            param_row(
-                ui,
-                show,
-                label,
-                Setting::MediaParam(index, param.into()),
-                value,
-            );
+            let value = media.params.get(param);
+            setting_row(ui, show, label, Setting::MediaParam(index, param.into()), value);
         }
     }
+    if ui
+        .button(format!("{}  Dupliquer (variante)", icon::COPY))
+        .on_hover_text("Une copie de ce média avec ses propres réglages, pour l'utiliser autrement ailleurs")
+        .clicked()
+    {
+        show.duplicate_media(index);
+    }
+    crate::inspector_surface::played_on(ui, show, index);
     section_header(ui, "Jouer sur une surface", None);
     hint(ui, "Glisse-le sur une surface du plan, ou choisis-la ici :");
     let names: Vec<String> = show.surfaces.iter().map(|s| s.name.clone()).collect();
@@ -104,9 +107,12 @@ fn surface_panel(ui: &mut Ui, show: &mut Show, index: usize) {
         section_header(ui, "Média", None);
         media_picker(ui, show, index);
         effects(ui, show, index);
+        crate::inspector_surface::media_settings(ui, show, index);
         section_header(ui, "Affichage", None);
-        param_row(ui, show, "Opacité", Setting::SurfaceOpacity(index), 1.0);
+        setting_row(ui, show, "Opacité", Setting::SurfaceOpacity(index), 1.0);
+        crate::inspector_surface::look_settings(ui, show, index);
     }
+    crate::inspector_surface::cutouts_section(ui, show, index);
     let mut visible = show.live.get(Setting::SurfaceVisible(index)) != Some(&Value::Flag(false));
     ui.horizontal(|ui| {
         if ui.checkbox(&mut visible, "Visible").changed() {
@@ -282,69 +288,6 @@ pub fn surface_actions(ui: &mut Ui, show: &mut Show, index: usize) {
         show.delete_surface(index);
         ui.close();
     }
-}
-
-// ---------------------------------------------------------------- output
-
-fn output_panel(ui: &mut Ui, show: &mut Show, index: usize, layers: &Layers) {
-    let Some(output) = show.outputs.get(index).cloned() else {
-        return;
-    };
-    ui.label(RichText::new(format!("{}  {}", output.kind.icon(), output.kind.label())).heading());
-    hint(
-        ui,
-        "Une sortie ne choisit pas de média : elle diffuse la zone du plan encadrée en bleu, avec toutes les surfaces qui s'y trouvent. Déplace ou redimensionne le cadre sur le plan.",
-    );
-    let width = ui.available_width();
-    let (rect, _) = ui.allocate_exact_size(
-        Vec2::new(
-            width,
-            width * output.region.height() / output.region.width(),
-        ),
-        Sense::hover(),
-    );
-    let scene = DrawScene {
-        show: &*show,
-        layers,
-        t: crate::canvas_draw::Transform {
-            origin: egui::Pos2::ZERO,
-            zoom: 1.0,
-        },
-        time: ui.input(|i| i.time),
-    };
-    crate::surface_draw::draw_output_preview(ui.painter(), &scene, output.region, rect);
-    crate::outputs::preview_frame(ui.painter(), rect);
-    let o = &mut show.outputs[index];
-    ui.add(egui::TextEdit::singleline(&mut o.name).desired_width(f32::INFINITY));
-    ui.checkbox(&mut o.enabled, "Sortie active");
-    section_header(ui, "Appareil", None);
-    egui::ComboBox::from_label("Écran physique")
-        .selected_text(DISPLAYS.get(o.display).copied().unwrap_or(""))
-        .show_ui(ui, |ui| {
-            for (i, name) in DISPLAYS.iter().enumerate() {
-                ui.selectable_value(&mut o.display, i, *name);
-            }
-        });
-    let resolution = |i: usize| {
-        RESOLUTIONS
-            .get(i)
-            .map_or_else(String::new, |(w, h)| format!("{w} × {h}"))
-    };
-    egui::ComboBox::from_label("Résolution")
-        .selected_text(resolution(o.resolution))
-        .show_ui(ui, |ui| {
-            for i in 0..RESOLUTIONS.len() {
-                ui.selectable_value(&mut o.resolution, i, resolution(i));
-            }
-        });
-    hint(
-        ui,
-        &format!(
-            "Zone diffusée : {:.1} × {:.1} m sur le plan",
-            o.region.width(),
-            o.region.height()
-        ),
-    );
 }
 
 // ---------------------------------------------------------------- scene and cue

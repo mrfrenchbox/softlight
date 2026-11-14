@@ -32,6 +32,47 @@ pub struct Surface {
     /// Masks draw black over everything below them.
     pub mask: bool,
     pub locked: bool,
+    /// Parts of this surface that are not projected (a door, a window…).
+    pub cutouts: Vec<Cutout>,
+}
+
+/// A hole in one surface, drawn like a quad or point by point. Its points
+/// are in the surface's own coordinates (0..1 across it), so the hole
+/// follows when the surface is moved or warped.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Cutout {
+    pub points: Vec<Pos2>,
+}
+
+impl Cutout {
+    /// A rectangular hole in the middle of the surface.
+    #[must_use]
+    pub fn centered() -> Self {
+        Self {
+            points: vec![Pos2::new(0.38, 0.35), Pos2::new(0.62, 0.35), Pos2::new(0.62, 0.65), Pos2::new(0.38, 0.65)],
+        }
+    }
+
+    /// Whether a point in surface coordinates is inside the hole.
+    #[must_use]
+    pub fn contains(&self, uv: Pos2) -> bool {
+        point_in_polygon(&self.points, uv)
+    }
+}
+
+/// Whether a point is inside a closed outline (even-odd rule).
+#[must_use]
+pub fn point_in_polygon(points: &[Pos2], p: Pos2) -> bool {
+    let mut inside = false;
+    let mut j = points.len().saturating_sub(1);
+    for i in 0..points.len() {
+        let (a, b) = (points[i], points[j]);
+        if (a.y > p.y) != (b.y > p.y) && p.x < (b.x - a.x) * (p.y - a.y) / (b.y - a.y) + a.x {
+            inside = !inside;
+        }
+        j = i;
+    }
+    inside
 }
 
 impl Shape {
@@ -90,29 +131,33 @@ impl Shape {
     /// Whether a stage point is inside the shape (even-odd rule).
     #[must_use]
     pub fn contains(&self, p: Pos2) -> bool {
-        let points = self.outline();
-        let mut inside = false;
-        let mut j = points.len().saturating_sub(1);
-        for i in 0..points.len() {
-            let (a, b) = (points[i], points[j]);
-            if (a.y > p.y) != (b.y > p.y) && p.x < (b.x - a.x) * (p.y - a.y) / (b.y - a.y) + a.x {
-                inside = !inside;
-            }
-            j = i;
-        }
-        inside
+        point_in_polygon(&self.outline(), p)
     }
 
-    /// Position of a stage point inside the shape's bounds (0..1), used to
-    /// read the surface's picture under a pixel-mapped fixture.
+    /// Stage position of a point given in the surface's own coordinates
+    /// (0..1 across it). On a quad this follows the warp.
     #[must_use]
-    pub fn uv_of(&self, p: Pos2) -> (f32, f32) {
-        let bounds = egui::Rect::from_points(&self.outline());
-        let size = bounds.size().max(Vec2::splat(1e-3));
-        (
-            (p.x - bounds.left()) / size.x,
-            (p.y - bounds.top()) / size.y,
-        )
+    pub fn local_to_stage(&self, uv: Pos2) -> Pos2 {
+        match self {
+            Self::Quad(c) => bilinear(c, uv),
+            other => {
+                let b = egui::Rect::from_points(&other.outline());
+                Pos2::new(b.left() + uv.x * b.width(), b.top() + uv.y * b.height())
+            }
+        }
+    }
+
+    /// The surface's own coordinates (0..1 across it) of a stage point.
+    #[must_use]
+    pub fn stage_to_local(&self, p: Pos2) -> Pos2 {
+        match self {
+            Self::Quad(c) => inverse_bilinear(c, p),
+            other => {
+                let b = egui::Rect::from_points(&other.outline());
+                let size = b.size().max(Vec2::splat(1e-3));
+                Pos2::new((p.x - b.left()) / size.x, (p.y - b.top()) / size.y)
+            }
+        }
     }
 
     #[must_use]
@@ -142,6 +187,32 @@ fn set_point(points: &mut [Pos2], index: usize, pos: Pos2) {
     }
 }
 
+/// Point of a quad at (u, v), corners in order TL, TR, BR, BL.
+#[must_use]
+pub fn bilinear(c: &[Pos2; 4], uv: Pos2) -> Pos2 {
+    let top = c[0] + (c[1] - c[0]) * uv.x;
+    let bottom = c[3] + (c[2] - c[3]) * uv.x;
+    top + (bottom - top) * uv.y
+}
+
+/// (u, v) of a stage point in a quad, by Newton steps on `bilinear`.
+#[must_use]
+fn inverse_bilinear(c: &[Pos2; 4], p: Pos2) -> Pos2 {
+    let mut uv = Pos2::new(0.5, 0.5);
+    for _ in 0..12 {
+        let error = bilinear(c, uv) - p;
+        let du = (c[1] - c[0]) * (1.0 - uv.y) + (c[2] - c[3]) * uv.y;
+        let dv = (c[3] - c[0]) * (1.0 - uv.x) + (c[2] - c[1]) * uv.x;
+        let det = du.x * dv.y - du.y * dv.x;
+        if det.abs() < 1e-9 {
+            break;
+        }
+        uv.x -= (error.x * dv.y - error.y * dv.x) / det;
+        uv.y -= (du.x * error.y - du.y * error.x) / det;
+    }
+    uv
+}
+
 impl Surface {
     #[must_use]
     pub fn new(name: &str, shape: Shape) -> Self {
@@ -150,8 +221,43 @@ impl Surface {
             shape,
             mask: false,
             locked: false,
+            cutouts: Vec::new(),
         }
     }
+
+    /// Whether a stage point is on the projected part of the surface:
+    /// inside the shape and outside every cut-out.
+    #[must_use]
+    pub fn covers(&self, p: Pos2) -> bool {
+        if !self.shape.contains(p) {
+            return false;
+        }
+        let uv = self.shape.stage_to_local(p);
+        !self.cutouts.iter().any(|c| c.contains(uv))
+    }
+
+    /// Stage outline of each cut-out, following the warp of the surface.
+    #[must_use]
+    pub fn cutout_outlines(&self) -> Vec<Vec<Pos2>> {
+        self.cutouts.iter().map(|c| densify(&c.points).into_iter().map(|uv| self.shape.local_to_stage(uv)).collect()).collect()
+    }
+}
+
+/// Adds points along each edge so a straight edge in surface coordinates
+/// can bend with a warped quad.
+#[must_use]
+pub fn densify(points: &[Pos2]) -> Vec<Pos2> {
+    const STEPS: usize = 8;
+    let mut out = Vec::with_capacity(points.len() * STEPS);
+    for (i, a) in points.iter().enumerate() {
+        let b = points[(i + 1) % points.len()];
+        for s in 0..STEPS {
+            #[allow(clippy::cast_precision_loss)] // 8 steps
+            let t = s as f32 / STEPS as f32;
+            out.push(*a + (b - *a) * t);
+        }
+    }
+    out
 }
 
 /// New shapes are created around this stage point.
@@ -194,6 +300,19 @@ pub fn demo() -> Vec<Surface> {
         ]),
     );
     mask.mask = true;
+    let mut wall = Surface::new(
+        "Mur gauche",
+        Shape::Quad([
+            Pos2::new(0.6, 0.7),
+            Pos2::new(4.9, 1.1),
+            Pos2::new(4.7, 3.7),
+            Pos2::new(0.8, 4.1),
+        ]),
+    );
+    // A door in the wall that must stay dark.
+    wall.cutouts.push(Cutout {
+        points: vec![Pos2::new(0.62, 0.45), Pos2::new(0.84, 0.45), Pos2::new(0.84, 1.0), Pos2::new(0.62, 1.0)],
+    });
     vec![
         Surface::new(
             "Écran central",
@@ -204,15 +323,7 @@ pub fn demo() -> Vec<Surface> {
                 Pos2::new(5.6, 3.6),
             ]),
         ),
-        Surface::new(
-            "Mur gauche",
-            Shape::Quad([
-                Pos2::new(0.6, 0.7),
-                Pos2::new(4.9, 1.1),
-                Pos2::new(4.7, 3.7),
-                Pos2::new(0.8, 4.1),
-            ]),
-        ),
+        wall,
         Surface::new(
             "Pyramide",
             Shape::Triangle([
@@ -366,7 +477,25 @@ mod tests {
         let quad = unit_quad();
         assert!(quad.contains(Pos2::new(1.0, 0.5)));
         assert!(!quad.contains(Pos2::new(3.0, 0.5)));
-        assert_eq!(quad.uv_of(Pos2::new(1.0, 0.5)), (0.5, 0.5));
+        assert!(quad.stage_to_local(Pos2::new(1.0, 0.5)).distance(Pos2::new(0.5, 0.5)) < 1e-4);
+    }
+
+    #[test]
+    fn local_coordinates_follow_a_warped_quad() {
+        let mut quad = unit_quad();
+        quad.set_handle(2, Pos2::new(3.0, 2.0));
+        for uv in [Pos2::new(0.2, 0.7), Pos2::new(0.9, 0.1), Pos2::new(0.5, 0.5)] {
+            let back = quad.stage_to_local(quad.local_to_stage(uv));
+            assert!(back.distance(uv) < 1e-3, "{uv:?} came back as {back:?}");
+        }
+    }
+
+    #[test]
+    fn a_cutout_removes_part_of_a_surface() {
+        let mut surface = Surface::new("Mur", unit_quad());
+        surface.cutouts.push(Cutout::centered());
+        assert!(!surface.covers(Pos2::new(1.0, 0.5)));
+        assert!(surface.covers(Pos2::new(0.2, 0.2)));
     }
 
     #[test]

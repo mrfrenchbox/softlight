@@ -34,6 +34,8 @@ enum Drag {
     Fixtures,
     Surface(usize),
     Handle(usize, usize),
+    /// Surface, cut-out, point.
+    CutoutHandle(usize, usize, usize),
     OutputCorner(usize, usize),
     Output(usize),
 }
@@ -42,6 +44,7 @@ enum Drag {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Hit {
     Handle(usize, usize),
+    CutoutHandle(usize, usize, usize),
     OutputCorner(usize, usize),
     Fixture(usize),
     Output(usize),
@@ -71,13 +74,18 @@ pub fn canvas(ui: &mut Ui, show: &mut Show, state: &mut CanvasState, layers: &La
     let mut t = *state.transform.get_or_insert_with(|| fit(rect));
     navigate(ui, &response, &mut t);
     state.transform = Some(t);
+    show.aids.pointer = response.hover_pos().map(|p| t.to_stage(p));
 
     let hit = response
         .hover_pos()
         .map_or(Hit::Nothing, |p| hit_test(show, t, p));
-    interact(ui, &response, show, state, (hit, t));
-    drop_media(&response, show, t);
-    context_menu(&response, show, state, hit, time);
+    if show.aids.pen.is_some() {
+        crate::pen::interact(ui, &response, show, t);
+    } else {
+        interact(ui, &response, show, state, (hit, t));
+        drop_media(&response, show, t);
+        context_menu(&response, show, state, hit, time);
+    }
 
     let painter = ui.painter_at(rect);
     let scene = Scene {
@@ -106,7 +114,8 @@ pub fn canvas(ui: &mut Ui, show: &mut Show, state: &mut CanvasState, layers: &La
     if let Some(Drag::Lasso(from, to)) = state.drag {
         canvas_draw::draw_lasso(&painter, from, to);
     }
-    if state.drag.is_none() {
+    crate::pen::draw(&painter, show, t, rect);
+    if state.drag.is_none() && show.aids.pen.is_none() {
         hover_tooltip(&response, show, hit);
     }
     toolbar(ui, rect, show, state, t);
@@ -150,9 +159,13 @@ fn hit_test(show: &Show, t: Transform, pointer: Pos2) -> Hit {
     if let Focus::Surface(index) = show.focus
         && editing
         && let Some(surface) = show.surfaces.get(index).filter(|s| !s.locked)
-        && let Some(handle) = surface_draw::handle_at(surface, t, pointer)
     {
-        return Hit::Handle(index, handle);
+        if let Some((cutout, point)) = surface_draw::cutout_handle_at(surface, t, pointer) {
+            return Hit::CutoutHandle(index, cutout, point);
+        }
+        if let Some(handle) = surface_draw::handle_at(surface, t, pointer) {
+            return Hit::Handle(index, handle);
+        }
     }
     if let Focus::Output(index) = show.focus
         && editing
@@ -228,7 +241,7 @@ fn click(show: &mut Show, hit: Hit, additive: bool) {
             }
             show.focus = Focus::Fixtures;
         }
-        Hit::Surface(index) | Hit::Handle(index, _) => show.focus = Focus::Surface(index),
+        Hit::Surface(index) | Hit::Handle(index, _) | Hit::CutoutHandle(index, ..) => show.focus = Focus::Surface(index),
         Hit::Output(index) | Hit::OutputCorner(index, _) => show.focus = Focus::Output(index),
         Hit::Nothing if !additive => {
             show.selection.clear();
@@ -247,6 +260,7 @@ fn start_drag(
     let editing = show.mode == Mode::Edit;
     match hit {
         Hit::Handle(surface, handle) => Some(Drag::Handle(surface, handle)),
+        Hit::CutoutHandle(surface, cutout, point) => Some(Drag::CutoutHandle(surface, cutout, point)),
         Hit::OutputCorner(output, corner) => Some(Drag::OutputCorner(output, corner)),
         Hit::Fixture(index) if editing => {
             if !show.selection.contains(&index) || show.focus != Focus::Fixtures {
@@ -298,6 +312,14 @@ fn continue_drag(
         Some(Drag::Handle(index, handle)) => {
             if let (Some(s), Some(p)) = (show.surfaces.get_mut(index), pointer) {
                 s.shape.set_handle(handle, p);
+            }
+        }
+        Some(Drag::CutoutHandle(index, cutout, point)) => {
+            if let (Some(s), Some(p)) = (show.surfaces.get_mut(index), pointer) {
+                let uv = s.shape.stage_to_local(p);
+                if let Some(target) = s.cutouts.get_mut(cutout).and_then(|c| c.points.get_mut(point)) {
+                    *target = uv;
+                }
             }
         }
         Some(Drag::OutputCorner(index, corner)) => {
@@ -360,14 +382,14 @@ fn context_menu(
                 show.selection = std::iter::once(index).collect();
                 show.focus = Focus::Fixtures;
             }
-            Hit::Surface(index) | Hit::Handle(index, _) => show.focus = Focus::Surface(index),
+            Hit::Surface(index) | Hit::Handle(index, _) | Hit::CutoutHandle(index, ..) => show.focus = Focus::Surface(index),
             Hit::Output(index) | Hit::OutputCorner(index, _) => show.focus = Focus::Output(index),
             _ => {}
         }
     }
     response.context_menu(|ui| match state.context_target {
         Some(Hit::Fixture(index)) => fixture_menu(ui, show, state, index, time),
-        Some(Hit::Surface(index) | Hit::Handle(index, _)) => {
+        Some(Hit::Surface(index) | Hit::Handle(index, _) | Hit::CutoutHandle(index, ..)) => {
             crate::inspector::surface_actions(ui, show, index)
         }
         _ => canvas_menu(ui, show, state),
@@ -470,6 +492,7 @@ fn hover_tooltip(response: &egui::Response, show: &Show, hit: Hit) {
             });
         }
         Hit::Handle(..) => response.show_tooltip_text("Glisser pour déformer la surface"),
+        Hit::CutoutHandle(..) => response.show_tooltip_text("Glisser pour ajuster la découpe (elle suit la surface)"),
         Hit::OutputCorner(..) => {
             response.show_tooltip_text("Glisser pour agrandir ou réduire la zone diffusée")
         }
@@ -492,7 +515,7 @@ fn hover_tooltip(response: &egui::Response, show: &Show, hit: Hit) {
 fn toolbar(ui: &mut Ui, rect: Rect, show: &mut Show, state: &mut CanvasState, t: Transform) {
     let bar = Rect::from_min_size(
         rect.left_top() + Vec2::splat(theme::UNIT),
-        Vec2::new(260.0, 34.0),
+        Vec2::new(410.0, 34.0),
     );
     let mut child = ui.new_child(
         egui::UiBuilder::new()
@@ -534,6 +557,18 @@ fn toolbar(ui: &mut Ui, rect: Rect, show: &mut Show, state: &mut CanvasState, t:
             }
             if icon_button(ui, icon::FILE_ARROW_DOWN, "Importer des formes SVG", false).clicked() {
                 crate::svg::import_with_dialog(show);
+            }
+            let pen = show.aids.pen;
+            if icon_button(ui, icon::BOUNDING_BOX, "Quad point par point : clique ses 4 coins (Maj+Q)", pen == Some(crate::model::PenTarget::Quad)).clicked() {
+                show.aids.start_pen(crate::model::PenTarget::Quad);
+            }
+            if icon_button(ui, icon::PEN_NIB, "Forme libre point par point : reclique le premier point pour fermer (P)", pen == Some(crate::model::PenTarget::Shape)).clicked() {
+                show.aids.start_pen(crate::model::PenTarget::Shape);
+            }
+            ui.separator();
+            let aids = show.aids.on_outputs;
+            if icon_button(ui, icon::CROSSHAIR, "Curseur sur les sorties : voir sur la vraie projection le pointeur, la surface sélectionnée et le tracé en cours (C)", aids).clicked() {
+                show.aids.on_outputs = !aids;
             }
         });
     ui.painter().text(

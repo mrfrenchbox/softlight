@@ -11,15 +11,23 @@ mod bars;
 mod canvas;
 mod canvas_draw;
 mod capture;
+mod cutout_mesh;
 mod demo;
+mod fixtures;
 mod inspector;
 mod inspector_fixtures;
+mod inspector_groups;
+mod inspector_output;
+mod inspector_surface;
 mod layers;
 mod media;
 mod model;
+mod output_view;
+mod output_window;
 mod outputs;
 mod palette;
 mod panels;
+mod pen;
 mod render;
 mod scenes_ui;
 mod sidebar;
@@ -61,13 +69,23 @@ struct DesignApp {
     layers: Layers,
     frame_ms: f32,
     capture: capture::Capture,
+    /// Displays connected, to send outputs to.
+    monitors: Vec<output_window::Monitor>,
 }
 
 impl DesignApp {
     fn new(cc: &eframe::CreationContext<'_>) -> Self {
         theme::apply(&cc.egui_ctx);
+        let mut show = Show::demo(Path::new(SAMPLES));
+        // Test hook: opens the first output in a window on this screen.
+        if std::env::var_os("SPIKE_TEST_OUTPUT").is_some()
+            && let Some(output) = show.outputs.first_mut()
+        {
+            output.destination = outputs::Destination::Window;
+            show.aids.on_outputs = true;
+        }
         Self {
-            show: Show::demo(Path::new(SAMPLES)),
+            show,
             canvas: CanvasState::default(),
             palette: PaletteState::default(),
             sidebar: SidebarState::default(),
@@ -76,6 +94,7 @@ impl DesignApp {
             layers: Layers::default(),
             frame_ms: 16.0,
             capture: capture::Capture::from_env(),
+            monitors: output_window::monitors(),
         }
     }
 
@@ -108,6 +127,27 @@ impl DesignApp {
                 self.show.focus = Focus::Output(0);
                 self.show.tab = Tab::Outputs;
             }
+            Some("output") => {
+                if let Some(output) = self.show.outputs.get_mut(1) {
+                    output.settings.pattern = outputs::Pattern::Grid;
+                    output.settings.blend_right = 0.15;
+                }
+                self.show.focus = Focus::Output(1);
+                self.show.tab = Tab::Outputs;
+            }
+            Some("group") => {
+                self.show.focus = self
+                    .show
+                    .groups
+                    .iter()
+                    .position(|g| g.kind.is_none())
+                    .map_or(Focus::Fixtures, Focus::Group);
+                self.show.tab = Tab::Groups;
+            }
+            Some("spots") => {
+                self.show.select_group(0);
+                self.show.tab = Tab::Spots;
+            }
             _ => {
                 self.show.select_group(1);
                 self.show.tab = Tab::Washes;
@@ -134,6 +174,9 @@ impl DesignApp {
             Action::ResetView => self.canvas.reset_view(),
             Action::Help => self.palette.help_open = true,
             Action::AddQuad => surfaces::add_surface(show, "quad"),
+            Action::DrawQuad => show.aids.start_pen(model::PenTarget::Quad),
+            Action::DrawShape => show.aids.start_pen(model::PenTarget::Shape),
+            Action::ToggleOutputCursor => show.aids.on_outputs = !show.aids.on_outputs,
             Action::ImportSvg => svg::import_with_dialog(show),
             Action::ExportSvg => svg::export_with_dialog(show),
         }
@@ -161,6 +204,13 @@ impl DesignApp {
         if ctx.input_mut(|i| i.consume_shortcut(&ctrl(Key::A))) {
             return Some(Action::SelectAll);
         }
+        if ctx.input_mut(|i| i.consume_shortcut(&KeyboardShortcut::new(Modifiers::SHIFT, Key::Q))) {
+            return Some(Action::DrawQuad);
+        }
+        if self.show.aids.pen.is_some() {
+            // Enter, Backspace and Escape belong to the drawing tool.
+            return None;
+        }
         let pressed = |key| ctx.input(|i| i.key_pressed(key) && i.modifiers.is_none());
         if self.show.midi_learn.is_some() && pressed(Key::M) {
             self.show.finish_midi_learn();
@@ -187,6 +237,8 @@ impl DesignApp {
             (Key::E, Action::SetMode(Mode::Edit)),
             (Key::Home, Action::ResetView),
             (Key::Q, Action::AddQuad),
+            (Key::P, Action::DrawShape),
+            (Key::C, Action::ToggleOutputCursor),
         ];
         if let Some((_, action)) = single.iter().find(|(k, _)| pressed(*k)) {
             return Some(*action);
@@ -264,9 +316,10 @@ impl DesignApp {
         egui::Panel::right("inspector")
             .resizable(true)
             .default_size(INSPECTOR_WIDTH)
+            .size_range(INSPECTOR_WIDTH..=INSPECTOR_WIDTH * 1.6)
             .frame(frame(theme::BG_PANEL))
             .show(ui, |ui| {
-                inspector::inspector(ui, &mut self.show, &self.layers);
+                inspector::inspector(ui, &mut self.show, &self.layers, &mut self.monitors);
             });
         egui::Panel::bottom("bottom")
             .resizable(true)
@@ -311,6 +364,7 @@ impl eframe::App for DesignApp {
         actions.extend(palette::palette(&ctx, &self.show, &mut self.palette));
         palette::help(&ctx, &self.show, &mut self.palette);
         self.draw_panels(ui);
+        output_window::show_windows(&ctx, &mut self.show, &self.layers);
         for action in actions {
             self.run(action);
         }

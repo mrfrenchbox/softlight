@@ -51,6 +51,7 @@ pub enum Tab {
     Washes,
     Bars,
     Outputs,
+    Groups,
     Media,
 }
 
@@ -61,8 +62,16 @@ pub enum Focus {
     Media(usize),
     Surface(usize),
     Output(usize),
+    Group(usize),
     Scene(usize),
     Cue(usize),
+}
+
+/// One object of a mixed group.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Member {
+    Fixture(usize),
+    Surface(usize),
 }
 
 /// Scene or cue shown in the timeline editor.
@@ -78,19 +87,24 @@ pub enum Origin {
     Scene,
     Modified,
     Timeline,
+    Effect,
     Cue(String),
 }
 
+/// A group of any objects, in a chosen order (the order effects follow).
 #[derive(Debug, Clone)]
 pub struct Group {
     pub name: String,
-    pub kind: Kind,
+    /// Set for the patch groups of one fixture kind; `None` for mixed groups.
+    pub kind: Option<Kind>,
+    pub members: Vec<Member>,
 }
 
 #[derive(Debug, Clone)]
 pub struct Element {
     pub name: String,
     pub kind: Kind,
+    pub profile: crate::fixtures::Profile,
     pub group: usize,
     /// Position on stage, in metres (shared by every scene).
     pub pos: Pos2,
@@ -110,6 +124,44 @@ pub struct Cue {
     pub name: String,
     pub state: State,
     pub timeline: Timeline,
+}
+
+/// Drawing aids shared with the outputs: where the pointer is on the plan
+/// and the outline being drawn, so they can be seen on the real projection.
+#[derive(Debug, Default, Clone)]
+pub struct EditAids {
+    /// Pointer position on the plan, in stage metres, when over the canvas.
+    pub pointer: Option<Pos2>,
+    /// Points placed so far with the drawing tool.
+    pub draft: Vec<Pos2>,
+    /// Whether the outputs show the cursor, the selection and the draft.
+    pub on_outputs: bool,
+    /// What the drawing tool makes, while it is active.
+    pub pen: Option<PenTarget>,
+}
+
+/// What the point-by-point drawing tool makes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PenTarget {
+    /// A quad from four clicks: it warps like any quad.
+    Quad,
+    /// A free shape, closed by clicking its first point again.
+    Shape,
+    /// A cut-out inside a surface.
+    Cutout(usize),
+}
+
+impl EditAids {
+    /// Starts the drawing tool, dropping any unfinished outline.
+    pub fn start_pen(&mut self, target: PenTarget) {
+        self.draft.clear();
+        self.pen = Some(target);
+    }
+
+    pub fn cancel_pen(&mut self) {
+        self.draft.clear();
+        self.pen = None;
+    }
 }
 
 #[derive(Debug)]
@@ -143,28 +195,16 @@ pub struct Show {
     pub midi_map: Vec<(String, String)>,
     /// Current time, kept so scene and cue actions can be called anywhere.
     pub now: f64,
+    pub aids: EditAids,
 }
 
 impl Show {
     #[must_use]
     pub fn demo(samples: &Path) -> Self {
-        let groups = vec![
-            Group {
-                name: "Lyres face".to_owned(),
-                kind: Kind::Spot,
-            },
-            Group {
-                name: "Lyres contre".to_owned(),
-                kind: Kind::Wash,
-            },
-            Group {
-                name: "Barres LED".to_owned(),
-                kind: Kind::LedBar,
-            },
-        ];
         let mut elements = row("Spot", Kind::Spot, 0, 8, (3.0, 17.0), 9.5, 1);
         elements.extend(row("Wash", Kind::Wash, 1, 6, (4.0, 16.0), 5.0, 3));
         elements.extend(row("Barre", Kind::LedBar, 2, 12, (2.0, 18.0), 7.2, 10));
+        let groups = crate::demo::groups(&elements);
         let library = media::library(samples);
         let mut show = Self {
             groups,
@@ -192,6 +232,7 @@ impl Show {
             midi_learn: None,
             midi_map: vec![("Master".to_owned(), "CC 7".to_owned())],
             now: 0.0,
+            aids: EditAids::default(),
         };
         crate::demo::build(&mut show);
         show
@@ -203,12 +244,67 @@ impl Show {
         self.library.iter().position(|m| m.name == name)
     }
 
+    /// Fixtures of a group, in the group's order.
     pub fn group_members(&self, group: usize) -> impl Iterator<Item = usize> + '_ {
-        self.elements
-            .iter()
-            .enumerate()
-            .filter(move |(_, e)| e.group == group)
-            .map(|(i, _)| i)
+        self.groups.get(group).into_iter().flat_map(|g| g.members.iter()).filter_map(|m| match m {
+            Member::Fixture(i) => Some(*i),
+            Member::Surface(_) => None,
+        })
+    }
+
+    /// Surfaces of a group, in the group's order.
+    pub fn group_surfaces(&self, group: usize) -> impl Iterator<Item = usize> + '_ {
+        self.groups.get(group).into_iter().flat_map(|g| g.members.iter()).filter_map(|m| match m {
+            Member::Surface(i) => Some(*i),
+            Member::Fixture(_) => None,
+        })
+    }
+
+    /// Area covered by a group's surfaces, for a picture spread over them.
+    #[must_use]
+    pub fn group_bounds(&self, group: usize) -> Option<egui::Rect> {
+        let points: Vec<Pos2> = self.group_surfaces(group).filter_map(|s| self.surfaces.get(s)).flat_map(|s| s.shape.outline()).collect();
+        (!points.is_empty()).then(|| egui::Rect::from_points(&points))
+    }
+
+    /// Area a surface's picture is stretched over: the group's when the
+    /// picture is spread, otherwise the surface's own bounds.
+    #[must_use]
+    pub fn picture_bounds(&self, surface: usize) -> egui::Rect {
+        let own = || self.surfaces.get(surface).map_or(egui::Rect::NOTHING, |s| egui::Rect::from_points(&s.shape.outline()));
+        self.output.index(Setting::SurfaceSpan(surface)).and_then(|g| self.group_bounds(g)).unwrap_or_else(own)
+    }
+
+    /// Value of a fixture attribute as sent out (before master and blackout).
+    #[must_use]
+    pub fn attr(&self, fixture: usize, attribute: crate::fixtures::Attribute) -> f32 {
+        self.output.number(attr_setting(fixture, attribute), attribute.default_value())
+    }
+
+    /// A copy of a library entry, to use the same media with other settings.
+    pub fn duplicate_media(&mut self, media: usize) {
+        let Some(mut copy) = self.library.get(media).cloned() else { return };
+        copy.name = format!("{} (variante)", copy.name);
+        self.library.push(copy);
+        self.focus = Focus::Media(self.library.len() - 1);
+    }
+
+    /// Writes an effect on one attribute of every given fixture, offset
+    /// along their order by `spread` of a cycle.
+    pub fn set_attr_effect(&mut self, fixtures: &[usize], attribute: crate::fixtures::Attribute, effect: Option<crate::fixtures::AttributeEffect>, spread: f32) {
+        #[allow(clippy::cast_precision_loss)] // small counts
+        let count = fixtures.len().max(1) as f32;
+        for (position, fixture) in fixtures.iter().enumerate() {
+            let setting = Setting::AttrFx(*fixture, attribute);
+            match effect {
+                Some(fx) => {
+                    #[allow(clippy::cast_precision_loss)] // small counts
+                    let phase = spread * position as f32 / count;
+                    self.live.set(setting, Value::Effect(crate::fixtures::AttributeEffect { phase, ..fx }));
+                }
+                None => self.live.remove(setting),
+            }
+        }
     }
 
     pub fn kind_members(&self, kind: Kind) -> impl Iterator<Item = usize> + '_ {
@@ -222,6 +318,19 @@ impl Show {
     pub fn select_group(&mut self, group: usize) {
         self.selection = self.group_members(group).collect();
         self.focus = Focus::Fixtures;
+    }
+
+    /// The fixtures selected, in group order when a group was picked.
+    #[must_use]
+    pub fn selection_in_order(&self) -> Vec<usize> {
+        let mut order: Vec<usize> = Vec::with_capacity(self.selection.len());
+        let in_groups = (0..self.groups.len()).flat_map(|g| self.group_members(g).collect::<Vec<_>>());
+        for i in in_groups.chain(self.selection.iter().copied()) {
+            if self.selection.contains(&i) && !order.contains(&i) {
+                order.push(i);
+            }
+        }
+        order
     }
 
     pub fn add_surface(&mut self, surface: Surface) {
@@ -461,7 +570,44 @@ impl Show {
             }
         }
         self.active_cues.retain(|(i, _)| !finished.contains(i));
-        self.output = out;
+        self.output = self.apply_attribute_effects(out);
+    }
+
+    /// Runs every attribute effect on top of its base value, on the show's
+    /// tempo clock so effects started at different times stay in sync.
+    fn apply_attribute_effects(&self, mut out: State) -> State {
+        #[allow(clippy::cast_possible_truncation)] // a beat count
+        let beats = (self.now * f64::from(self.bpm) / 60.0) as f32;
+        let effects: Vec<(Setting, f32, crate::fixtures::AttributeEffect)> = out
+            .iter()
+            .filter_map(|(s, v)| match v {
+                Value::Effect(fx) => self.effect_target(*s, &out).map(|(target, default)| (target, default, *fx)),
+                _ => None,
+            })
+            .collect();
+        for (setting, default, fx) in effects {
+            let base = out.number(setting, default);
+            out.set(setting, Value::Number(fx.apply(base, beats)));
+        }
+        out
+    }
+
+    /// The setting a tempo effect moves, with that setting's default value.
+    fn effect_target(&self, fx: Setting, out: &State) -> Option<(Setting, f32)> {
+        match fx {
+            Setting::AttrFx(i, a) => Some((attr_setting(i, a), a.default_value())),
+            Setting::SurfaceParamFx(i, key) => {
+                let media = out.media(Setting::SurfaceMedia(i)).unwrap_or(0);
+                Some((Setting::SurfaceParam(i, key), self.media_params(media).get(key.into())))
+            }
+            Setting::MediaParamFx(m, key) => {
+                let base = self.library.get(m).map(|media| media.params).unwrap_or_default();
+                Some((Setting::MediaParam(m, key), base.get(key.into())))
+            }
+            Setting::SurfaceOpacityFx(i) => Some((Setting::SurfaceOpacity(i), 1.0)),
+            Setting::SurfaceAdjustFx(i, a) => Some((Setting::SurfaceAdjust(i, a), a.neutral())),
+            _ => None,
+        }
     }
 
     fn apply_fade(&mut self, target: State) -> State {
@@ -486,6 +632,11 @@ impl Show {
                 .is_some_and(|c| c.state.contains(setting) || c.timeline.animates(setting))
         }) {
             return Origin::Cue(self.cues[*index].name.clone());
+        }
+        if let Some(fx) = effect_setting(setting)
+            && self.output.effect(fx).is_some()
+        {
+            return Origin::Effect;
         }
         let scene = self.current_scene.and_then(|i| self.scenes.get(i));
         if scene.is_some_and(|s| s.timeline.animates(setting)) {
@@ -548,6 +699,7 @@ impl Show {
                 .map_or("?", |e| e.name.as_str())
                 .to_owned()
         };
+        let media_name = |m: usize| self.library.get(m).map_or("?", |m| m.name.as_str()).to_owned();
         match setting {
             Setting::SurfaceMedia(i) => format!("{} · média", surface(i)),
             Setting::SurfaceEffects(i) => format!("{} · effets", surface(i)),
@@ -555,19 +707,18 @@ impl Show {
             Setting::SurfaceVisible(i) => format!("{} · visible", surface(i)),
             Setting::FixtureIntensity(i) => format!("{} · intensité", fixture(i)),
             Setting::FixtureColor(i) => format!("{} · couleur", fixture(i)),
-            Setting::FixtureMoving(i) => format!("{} · mouvement", fixture(i)),
             Setting::FixturePixelMap(i) => format!("{} · pixel mapping", fixture(i)),
-            Setting::MediaParam(m, key) => {
-                let name = self.library.get(m).map_or("?", |m| m.name.as_str());
-                let param = match key {
-                    ParamKey::Speed => "vitesse",
-                    ParamKey::Scale => "taille",
-                    ParamKey::Hue => "teinte",
-                    ParamKey::Hue2 => "teinte 2",
-                    ParamKey::Amount => "intensité",
-                };
-                format!("{name} · {param}")
-            }
+            Setting::Attr(i, a) => format!("{} · {}", fixture(i), a.label().to_lowercase()),
+            Setting::AttrFx(i, a) => format!("{} · effet {}", fixture(i), a.label().to_lowercase()),
+            Setting::SurfaceParam(i, key) => format!("{} · {}", surface(i), param_label(key)),
+            Setting::SurfaceParamFx(i, key) => format!("{} · tempo sur {}", surface(i), param_label(key)),
+            Setting::SurfaceSpan(i) => format!("{} · image étalée", surface(i)),
+            Setting::SurfaceAdjust(i, a) => format!("{} · {}", surface(i), a.label().to_lowercase()),
+            Setting::SurfaceBlend(i) => format!("{} · fusion", surface(i)),
+            Setting::SurfaceOpacityFx(i) => format!("{} · tempo sur opacité", surface(i)),
+            Setting::SurfaceAdjustFx(i, a) => format!("{} · tempo sur {}", surface(i), a.label().to_lowercase()),
+            Setting::MediaParam(m, key) => format!("{} · {}", media_name(m), param_label(key)),
+            Setting::MediaParamFx(m, key) => format!("{} · tempo sur {}", media_name(m), param_label(key)),
         }
     }
 
@@ -578,8 +729,11 @@ impl Show {
             Focus::Surface(i) => {
                 let mut list = vec![Setting::SurfaceOpacity(i)];
                 if let Some(m) = self.live.media(Setting::SurfaceMedia(i)) {
-                    list.extend(self.media_param_settings(m));
+                    list.extend(self.library.get(m).map_or_else(Vec::new, |media| {
+                        media.sliders().into_iter().map(|(p, _)| Setting::SurfaceParam(i, p.into())).collect()
+                    }));
                 }
+                list.extend(crate::state::Adjust::ALL.map(|a| Setting::SurfaceAdjust(i, a)));
                 list
             }
             Focus::Media(m) => self.media_param_settings(m),
@@ -587,9 +741,29 @@ impl Show {
                 .selection
                 .iter()
                 .take(8)
-                .flat_map(|i| [Setting::FixtureIntensity(*i), Setting::FixtureColor(*i)])
+                .flat_map(|i| {
+                    let profile = self.elements[*i].profile;
+                    let mut list = vec![Setting::FixtureIntensity(*i), Setting::FixtureColor(*i)];
+                    list.extend(profile.attributes.iter().filter(|a| **a != crate::fixtures::Attribute::Dimmer).map(|a| Setting::Attr(*i, *a)));
+                    list
+                })
                 .collect(),
             _ => Vec::new(),
+        }
+    }
+
+    /// A surface's media settings as they are out now: the media's own
+    /// settings, overridden by what this surface sets.
+    #[must_use]
+    pub fn surface_params(&self, surface: usize, media: usize) -> Params {
+        let base = self.media_params(media);
+        let get = |key: ParamKey, default: f32| self.output.number(Setting::SurfaceParam(surface, key), default);
+        Params {
+            speed: get(ParamKey::Speed, base.speed),
+            scale: get(ParamKey::Scale, base.scale),
+            hue: get(ParamKey::Hue, base.hue),
+            hue2: get(ParamKey::Hue2, base.hue2),
+            amount: get(ParamKey::Amount, base.amount),
         }
     }
 
@@ -620,6 +794,12 @@ impl Show {
                 };
                 Value::Number(v)
             }
+            Setting::SurfaceParam(s, key) => {
+                let media = self.output.media(Setting::SurfaceMedia(s)).unwrap_or(0);
+                Value::Number(self.surface_params(s, media).get(key.into()))
+            }
+            Setting::Attr(i, a) => Value::Number(self.attr(i, a)),
+            Setting::SurfaceAdjust(_, a) => Value::Number(self.output.number(setting, a.neutral())),
             other => Value::Number(self.output.number(other, 1.0)),
         }
     }
@@ -650,7 +830,14 @@ pub const fn surface_of(setting: Setting) -> Option<usize> {
         Setting::SurfaceMedia(i)
         | Setting::SurfaceEffects(i)
         | Setting::SurfaceOpacity(i)
-        | Setting::SurfaceVisible(i) => Some(i),
+        | Setting::SurfaceVisible(i)
+        | Setting::SurfaceParam(i, _)
+        | Setting::SurfaceParamFx(i, _)
+        | Setting::SurfaceSpan(i)
+        | Setting::SurfaceAdjust(i, _)
+        | Setting::SurfaceBlend(i)
+        | Setting::SurfaceOpacityFx(i)
+        | Setting::SurfaceAdjustFx(i, _) => Some(i),
         _ => None,
     }
 }
@@ -659,11 +846,43 @@ pub const fn surface_of(setting: Setting) -> Option<usize> {
 #[must_use]
 pub const fn fixture_of(setting: Setting) -> Option<usize> {
     match setting {
-        Setting::FixtureIntensity(i)
-        | Setting::FixtureColor(i)
-        | Setting::FixtureMoving(i)
-        | Setting::FixturePixelMap(i) => Some(i),
+        Setting::FixtureIntensity(i) | Setting::FixtureColor(i) | Setting::FixturePixelMap(i) | Setting::Attr(i, _) | Setting::AttrFx(i, _) => Some(i),
         _ => None,
+    }
+}
+
+/// Where an attribute's value is stored (the dimmer is the intensity).
+#[must_use]
+pub const fn attr_setting(fixture: usize, attribute: crate::fixtures::Attribute) -> Setting {
+    match attribute {
+        crate::fixtures::Attribute::Dimmer => Setting::FixtureIntensity(fixture),
+        other => Setting::Attr(fixture, other),
+    }
+}
+
+/// The effect setting that can modulate a setting, if any.
+#[must_use]
+pub const fn effect_setting(setting: Setting) -> Option<Setting> {
+    match setting {
+        Setting::FixtureIntensity(i) => Some(Setting::AttrFx(i, crate::fixtures::Attribute::Dimmer)),
+        Setting::Attr(i, a) => Some(Setting::AttrFx(i, a)),
+        Setting::SurfaceParam(i, key) => Some(Setting::SurfaceParamFx(i, key)),
+        Setting::SurfaceOpacity(i) => Some(Setting::SurfaceOpacityFx(i)),
+        Setting::SurfaceAdjust(i, a) => Some(Setting::SurfaceAdjustFx(i, a)),
+        Setting::MediaParam(m, key) => Some(Setting::MediaParamFx(m, key)),
+        _ => None,
+    }
+}
+
+/// Readable name of a media setting.
+#[must_use]
+pub const fn param_label(key: ParamKey) -> &'static str {
+    match key {
+        ParamKey::Speed => "vitesse",
+        ParamKey::Scale => "taille",
+        ParamKey::Hue => "teinte",
+        ParamKey::Hue2 => "teinte 2",
+        ParamKey::Amount => "intensité",
     }
 }
 
@@ -673,6 +892,13 @@ const fn rebind_surface(setting: Setting, to: usize) -> Setting {
         Setting::SurfaceEffects(_) => Setting::SurfaceEffects(to),
         Setting::SurfaceOpacity(_) => Setting::SurfaceOpacity(to),
         Setting::SurfaceVisible(_) => Setting::SurfaceVisible(to),
+        Setting::SurfaceParam(_, k) => Setting::SurfaceParam(to, k),
+        Setting::SurfaceParamFx(_, k) => Setting::SurfaceParamFx(to, k),
+        Setting::SurfaceSpan(_) => Setting::SurfaceSpan(to),
+        Setting::SurfaceAdjust(_, a) => Setting::SurfaceAdjust(to, a),
+        Setting::SurfaceBlend(_) => Setting::SurfaceBlend(to),
+        Setting::SurfaceOpacityFx(_) => Setting::SurfaceOpacityFx(to),
+        Setting::SurfaceAdjustFx(_, a) => Setting::SurfaceAdjustFx(to, a),
         other => other,
     }
 }
@@ -707,6 +933,11 @@ fn row(
             Element {
                 name: format!("{prefix} {}", i + 1),
                 kind,
+                profile: match kind {
+                    Kind::Spot => crate::fixtures::SPOT,
+                    Kind::Wash => crate::fixtures::WASH,
+                    Kind::LedBar => crate::fixtures::BAR,
+                },
                 group,
                 pos: Pos2::new(px, y),
                 address: format!("U{universe}.{:03}", 1 + i * 16),

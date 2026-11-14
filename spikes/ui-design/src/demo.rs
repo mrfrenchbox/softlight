@@ -4,7 +4,8 @@
 
 use egui::Color32;
 
-use crate::model::{Cue, DEFAULT_FADE, Kind, Scene, Show};
+use crate::fixtures::{Attribute, AttributeEffect, Wave};
+use crate::model::{Cue, DEFAULT_FADE, Group, Kind, Member, Scene, Show};
 use crate::state::{EffectSlot, ParamKey, Setting, State, Value};
 use crate::timeline::Timeline;
 
@@ -78,12 +79,44 @@ fn play(show: &Show, state: &mut State, surface: usize, media: &str, effects: &[
 }
 
 fn set_kind(show: &Show, state: &mut State, kind: Kind, l: &Look) {
-    for i in show.kind_members(kind) {
+    let members: Vec<usize> = show.kind_members(kind).collect();
+    #[allow(clippy::cast_precision_loss)] // small counts
+    let count = members.len().max(1) as f32;
+    for (position, i) in members.into_iter().enumerate() {
         state.set(Setting::FixtureIntensity(i), Value::Number(l.intensity));
         state.set(Setting::FixtureColor(i), Value::Color(l.color));
-        state.set(Setting::FixtureMoving(i), Value::Flag(l.moving));
         state.set(Setting::FixturePixelMap(i), Value::Flag(l.pixel_map));
+        if l.moving {
+            // A circle: pan and tilt sines a quarter-cycle apart, spread along the group.
+            #[allow(clippy::cast_precision_loss)] // small counts
+            let phase = position as f32 / count;
+            let fx = AttributeEffect { wave: Wave::Sine, bars: 1.0, size: 0.6, phase };
+            state.set(Setting::AttrFx(i, Attribute::Pan), Value::Effect(fx));
+            state.set(Setting::AttrFx(i, Attribute::Tilt), Value::Effect(AttributeEffect { phase: phase + 0.25, size: 0.4, ..fx }));
+        }
     }
+}
+
+/// Sets one attribute on every fixture of a kind.
+fn set_attr(show: &Show, state: &mut State, kind: Kind, attribute: Attribute, value: f32) {
+    for i in show.kind_members(kind) {
+        state.set(Setting::Attr(i, attribute), Value::Number(value));
+    }
+}
+
+/// Patch groups per kind, plus two mixed groups (surfaces and fixtures).
+#[must_use]
+pub fn groups(elements: &[crate::model::Element]) -> Vec<Group> {
+    let of_kind = |kind: Kind| elements.iter().enumerate().filter(|(_, e)| e.kind == kind).map(|(i, _)| Member::Fixture(i)).collect::<Vec<_>>();
+    let mut garden: Vec<Member> = vec![Member::Surface(WALL)];
+    garden.extend(elements.iter().enumerate().filter(|(_, e)| e.pos.x < 10.0 && e.kind != Kind::LedBar).map(|(i, _)| Member::Fixture(i)));
+    vec![
+        Group { name: "Lyres face".to_owned(), kind: Some(Kind::Spot), members: of_kind(Kind::Spot) },
+        Group { name: "Lyres contre".to_owned(), kind: Some(Kind::Wash), members: of_kind(Kind::Wash) },
+        Group { name: "Barres LED".to_owned(), kind: Some(Kind::LedBar), members: of_kind(Kind::LedBar) },
+        Group { name: "Mur vidéo (3 surfaces)".to_owned(), kind: None, members: vec![Member::Surface(WALL), Member::Surface(SCREEN), Member::Surface(PYRAMID)] },
+        Group { name: "Côté jardin (mixte)".to_owned(), kind: None, members: garden },
+    ]
 }
 
 fn scene(name: &str, state: State, timeline: Timeline) -> Scene {
@@ -126,18 +159,11 @@ fn verse(show: &Show) -> Scene {
     t.set_key(Setting::SurfaceOpacity(WALL), 0.0, Value::Number(1.0));
     t.set_key(Setting::SurfaceOpacity(WALL), 8.0, Value::Number(0.15));
     t.set_key(Setting::SurfaceOpacity(WALL), 16.0, Value::Number(1.0));
-    if let Some(plasma) = show.find_media("Plasma") {
-        t.set_key(
-            Setting::MediaParam(plasma, ParamKey::Hue),
-            0.0,
-            Value::Number(0.0),
-        );
-        t.set_key(
-            Setting::MediaParam(plasma, ParamKey::Hue),
-            16.0,
-            Value::Number(1.0),
-        );
-    }
+    t.set_key(Setting::SurfaceParam(LED, ParamKey::Speed), 0.0, Value::Number(0.15));
+    t.set_key(Setting::SurfaceParam(LED, ParamKey::Speed), 8.0, Value::Number(0.95));
+    t.set_key(Setting::SurfaceParam(LED, ParamKey::Speed), 16.0, Value::Number(0.15));
+    set_attr(show, &mut s, Kind::Spot, Attribute::Gobo1, 0.3);
+    set_attr(show, &mut s, Kind::Spot, Attribute::Zoom, 0.15);
     let first_wash = show.kind_members(Kind::Wash).next().unwrap_or(0);
     t.set_key(Setting::FixtureColor(first_wash), 0.0, Value::Color(AMBER));
     t.set_key(
@@ -155,6 +181,13 @@ fn chorus(show: &Show) -> Scene {
     play(show, &mut s, WALL, "Plasma", &[]);
     play(show, &mut s, PYRAMID, "Tunnel", &[]);
     play(show, &mut s, LED, "Plasma", &[]);
+    // The same Plasma, three speeds: slow on the wall, fast on the LEDs,
+    // and its colour turning with the tempo on the screen.
+    s.set(Setting::SurfaceParam(WALL, ParamKey::Speed), Value::Number(0.05));
+    s.set(Setting::SurfaceParam(LED, ParamKey::Speed), Value::Number(1.0));
+    s.set(Setting::SurfaceParamFx(SCREEN, ParamKey::Hue), Value::Effect(AttributeEffect { wave: Wave::Ramp, bars: 4.0, size: 1.0, phase: 0.0 }));
+    set_attr(show, &mut s, Kind::Spot, Attribute::Prism, 1.0);
+    set_attr(show, &mut s, Kind::Spot, Attribute::Zoom, 0.5);
     set_kind(show, &mut s, Kind::Spot, &look(1.0, MAGENTA, true, false));
     set_kind(show, &mut s, Kind::Wash, &look(1.0, WHITE, false, true));
     set_kind(show, &mut s, Kind::LedBar, &look(1.0, WHITE, false, true));
@@ -175,6 +208,9 @@ fn drop(show: &Show) -> Scene {
     play(show, &mut s, WALL, "Bandes", &[]);
     play(show, &mut s, PYRAMID, "Stroboscope", &[]);
     play(show, &mut s, LED, "Bandes", &[]);
+    set_attr(show, &mut s, Kind::Spot, Attribute::Strobe, 0.7);
+    set_attr(show, &mut s, Kind::Spot, Attribute::Zoom, 0.05);
+    set_attr(show, &mut s, Kind::Wash, Attribute::Zoom, 0.9);
     set_kind(show, &mut s, Kind::Spot, &look(1.0, WHITE, true, false));
     set_kind(show, &mut s, Kind::Wash, &look(1.0, RED, false, false));
     set_kind(show, &mut s, Kind::LedBar, &look(1.0, WHITE, false, true));
@@ -221,7 +257,10 @@ fn cues(show: &Show) -> Vec<Cue> {
     }
     for i in show.kind_members(Kind::Spot) {
         white_spots.set(Setting::FixtureColor(i), Value::Color(WHITE));
-        white_spots.set(Setting::FixtureMoving(i), Value::Flag(false));
+        // An effect of size zero holds the fixture still while the cue runs.
+        let still = AttributeEffect { wave: Wave::Sine, bars: 1.0, size: 0.0, phase: 0.0 };
+        white_spots.set(Setting::AttrFx(i, Attribute::Pan), Value::Effect(still));
+        white_spots.set(Setting::AttrFx(i, Attribute::Tilt), Value::Effect(still));
         white_spots.set(Setting::FixtureIntensity(i), Value::Number(1.0));
     }
     for i in show.kind_members(Kind::LedBar) {

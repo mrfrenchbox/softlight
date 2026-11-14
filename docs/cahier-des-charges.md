@@ -1,9 +1,11 @@
 # softlight — cahier des charges
 
-Version 0.3 — 14 novembre 2026. Document de travail : seuls des essais et des maquettes sont codés.
+Version 0.5 — 14 novembre 2026. Document de travail : seuls des essais et des maquettes sont codés.
 
 - Version 0.2 : relecture de cohérence (vocabulaire, règle de priorité, ordre de construction).
 - Version 0.3 : modèle MadMapper complet. Les médias se jouent sur des surfaces, les sorties diffusent une zone du canevas, les scènes et cues remplacent la grille façon Resolume, les timelines internes entrent dans les bases, la colonne de gauche passe en onglets par type.
+- Version 0.4 : tous les attributs de toutes les lyres du marché (familles GDTF), effets sur n'importe quel attribut, groupes mixtes (surfaces et projecteurs), réglages de média propres à chaque surface, réglages avancés des sorties et des surfaces.
+- Version 0.5 : surfaces dessinées point par point (stylo), découpes à l'intérieur d'une surface qui suivent sa déformation, curseur et tracé visibles sur la vraie projection, sortie plein écran réelle sur un écran ou un projecteur, sortie de chaque zone en flux NDI (après les bases).
 
 ## Vocabulaire
 
@@ -47,7 +49,7 @@ Aucun logiciel actuel ne réunit proprement console lumière, pixel mapping et v
 Validée comme base ; l'ergonomie et le graphisme seront revus plus tard.
 
 - **Haut :** vues (canevas, patch, sorties), tempo, master, noir d'urgence. La vue 3D s'ajoute après les bases.
-- **Gauche :** un onglet par type, pour voir d'un coup d'œil ce qui est utilisé : Surfaces · Lyres · Wash · Barres LED · Sorties · Médias. Chaque onglet ne montre que ses éléments. Les lasers auront leur onglet après les bases.
+- **Gauche :** un onglet par type, pour voir d'un coup d'œil ce qui est utilisé : Surfaces · Lyres · Wash · Barres LED · Groupes · Sorties · Médias. Chaque onglet ne montre que ses éléments. Les lasers auront leur onglet après les bases.
 - **Centre :** le canevas unique : on y pose les surfaces, les projecteurs et les zones de sortie. Il sert aussi de canevas de pixel mapping. Plusieurs canevas possibles.
 - **Droite :** inspecteur de ce qui est sélectionné.
 - **Bas :** scènes et cues (listes à gauche) et timeline de la scène ou de la cue sélectionnée (à droite).
@@ -72,19 +74,32 @@ Validée comme base ; l'ergonomie et le graphisme seront revus plus tard.
 - Position réelle de chaque projecteur enregistrée dès le patch : X et Y viennent du canevas, la hauteur et l'orientation se saisissent dans l'inspecteur. Ces données servent après les bases (vue 3D, suivi par caméra).
 - Aucune limite de paramètres.
 
-### 4.4 Canevas
-- Placement des projecteurs, barres LED, surfaces et groupes.
+### 4.4 Canevas et groupes
+- Placement des projecteurs, barres LED, surfaces et zones de sortie.
 - Sélection à la souris, au lasso ou par groupe ; l'ordre de sélection compte pour les effets.
+- **Groupes mixtes** : un groupe peut contenir n'importe quels objets (surfaces, lyres, wash, barres LED), dans un ordre choisi. On y applique d'un coup :
+  - un média aux surfaces du groupe, soit le même sur chacune, soit **une seule image étalée sur tout le groupe** (comme un écran fait de plusieurs quads) ;
+  - des effets vidéo aux surfaces du groupe ;
+  - des réglages et des effets d'attributs aux projecteurs du groupe, décalés le long de l'ordre du groupe.
+- Les groupes sont liés : ajouter un objet à un groupe l'ajoute à tout ce qui utilise ce groupe.
 
 ### 4.5 Contrôle des projecteurs
-- Intensité, couleur, position, gobo, faisceau depuis l'inspecteur.
-- Une couleur choisie une fois, traduite pour chaque type de projecteur (RGB, CMY, roue).
-- Groupes liés : modifier un groupe met à jour ce qui l'utilise.
+- **Tout appareil du marché** : l'inspecteur montre exactement les attributs que la fiche GDTF de l'appareil déclare, rangés par familles comme sur une console :
+  - Dimmer : intensité, shutter, strobe (vitesse, type) ;
+  - Position : pan, tilt, vitesse pan/tilt, rotation continue si l'appareil l'a ;
+  - Couleur : RGB, RGBW, RGBA, CMY, CTO/CTB, roues de couleurs, macros couleur ;
+  - Gobo : roues de gobos fixes et rotatifs, rotation et indexation, animation ;
+  - Faisceau : iris, prismes et leur rotation, frost, couteaux (framing), effets d'animation ;
+  - Focus : zoom, focus ;
+  - Contrôle : reset, lampe, ventilation, modes.
+- Les wash, beams, spots, hybrides, blinders, strobes, barres et matrices LED sont traités pareil : chacun expose ce qu'il sait faire.
+- Une couleur choisie une fois est traduite pour chaque type d'appareil (RGB, CMY, roue).
 - Presets liés (positions, couleurs, etc.) : corriger un preset corrige tout le show.
 - Dans les bases, un preset de position mémorise des valeurs pan/tilt. Le preset « point de la scène en 3D » vient avec la vue 3D, parce qu'il demande de calibrer les lyres dans l'espace.
 
 ### 4.6 Mouvements et effets
-- Éditeur par formes : cercle, vague, chenillard, rampe, aléatoire, sur n'importe quel paramètre.
+- Un effet s'applique à **n'importe quel attribut** de n'importe quel appareil : dimmer, pan/tilt, couleur, zoom, focus, iris, rotation de gobo, prisme, strobe…
+- Éditeur par formes : sinus, rampe, créneau, aléatoire, cercle (pan + tilt), sur n'importe quel paramètre.
 - Synchronisation au tempo, décalage le long du groupe, sens, nombre de boucles.
 - Répartition par blocs, groupes et symétries le long de la sélection.
 - Les formes génèrent des étapes modifiables pour les cas complexes.
@@ -94,13 +109,20 @@ Validée comme base ; l'ergonomie et le graphisme seront revus plus tard.
 - Une quinzaine de matériaux et une douzaine d'effets fournis, chacun avec une explication et ses réglages ; vitesses calées sur le tempo.
 - Import par glisser-déposer de fichiers images et vidéos.
 - Les médias se jouent sur les surfaces (4.8), jamais directement sur une sortie.
+- **Réglages par surface** : un même média joué sur plusieurs surfaces a des réglages propres à chacune (vitesse, taille, couleurs…), mémorisés dans les scènes et animables par les timelines. On peut aussi dupliquer un média en variante nommée (« Plasma lent », « Plasma rapide »), comme dans MadMapper.
 - Les barres LED et la couleur des projecteurs peuvent échantillonner ce qui passe sous elles sur le canevas (pixel mapping). C'est un réglage de chaque projecteur, mémorisé dans les scènes.
 
 ### 4.8 Mapping vidéo
 - Surfaces : quads déformables par leurs coins, triangles, cercles, formes libres, masques.
 - Chaque surface joue un média, avec ses effets éventuels, son opacité, et une place dans l'ordre des calques (une surface plus haut passe devant).
+- Réglages avancés de surface : correction colorimétrique (luminosité, contraste, saturation, teinte, gamma), mode de fusion (normal, addition, écran, multiplication), bords adoucis, recadrage et rotation de l'image d'entrée, grille de déformation fine (au-delà des 4 coins), masques internes.
+- **Dessin point par point (stylo)** : on clique les points un par un ; on ferme en recliquant le premier point (ou Entrée, double-clic, clic droit). Quatre clics donnent un quad déformable, trois un triangle, davantage une forme libre. Les points s'aimantent au premier point et aux coins des autres surfaces et découpes, pour que les formes se rejoignent proprement ; Maj garde le bord horizontal ou vertical ; Retour arrière enlève le dernier point.
+- **Découpes** : chaque surface peut avoir des découpes, des zones qui ne reçoivent rien (une porte, une fenêtre, un musicien). Elles se créent comme un quad (4 coins) ou point par point, et sont posées dans les coordonnées de la surface : quand on déforme ou déplace la surface, elles suivent. Le pixel mapping les respecte aussi. Les masques globaux (une surface noire au-dessus de tout) restent possibles.
+- **Curseur sur les sorties** : un bouton (touche C) affiche sur la vraie projection le pointeur de la souris en croix, la surface sélectionnée avec ses poignées et ses découpes, et le tracé en cours, pour voir directement sur le décor ce que l'on détoure.
 - Import de formes SVG (tracés, courbes, rectangles, cercles) et export des surfaces en SVG.
-- **Sorties** : chaque écran LED ou vidéoprojecteur est une sortie qui diffuse une zone du canevas, posée et redimensionnée sur le plan ; on choisit sa résolution et l'écran physique, en plein écran. Une sortie ne choisit pas de média : elle montre les surfaces qui sont dans sa zone.
+- **Sorties** : chaque écran LED ou vidéoprojecteur est une sortie qui diffuse une zone du canevas, posée et redimensionnée sur le plan ; on choisit sa résolution et l'écran physique, en plein écran sans bordure (Échap ferme la sortie, pour ne jamais rester bloqué si elle s'ouvre sur le mauvais écran). Une fenêtre de test permet d'essayer sans second écran. Une sortie ne choisit pas de média : elle montre les surfaces qui sont dans sa zone. Les réglages de sortie (calage) sont communs à toutes les scènes, comme la géométrie.
+- Après les bases : chaque sortie peut aussi être envoyée en flux NDI sur le réseau, pour qu'un récepteur NDI (petit boîtier ou mini-PC branché au projecteur) l'affiche sans câble HDMI depuis l'ordinateur. Le kit NDI a sa propre licence (gratuite, avec mention obligatoire) : à respecter.
+- Réglages avancés de sortie : luminosité, contraste, gamma, température de couleur ; recouvrement (edge blending) entre vidéoprojecteurs, largeur et courbe par bord ; rotation et miroir ; mire de test et grille d'alignement ; compensation de latence ; niveau de noir ; masque de sortie ; pour les écrans LED, découpage par processeur et carte d'émission.
 - Après les bases : mapping sur objets 3D (modèle 3D calé sur l'objet réel par points de repère), avec le visualiseur 3D.
 - Lecture vidéo adaptée au live (HAP, H.264).
 
@@ -169,7 +191,7 @@ Dans cet ordre :
 2. Entrées vidéo en direct (NDI, Spout sur Windows, Syphon sur Mac, webcams, cartes de capture, caméras IP) et blocs réactifs à la caméra prêts à l'emploi.
 3. Visualiseur 3D (faisceaux, gobos, brouillard), dans un programme séparé ; calibrage des lyres dans l'espace et presets de position « point de la scène ».
 4. Suivi de personne par les lyres à partir de la caméra (s'appuie sur les points 2 et 3).
-5. Laser (Ether Dream, Helios, IDN, LaserCube ; fichiers ILDA), avec son onglet, ses surfaces laser, et piloté par les mêmes scènes et cues.
+5. Laser (Ether Dream, Helios, IDN, LaserCube ; fichiers ILDA), avec son onglet, ses surfaces laser, et piloté par les mêmes scènes et cues. Mêmes outils que pour la vidéo : dessin point par point, découpes (zones interdites, par exemple au-dessus du public) qui suivent la surface laser, et curseur visible dans le faisceau pour caler les formes sur le décor.
 6. Contrôleur sur mesure, puis éditeur de nœuds façon TouchDesigner.
 
 ## 7. Base technique

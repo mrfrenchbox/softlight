@@ -1,39 +1,61 @@
 # Interface — principes et maquette
 
-Maquette : `spikes/ui-design`, version 3 (14 novembre 2026), sur le modèle MadMapper du cahier des charges v0.3. Elle n'est reliée à aucun matériel : un kit de démonstration (3 surfaces vidéo, une surface de contenu LED, un masque, 3 sorties, 8 lyres, 6 wash, 12 barres LED, 5 scènes, 4 cues) tourne en mémoire. Le style est volontairement sobre ; les thèmes viendront plus tard.
+Maquette : `spikes/ui-design`, version 4 (14 novembre 2026), sur le modèle MadMapper du cahier des charges v0.5. Elle n'est reliée à aucun matériel DMX : un kit de démonstration tourne en mémoire. Il comprend 3 surfaces vidéo (dont un mur avec une porte découpée), une surface de contenu LED, un masque, 3 sorties, 8 lyres spot, 6 wash motorisés, 12 barres LED, 5 groupes, 5 scènes et 4 cues. Les sorties vidéo, elles, peuvent maintenant s'afficher en vrai sur un écran ou un projecteur. Le style est volontairement sobre ; les thèmes viendront plus tard.
 
 ![Écran de régie](images/maquette-regie.png)
 
 ## Organisation
 
 - **Haut** : mode Édition / Live, vues, tempo, master, noir.
-- **Gauche** : onglets compacts à la MadMapper, en icônes, l'onglet actif affichant son nom : Surfaces · Lyres · Wash · Barres LED · Sorties · Médias. Chaque onglet ne montre que ses éléments et ce qu'ils font en ce moment.
-- **Centre** : le plan. Surfaces avec leur média, cadres bleus des sorties, projecteurs qui montrent leur sortie réelle.
-- **Droite** : l'inspecteur de ce qui est sélectionné ; chaque réglage porte une puce qui dit d'où vient sa valeur (Scène, Modifié, Timeline, Cue).
-- **Bas** : un menu choisit le panneau, comme dans MadMapper : Scènes · Cues · Timelines, Liste de contrôle, Moniteur DMX, Notes ; Bibliothèque, Éditeur de matériaux et Éditeur de fixtures viendront ensuite.
+- **Gauche** : des onglets compacts à la MadMapper, en icônes ; l'onglet actif affiche son nom. Les onglets sont Surfaces · Lyres · Wash · Barres LED · Groupes · Sorties · Médias. Chaque onglet ne montre que ses éléments et ce qu'ils font en ce moment.
+- **Centre** : le plan, avec les surfaces et leur média, les cadres bleus des sorties et les projecteurs qui montrent leur sortie réelle. La barre d'outils du plan propose :
+  - l'ajout de formes ;
+  - le **quad point par point** (Maj+Q) et la **forme libre au stylo** (P) ;
+  - le **curseur sur les sorties** (C).
+- **Droite** : l'inspecteur de ce qui est sélectionné. Chaque réglage porte une puce qui dit d'où vient sa valeur (Scène, Modifié, Timeline, Tempo, Cue), puis deux boutons :
+  - un piano, pour l'assigner à un contrôle MIDI ;
+  - un métronome, pour le faire bouger au tempo (forme d'onde, durée en mesures, amplitude).
+- **Bas** : un menu choisit le panneau, comme dans MadMapper : Scènes · Cues · Timelines, Liste de contrôle, Moniteur DMX, Notes. La Bibliothèque, l'Éditeur de matériaux et l'Éditeur de fixtures viendront ensuite.
 
 Mode d'emploi : [creer-des-effets.md](creer-des-effets.md).
+
+## Ce que montre l'inspecteur
+
+- **Lyres et wash** : les attributs sont rangés par familles, comme sur une console (Dimmer, Position, Couleur, Gobo, Faisceau, Focus). Seuls les attributs que tous les projecteurs sélectionnés possèdent apparaissent : un wash ne montre ni gobo ni prisme. Un effet au tempo se répartit sur la sélection : Ensemble, Demi-vague ou Vague.
+- **Médias** : réglages par défaut (vitesse, taille, teinte…), avec MIDI et tempo. Le bouton « Dupliquer (variante) » crée une copie à régler autrement. La liste « Joué sur » mène aux surfaces qui le jouent.
+- **Surfaces** : les réglages du média pour cette surface seulement (le même média peut tourner plus vite ailleurs), l'opacité, la correction de couleur, la fusion et les découpes.
+- **Groupes** : ils mélangent surfaces et projecteurs, dans un ordre réglable. On peut mettre un même média sur toutes les surfaces, ou étaler une seule image sur tout le groupe, et régler l'opacité ou les effets de toutes à la fois.
+- **Sorties** : l'écran de diffusion (plein écran sur le projecteur, ou fenêtre de test) et la résolution. Le calage comprend la mire (grille, blanc, couleurs), la rotation, les miroirs, la luminosité, le fondu de bord gauche / droite avec son gamma, et le retard.
+
+## Tester sur un vrai projecteur
+
+1. Branche le projecteur et mets Windows en mode « Étendre ».
+2. Dans l'onglet Sorties, choisis une sortie. Dans « Diffusion », choisis l'écran du projecteur. Si le projecteur a été branché après le lancement, clique d'abord la flèche pour relire la liste des écrans.
+3. La sortie s'ouvre en plein écran sur le projecteur. **Échap** dans la sortie la referme.
+4. Mire « Grille » pour caler le projecteur, puis « Adapter au format » pour que le cadre bleu ait la forme de l'image.
+5. Active le curseur sur les sorties (C), puis dessine tes surfaces ou tes découpes au stylo en regardant le décor.
 
 ## Règles d'ergonomie appliquées
 
 | Règle | Application dans softlight |
 |---|---|
-| Une couleur = un sens | Ambre pour « sélectionné / actif », bleu pointillé pour les sorties, rouge pour le noir et les erreurs, vert pour « tout va bien ». |
+| Une couleur = un sens | Ambre pour « sélectionné / actif », bleu pointillé pour les sorties, orange pointillé pour les découpes, vert pour le tempo, rouge pour le noir et les erreurs. |
 | Peu d'éblouissement en salle noire | Thème sombre en gris, jamais de grandes surfaces blanches. |
 | Compacité | Onglets en icônes et panneau du bas à menu, pour laisser la place au plan. |
 | Taille des cibles selon l'usage | Grandes cartes de scènes et de cues, gros bouton Go et Noir ; petits boutons pour les réglages. |
-| Reconnaître plutôt que mémoriser | Info-bulle avec raccourci sur chaque contrôle, palette de commandes (Ctrl+K), aide (F1). |
+| Reconnaître plutôt que mémoriser | Info-bulle avec raccourci sur chaque contrôle, palette de commandes (Ctrl+K), aide (F1), consignes affichées pendant le dessin au stylo. |
 | Visibilité de l'état | Puce d'origine sur chaque réglage, point orange sur une scène modifiée, cue allumée quand elle joue, tête de lecture dans la timeline. |
-| Prévention des erreurs | Mode Live qui verrouille le plan ; formes verrouillables ; « Revenir à la scène ». |
-| Cohérence | Un même composant de réglage partout ; clic droit = actions sur l'objet, partout. |
+| Prévention des erreurs | Mode Live qui verrouille le plan ; formes verrouillables ; « Revenir à la scène » ; Échap ferme toujours une sortie plein écran ; avertissement si la sortie est envoyée sur l'écran principal. |
+| Cohérence | Un même composant de réglage partout (curseur, puce, MIDI, tempo) ; clic droit = actions sur l'objet, partout. |
 
 ## Limites de la maquette
 
-- Aucune sortie DMX ni vidéo réelle ; le moniteur DMX montre ce qui serait envoyé.
-- Rendu calculé par le processeur en basse résolution (192 × 108) ; le vrai logiciel le fera sur la carte graphique.
-- Vidéos décodées par le programme `ffmpeg` ; flux live simulés.
-- Déformation des quads par interpolation simple, pas encore une vraie perspective.
-- Les positions de lyres (Public, Centre…) ne changent pas encore le rendu.
+- Aucune sortie DMX réelle ; le moniteur DMX montre ce qui serait envoyé.
+- Les sorties vidéo sont réelles, mais le contenu est calculé par le processeur en basse résolution (192 × 108). L'image paraît donc floue sur un projecteur, alors que les bords des surfaces, des découpes et de la mire restent nets. Le vrai logiciel calculera tout sur la carte graphique, en pleine résolution.
+- Le retard de sortie et le mode de fusion se règlent mais ne sont pas encore appliqués.
+- Vidéos décodées par le programme `ffmpeg` ; flux live simulés ; pas encore de sortie NDI.
+- La déformation des quads se fait par interpolation simple, pas encore en vraie perspective.
+- L'export SVG n'inclut pas encore les découpes.
 
 Lancer la maquette :
 

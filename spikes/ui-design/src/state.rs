@@ -8,6 +8,7 @@ use std::collections::BTreeMap;
 
 use egui::Color32;
 
+use crate::fixtures::{Attribute, AttributeEffect};
 use crate::media::Param;
 
 /// One effect applied to a surface's media: which library effect, how strong.
@@ -24,11 +25,63 @@ pub enum Setting {
     SurfaceEffects(usize),
     SurfaceOpacity(usize),
     SurfaceVisible(usize),
+    /// A media setting for one surface only (same media, other speed elsewhere).
+    SurfaceParam(usize, ParamKey),
+    /// A tempo-synced oscillation on one of a surface's media settings.
+    SurfaceParamFx(usize, ParamKey),
+    /// Group whose whole area one picture is spread over, if any.
+    SurfaceSpan(usize),
+    SurfaceAdjust(usize, Adjust),
+    /// Blend mode with the layers below (index in `BLEND_MODES`).
+    SurfaceBlend(usize),
+    /// Tempo-synced oscillations on a surface's opacity or colour correction.
+    SurfaceOpacityFx(usize),
+    SurfaceAdjustFx(usize, Adjust),
     FixtureIntensity(usize),
     FixtureColor(usize),
-    FixtureMoving(usize),
     FixturePixelMap(usize),
+    /// Any other attribute of a fixture (pan, zoom, gobo…).
+    Attr(usize, Attribute),
+    /// An effect running on one attribute of a fixture.
+    AttrFx(usize, Attribute),
     MediaParam(usize, ParamKey),
+    /// A tempo-synced oscillation on a media's default setting.
+    MediaParamFx(usize, ParamKey),
+}
+
+/// Blend modes offered for surfaces.
+pub const BLEND_MODES: [&str; 4] = ["Normal", "Addition", "Produit", "Écran"];
+
+/// Colour correction of a surface's picture.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum Adjust {
+    Brightness,
+    Contrast,
+    Saturation,
+    Hue,
+}
+
+impl Adjust {
+    pub const ALL: [Self; 4] = [Self::Brightness, Self::Contrast, Self::Saturation, Self::Hue];
+
+    #[must_use]
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::Brightness => "Luminosité",
+            Self::Contrast => "Contraste",
+            Self::Saturation => "Saturation",
+            Self::Hue => "Teinte",
+        }
+    }
+
+    /// Neutral value (no change).
+    #[must_use]
+    pub const fn neutral(self) -> f32 {
+        match self {
+            Self::Hue => 0.0,
+            _ => 0.5,
+        }
+    }
 }
 
 /// `Param` with an order, so it can be part of a map key.
@@ -39,6 +92,18 @@ pub enum ParamKey {
     Hue,
     Hue2,
     Amount,
+}
+
+impl From<ParamKey> for Param {
+    fn from(k: ParamKey) -> Self {
+        match k {
+            ParamKey::Speed => Self::Speed,
+            ParamKey::Scale => Self::Scale,
+            ParamKey::Hue => Self::Hue,
+            ParamKey::Hue2 => Self::Hue2,
+            ParamKey::Amount => Self::Amount,
+        }
+    }
 }
 
 impl From<Param> for ParamKey {
@@ -60,6 +125,9 @@ pub enum Value {
     Flag(bool),
     Media(Option<usize>),
     Effects(Vec<EffectSlot>),
+    Effect(AttributeEffect),
+    /// A choice among a list (blend mode, span group…).
+    Index(Option<usize>),
 }
 
 impl Value {
@@ -119,6 +187,27 @@ impl State {
             Some(Value::Media(m)) => *m,
             _ => None,
         }
+    }
+
+    #[must_use]
+    pub fn index(&self, setting: Setting) -> Option<usize> {
+        match self.values.get(&setting) {
+            Some(Value::Index(i)) => *i,
+            _ => None,
+        }
+    }
+
+    #[must_use]
+    pub fn effect(&self, setting: Setting) -> Option<AttributeEffect> {
+        match self.values.get(&setting) {
+            Some(Value::Effect(e)) => Some(*e),
+            _ => None,
+        }
+    }
+
+    /// Removes a setting, so its default applies again.
+    pub fn remove(&mut self, setting: Setting) {
+        self.values.remove(&setting);
     }
 
     #[must_use]

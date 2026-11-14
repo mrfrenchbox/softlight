@@ -11,7 +11,7 @@ use crate::assets::Assets;
 use crate::media::Source;
 use crate::model::{Focus, Show};
 use crate::render::{self, Buffer, LAYER_H, LAYER_W, THUMB_H, THUMB_W};
-use crate::state::{Setting, Value};
+use crate::state::{Adjust, Setting, Value};
 
 /// Thumbnails are refreshed every this many frames, to save work.
 const THUMB_EVERY: u64 = 3;
@@ -121,13 +121,20 @@ impl Layers {
     pub fn canvas_color(&self, show: &Show, pos: Pos2) -> Option<Color32> {
         let index = (0..show.surfaces.len())
             .rev()
-            .find(|i| surface_visible(show, *i) && show.surfaces[*i].shape.contains(pos))?;
+            .find(|i| surface_visible(show, *i) && show.surfaces[*i].covers(pos))?;
         let surface = &show.surfaces[index];
         if surface.mask {
             return Some(Color32::BLACK);
         }
         let picture = self.surface_pictures.get(index)?.as_ref()?;
-        let (u, v) = surface.shape.uv_of(pos);
+        let (u, v) = if show.output.index(Setting::SurfaceSpan(index)).is_some() {
+            let bounds = show.picture_bounds(index);
+            let size = bounds.size().max(egui::Vec2::splat(1e-3));
+            ((pos.x - bounds.left()) / size.x, (pos.y - bounds.top()) / size.y)
+        } else {
+            let uv = surface.shape.stage_to_local(pos);
+            (uv.x, uv.y)
+        };
         let opacity = show.output.number(Setting::SurfaceOpacity(index), 1.0);
         let [r, g, b] = picture.sample(u, v).map(|c| render::byte(c * opacity));
         Some(Color32::from_rgb(r, g, b))
@@ -149,7 +156,7 @@ fn surface_picture(show: &Show, index: usize, assets: &mut Assets, now: f64) -> 
     let media = show.library.get(media_index)?;
     let mut picture = assets.render(
         media,
-        &show.media_params(media_index),
+        &show.surface_params(index, media_index),
         now,
         show.bpm,
         (LAYER_W, LAYER_H),
@@ -159,7 +166,14 @@ fn surface_picture(show: &Show, index: usize, assets: &mut Assets, now: f64) -> 
             picture = render::apply(*effect, slot.amount, &picture, now, show.bpm);
         }
     }
-    Some(picture)
+    let adjust = |a: Adjust| show.output.number(Setting::SurfaceAdjust(index, a), a.neutral());
+    let correction = render::Correction {
+        brightness: adjust(Adjust::Brightness),
+        contrast: adjust(Adjust::Contrast),
+        saturation: adjust(Adjust::Saturation),
+        hue: adjust(Adjust::Hue),
+    };
+    Some(render::correct(&picture, correction))
 }
 
 fn upload(

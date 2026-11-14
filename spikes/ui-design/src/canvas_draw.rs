@@ -5,6 +5,7 @@
 
 use egui::{Align2, Color32, CornerRadius, Painter, Pos2, Rect, Shape, Stroke, StrokeKind, Vec2};
 
+use crate::fixtures::Attribute;
 use crate::layers::Layers;
 use crate::model::{Element, Kind, STAGE_SIZE, Show};
 use crate::state::Setting;
@@ -141,7 +142,7 @@ pub fn draw_element(painter: &Painter, scene: &Scene<'_>, index: usize, hl: High
     let element = &scene.show.elements[index];
     let level = scene.show.fixture_level(index);
     match element.kind {
-        Kind::LedBar => draw_bar(painter, scene, (index, element), level),
+        Kind::LedBar => draw_bar(painter, scene, (index, element), level * strobe_gate(scene, index)),
         Kind::Spot => draw_spot(painter, scene, (index, element), level),
         Kind::Wash => draw_wash(painter, scene, (index, element), level),
     }
@@ -184,59 +185,76 @@ fn draw_spot(painter: &Painter, scene: &Scene<'_>, (index, e): (usize, &Element)
     let t = scene.t;
     let center = t.to_screen(e.pos);
     let color = scene.color_at(index, e.pos);
+    let level = level * strobe_gate(scene, index);
     if level > 0.01 {
-        let direction = Vec2::angled(beam_angle(scene, index));
-        let tip = center + direction * BEAM_LENGTH * t.zoom;
-        let side = direction.rot90() * BEAM_LENGTH * t.zoom * 0.14;
-        let beam = theme::dim(color, level).gamma_multiply(0.28);
-        painter.add(Shape::convex_polygon(
-            vec![center, tip + side, tip - side],
-            beam,
-            Stroke::NONE,
-        ));
+        draw_beams(painter, scene, index, center, theme::dim(color, level));
     }
     painter.circle_filled(center, SPOT_RADIUS * t.zoom, BODY);
-    painter.circle_filled(
-        center,
-        SPOT_RADIUS * t.zoom * 0.6,
-        theme::dim(color, level.max(0.08)),
-    );
+    painter.circle_filled(center, SPOT_RADIUS * t.zoom * 0.6, theme::dim(color, level.max(0.08)));
 }
 
-/// Pan direction of a moving head; a circle effect phase-shifted along the group.
-fn beam_angle(scene: &Scene<'_>, index: usize) -> f32 {
-    let base = -std::f32::consts::FRAC_PI_2;
-    if !scene.show.output.flag(Setting::FixtureMoving(index)) {
-        return base;
+/// Beam(s) of a moving head from its attributes: pan sets the direction,
+/// tilt the length, zoom (and iris, frost) the width, prism splits it in
+/// three, a gobo draws its pattern at the end.
+fn draw_beams(painter: &Painter, scene: &Scene<'_>, index: usize, center: Pos2, color: Color32) {
+    let show = scene.show;
+    let angle = -std::f32::consts::FRAC_PI_2 + (show.attr(index, Attribute::Pan) - 0.5) * 2.6;
+    let length = BEAM_LENGTH * (0.35 + show.attr(index, Attribute::Tilt) * 0.9) * scene.t.zoom;
+    let iris = if show.elements[index].profile.has(Attribute::Iris) { show.attr(index, Attribute::Iris) } else { 1.0 };
+    let width = (0.03 + show.attr(index, Attribute::Zoom) * 0.3) * (0.3 + 0.7 * iris);
+    let frost = show.attr(index, Attribute::Frost);
+    let alpha = 0.3 - frost * 0.15;
+    let prism = show.attr(index, Attribute::Prism) > 0.5;
+    let spread: &[f32] = if prism { &[-0.22, 0.0, 0.22] } else { &[0.0] };
+    #[allow(clippy::cast_possible_truncation)] // rotation phase only
+    let prism_turn = (scene.time as f32) * (show.attr(index, Attribute::PrismRotation) - 0.5) * 2.0;
+    for offset in spread {
+        let direction = Vec2::angled(angle + offset * (1.0 + prism_turn.sin() * 0.3));
+        let tip = center + direction * length;
+        let side = direction.rot90() * length * (width + frost * 0.1);
+        painter.add(Shape::convex_polygon(vec![center, tip + side, tip - side], color.gamma_multiply(alpha), Stroke::NONE));
+        draw_gobo(painter, scene, index, (tip, length * width), color);
     }
-    let bars_per_second = f64::from(scene.show.bpm) / 60.0 / 4.0;
-    #[allow(clippy::cast_precision_loss, clippy::cast_possible_truncation)] // animation phase only
-    let phase = (scene.time * bars_per_second * std::f64::consts::TAU) as f32 + index as f32 * 0.6;
-    base + phase.sin() * 0.7
+}
+
+/// A gobo pattern (ring of dots) at the beam end, turning with its rotation.
+fn draw_gobo(painter: &Painter, scene: &Scene<'_>, index: usize, (tip, radius): (Pos2, f32), color: Color32) {
+    let gobo = scene.show.attr(index, Attribute::Gobo1);
+    if gobo < 0.05 || !scene.show.elements[index].profile.has(Attribute::Gobo1) {
+        return;
+    }
+    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)] // 2 to 8 dots
+    let dots = 2 + (gobo * 6.0) as usize;
+    #[allow(clippy::cast_possible_truncation)] // rotation phase only
+    let spin = scene.time as f32 * (scene.show.attr(index, Attribute::Gobo1Rotation) - 0.5) * 4.0;
+    for d in 0..dots {
+        #[allow(clippy::cast_precision_loss)] // a few dots
+        let a = spin + d as f32 / dots as f32 * std::f32::consts::TAU;
+        painter.circle_filled(tip + Vec2::angled(a) * radius * 0.6, (radius * 0.18).max(1.5), color.gamma_multiply(0.8));
+    }
+}
+
+/// 1 or 0: strobe chops the light at a rate set by the strobe attribute.
+fn strobe_gate(scene: &Scene<'_>, index: usize) -> f32 {
+    let strobe = scene.show.attr(index, Attribute::Strobe);
+    if strobe < 0.05 {
+        return 1.0;
+    }
+    let rate = 2.0 + f64::from(strobe) * 18.0;
+    if (scene.time * rate).fract() < 0.3 { 1.0 } else { 0.0 }
 }
 
 fn draw_wash(painter: &Painter, scene: &Scene<'_>, (index, e): (usize, &Element), level: f32) {
     let zoom = scene.t.zoom;
     let center = scene.t.to_screen(e.pos);
     let color = scene.color_at(index, e.pos);
+    let level = level * strobe_gate(scene, index);
     if level > 0.01 {
-        painter.circle_filled(
-            center,
-            WASH_RADIUS * zoom * 2.4,
-            theme::dim(color, level).gamma_multiply(0.12),
-        );
-        painter.circle_filled(
-            center,
-            WASH_RADIUS * zoom * 1.6,
-            theme::dim(color, level).gamma_multiply(0.18),
-        );
+        draw_beams(painter, scene, index, center, theme::dim(color, level));
+        painter.circle_filled(center, WASH_RADIUS * zoom * 1.6, theme::dim(color, level).gamma_multiply(0.18));
     }
     painter.circle_filled(center, WASH_RADIUS * zoom, BODY);
-    painter.circle_filled(
-        center,
-        WASH_RADIUS * zoom * 0.7,
-        theme::dim(color, level.max(0.08)),
-    );
+    painter.circle_filled(center, WASH_RADIUS * zoom * 0.7, theme::dim(color, level.max(0.08)));
 }
 
 fn draw_outline(painter: &Painter, e: &Element, t: Transform, hl: Highlight, time: f64) {

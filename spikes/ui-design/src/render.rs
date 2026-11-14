@@ -373,6 +373,33 @@ pub fn apply(effect: Effect, amount: f32, src: &Buffer, t: f64, bpm: f32) -> Buf
     }
 }
 
+/// Colour correction of a surface: 0.5 is neutral for brightness, contrast
+/// and saturation; hue turns the colours (0 = unchanged).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Correction {
+    pub brightness: f32,
+    pub contrast: f32,
+    pub saturation: f32,
+    pub hue: f32,
+}
+
+/// Applies a colour correction; neutral settings return the same image.
+#[must_use]
+pub fn correct(src: &Buffer, c: Correction) -> Buffer {
+    let neutral = (c.brightness - 0.5).abs() < 1e-3 && (c.contrast - 0.5).abs() < 1e-3 && (c.saturation - 0.5).abs() < 1e-3 && c.hue.abs() < 1e-3;
+    if neutral {
+        return src.clone();
+    }
+    let gain = c.brightness * 2.0;
+    let contrast = c.contrast * 2.0;
+    let saturation = c.saturation * 2.0;
+    map(src, |px| {
+        let px = rotate_hue(px, c.hue);
+        let luma = 0.299 * px[0] + 0.587 * px[1] + 0.114 * px[2];
+        px.map(|v| ((luma + (v - luma) * saturation - 0.5) * contrast + 0.5) * gain)
+    })
+}
+
 fn map(src: &Buffer, f: impl Fn([f32; 3]) -> [f32; 3]) -> Buffer {
     Buffer {
         w: src.w,

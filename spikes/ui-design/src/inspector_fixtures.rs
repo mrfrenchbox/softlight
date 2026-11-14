@@ -1,15 +1,18 @@
-//! Inspector for the selected fixtures: intensity, colour, pixel mapping
-//! and movement. Changes go to the live state; each setting shows where its
-//! value comes from (scene, modified, timeline or a cue).
+//! Inspector for the selected fixtures, organised by feature families as on
+//! a lighting console (Dimmer, Position, Couleur, Gobo, Faisceau, Focus).
+//! Only the attributes every selected fixture has are shown, so a wash never
+//! shows gobos. Each attribute has a slider, its origin chip, a MIDI button
+//! and a tempo button that runs an effect spread along the selection.
 
 use egui::{Color32, CornerRadius, RichText, Sense, Ui, Vec2};
 use egui_phosphor::regular as icon;
 
-use crate::model::{Kind, Origin, Show};
+use crate::fixtures::{Attribute, AttributeEffect, Family};
+use crate::model::{Origin, Show, attr_setting, fixture_of};
 use crate::sidebar::kind_icon;
 use crate::state::{Setting, Value};
 use crate::theme;
-use crate::widgets::{choice_button, empty_state, origin_chip, section_header};
+use crate::widgets::{LABEL_WIDTH, choice_button, default_effect, effect_editor, empty_state, icon_button, origin_chip, section_header};
 
 /// Colour presets offered as swatches.
 pub const SWATCHES: [(&str, Color32); 8] = [
@@ -22,44 +25,52 @@ pub const SWATCHES: [(&str, Color32); 8] = [
     ("Cyan", Color32::from_rgb(0x2E, 0xD8, 0xFF)),
     ("Vert", Color32::from_rgb(0x3C, 0xE0, 0x6A)),
 ];
-const POSITIONS: [&str; 6] = ["Public", "Centre", "Ciel", "Croisés", "Batterie", "Chant"];
+/// Position presets: name, pan, tilt.
+const POSITIONS: [(&str, f32, f32); 6] = [
+    ("Public", 0.5, 0.95),
+    ("Centre", 0.5, 0.55),
+    ("Ciel", 0.5, 0.1),
+    ("Croisés", 0.3, 0.6),
+    ("Batterie", 0.62, 0.45),
+    ("Chant", 0.5, 0.75),
+];
+/// How an effect is spread along the selection: label, part of a cycle.
+const SPREADS: [(&str, f32); 3] = [("Ensemble", 0.0), ("Demi-vague", 0.5), ("Vague", 1.0)];
 /// Side of a colour swatch.
 const SWATCH: f32 = 24.0;
 
 pub fn fixtures_panel(ui: &mut Ui, show: &mut Show) {
-    let selected: Vec<usize> = show.selection.iter().copied().collect();
+    let selected = show.selection_in_order();
     let Some(&first) = selected.first() else {
-        empty_state(
-            ui,
-            icon::CURSOR,
-            "Rien de sélectionné",
-            "Clique un projecteur, une surface ou une sortie sur le plan, ou choisis un onglet à gauche.",
-        );
+        empty_state(ui, icon::CURSOR, "Rien de sélectionné", "Clique un projecteur, une surface ou une sortie sur le plan, ou choisis un onglet à gauche.");
         return;
     };
     header(ui, show, &selected);
-    section_header(ui, "Intensité", None);
-    for_all(
-        ui,
-        show,
-        &selected,
-        "Intensité",
-        Setting::FixtureIntensity,
-        first,
-    );
-    color_section(ui, show, &selected, first);
-    if selected
+    let common: Vec<Attribute> = show.elements[first]
+        .profile
+        .attributes
         .iter()
-        .any(|i| show.elements[*i].kind == Kind::Spot)
-    {
-        movement_section(ui, show, &selected, first);
+        .copied()
+        .filter(|a| selected.iter().all(|i| show.elements[*i].profile.has(*a)))
+        .collect();
+    for family in Family::ALL {
+        let attributes: Vec<Attribute> = common.iter().copied().filter(|a| a.family() == family).collect();
+        if attributes.is_empty() && family != Family::Color {
+            continue;
+        }
+        section_header(ui, family.label(), None);
+        match family {
+            Family::Color => color_section(ui, show, &selected, first),
+            Family::Position => position_presets(ui, show, &selected),
+            _ => {}
+        }
+        for attribute in attributes {
+            attr_row(ui, show, &selected, attribute);
+        }
     }
     section_header(ui, "Mémoriser", None);
     if ui
-        .button(format!(
-            "{}  Nouvelle cue avec ces réglages",
-            icon::LIGHTNING
-        ))
+        .button(format!("{}  Nouvelle cue avec ces réglages", icon::LIGHTNING))
         .on_hover_text("Une cue qui ne contient que les réglages de ces projecteurs")
         .clicked()
     {
@@ -69,33 +80,17 @@ pub fn fixtures_panel(ui: &mut Ui, show: &mut Show) {
 
 fn header(ui: &mut Ui, show: &mut Show, selected: &[usize]) {
     let e = &show.elements[selected[0]];
-    let title = if selected.len() == 1 {
-        e.name.clone()
-    } else {
-        format!(
-            "{} · {} éléments",
-            show.groups[e.group].name,
-            selected.len()
-        )
-    };
+    let title = if selected.len() == 1 { e.name.clone() } else { format!("{} éléments", selected.len()) };
     ui.label(RichText::new(format!("{}  {title}", kind_icon(e.kind))).heading());
-    let modified = selected.iter().any(|i| {
-        [
-            Setting::FixtureIntensity(*i),
-            Setting::FixtureColor(*i),
-            Setting::FixtureMoving(*i),
-            Setting::FixturePixelMap(*i),
-        ]
-        .into_iter()
-        .any(|s| show.origin(s) == Origin::Modified)
-    });
+    ui.label(RichText::new(e.profile.name).small().color(theme::TEXT_FAINT));
+    let modified = show
+        .live
+        .iter()
+        .filter(|(s, _)| fixture_of(**s).is_some_and(|i| selected.contains(&i)))
+        .any(|(s, _)| show.origin(*s) == Origin::Modified);
     if modified {
         ui.horizontal(|ui| {
-            ui.label(
-                RichText::new("Changé depuis la scène")
-                    .small()
-                    .color(theme::ACCENT),
-            );
+            ui.label(RichText::new("Changé depuis la scène").small().color(theme::ACCENT));
             if ui.small_button("Revenir à la scène").clicked() {
                 show.revert_selection();
             }
@@ -104,95 +99,121 @@ fn header(ui: &mut Ui, show: &mut Show, selected: &[usize]) {
     ui.separator();
 }
 
-/// A number slider that sets the value on every selected fixture.
-fn for_all(
-    ui: &mut Ui,
-    show: &mut Show,
-    selected: &[usize],
-    label: &str,
-    setting: fn(usize) -> Setting,
-    first: usize,
-) {
-    let mut value = show.live.number(setting(first), 0.0);
-    let shown = show.output.number(setting(first), value);
-    let changed = ui
-        .horizontal(|ui| {
-            ui.add_sized(
-                [crate::widgets::LABEL_WIDTH, theme::ROW_HEIGHT],
-                egui::Label::new(RichText::new(label).color(theme::TEXT_MUTED)),
-            );
-            let changed = ui
-                .add(egui::Slider::new(&mut value, 0.0..=1.0).show_value(false))
-                .changed();
-            ui.label(RichText::new(format!("{:>3.0} %", shown * 100.0)).monospace());
-            origin_chip(ui, show, setting(first));
-            changed
-        })
-        .inner;
+/// One attribute for the whole selection: slider, value, origin, MIDI and
+/// tempo buttons, then the effect settings when an effect runs.
+fn attr_row(ui: &mut Ui, show: &mut Show, selected: &[usize], attribute: Attribute) {
+    let first = selected[0];
+    let setting = attr_setting(first, attribute);
+    let fx_setting = Setting::AttrFx(first, attribute);
+    let key = midi_key(show, selected, attribute);
+    let learning = show.midi_learn.as_deref() == Some(key.as_str());
+    let mut value = show.live.number(setting, attribute.default_value());
+    let shown = show.output.number(setting, value);
+    let fx = show.live.effect(fx_setting);
+    let row = ui.horizontal(|ui| {
+        ui.add_sized([LABEL_WIDTH, theme::ROW_HEIGHT], egui::Label::new(RichText::new(attribute.label()).color(theme::TEXT_MUTED)).truncate());
+        ui.spacing_mut().slider_width = 110.0;
+        let changed = ui.add(egui::Slider::new(&mut value, 0.0..=1.0).show_value(false)).changed();
+        ui.label(RichText::new(format!("{:>3.0} %", shown * 100.0)).monospace());
+        origin_chip(ui, show, setting);
+        let midi = show.midi_for(&key).map(str::to_owned);
+        let tip = midi.map_or_else(|| "Assigner à un contrôle MIDI (apprendre)".to_owned(), |c| format!("Assigné à {c}"));
+        if icon_button(ui, icon::PIANO_KEYS, &tip, show.midi_for(&key).is_some() || learning).clicked() {
+            show.midi_learn = Some(key.clone());
+        }
+        let tempo = icon_button(ui, icon::METRONOME, "Effet au tempo sur cet attribut, réparti sur la sélection", fx.is_some()).clicked();
+        (changed, tempo)
+    });
+    let (changed, tempo) = row.inner;
     if changed {
         for i in selected {
-            show.live.set(setting(*i), Value::Number(value));
+            show.live.set(attr_setting(*i, attribute), Value::Number(value));
         }
+    }
+    if tempo {
+        let next = if fx.is_some() { None } else { Some(default_effect()) };
+        show.set_attr_effect(selected, attribute, next, 1.0);
+    }
+    if let Some(fx) = fx {
+        effect_settings(ui, show, selected, attribute, fx);
     }
 }
 
+/// Wave, cycle, amplitude and spread of an effect on the selection.
+fn effect_settings(ui: &mut Ui, show: &mut Show, selected: &[usize], attribute: Attribute, mut fx: AttributeEffect) {
+    let spread = current_spread(show, selected, attribute);
+    let mut chosen = spread;
+    let changed = effect_editor(ui, ("attr", attribute), &mut fx);
+    if selected.len() > 1 {
+        ui.indent(("spread", attribute), |ui| {
+            ui.horizontal(|ui| {
+                for (label, value) in SPREADS {
+                    if ui.add(choice_button((spread - value).abs() < 0.05, label)).on_hover_text("Décalage de l'effet d'un projecteur à l'autre, dans l'ordre du groupe").clicked() {
+                        chosen = value;
+                    }
+                }
+            });
+        });
+    }
+    if changed || (chosen - spread).abs() > f32::EPSILON {
+        show.set_attr_effect(selected, attribute, Some(fx), chosen);
+    }
+}
+
+/// Spread of an effect, read back from the phase of the second fixture.
+fn current_spread(show: &Show, selected: &[usize], attribute: Attribute) -> f32 {
+    let Some(&second) = selected.get(1) else { return 0.0 };
+    #[allow(clippy::cast_precision_loss)] // small counts
+    let count = selected.len() as f32;
+    show.live.effect(Setting::AttrFx(second, attribute)).map_or(0.0, |fx| fx.phase * count)
+}
+
+/// Name under which a MIDI control is stored for this attribute.
+fn midi_key(show: &Show, selected: &[usize], attribute: Attribute) -> String {
+    if selected.len() == 1 {
+        return show.setting_label(attr_setting(selected[0], attribute));
+    }
+    let names: Vec<&str> = selected.iter().take(2).map(|i| show.elements[*i].name.as_str()).collect();
+    format!("{}… ({}) · {}", names.join(", "), selected.len(), attribute.label().to_lowercase())
+}
+
 fn color_section(ui: &mut Ui, show: &mut Show, selected: &[usize], first: usize) {
-    section_header(ui, "Couleur", None);
+    ui.label(RichText::new(show.elements[first].profile.color).small().color(theme::TEXT_FAINT));
     ui.horizontal_wrapped(|ui| {
         for (name, color) in SWATCHES {
             if swatch(ui, color, name) {
                 for i in selected {
-                    show.live
-                        .set(Setting::FixtureColor(*i), Value::Color(color));
-                    show.live
-                        .set(Setting::FixturePixelMap(*i), Value::Flag(false));
+                    show.live.set(Setting::FixtureColor(*i), Value::Color(color));
+                    show.live.set(Setting::FixturePixelMap(*i), Value::Flag(false));
                 }
             }
         }
-    });
-    ui.horizontal(|ui| {
-        ui.label(RichText::new("Couleur").color(theme::TEXT_MUTED));
         origin_chip(ui, show, Setting::FixtureColor(first));
     });
     let mut mapped = show.live.flag(Setting::FixturePixelMap(first));
-    let response = ui.checkbox(
-        &mut mapped,
-        "Pixel mapping : prendre l'image des surfaces sous le projecteur",
-    );
-    if response.changed() {
+    if ui.checkbox(&mut mapped, "Pixel mapping : prendre l'image des surfaces sous le projecteur").changed() {
         for i in selected {
-            show.live
-                .set(Setting::FixturePixelMap(*i), Value::Flag(mapped));
+            show.live.set(Setting::FixturePixelMap(*i), Value::Flag(mapped));
         }
     }
 }
 
-fn movement_section(ui: &mut Ui, show: &mut Show, selected: &[usize], first: usize) {
-    section_header(ui, "Position et mouvement", None);
+fn position_presets(ui: &mut Ui, show: &mut Show, selected: &[usize]) {
     ui.horizontal_wrapped(|ui| {
-        for name in POSITIONS {
+        for (name, pan, tilt) in POSITIONS {
             if ui
-                .add(choice_button(false, name).min_size(Vec2::new(74.0, theme::ROW_HEIGHT)))
-                .on_hover_text("Rappeler cette position (preset lié)")
+                .add(choice_button(false, name).min_size(Vec2::new(70.0, theme::ROW_HEIGHT)))
+                .on_hover_text("Rappeler cette position (preset) et arrêter les mouvements")
                 .clicked()
             {
                 for i in selected {
-                    show.live
-                        .set(Setting::FixtureMoving(*i), Value::Flag(false));
+                    show.live.set(Setting::Attr(*i, Attribute::Pan), Value::Number(pan));
+                    show.live.set(Setting::Attr(*i, Attribute::Tilt), Value::Number(tilt));
                 }
+                show.set_attr_effect(selected, Attribute::Pan, None, 0.0);
+                show.set_attr_effect(selected, Attribute::Tilt, None, 0.0);
             }
         }
-    });
-    let moving = show.live.flag(Setting::FixtureMoving(first));
-    ui.horizontal(|ui| {
-        for (label, on) in [("Fixe", false), ("Cercle au tempo", true)] {
-            if ui.add(choice_button(moving == on, label)).clicked() {
-                for i in selected {
-                    show.live.set(Setting::FixtureMoving(*i), Value::Flag(on));
-                }
-            }
-        }
-        origin_chip(ui, show, Setting::FixtureMoving(first));
     });
 }
 
@@ -201,12 +222,7 @@ fn swatch(ui: &mut Ui, color: Color32, name: &str) -> bool {
     let painter = ui.painter();
     painter.rect_filled(rect, CornerRadius::same(theme::RADIUS), color);
     if response.hovered() {
-        painter.rect_stroke(
-            rect,
-            CornerRadius::same(theme::RADIUS),
-            egui::Stroke::new(1.5, theme::TEXT),
-            egui::StrokeKind::Outside,
-        );
+        painter.rect_stroke(rect, CornerRadius::same(theme::RADIUS), egui::Stroke::new(1.5, theme::TEXT), egui::StrokeKind::Outside);
     }
     response.on_hover_text(format!("Preset {name}")).clicked()
 }

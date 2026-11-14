@@ -17,15 +17,89 @@ use crate::widgets::{icon_button, section_header};
 pub const FRAME: Color32 = Color32::from_rgb(0x4C, 0xB4, 0xE6);
 /// Screen distance at which an output corner can be grabbed.
 const CORNER_HIT: f32 = 8.0;
-/// Physical displays offered (simulated in the mock-up).
-pub const DISPLAYS: [&str; 4] = [
-    "Aucun (aperçu seulement)",
-    "Écran 2 · HDMI",
-    "Écran 3 · DisplayPort",
-    "Écran 4 · USB-C",
-];
 /// Resolutions offered.
 pub const RESOLUTIONS: [(u32, u32); 4] = [(1920, 1080), (3840, 2160), (1280, 720), (1920, 1200)];
+
+/// Where an output is sent.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Destination {
+    /// Only shown in the inspector.
+    Preview,
+    /// A normal window on this screen, to test without a second display.
+    Window,
+    /// Full screen on a display, by its index in the system's list.
+    Monitor(usize),
+}
+
+impl Destination {
+    #[must_use]
+    pub fn label(self) -> String {
+        match self {
+            Self::Preview => "Aperçu seulement".to_owned(),
+            Self::Window => "Fenêtre de test".to_owned(),
+            Self::Monitor(i) => format!("Écran {}", i + 1),
+        }
+    }
+}
+
+/// Test pattern shown instead of the content, to align projectors.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Pattern {
+    Off,
+    Grid,
+    White,
+    Bars,
+}
+
+impl Pattern {
+    pub const ALL: [Self; 4] = [Self::Off, Self::Grid, Self::White, Self::Bars];
+
+    #[must_use]
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::Off => "Contenu",
+            Self::Grid => "Grille",
+            Self::White => "Blanc",
+            Self::Bars => "Couleurs",
+        }
+    }
+}
+
+/// Calibration of one output, shared by every scene like the geometry.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct OutputSettings {
+    /// Overall level (0..1), to match projectors of different power.
+    pub brightness: f32,
+    /// Quarter turns clockwise (0..=3), for a projector hung on its side.
+    pub quarter_turns: u8,
+    pub flip_h: bool,
+    pub flip_v: bool,
+    pub pattern: Pattern,
+    /// Width of the soft edge on each side, as a part of the width (0..0.5),
+    /// where two projectors overlap.
+    pub blend_left: f32,
+    pub blend_right: f32,
+    /// Gamma of the soft edge curve, to match the projector.
+    pub blend_gamma: f32,
+    /// Delay added to this output to line it up with others, in ms.
+    pub latency_ms: u32,
+}
+
+impl Default for OutputSettings {
+    fn default() -> Self {
+        Self {
+            brightness: 1.0,
+            quarter_turns: 0,
+            flip_h: false,
+            flip_v: false,
+            pattern: Pattern::Off,
+            blend_left: 0.0,
+            blend_right: 0.0,
+            blend_gamma: 2.2,
+            latency_ms: 0,
+        }
+    }
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum OutputKind {
@@ -58,21 +132,38 @@ pub struct Output {
     /// Zone of the canvas it broadcasts, in stage metres.
     pub region: Rect,
     pub resolution: usize,
-    pub display: usize,
+    pub destination: Destination,
     pub enabled: bool,
+    pub settings: OutputSettings,
 }
 
 impl Output {
     #[must_use]
-    pub fn new(name: &str, kind: OutputKind, region: Rect, display: usize) -> Self {
+    pub fn new(name: &str, kind: OutputKind, region: Rect) -> Self {
         Self {
             name: name.to_owned(),
             kind,
             region,
             resolution: 0,
-            display,
+            destination: Destination::Preview,
             enabled: true,
+            settings: OutputSettings::default(),
         }
+    }
+
+    /// Width / height of the chosen resolution.
+    #[must_use]
+    pub fn aspect(&self) -> f32 {
+        let (w, h) = RESOLUTIONS.get(self.resolution).copied().unwrap_or((16, 9));
+        #[allow(clippy::cast_precision_loss)] // screen sizes
+        let aspect = w as f32 / h.max(1) as f32;
+        if self.settings.quarter_turns % 2 == 1 { 1.0 / aspect } else { aspect }
+    }
+
+    /// Makes the zone the same shape as the output, keeping its width.
+    pub fn fit_region_to_aspect(&mut self) {
+        let height = self.region.width() / self.aspect();
+        self.region = Rect::from_min_size(self.region.min, Vec2::new(self.region.width(), height));
     }
 }
 
@@ -84,19 +175,16 @@ pub fn demo() -> Vec<Output> {
             "Écran LED scène",
             OutputKind::LedScreen,
             Rect::from_min_max(Pos2::new(5.4, 0.6), Pos2::new(14.6, 3.8)),
-            1,
         ),
         Output::new(
             "VP jardin",
             OutputKind::Projector,
             Rect::from_min_max(Pos2::new(0.3, 0.3), Pos2::new(5.2, 4.4)),
-            2,
         ),
         Output::new(
             "VP cour",
             OutputKind::Projector,
             Rect::from_min_max(Pos2::new(14.8, 0.2), Pos2::new(19.8, 4.3)),
-            3,
         ),
     ]
 }
@@ -214,10 +302,11 @@ pub fn output_list(ui: &mut Ui, show: &mut Show) {
                 theme::TEXT
             });
             let clicked = ui.add(egui::Button::selectable(selected, text)).clicked();
+            let sending = o.enabled && o.destination != Destination::Preview;
             ui.label(
-                RichText::new(DISPLAYS.get(o.display).copied().unwrap_or(""))
+                RichText::new(o.destination.label())
                     .small()
-                    .color(theme::TEXT_FAINT),
+                    .color(if sending { FRAME } else { theme::TEXT_FAINT }),
             );
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 let glyph = if o.enabled {
@@ -254,7 +343,6 @@ fn add_output(show: &mut Show, kind: OutputKind) {
         &format!("{} {number}", kind.label()),
         kind,
         region,
-        0,
     ));
     show.focus = Focus::Output(show.outputs.len() - 1);
 }
@@ -279,7 +367,6 @@ mod tests {
             "A",
             OutputKind::Projector,
             Rect::from_min_max(Pos2::ZERO, Pos2::new(4.0, 2.0)),
-            0,
         );
         drag_corner(&mut o, 2, Pos2::new(6.0, 3.0));
         assert_eq!(
@@ -294,9 +381,18 @@ mod tests {
             "A",
             OutputKind::Projector,
             Rect::from_min_max(Pos2::ZERO, Pos2::new(4.0, 2.0)),
-            0,
         );
         drag_corner(&mut o, 2, Pos2::new(0.1, 0.1));
         assert_eq!(o.region.width(), 4.0);
+    }
+
+    #[test]
+    fn fitting_the_zone_follows_resolution_and_rotation() {
+        let mut o = Output::new("A", OutputKind::Projector, Rect::from_min_size(Pos2::ZERO, Vec2::new(16.0, 4.0)));
+        o.fit_region_to_aspect();
+        assert!((o.region.height() - 9.0).abs() < 1e-4);
+        o.settings.quarter_turns = 1;
+        o.fit_region_to_aspect();
+        assert!((o.region.height() - 16.0 * 16.0 / 9.0).abs() < 1e-3);
     }
 }

@@ -12,9 +12,11 @@ use crate::theme;
 
 /// Colour of a surface with nothing to play: black, like a real output.
 const EMPTY: Color32 = Color32::from_rgb(0x08, 0x08, 0x0A);
+/// Colour of cut-out outlines and handles.
+pub const CUTOUT: Color32 = Color32::from_rgb(0xFF, 0x7A, 0x45);
 
 /// Grid cells per side when warping a quad.
-const QUAD_GRID: usize = 12;
+pub const QUAD_GRID: usize = 12;
 /// Radius of an editing handle, in screen points.
 pub const HANDLE_RADIUS: f32 = 5.0;
 
@@ -35,6 +37,24 @@ pub fn draw_surfaces(painter: &Painter, scene: &Scene<'_>, selected: Option<usiz
 }
 
 fn draw_surface(painter: &Painter, scene: &Scene<'_>, index: usize) {
+    let surface = &scene.show.surfaces[index];
+    painter.add(EguiShape::mesh(surface_mesh(scene, index)));
+    let outline: Vec<Pos2> = surface
+        .shape
+        .outline()
+        .iter()
+        .map(|p| scene.t.to_screen(*p))
+        .collect();
+    painter.add(EguiShape::closed_line(
+        outline,
+        Stroke::new(1.0, theme::BORDER),
+    ));
+}
+
+/// The textured mesh of one surface on screen: its picture (or black for a
+/// mask), with master, opacity and a picture spread over a group applied.
+#[must_use]
+pub fn surface_mesh(scene: &Scene<'_>, index: usize) -> Mesh {
     let surface = &scene.show.surfaces[index];
     let level = if scene.show.blackout {
         0.0
@@ -58,39 +78,25 @@ fn draw_surface(painter: &Painter, scene: &Scene<'_>, index: usize) {
     } else {
         color.gamma_multiply(opacity.clamp(0.0, 1.0))
     };
-    painter.add(EguiShape::mesh(mesh(
-        &surface.shape,
-        scene.t,
-        texture,
-        tint,
-    )));
-    let outline: Vec<Pos2> = surface
-        .shape
-        .outline()
-        .iter()
-        .map(|p| scene.t.to_screen(*p))
-        .collect();
-    painter.add(EguiShape::closed_line(
-        outline,
-        Stroke::new(1.0, theme::BORDER),
-    ));
+    let spread = scene.show.output.index(Setting::SurfaceSpan(index)).map(|_| scene.show.picture_bounds(index));
+    let mut shape_mesh = if surface.cutouts.is_empty() {
+        mesh(&surface.shape, scene.t, texture, tint)
+    } else {
+        crate::cutout_mesh::build(surface, scene.t, texture, tint)
+    };
+    if let Some(bounds) = spread {
+        spread_uv(&mut shape_mesh, scene.t, bounds);
+    }
+    shape_mesh
 }
 
-/// Draws every visible surface clipped to an output zone, scaled into
-/// `target`: the preview of what that output sends.
-pub fn draw_output_preview(painter: &Painter, scene: &Scene<'_>, zone: Rect, target: Rect) {
-    let zoom = (target.width() / zone.width()).min(target.height() / zone.height());
-    let t = Transform {
-        origin: target.min - zone.min.to_vec2() * zoom,
-        zoom,
-    };
-    let clipped = painter.with_clip_rect(target);
-    clipped.rect_filled(target, egui::CornerRadius::ZERO, Color32::BLACK);
-    let preview = Scene { t, ..*scene };
-    for index in 0..scene.show.surfaces.len() {
-        if surface_visible(scene.show, index) {
-            draw_surface(&clipped, &preview, index);
-        }
+/// Re-maps a mesh so the picture covers `bounds` (a whole group's area)
+/// instead of the single surface: each surface shows its part of the image.
+fn spread_uv(mesh: &mut Mesh, t: Transform, bounds: Rect) {
+    let size = bounds.size().max(egui::Vec2::splat(1e-3));
+    for vertex in &mut mesh.vertices {
+        let p = t.to_stage(vertex.pos);
+        vertex.uv = Pos2::new((p.x - bounds.left()) / size.x, (p.y - bounds.top()) / size.y);
     }
 }
 
@@ -170,6 +176,14 @@ fn draw_selection(painter: &Painter, surface: &Surface, t: Transform, editable: 
         outline,
         Stroke::new(2.0, theme::ACCENT),
     ));
+    let cut = Stroke::new(1.5, CUTOUT);
+    for outline in surface.cutout_outlines() {
+        let mut closed: Vec<Pos2> = outline.iter().map(|p| t.to_screen(*p)).collect();
+        if let Some(first) = closed.first().copied() {
+            closed.push(first);
+        }
+        painter.extend(EguiShape::dashed_line(&closed, cut, 5.0, 3.0));
+    }
     if !editable {
         return;
     }
@@ -178,6 +192,25 @@ fn draw_selection(painter: &Painter, surface: &Surface, t: Transform, editable: 
         painter.circle_filled(center, HANDLE_RADIUS, theme::BG_PANEL);
         painter.circle_stroke(center, HANDLE_RADIUS, Stroke::new(2.0, theme::ACCENT));
     }
+    for cutout in &surface.cutouts {
+        for uv in &cutout.points {
+            let square = Rect::from_center_size(t.to_screen(surface.shape.local_to_stage(*uv)), egui::Vec2::splat(HANDLE_RADIUS * 1.8));
+            painter.rect_filled(square, egui::CornerRadius::same(1), theme::BG_PANEL);
+            painter.rect_stroke(square, egui::CornerRadius::same(1), Stroke::new(2.0, CUTOUT), egui::StrokeKind::Inside);
+        }
+    }
+}
+
+/// Point of a cut-out under a screen point: (cut-out, point).
+#[must_use]
+pub fn cutout_handle_at(surface: &Surface, t: Transform, pointer: Pos2) -> Option<(usize, usize)> {
+    surface.cutouts.iter().enumerate().find_map(|(c, cutout)| {
+        cutout
+            .points
+            .iter()
+            .position(|uv| t.to_screen(surface.shape.local_to_stage(*uv)).distance(pointer) <= HANDLE_RADIUS + 3.0)
+            .map(|p| (c, p))
+    })
 }
 
 /// Topmost visible surface under a stage point.
@@ -185,7 +218,7 @@ fn draw_selection(painter: &Painter, surface: &Surface, t: Transform, editable: 
 pub fn surface_at(show: &crate::model::Show, p: Pos2) -> Option<usize> {
     (0..show.surfaces.len())
         .rev()
-        .find(|i| surface_visible(show, *i) && show.surfaces[*i].shape.contains(p))
+        .find(|i| surface_visible(show, *i) && show.surfaces[*i].covers(p))
 }
 
 /// Handle of a surface under a screen point, if any.
