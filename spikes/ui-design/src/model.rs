@@ -352,6 +352,13 @@ impl Show {
         for cue in &mut self.cues {
             swap(&mut cue.state);
         }
+        for member in self.groups.iter_mut().flat_map(|g| g.members.iter_mut()) {
+            match member {
+                Member::Surface(i) if *i == a => *i = b,
+                Member::Surface(i) if *i == b => *i = a,
+                _ => {}
+            }
+        }
     }
 
     pub fn delete_surface(&mut self, index: usize) {
@@ -370,6 +377,12 @@ impl Show {
         }
         for cue in &mut self.cues {
             cue.state = cue.state.subset(gone);
+        }
+        for group in &mut self.groups {
+            group.members.retain(|m| *m != Member::Surface(last));
+        }
+        if matches!(self.aids.pen, Some(PenTarget::Cutout(_))) {
+            self.aids.cancel_pen();
         }
         self.focus = Focus::Fixtures;
     }
@@ -1019,5 +1032,23 @@ mod tests {
         show.swap_surfaces(0, 1);
         assert_eq!(show.live.media(Setting::SurfaceMedia(1)), before);
         assert_eq!(show.surfaces[1].name, "Écran central");
+    }
+
+    #[test]
+    fn groups_follow_surfaces_when_layers_move_or_go() {
+        let mut show = demo();
+        show.groups = vec![Group { name: "G".to_owned(), kind: None, members: vec![Member::Surface(0), Member::Surface(2)] }];
+        show.swap_surfaces(0, 1);
+        assert_eq!(show.groups[0].members, vec![Member::Surface(1), Member::Surface(2)]);
+        show.delete_surface(1);
+        assert_eq!(show.groups[0].members, vec![Member::Surface(1)]);
+        assert_eq!(show.surfaces[1].name, "Pyramide");
+    }
+
+    #[test]
+    fn a_selection_in_several_groups_is_listed_once() {
+        let mut show = demo();
+        show.selection = (0..show.elements.len()).collect();
+        assert_eq!(show.selection_in_order().len(), show.elements.len());
     }
 }

@@ -18,20 +18,36 @@ Le chemin d'une image : **média → surface → sortie**. On ne met jamais un m
 
 ## 1. Poser ses surfaces et ses sorties (une fois par salle)
 
-1. Onglet **Surfaces** : ajoute un quad (bouton ou touche Q), glisse ses quatre poignées sur le mur, l'écran ou l'objet réel. Pour une forme précise, importe un SVG.
-2. Onglet **Sorties** : chaque vidéoprojecteur ou écran LED a un cadre bleu pointillé. Glisse le cadre et ses coins pour couvrir ce que cet appareil doit montrer ; choisis son écran physique et sa résolution dans l'inspecteur, où un aperçu montre exactement ce qui sort.
-3. Ces formes et ces cadres sont **communs à tout le show** : une correction faite sur place vaut pour toutes les scènes.
+1. Onglet **Sorties** : chaque vidéoprojecteur ou écran LED a un cadre bleu pointillé. Glisse le cadre et ses coins pour couvrir ce que cet appareil doit montrer. Dans l'inspecteur, choisis l'écran du projecteur sous « Diffusion » : la sortie s'ouvre en plein écran dessus (Échap la referme). Mets la mire « Grille » pour caler le projecteur, puis « Adapter au format ».
+2. Active le **curseur sur les sorties** (bouton croix du plan, ou touche C). La croix de ta souris, la surface sélectionnée et ce que tu dessines apparaissent sur le décor lui-même.
+3. Onglet **Surfaces**, pour poser les surfaces :
+   - Ajoute un quad (touche Q) et glisse ses quatre poignées sur le mur, l'écran ou l'objet réel.
+   - Ou dessine-le **point par point** : touche Maj+Q, puis clique ses 4 coins directement sur ce que tu vois projeté.
+   - Pour une forme précise, utilise le **stylo** (touche P) : clique chaque point, puis reclique le premier pour fermer. Les points s'aimantent aux coins des autres surfaces, pour que les formes se touchent sans trou. Maj donne un bord bien droit, Retour arrière enlève le dernier point.
+   - Tu peux aussi importer un SVG.
+4. **Découper** une partie à ne pas éclairer (une porte, une fenêtre, un musicien) : sélectionne la surface, puis « Découpes » dans l'inspecteur. « Rectangle » pose une découpe à 4 coins carrés orange à glisser ; « Point par point » la dessine au stylo. La découpe suit la surface quand tu la déformes. Exemple dans la démo : la porte du mur gauche.
+5. Si deux projecteurs se recouvrent, règle le **fondu de bord** de chacun (gauche ou droite, avec le gamma) jusqu'à ce que la bande de recouvrement disparaisse.
+6. Ces formes, découpes, cadres et réglages de sortie sont **communs à tout le show** : une correction faite sur place vaut pour toutes les scènes.
 
 ## 2. Jouer des médias sur les surfaces
 
 1. Glisse un média de l'onglet Médias sur une surface du plan. Ou sélectionne la surface et choisis son média dans l'inspecteur.
 2. Pour un matériau (Plasma, Vagues, Tunnel…), clique-le dans l'onglet Médias : l'inspecteur montre un aperçu, une explication et ses réglages (vitesse, taille, couleurs). Les vitesses suivent le tempo.
 3. Pour ajouter un effet, glisse-le sur la surface, ou « Ajouter un effet » dans l'inspecteur de la surface. Les effets s'appliquent de haut en bas ; chacun a son curseur.
+4. **Même média, réglages différents selon l'endroit** : clique la surface. Sous « Réglages de … ici », change la vitesse ou la taille pour cette surface seulement. Les réglages du média lui-même (clic sur le média) valent pour toutes les surfaces qui n'ont pas les leurs. Pour une vraie variante, « Dupliquer (variante) » dans l'inspecteur du média.
+5. Chaque réglage a deux boutons à droite. Le **piano** l'assigne à un bouton MIDI. Le **métronome** le fait bouger au tempo : choisis la forme (sinus, rampe, créneau, aléatoire), la durée en mesures et l'amplitude. Tout cela est mémorisé dans la scène.
+6. **Groupes** (onglet Groupes) : un groupe peut réunir des surfaces et des projecteurs. On peut y mettre le même média sur toutes les surfaces, ou cocher « Étaler une seule image sur tout le groupe » pour que les surfaces forment un seul grand écran.
 
 ## 3. Faire suivre l'image aux projecteurs (pixel mapping)
 
 - Sélectionne des barres LED ou des wash, coche « Pixel mapping » : chaque projecteur prend la couleur de l'image qui passe sous lui.
 - Une surface peut servir uniquement à ça : dans la démo, « Contenu LED (pixel mapping) » n'est dans aucune sortie ; seules les barres LED et les wash la lisent.
+
+## Régler les lyres comme sur une console
+
+- Sélectionne des lyres (clic, Maj+clic, ou « Sélectionner le groupe »). L'inspecteur range leurs attributs par familles : Dimmer, Position, Couleur, Gobo, Faisceau, Focus. Un wash ne montre que ce qu'il a (pas de gobo, pas de prisme).
+- Les positions (Public, Centre, Ciel…) placent pan et tilt et arrêtent les mouvements.
+- Le métronome d'un attribut lance un effet sur toute la sélection, dans l'ordre du groupe : « Ensemble » (tous pareil), « Demi-vague » ou « Vague » (décalés l'un après l'autre). Exemple : métronome sur Pan et Tilt pour un ballet, sur Zoom ou Iris pour un effet de faisceau, sur Strobe pour un flash.
 
 ## 4. Enregistrer des scènes
 
@@ -55,7 +71,7 @@ Le chemin d'une image : **média → surface → sortie**. On ne met jamais un m
 
 ## 7. Jouer au contrôleur
 
-- Clic droit sur un réglage, puis « Apprendre MIDI », puis bouge un bouton de ton contrôleur (dans la maquette, touche M pour simuler).
+- Clic sur le piano à droite d'un réglage, puis bouge un bouton de ton contrôleur (dans la maquette, touche M pour simuler).
 - Panneau du bas, menu « Liste de contrôle » : tout ce qui est assigné.
 - Tout réglage animable par une timeline peut aussi être tenu à la main par un contrôleur.
 
@@ -66,3 +82,5 @@ Le chemin d'une image : **média → surface → sortie**. On ne met jamais un m
 - **Grande timeline du show** avec l'audio et le timecode, qui enchaîne scènes et cues.
 - **Mode simple** avec grille de lancement, pour un opérateur occasionnel.
 - **Mapping sur objets 3D**, avec le visualiseur 3D.
+- **Sortie NDI** de chaque sortie, pour l'afficher sur un projecteur via le réseau, sans câble HDMI depuis l'ordinateur.
+- **Laser** avec les mêmes outils : stylo, découpes (zones interdites) et curseur dans le faisceau.
