@@ -3720,6 +3720,7 @@ name = "sl-store"
 version = "0.1.0"
 dependencies = [
  "rusqlite",
+ "sl-dmx",
  "sl-show",
  "tempfile",
 ]

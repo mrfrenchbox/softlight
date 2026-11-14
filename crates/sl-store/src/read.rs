@@ -1,0 +1,184 @@
+//! Reading a show back, refusing anything that does not hold together:
+//! the same patch rules as when patching by hand, no gaps in the numbering
+//! that fixtures rely on, no channel of a mode on top of another.
+
+use std::collections::HashSet;
+use std::path::Path;
+
+use rusqlite::{Connection, Error, ErrorCode, OpenFlags, OptionalExtension};
+use sl_show::fixture_type::{Channel, Home, Mode, Resolution};
+use sl_show::{Address, Fixture, FixtureId, FixtureType, Patch, Values};
+
+use crate::names::parse_attribute;
+use crate::{APPLICATION_ID, SCHEMA_VERSION, SavedShow, StoreError};
+
+/// Opens a show file.
+pub fn load(path: &Path) -> Result<SavedShow, StoreError> {
+    let db = Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_ONLY).map_err(not_a_show)?;
+    let application: i32 = db.pragma_query_value(None, "application_id", |row| row.get(0)).map_err(not_a_show)?;
+    if application != APPLICATION_ID {
+        return Err(StoreError::NotAShow);
+    }
+    let version: i64 = db.pragma_query_value(None, "user_version", |row| row.get(0))?;
+    if version < 1 {
+        return Err(StoreError::Invalid(format!("numéro de format impossible ({version})")));
+    }
+    if version > SCHEMA_VERSION {
+        return Err(StoreError::TooNew(version));
+    }
+    read_show(&db).map_err(|e| match e {
+        StoreError::Sqlite(e) => damaged(e),
+        other => other,
+    })
+}
+
+/// Before the file is known to be a show: something that is not a
+/// database at all is simply not a show.
+fn not_a_show(e: Error) -> StoreError {
+    match &e {
+        Error::SqliteFailure(f, _) if f.code == ErrorCode::NotADatabase => StoreError::NotAShow,
+        _ => StoreError::Sqlite(e),
+    }
+}
+
+/// Once it is known to be a show: missing tables, damaged pages or values
+/// of the wrong kind mean a damaged show. Disk and lock errors stay what
+/// they are.
+fn damaged(e: Error) -> StoreError {
+    let content = match &e {
+        Error::SqliteFailure(f, _) => matches!(f.code, ErrorCode::DatabaseCorrupt | ErrorCode::NotADatabase | ErrorCode::TypeMismatch | ErrorCode::Unknown),
+        Error::FromSqlConversionFailure(..) | Error::InvalidColumnType(..) | Error::IntegralValueOutOfRange(..) => true,
+        _ => false,
+    };
+    if content { StoreError::Invalid(format!("contenu illisible ({e})")) } else { StoreError::Sqlite(e) }
+}
+
+/// A stored list position; a negative or absurd one means a damaged file.
+fn from_sql(value: i64) -> Result<usize, StoreError> {
+    usize::try_from(value).map_err(|_| StoreError::Invalid(format!("position {value} impossible")))
+}
+
+fn invalid(message: impl Into<String>) -> StoreError {
+    StoreError::Invalid(message.into())
+}
+
+fn read_show(db: &Connection) -> Result<SavedShow, StoreError> {
+    let master = read_master(db)?;
+    let patch = read_fixtures(db, read_types(db)?)?;
+    let values = read_values(db, &patch)?;
+    Ok(SavedShow { patch, values, master })
+}
+
+fn read_master(db: &Connection) -> Result<f32, StoreError> {
+    let text = db.query_row("SELECT value FROM meta WHERE key = 'master'", [], |row| row.get::<_, String>(0)).optional()?.ok_or_else(|| invalid("niveau général absent"))?;
+    match text.parse::<f32>() {
+        Ok(level) if level.is_finite() => Ok(level.clamp(0.0, 1.0)),
+        _ => Err(invalid(format!("niveau général illisible « {text} »"))),
+    }
+}
+
+fn read_types(db: &Connection) -> Result<Vec<FixtureType>, StoreError> {
+    let mut types = Vec::new();
+    let mut statement = db.prepare("SELECT id, manufacturer, name FROM fixture_types ORDER BY id")?;
+    for row in statement.query_map([], |row| Ok((row.get::<_, i64>(0)?, row.get::<_, String>(1)?, row.get::<_, String>(2)?)))? {
+        let (id, manufacturer, name) = row?;
+        // Fixtures point at types by position: numbering must have no gap.
+        if from_sql(id)? != types.len() {
+            return Err(invalid(format!("types de projecteurs mal numérotés ({id})")));
+        }
+        types.push(FixtureType { manufacturer, name, modes: Vec::new() });
+    }
+    let mut statement = db.prepare("SELECT type_id, position, name FROM modes ORDER BY type_id, position")?;
+    for row in statement.query_map([], |row| Ok((row.get::<_, i64>(0)?, row.get::<_, i64>(1)?, row.get::<_, String>(2)?)))? {
+        let (type_id, position, name) = row?;
+        let fixture_type = types.get_mut(from_sql(type_id)?).ok_or_else(|| invalid(format!("mode d'un type inconnu ({type_id})")))?;
+        if from_sql(position)? != fixture_type.modes.len() {
+            return Err(invalid(format!("modes mal numérotés pour « {} »", fixture_type.name)));
+        }
+        fixture_type.modes.push(Mode { name, channels: Vec::new() });
+    }
+    read_channels(db, &mut types)?;
+    for mode in types.iter().flat_map(|t| &t.modes) {
+        check_mode(mode)?;
+    }
+    Ok(types)
+}
+
+fn read_channels(db: &Connection, types: &mut [FixtureType]) -> Result<(), StoreError> {
+    let mut statement = db.prepare("SELECT type_id, mode, position, attribute, offset, fine, home FROM channels ORDER BY type_id, mode, position")?;
+    let rows = statement.query_map([], |row| {
+        Ok((row.get::<_, i64>(0)?, row.get::<_, i64>(1)?, row.get::<_, i64>(2)?, row.get::<_, String>(3)?, row.get::<_, u16>(4)?, row.get::<_, bool>(5)?, row.get::<_, u16>(6)?))
+    })?;
+    for row in rows {
+        let (type_id, mode, position, attribute, offset, fine, home) = row?;
+        let (type_id, mode) = (from_sql(type_id)?, from_sql(mode)?);
+        let mode = types.get_mut(type_id).and_then(|t| t.modes.get_mut(mode)).ok_or_else(|| invalid("canal d'un mode inconnu"))?;
+        if from_sql(position)? != mode.channels.len() {
+            return Err(invalid(format!("canaux mal numérotés dans le mode « {} »", mode.name)));
+        }
+        let resolution = if fine { Resolution::Fine } else { Resolution::Coarse };
+        mode.channels.push(Channel { attribute: parse_attribute(&attribute), offset, resolution, home: Home::exact(home) });
+    }
+    Ok(())
+}
+
+/// A mode fits in a universe and no two of its channels share a DMX slot.
+/// (An attribute may repeat: pixel bars do.)
+fn check_mode(mode: &Mode) -> Result<(), StoreError> {
+    let mut used = [false; sl_dmx::DMX_SLOT_COUNT as usize];
+    for channel in &mode.channels {
+        for slot in channel.offset..channel.offset.saturating_add(channel.resolution.width()) {
+            let taken = used.get_mut(usize::from(slot)).ok_or_else(|| invalid(format!("le mode « {} » dépasse 512 canaux", mode.name)))?;
+            if *taken {
+                return Err(invalid(format!("deux canaux du mode « {} » se chevauchent", mode.name)));
+            }
+            *taken = true;
+        }
+    }
+    Ok(())
+}
+
+fn read_fixtures(db: &Connection, types: Vec<FixtureType>) -> Result<Patch, StoreError> {
+    let mut patch = Patch { types, fixtures: Vec::new() };
+    let mut ids = HashSet::new();
+    let mut statement = db.prepare("SELECT id, name, type_id, mode, universe, channel FROM fixtures ORDER BY position")?;
+    let rows = statement.query_map([], |row| {
+        Ok((row.get::<_, u32>(0)?, row.get::<_, String>(1)?, row.get::<_, i64>(2)?, row.get::<_, i64>(3)?, row.get::<_, Option<u16>>(4)?, row.get::<_, Option<u16>>(5)?))
+    })?;
+    for row in rows {
+        let (id, name, fixture_type, mode, universe, channel) = row?;
+        let address = match (universe, channel) {
+            (Some(universe), Some(channel)) => Some(Address { universe, channel }),
+            (None, None) => None,
+            _ => return Err(invalid(format!("adresse incomplète pour le projecteur {id}"))),
+        };
+        let fixture = Fixture { id: FixtureId(id), name, fixture_type: from_sql(fixture_type)?, mode: from_sql(mode)?, address };
+        if !ids.insert(fixture.id) {
+            return Err(invalid(format!("le numéro {id} apparaît deux fois")));
+        }
+        // The same rules as when patching by hand.
+        patch.check(&fixture).map_err(|e| invalid(e.to_string()))?;
+        patch.fixtures.push(fixture);
+    }
+    Ok(patch)
+}
+
+fn read_values(db: &Connection, patch: &Patch) -> Result<Values, StoreError> {
+    let mut values = Values::default();
+    let mut statement = db.prepare("SELECT fixture_id, attribute, value FROM fixture_values")?;
+    for row in statement.query_map([], |row| Ok((FixtureId(row.get(0)?), row.get::<_, String>(1)?, row.get::<_, f64>(2)?)))? {
+        let (fixture, attribute, value) = row?;
+        if patch.fixture(fixture).is_none() {
+            return Err(invalid(format!("valeur d'un projecteur absent ({})", fixture.0)));
+        }
+        values.set(fixture, parse_attribute(&attribute), Some(to_f32(value)));
+    }
+    Ok(values)
+}
+
+/// A stored value back to `f32`; `Values::set` then keeps it in 0..=1.
+fn to_f32(value: f64) -> f32 {
+    #[allow(clippy::cast_possible_truncation)] // written from an f32, so exact
+    let narrowed = value as f32;
+    narrowed
+}

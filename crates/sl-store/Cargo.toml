@@ -1,0 +1,18 @@
+[package]
+name = "sl-store"
+description = "softlight show files: SQLite with a versioned schema, saved atomically"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+rusqlite = { version = "0.42.0", features = ["bundled"] }
+sl-dmx = { path = "../sl-dmx" }
+sl-show = { path = "../sl-show" }
+
+[lints]
+workspace = true
+
+[dev-dependencies]
+tempfile = "3.27.0"

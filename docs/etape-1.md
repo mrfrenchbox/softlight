@@ -23,8 +23,9 @@ Démarrée le 14 novembre 2026. Objectif du cahier des charges (section 5) : à 
 | Moteur de sortie | Fait (`sl-engine`) : 44 images/s mesurées, aucune trame en retard, noir d'urgence qui garde les positions des lyres |
 | Outil de test | Fait (`apps/sl-test`) : voir [outil-de-test.md](outil-de-test.md) |
 | Modèle du show | Premier jet fait (`sl-show`, 18 tests) : types de projecteurs (8/16 bits, valeurs de repos), projecteurs intégrés (gradateur, RGB, RGBW, lyre basique), patch contrôlé (hors univers, chevauchement, première adresse libre), calcul des trames DMX avec master sur les intensités, commandes toutes annulables (un glissé de curseur = une seule étape) |
-| Lecteur GDTF | Fait (`sl-gdtf`, 11 tests) : lit les 13 vrais fichiers de fabricants rassemblés pendant les essais, GDTF 1.0 compris (que la bibliothèque existante refusait) ; canaux 8/16 bits, valeurs de repos, avertissements au lieu de refus. Pas encore : pixels d'une barre séparés, canaux sur une deuxième adresse (DMXBreak), roues de gobos et couleurs détaillées |
-| Fichier de show, interface | À faire |
+| Lecteur GDTF | Fait (`sl-gdtf`, 16 tests) : lit les 13 vrais fichiers de fabricants rassemblés pendant les essais, GDTF 1.0 compris (que la bibliothèque existante refusait) ; canaux 8/16 bits, valeurs de repos, avertissements au lieu de refus. Pas encore : pixels d'une barre séparés, canaux sur une deuxième adresse (DMXBreak), roues de gobos et couleurs détaillées |
+| Fichier de show | Fait (`sl-store`, 8 tests) : un fichier SQLite marqué softlight avec numéro de format ; enregistré dans un fichier à côté puis échangé, donc jamais à moitié écrit (même si un antivirus tient l'ancien ouvert un instant) ; un show d'une version plus récente, d'un autre programme ou modifié à la main de façon incohérente est refusé avec la raison. Pas encore : sauvegarde automatique (viendra avec l'interface) |
+| Interface | À faire |
 | Boîtiers USB | Après la soirée de test (le premier test se fait avec un node Art-Net) |
 
 ## Ordre de travail
