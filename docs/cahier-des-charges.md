@@ -78,6 +78,7 @@ Validée comme base ; l'ergonomie et le graphisme seront revus plus tard.
 ### 4.4 Canevas et groupes
 - Placement des projecteurs, barres LED, surfaces et zones de sortie.
 - Sélection à la souris, au lasso ou par groupe ; l'ordre de sélection compte pour les effets.
+- **Rien ne bouge par accident** : sur le plan, on ne peut déplacer ou déformer que ce dont parle l'onglet ouvert (surfaces dans Surfaces, lyres dans Lyres, sorties dans Sorties, membres du groupe choisi dans Groupes…). On peut toujours sélectionner et régler partout. Chaque élément et chaque groupe a un **cadenas** qui le fixe en place, quel que soit l'onglet ; le mode Live verrouille tout le plan.
 - **Groupes mixtes** : un groupe peut contenir n'importe quels objets (surfaces, lyres, wash, barres LED), dans un ordre choisi. On y applique d'un coup :
   - un média aux surfaces du groupe, soit le même sur chacune, soit **une seule image étalée sur tout le groupe** (comme un écran fait de plusieurs quads) ;
   - des effets vidéo aux surfaces du groupe ;

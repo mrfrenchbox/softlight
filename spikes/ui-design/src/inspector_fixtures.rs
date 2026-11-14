@@ -83,6 +83,12 @@ fn header(ui: &mut Ui, show: &mut Show, selected: &[usize]) {
     let title = if selected.len() == 1 { e.name.clone() } else { format!("{} éléments", selected.len()) };
     ui.label(RichText::new(format!("{}  {title}", kind_icon(e.kind))).heading());
     ui.label(RichText::new(e.profile.name).small().color(theme::TEXT_FAINT));
+    let mut locked = selected.iter().all(|i| show.elements[*i].locked);
+    if ui.checkbox(&mut locked, "Verrouiller la position sur le plan").changed() {
+        for i in selected {
+            show.elements[*i].locked = locked;
+        }
+    }
     let modified = show
         .live
         .iter()

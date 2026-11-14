@@ -53,7 +53,10 @@ impl Grab {
 
     /// Moves the point to a plan position.
     pub fn place(self, show: &mut Show, to: Pos2) {
-        let Some(surface) = show.surfaces.get_mut(self.surface()).filter(|s| !s.locked) else { return };
+        if show.is_locked(crate::edit_rules::PlanItem::Surface(self.surface())) {
+            return;
+        }
+        let Some(surface) = show.surfaces.get_mut(self.surface()) else { return };
         match self {
             Self::Corner(_, h) => surface.shape.set_handle(h, to),
             Self::Cutout(_, c, p) => {
@@ -74,7 +77,7 @@ impl Grab {
 pub fn corner_at(show: &Show, t: Transform, pointer: Pos2) -> Option<(usize, usize)> {
     (0..show.surfaces.len())
         .rev()
-        .filter(|i| surface_visible(show, *i) && !show.surfaces[*i].locked)
+        .filter(|i| surface_visible(show, *i) && show.can_edit_on_plan(crate::edit_rules::PlanItem::Surface(*i)))
         .flat_map(|i| show.surfaces[i].shape.handles().into_iter().enumerate().map(move |(h, p)| (i, h, p)))
         .map(|(i, h, p)| (i, h, t.to_screen(p).distance(pointer)))
         .filter(|(_, _, d)| *d <= GRAB_RADIUS)
@@ -144,14 +147,15 @@ pub fn nudge(ui: &Ui, show: &mut Show, active: Option<Grab>, surface: Option<usi
         return false;
     }
     let step = Vec2::new(dx, dy) * if big { NUDGE_BIG } else { NUDGE } / t.zoom;
-    match active.filter(|g| Some(g.surface()) == surface) {
+    let Some(index) = surface.filter(|i| show.can_edit_on_plan(crate::edit_rules::PlanItem::Surface(*i))) else { return false };
+    match active.filter(|g| g.surface() == index) {
         Some(grab) => {
             if let Some(p) = grab.position(show) {
                 grab.place(show, p + step);
             }
         }
         None => {
-            if let Some(s) = surface.and_then(|i| show.surfaces.get_mut(i)).filter(|s| !s.locked) {
+            if let Some(s) = show.surfaces.get_mut(index) {
                 s.shape.translate(step);
             }
         }

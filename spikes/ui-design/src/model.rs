@@ -98,6 +98,8 @@ pub struct Group {
     /// Set for the patch groups of one fixture kind; `None` for mixed groups.
     pub kind: Option<Kind>,
     pub members: Vec<Member>,
+    /// Locks every member in place on the plan.
+    pub locked: bool,
 }
 
 #[derive(Debug, Clone)]
@@ -109,6 +111,8 @@ pub struct Element {
     /// Position on stage, in metres (shared by every scene).
     pub pos: Pos2,
     pub address: String,
+    /// Fixed in place on the plan.
+    pub locked: bool,
 }
 
 #[derive(Debug, Clone)]
@@ -438,6 +442,8 @@ impl Show {
         self.live
             .set(Setting::SurfaceOpacity(index), Value::Number(1.0));
         self.focus = Focus::Surface(index);
+        // A new surface is edited in its own tab.
+        self.tab = Tab::Surfaces;
     }
 
     /// Swaps two surfaces' layers, moving their settings everywhere with them.
@@ -1191,6 +1197,7 @@ fn row(
                 group,
                 pos: Pos2::new(px, y),
                 address: format!("U{universe}.{:03}", 1 + i * 16),
+                locked: false,
             }
         })
         .collect()
@@ -1274,7 +1281,7 @@ mod tests {
     #[test]
     fn groups_follow_surfaces_when_layers_move_or_go() {
         let mut show = demo();
-        show.groups = vec![Group { name: "G".to_owned(), kind: None, members: vec![Member::Surface(0), Member::Surface(2)] }];
+        show.groups = vec![Group { name: "G".to_owned(), kind: None, members: vec![Member::Surface(0), Member::Surface(2)], locked: false }];
         show.swap_surfaces(0, 1);
         assert_eq!(show.groups[0].members, vec![Member::Surface(1), Member::Surface(2)]);
         show.delete_surface(1);

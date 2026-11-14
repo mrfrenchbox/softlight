@@ -111,11 +111,11 @@ pub fn groups(elements: &[crate::model::Element]) -> Vec<Group> {
     let mut garden: Vec<Member> = vec![Member::Surface(WALL)];
     garden.extend(elements.iter().enumerate().filter(|(_, e)| e.pos.x < 10.0 && e.kind != Kind::LedBar).map(|(i, _)| Member::Fixture(i)));
     vec![
-        Group { name: "Lyres face".to_owned(), kind: Some(Kind::Spot), members: of_kind(Kind::Spot) },
-        Group { name: "Lyres contre".to_owned(), kind: Some(Kind::Wash), members: of_kind(Kind::Wash) },
-        Group { name: "Barres LED".to_owned(), kind: Some(Kind::LedBar), members: of_kind(Kind::LedBar) },
-        Group { name: "Mur vidéo (3 surfaces)".to_owned(), kind: None, members: vec![Member::Surface(WALL), Member::Surface(SCREEN), Member::Surface(PYRAMID)] },
-        Group { name: "Côté jardin (mixte)".to_owned(), kind: None, members: garden },
+        Group { name: "Lyres face".to_owned(), kind: Some(Kind::Spot), members: of_kind(Kind::Spot), locked: false },
+        Group { name: "Lyres contre".to_owned(), kind: Some(Kind::Wash), members: of_kind(Kind::Wash), locked: false },
+        Group { name: "Barres LED".to_owned(), kind: Some(Kind::LedBar), members: of_kind(Kind::LedBar), locked: false },
+        Group { name: "Mur vidéo (3 surfaces)".to_owned(), kind: None, members: vec![Member::Surface(WALL), Member::Surface(SCREEN), Member::Surface(PYRAMID)], locked: false },
+        Group { name: "Côté jardin (mixte)".to_owned(), kind: None, members: garden, locked: false },
     ]
 }
 

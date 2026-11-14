@@ -481,6 +481,7 @@ pub fn surface_list(ui: &mut Ui, show: &mut Show) {
                     show.live
                         .set(Setting::SurfaceVisible(index), Value::Flag(!visible));
                 }
+                crate::widgets::lock_button(ui, &mut show.surfaces[index].locked);
                 if icon_button(ui, icon::ARROW_DOWN, "Descendre d'un calque", false).clicked() {
                     action = Some((index, -1));
                 }

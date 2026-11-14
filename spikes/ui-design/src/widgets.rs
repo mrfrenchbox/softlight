@@ -55,6 +55,21 @@ pub fn icon_button(ui: &mut Ui, glyph: &str, tooltip: &str, active: bool) -> Res
     response.on_hover_text(tooltip)
 }
 
+/// A padlock that fixes an element in place on the plan. Returns whether
+/// it was clicked (the lock is already switched).
+pub fn lock_button(ui: &mut Ui, locked: &mut bool) -> bool {
+    let (glyph, tip) = if *locked {
+        (icon::LOCK, "Verrouillé : ne bouge pas sur le plan · clic pour déverrouiller")
+    } else {
+        (icon::LOCK_OPEN, "Verrouiller : fixer en place sur le plan")
+    };
+    let clicked = icon_button(ui, glyph, tip, *locked).clicked();
+    if clicked {
+        *locked = !*locked;
+    }
+    clicked
+}
+
 /// A framed option button: clearly clickable at rest, accent when chosen.
 pub fn choice_button(selected: bool, label: &str) -> egui::Button<'static> {
     let (fill, color) = if selected { (theme::ACCENT_SOFT, theme::ACCENT) } else { (theme::BG_CARD, theme::TEXT) };

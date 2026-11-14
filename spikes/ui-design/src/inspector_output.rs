@@ -25,6 +25,7 @@ pub fn output_panel(ui: &mut Ui, show: &mut Show, index: usize, layers: &Layers,
     let editable = show.layout_editable();
     let o = &mut show.outputs[index];
     ui.add(egui::TextEdit::singleline(&mut o.name).desired_width(f32::INFINITY));
+    ui.checkbox(&mut o.locked, "Verrouiller le cadre sur le plan");
     destination(ui, o, monitors);
     // Resolution and calibration stay fixed during a show (Live mode).
     ui.add_enabled_ui(editable, |ui| {

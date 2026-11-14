@@ -29,6 +29,9 @@ pub fn group_list(ui: &mut Ui, show: &mut Show) {
                 show.focus = Focus::Group(index);
             }
             ui.label(RichText::new(summary(surfaces, fixtures)).small().color(theme::TEXT_FAINT));
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                crate::widgets::lock_button(ui, &mut show.groups[index].locked);
+            });
         });
     }
     ui.add_space(theme::UNIT * 0.5);
@@ -59,7 +62,7 @@ fn new_group(show: &mut Show) {
     if let Focus::Surface(s) = show.focus {
         members = vec![Member::Surface(s)];
     }
-    show.groups.push(Group { name: format!("Groupe {}", show.groups.len() + 1), kind: None, members });
+    show.groups.push(Group { name: format!("Groupe {}", show.groups.len() + 1), kind: None, members, locked: false });
     show.focus = Focus::Group(show.groups.len() - 1);
 }
 
@@ -68,6 +71,8 @@ pub fn group_panel(ui: &mut Ui, show: &mut Show, index: usize) {
     let Some(group) = show.groups.get_mut(index) else { return };
     ui.label(RichText::new(format!("{}  Groupe", icon::STACK)).heading());
     ui.add(egui::TextEdit::singleline(&mut group.name).desired_width(f32::INFINITY));
+    ui.checkbox(&mut group.locked, "Verrouiller tout le groupe sur le plan")
+        .on_hover_text("Aucun membre ne peut être déplacé ou déformé par accident");
     members_section(ui, show, index);
     let surfaces: Vec<usize> = show.group_surfaces(index).collect();
     if !surfaces.is_empty() {

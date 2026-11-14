@@ -140,6 +140,8 @@ pub struct Output {
     pub resolution: (u32, u32),
     pub destination: Destination,
     pub enabled: bool,
+    /// Fixed in place on the plan.
+    pub locked: bool,
     pub settings: OutputSettings,
 }
 
@@ -155,6 +157,7 @@ impl Output {
             resolution,
             destination: Destination::Preview,
             enabled: true,
+            locked: false,
             settings: OutputSettings::default(),
         };
         output.fit_region_to_aspect();
@@ -329,6 +332,7 @@ pub fn output_list(ui: &mut Ui, show: &mut Show) {
                 if icon_button(ui, glyph, "Activer / couper la sortie", o.enabled).clicked() {
                     o.enabled = !o.enabled;
                 }
+                crate::widgets::lock_button(ui, &mut o.locked);
             });
             if clicked {
                 show.focus = Focus::Output(index);

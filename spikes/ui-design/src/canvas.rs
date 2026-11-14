@@ -10,8 +10,9 @@ use egui_phosphor::regular as icon;
 
 use crate::canvas_draw::{self, Highlight, Scene, Transform};
 use crate::canvas_grab::{self, Grab};
+use crate::edit_rules::PlanItem;
 use crate::layers::Layers;
-use crate::model::{Focus, Mode, STAGE_SIZE, Show};
+use crate::model::{Focus, STAGE_SIZE, Show};
 use crate::outputs;
 use crate::sidebar::MediaDrag;
 use crate::surface_draw;
@@ -117,7 +118,8 @@ pub fn canvas(ui: &mut Ui, show: &mut Show, state: &mut CanvasState, layers: &La
         Focus::Surface(i) => Some(i),
         _ => None,
     };
-    surface_draw::draw_surfaces(&painter, &scene, selected_surface, show.mode == Mode::Edit);
+    let selected_editable = selected_surface.is_some_and(|i| show.can_edit_on_plan(PlanItem::Surface(i)));
+    surface_draw::draw_surfaces(&painter, &scene, selected_surface, selected_editable);
     outputs::draw_frames(&painter, show, t);
     if show.layout_editable() && show.aids.pen.is_none() {
         let hovered = if state.drag.is_some() { None } else { grab_of(hit) };
@@ -190,11 +192,10 @@ fn navigate(ui: &Ui, response: &egui::Response, t: &mut Transform) {
 }
 
 fn hit_test(show: &Show, t: Transform, pointer: Pos2) -> Hit {
-    let editing = show.mode == Mode::Edit;
     if let Focus::Surface(index) = show.focus
-        && editing
+        && show.can_edit_on_plan(PlanItem::Surface(index))
         && crate::layers::surface_visible(show, index)
-        && let Some(surface) = show.surfaces.get(index).filter(|s| !s.locked)
+        && let Some(surface) = show.surfaces.get(index)
     {
         if let Some(handle) = surface_draw::handle_at(surface, t, pointer) {
             return Hit::Handle(index, handle);
@@ -206,11 +207,11 @@ fn hit_test(show: &Show, t: Transform, pointer: Pos2) -> Hit {
             return Hit::WarpHandle(index, point);
         }
     }
-    if editing && let Some((surface, corner)) = canvas_grab::corner_at(show, t, pointer) {
+    if let Some((surface, corner)) = canvas_grab::corner_at(show, t, pointer) {
         return Hit::Handle(surface, corner);
     }
     if let Focus::Output(index) = show.focus
-        && editing
+        && show.can_edit_on_plan(PlanItem::Output(index))
         && let Some(corner) = show
             .outputs
             .get(index)
@@ -328,14 +329,13 @@ fn start_drag(
     hit: Hit,
     additive: bool,
 ) -> Option<Drag> {
-    let editing = show.mode == Mode::Edit;
     match hit {
         Hit::Handle(..) | Hit::CutoutHandle(..) | Hit::WarpHandle(..) => grab_of(hit).map(|grab| {
             show.focus = Focus::Surface(grab.surface());
             Drag::Point(grab)
         }),
         Hit::OutputCorner(output, corner) => Some(Drag::OutputCorner(output, corner)),
-        Hit::Fixture(index) if editing => {
+        Hit::Fixture(index) if show.can_edit_on_plan(PlanItem::Fixture(index)) => {
             if !show.selection.contains(&index) || show.focus != Focus::Fixtures {
                 show.selection = std::iter::once(index).collect();
             }
@@ -344,11 +344,11 @@ fn start_drag(
         }
         Hit::Output(index) => {
             show.focus = Focus::Output(index);
-            editing.then_some(Drag::Output(index))
+            show.can_edit_on_plan(PlanItem::Output(index)).then_some(Drag::Output(index))
         }
         Hit::Surface(index) => {
             show.focus = Focus::Surface(index);
-            (editing && !show.surfaces[index].locked).then_some(Drag::Surface(index))
+            show.can_edit_on_plan(PlanItem::Surface(index)).then_some(Drag::Surface(index))
         }
         Hit::Fixture(_) => None,
         Hit::Nothing => {
@@ -371,7 +371,9 @@ fn continue_drag(
     let pointer = response.interact_pointer_pos().map(|p| t.to_stage(p));
     match state.drag {
         Some(Drag::Fixtures) => {
-            for index in show.selection.clone() {
+            // Only the selected fixtures the open tab and the locks allow.
+            let movable: Vec<usize> = show.selection.iter().copied().filter(|i| show.can_edit_on_plan(PlanItem::Fixture(*i))).collect();
+            for index in movable {
                 if let Some(e) = show.elements.get_mut(index) {
                     e.pos += delta;
                 }
@@ -619,6 +621,8 @@ fn toolbar(ui: &mut Ui, rect: Rect, show: &mut Show, state: &mut CanvasState, t:
                 "Molette : zoom · Molette enfoncée ou Espace + glisser : déplacer la vue",
             );
             ui.separator();
+            ui.label(RichText::new(format!("{}  {}", icon::HAND_GRABBING, show.plan_scope())).small().color(theme::TEXT_MUTED))
+                .on_hover_text("Ce qu'on peut déplacer sur le plan dans cet onglet ; le reste ne bouge pas par accident. Les éléments verrouillés (cadenas) ne bougent jamais.");
             if !show.layout_editable() {
                 ui.label(RichText::new(format!("{}  Plan verrouillé (Live)", icon::LOCK)).small().color(theme::TEXT_MUTED))
                     .on_hover_text("Repasse en Édition (touche E) pour modifier les surfaces");
@@ -638,9 +642,11 @@ fn toolbar(ui: &mut Ui, rect: Rect, show: &mut Show, state: &mut CanvasState, t:
             }
             let pen = show.aids.pen;
             if icon_button(ui, icon::BOUNDING_BOX, "Quad point par point : clique ses 4 coins (Maj+Q)", pen == Some(crate::model::PenTarget::Quad)).clicked() {
+                show.tab = crate::model::Tab::Surfaces;
                 show.aids.start_pen(crate::model::PenTarget::Quad);
             }
             if icon_button(ui, icon::PEN_NIB, "Forme libre point par point : reclique le premier point pour fermer (P)", pen == Some(crate::model::PenTarget::Shape)).clicked() {
+                show.tab = crate::model::Tab::Surfaces;
                 show.aids.start_pen(crate::model::PenTarget::Shape);
             }
             ui.separator();

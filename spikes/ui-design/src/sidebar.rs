@@ -165,6 +165,7 @@ fn fixture_row(ui: &mut Ui, show: &mut Show, index: usize) {
     let moving = [Attribute::Pan, Attribute::Tilt]
         .into_iter()
         .any(|a| show.output.effect(Setting::AttrFx(index, a)).is_some());
+    let mut locked = show.elements[index].locked;
     let e = &show.elements[index];
     let response = ui
         .horizontal(|ui| {
@@ -199,9 +200,11 @@ fn fixture_row(ui: &mut Ui, show: &mut Show, index: usize) {
                 )
                 .on_hover_text("Mouvement en cours");
             }
+            crate::widgets::lock_button(ui, &mut locked);
             r
         })
         .inner;
+    show.elements[index].locked = locked;
     if response.clicked() {
         let additive = ui.input(|i| i.modifiers.shift || i.modifiers.command);
         if !additive || show.focus != Focus::Fixtures {

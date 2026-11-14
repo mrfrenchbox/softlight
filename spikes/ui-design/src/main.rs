@@ -14,6 +14,7 @@ mod canvas_draw;
 mod canvas_grab;
 mod capture;
 mod demo;
+mod edit_rules;
 mod fine_mesh;
 mod fixtures;
 mod gpu_programs;
@@ -240,8 +241,14 @@ impl DesignApp {
             Action::ResetView => self.canvas.reset_view(),
             Action::Help => self.palette.help_open = true,
             Action::AddQuad => surfaces::add_surface(show, "quad"),
-            Action::DrawQuad => show.aids.start_pen(model::PenTarget::Quad),
-            Action::DrawShape => show.aids.start_pen(model::PenTarget::Shape),
+            Action::DrawQuad => {
+                show.tab = Tab::Surfaces;
+                show.aids.start_pen(model::PenTarget::Quad);
+            }
+            Action::DrawShape => {
+                show.tab = Tab::Surfaces;
+                show.aids.start_pen(model::PenTarget::Shape);
+            }
             Action::ToggleOutputCursor => show.aids.on_outputs = !show.aids.on_outputs,
             Action::ImportSvg => svg::import_with_dialog(show),
             Action::ExportSvg => svg::export_with_dialog(show),
