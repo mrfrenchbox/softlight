@@ -5,6 +5,7 @@
 //! without allocating.
 
 pub mod artnet;
+pub mod artpoll;
 pub mod sacn;
 pub mod universe;
 

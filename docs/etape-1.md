@@ -15,6 +15,16 @@ Démarrée le 14 novembre 2026. Objectif du cahier des charges (section 5) : à 
 | Interface | Le logiciel lui-même : patch, plan, inspecteur, sorties, moniteur DMX, master et noir, reprenant l'ergonomie validée sur la maquette | `apps/softlight` |
 | Outil de test | Petit programme en ligne de commande pour la soirée de test : trouver les nodes, allumer un canal, faire un chenillard, sans attendre l'interface | `apps/sl-test` |
 
+## Avancement
+
+| Partie | État |
+|---|---|
+| sACN, découverte Art-Net | Fait, testé sans matériel (`sl-dmx`, 31 tests) |
+| Moteur de sortie | Fait (`sl-engine`) : 44 images/s mesurées, aucune trame en retard, noir d'urgence qui garde les positions des lyres |
+| Outil de test | Fait (`apps/sl-test`) : voir [outil-de-test.md](outil-de-test.md) |
+| Modèle du show | Premier jet fait (`sl-show`, 18 tests) : types de projecteurs (8/16 bits, valeurs de repos), projecteurs intégrés (gradateur, RGB, RGBW, lyre basique), patch contrôlé (hors univers, chevauchement, première adresse libre), calcul des trames DMX avec master sur les intensités, commandes toutes annulables (un glissé de curseur = une seule étape) |
+| GDTF, fichier, interface, USB | À faire |
+
 ## Ordre de travail
 
 1. sACN et découverte Art-Net, testés sans matériel (paquets construits et relus).

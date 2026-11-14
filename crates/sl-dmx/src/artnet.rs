@@ -148,6 +148,12 @@ impl Sequence {
         }
     }
 
+    /// A sequence from a stored value; 0 (not used when sending) becomes 1.
+    #[must_use]
+    pub const fn from_value(value: u8) -> Self {
+        if value == 0 { Self::FIRST } else { Self(value) }
+    }
+
     /// The value written on the wire.
     #[must_use]
     pub const fn value(self) -> u8 {
