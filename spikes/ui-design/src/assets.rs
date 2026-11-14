@@ -1,0 +1,135 @@
+//! Loads image files and plays video files for the mock-up, and turns any
+//! library entry into a picture. Videos are decoded by the `ffmpeg` command
+//! at layer size; the final software will use a native decoder.
+
+use std::collections::HashMap;
+use std::io::Read;
+use std::path::{Path, PathBuf};
+use std::process::{Child, Command, Stdio};
+use std::sync::{Arc, Mutex};
+
+use crate::media::{Category, Generator, Media, Params, Source};
+use crate::render::{self, Buffer, LAYER_H, LAYER_W};
+
+/// Bytes in one decoded RGBA video frame at layer size.
+const FRAME_BYTES: usize = LAYER_W * LAYER_H * 4;
+
+#[derive(Debug)]
+struct VideoPlayer {
+    child: Child,
+    latest: Arc<Mutex<Option<Vec<u8>>>>,
+    last: Option<Buffer>,
+}
+
+impl Drop for VideoPlayer {
+    fn drop(&mut self) {
+        // Best effort: the process may already have exited.
+        let _ = self.child.kill();
+        let _ = self.child.wait();
+    }
+}
+
+#[derive(Debug, Default)]
+pub struct Assets {
+    images: HashMap<PathBuf, Option<Buffer>>,
+    videos: HashMap<PathBuf, Option<VideoPlayer>>,
+}
+
+impl Assets {
+    /// A picture of `media` at the requested size, at time `t`.
+    pub fn render(&mut self, media: &Media, t: f64, bpm: f32, w: usize, h: usize) -> Buffer {
+        match &media.source {
+            Source::Generator(g) => render::generate(*g, &media.params, t, bpm, w, h),
+            Source::Live(l) => render::live(*l, &media.params, t, w, h),
+            Source::Effect(e) => {
+                // Effects are previewed on a rainbow so their action is visible.
+                let demo = render::generate(Generator::Rainbow, &Params::default(), t, bpm, w, h);
+                render::apply(*e, media.params.amount, &demo, t, bpm)
+            }
+            Source::File(path) => {
+                let frame = match media.category {
+                    Category::Video => self.video_frame(path),
+                    _ => self.image(path),
+                };
+                frame.map_or_else(|| missing(w, h), |b| b.resized(w, h))
+            }
+        }
+    }
+
+    fn image(&mut self, path: &Path) -> Option<Buffer> {
+        self.images
+            .entry(path.to_path_buf())
+            .or_insert_with(|| load_image(path))
+            .clone()
+    }
+
+    fn video_frame(&mut self, path: &Path) -> Option<Buffer> {
+        let player = self
+            .videos
+            .entry(path.to_path_buf())
+            .or_insert_with(|| start_video(path))
+            .as_mut()?;
+        let fresh = player.latest.lock().ok().and_then(|mut slot| slot.take());
+        if let Some(bytes) = fresh {
+            player.last = Some(Buffer::from_rgba(LAYER_W, LAYER_H, &bytes));
+        }
+        player.last.clone()
+    }
+}
+
+fn load_image(path: &Path) -> Option<Buffer> {
+    let img = image::open(path).ok()?.to_rgba8();
+    let w = u32::try_from(LAYER_W).ok()?;
+    let h = u32::try_from(LAYER_H).ok()?;
+    let resized = image::imageops::resize(&img, w, h, image::imageops::FilterType::Triangle);
+    Some(Buffer::from_rgba(LAYER_W, LAYER_H, resized.as_raw()))
+}
+
+fn start_video(path: &Path) -> Option<VideoPlayer> {
+    let size = format!("scale={LAYER_W}:{LAYER_H}");
+    let mut child = Command::new("ffmpeg")
+        .args([
+            "-hide_banner",
+            "-loglevel",
+            "error",
+            "-re",
+            "-stream_loop",
+            "-1",
+            "-i",
+        ])
+        .arg(path)
+        .args(["-vf", &size, "-f", "rawvideo", "-pix_fmt", "rgba", "-"])
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .ok()?;
+    let mut stdout = child.stdout.take()?;
+    let latest = Arc::new(Mutex::new(None));
+    let writer = Arc::clone(&latest);
+    std::thread::spawn(move || {
+        let mut frame = vec![0u8; FRAME_BYTES];
+        while stdout.read_exact(&mut frame).is_ok() {
+            if let Ok(mut slot) = writer.lock() {
+                *slot = Some(frame.clone());
+            }
+        }
+    });
+    Some(VideoPlayer {
+        child,
+        latest,
+        last: None,
+    })
+}
+
+/// A dim checker shown when a file cannot be read.
+fn missing(w: usize, h: usize) -> Buffer {
+    Buffer::from_fn(w, h, |u, v| {
+        #[allow(clippy::cast_possible_truncation)] // small cell indices
+        let on = ((u * 8.0) as i32 + (v * 5.0) as i32) % 2 == 0;
+        if on {
+            [0.25, 0.1, 0.1]
+        } else {
+            [0.1, 0.05, 0.05]
+        }
+    })
+}

@@ -32,9 +32,27 @@ Maquette : `spikes/ui-design` (14 novembre 2026). Elle n'est reliée à aucun ma
 - **Clic droit sur le plan** : localiser (faire clignoter), sélectionner le groupe, relâcher, recadrer.
 - **Noir général** : bouton rouge ou Ctrl+B.
 
+## Médias, effets et surfaces
+
+Depuis la deuxième version de la maquette :
+
+- **Bibliothèque triée** (images, vidéos, matériaux, flux live, effets) avec vignettes animées, filtres par catégorie et une explication sur chaque entrée.
+- **Moteur de rendu** : changer de média change vraiment ce que montrent l'écran, les barres LED, les lyres qui suivent l'écran et les surfaces.
+- **Looks éditables** (double-clic ou clic droit sur une case) : choix de l'image et pile d'effets ordonnée.
+- **Surfaces** façon MadMapper : quads déformables, triangles, cercles, formes libres, masques, ordre des calques, image par surface.
+- **SVG** : import par bouton ou glisser-déposer, export des surfaces.
+- **Import de fichiers** images et vidéos par glisser-déposer.
+
+Mode d'emploi détaillé : [creer-des-effets.md](creer-des-effets.md).
+
+![Un look et sa pile d'effets](images/maquette-look.png)
+
 ## Limites de la maquette
 
 - Aucune sortie DMX ni vidéo réelle ; les couleurs et mouvements sont simulés.
+- Le rendu est calculé par le processeur en basse résolution (192 × 108) ; le vrai logiciel le fera sur la carte graphique, en pleine résolution.
+- Les vidéos sont décodées par le programme `ffmpeg`, qui doit être installé ; les flux live sont simulés.
+- La déformation des quads est une interpolation simple, pas encore une vraie perspective.
 - Les vues Patch et Sorties sont vides.
 - Les positions, la vitesse et la taille de mouvement ne changent pas encore le rendu.
 - Panneaux fixes (redimensionnables), sans ancrage libre : c'est volontaire pour la lisibilité, à rediscuter.

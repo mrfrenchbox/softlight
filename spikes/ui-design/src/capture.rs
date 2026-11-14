@@ -26,6 +26,8 @@ pub enum Step {
     Script {
         help: bool,
         palette: bool,
+        /// Inspector focus to show: "surface", "media" or "look".
+        focus: Option<&'static str>,
     },
 }
 
@@ -47,9 +49,13 @@ impl Capture {
         if !self.scripted && now > SCRIPT_AT {
             self.scripted = true;
             let extra = self.extra.as_deref();
+            let focus = ["surface", "media", "look"]
+                .into_iter()
+                .find(|f| extra == Some(*f));
             return Step::Script {
                 help: extra == Some("help"),
                 palette: extra == Some("palette"),
+                focus,
             };
         }
         if !self.requested && now > SHOT_AT {

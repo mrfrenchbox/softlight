@@ -1,12 +1,14 @@
 //! The scene grid, Resolume-style: one row per track, one column per
 //! scene. Click a cell to launch that look on its track, click it again to
-//! stop, click a column header to launch the whole scene. Cells are large
-//! targets for live use; a thin bar shows the fade in progress.
+//! stop, click a column header to launch the whole scene. Double-click or
+//! right-click a cell to edit its look. Drop a picture on a cell to set
+//! its image, drop an effect to add it to its stack.
 
 use egui::{Align2, Color32, CornerRadius, Rect, RichText, Sense, Stroke, StrokeKind, Ui, Vec2};
 use egui_phosphor::regular as icon;
 
-use crate::model::{FADE_SECONDS, Look, Show, hue_color};
+use crate::layers::Layers;
+use crate::model::{FADE_SECONDS, Focus, Look, Show};
 use crate::sidebar::MediaDrag;
 use crate::theme;
 use crate::widgets::icon_button;
@@ -14,18 +16,20 @@ use crate::widgets::icon_button;
 /// Width of the track header column.
 const HEADER_WIDTH: f32 = 168.0;
 /// Height of a cell; large enough to hit without looking.
-const CELL_HEIGHT: f32 = 50.0;
+const CELL_HEIGHT: f32 = 54.0;
 /// Gap between cells.
 const GAP: f32 = 6.0;
-/// Width of the colour strip on the left of a cell.
+/// Width of the colour strip on the left of a colour look.
 const STRIP: f32 = 4.0;
+/// Thumbnail drawn in a picture look.
+const THUMB: Vec2 = Vec2::new(64.0, 36.0);
 
-pub fn grid(ui: &mut Ui, show: &mut Show) {
+pub fn grid(ui: &mut Ui, show: &mut Show, layers: &Layers) {
     let now = ui.input(|i| i.time);
     let scenes = show.scenes.len();
     #[allow(clippy::cast_precision_loss)] // a handful of scenes
     let cell_width =
-        ((ui.available_width() - HEADER_WIDTH - GAP * scenes as f32) / scenes as f32).max(90.0);
+        ((ui.available_width() - HEADER_WIDTH - GAP * scenes as f32) / scenes as f32).max(110.0);
     egui::ScrollArea::both().auto_shrink(false).show(ui, |ui| {
         ui.spacing_mut().item_spacing = Vec2::splat(GAP);
         scene_headers(ui, show, cell_width, now);
@@ -33,7 +37,7 @@ pub fn grid(ui: &mut Ui, show: &mut Show) {
             ui.horizontal(|ui| {
                 track_header(ui, show, track);
                 for scene in 0..scenes {
-                    cell(ui, show, (track, scene), cell_width, now);
+                    cell(ui, show, (track, scene), cell_width, (now, layers));
                 }
             });
         }
@@ -52,8 +56,11 @@ fn scene_headers(ui: &mut Ui, show: &mut Show, cell_width: f32, now: f64) {
             let button = egui::Button::new(label)
                 .min_size(Vec2::new(cell_width, 24.0))
                 .fill(Color32::TRANSPARENT);
-            let tip = format!("Lancer toute la scène (touche {})", scene + 1);
-            if ui.add(button).on_hover_text(tip).clicked() {
+            if ui
+                .add(button)
+                .on_hover_text(format!("Lancer toute la scène (touche {})", scene + 1))
+                .clicked()
+            {
                 show.launch_scene(scene, now);
             }
         }
@@ -106,32 +113,94 @@ fn level_bar(ui: &mut Ui, value: &mut f32, width: f32) -> egui::Response {
     response
 }
 
-fn cell(ui: &mut Ui, show: &mut Show, (track, scene): (usize, usize), width: f32, now: f64) {
+fn cell(
+    ui: &mut Ui,
+    show: &mut Show,
+    (track, scene): (usize, usize),
+    width: f32,
+    (now, layers): (f64, &Layers),
+) {
     let (rect, response) = ui.allocate_exact_size(Vec2::new(width, CELL_HEIGHT), Sense::click());
-    let t = &show.tracks[track];
-    let active = t.active == Some(scene);
-    match t.cells.get(scene).and_then(Option::as_ref) {
+    let active = show.tracks[track].active == Some(scene);
+    let editing = show.focus == Focus::Look(track, scene);
+    let hovering_drop = response.dnd_hover_payload::<MediaDrag>().is_some();
+    match show.look(track, scene) {
         Some(look) => {
-            draw_look(ui, rect, look, active, response.hovered());
+            draw_look(
+                ui,
+                rect,
+                look,
+                layers,
+                (active, response.hovered() || hovering_drop, editing),
+            );
             if active {
                 #[allow(clippy::cast_possible_truncation)] // a 0..1 fade fraction
-                let progress = ((now - t.launched_at) as f32 / FADE_SECONDS).clamp(0.0, 1.0);
+                let progress =
+                    ((now - show.tracks[track].launched_at) as f32 / FADE_SECONDS).clamp(0.0, 1.0);
                 draw_fade(ui, rect, progress);
             }
-            let tip = if active {
-                "Clic : arrêter ce look"
-            } else {
-                "Clic : lancer ce look sur la piste"
-            };
-            if response.on_hover_text(tip).clicked() {
-                show.launch(track, scene, now);
-            }
         }
-        None => empty_cell(ui, show, (track, scene), rect, &response),
+        None => draw_empty(ui, rect, response.hovered(), hovering_drop),
+    }
+    if let Some(drop) = response.dnd_release_payload::<MediaDrag>() {
+        if show.is_effect(drop.0) {
+            show.add_effect(track, scene, drop.0);
+        } else {
+            show.set_cell_media(track, scene, drop.0);
+        }
+        show.focus = Focus::Look(track, scene);
+    }
+    let tip = if active {
+        "Clic : arrêter · Double-clic : modifier"
+    } else {
+        "Clic : lancer · Double-clic : modifier"
+    };
+    let response = response.on_hover_text(tip);
+    if response.double_clicked() {
+        show.focus = Focus::Look(track, scene);
+    } else if response.clicked() {
+        show.launch(track, scene, now);
+    }
+    response.context_menu(|ui| cell_menu(ui, show, (track, scene), now));
+}
+
+fn cell_menu(ui: &mut Ui, show: &mut Show, (track, scene): (usize, usize), now: f64) {
+    if ui
+        .button(format!("{}  Modifier le look", icon::PENCIL_SIMPLE))
+        .clicked()
+    {
+        show.focus = Focus::Look(track, scene);
+        ui.close();
+    }
+    if ui.button(format!("{}  Lancer", icon::PLAY)).clicked() {
+        show.launch(track, scene, now);
+        ui.close();
+    }
+    if ui
+        .button(RichText::new(format!("{}  Vider la case", icon::TRASH)).color(theme::DANGER))
+        .clicked()
+    {
+        if let Some(cell) = show
+            .tracks
+            .get_mut(track)
+            .and_then(|t| t.cells.get_mut(scene))
+        {
+            *cell = None;
+        }
+        if show.tracks[track].active == Some(scene) {
+            show.tracks[track].active = None;
+        }
+        ui.close();
     }
 }
 
-fn draw_look(ui: &Ui, rect: Rect, look: &Look, active: bool, hovered: bool) {
+fn draw_look(
+    ui: &Ui,
+    rect: Rect,
+    look: &Look,
+    layers: &Layers,
+    (active, hovered, editing): (bool, bool, bool),
+) {
     let painter = ui.painter();
     let fill = if hovered {
         theme::BG_HOVER
@@ -139,18 +208,29 @@ fn draw_look(ui: &Ui, rect: Rect, look: &Look, active: bool, hovered: bool) {
         theme::BG_CARD
     };
     painter.rect_filled(rect, CornerRadius::same(theme::RADIUS), fill);
-    let strip = Rect::from_min_size(rect.min, Vec2::new(STRIP, rect.height()));
-    painter.rect_filled(
-        strip,
-        CornerRadius {
-            nw: theme::RADIUS,
-            sw: theme::RADIUS,
-            ne: 0,
-            se: 0,
-        },
-        look.color,
-    );
-    let text_pos = rect.left_top() + Vec2::new(STRIP + 8.0, 8.0);
+    let text_left = match look.media.and_then(|m| layers.thumbnail(m)) {
+        Some(texture) => {
+            let thumb = Rect::from_min_size(rect.left_top() + Vec2::splat(9.0), THUMB);
+            let uv = Rect::from_min_max(egui::Pos2::ZERO, egui::pos2(1.0, 1.0));
+            painter.image(texture, thumb, uv, Color32::WHITE);
+            thumb.right() + 8.0
+        }
+        None => {
+            let strip = Rect::from_min_size(rect.min, Vec2::new(STRIP, rect.height()));
+            painter.rect_filled(
+                strip,
+                CornerRadius {
+                    nw: theme::RADIUS,
+                    sw: theme::RADIUS,
+                    ne: 0,
+                    se: 0,
+                },
+                look.color,
+            );
+            rect.left() + STRIP + 8.0
+        }
+    };
+    let text_pos = egui::pos2(text_left, rect.top() + 9.0);
     painter.text(
         text_pos,
         Align2::LEFT_TOP,
@@ -158,25 +238,42 @@ fn draw_look(ui: &Ui, rect: Rect, look: &Look, active: bool, hovered: bool) {
         theme::body_font(),
         theme::TEXT,
     );
-    let detail = match (look.follows_video, look.moving) {
-        (true, _) => format!("{} vidéo", icon::FILM_STRIP),
-        (false, true) => format!("{} mouvement", icon::ARROWS_CLOCKWISE),
-        (false, false) => format!("{} couleur", icon::PALETTE),
-    };
     painter.text(
-        text_pos + Vec2::new(0.0, 18.0),
+        text_pos + Vec2::new(0.0, 19.0),
         Align2::LEFT_TOP,
-        detail,
+        detail(look),
         theme::small_font(),
         theme::TEXT_FAINT,
     );
-    if active {
+    let stroke = if active {
+        Some(Stroke::new(2.0, theme::ACCENT))
+    } else if editing {
+        Some(Stroke::new(1.0, theme::TEXT_MUTED))
+    } else {
+        None
+    };
+    if let Some(stroke) = stroke {
         painter.rect_stroke(
             rect,
             CornerRadius::same(theme::RADIUS),
-            Stroke::new(2.0, theme::ACCENT),
+            stroke,
             StrokeKind::Inside,
         );
+    }
+}
+
+fn detail(look: &Look) -> String {
+    match (
+        look.media.is_some(),
+        look.effects.len(),
+        look.follows_video,
+        look.moving,
+    ) {
+        (true, 0, ..) => format!("{} image", icon::IMAGE),
+        (true, n, ..) => format!("{} image + {n} effet(s)", icon::MAGIC_WAND),
+        (false, _, true, _) => format!("{} suit l'écran", icon::FILM_STRIP),
+        (false, _, false, true) => format!("{} mouvement", icon::ARROWS_CLOCKWISE),
+        (false, _, false, false) => format!("{} couleur", icon::PALETTE),
     }
 }
 
@@ -189,14 +286,7 @@ fn draw_fade(ui: &Ui, rect: Rect, progress: f32) {
         .rect_filled(bar, CornerRadius::same(1), theme::ACCENT);
 }
 
-fn empty_cell(
-    ui: &Ui,
-    show: &mut Show,
-    (track, scene): (usize, usize),
-    rect: Rect,
-    response: &egui::Response,
-) {
-    let hovering_drop = response.dnd_hover_payload::<MediaDrag>().is_some();
+fn draw_empty(ui: &Ui, rect: Rect, hovered: bool, hovering_drop: bool) {
     let stroke = if hovering_drop {
         Stroke::new(1.5, theme::ACCENT)
     } else {
@@ -208,7 +298,7 @@ fn empty_cell(
         stroke,
         StrokeKind::Inside,
     );
-    if response.hovered() || hovering_drop {
+    if hovered || hovering_drop {
         ui.painter().text(
             rect.center(),
             Align2::CENTER_CENTER,
@@ -216,19 +306,5 @@ fn empty_cell(
             egui::FontId::proportional(16.0),
             theme::TEXT_FAINT,
         );
-    }
-    if let Some(drop) = response.dnd_release_payload::<MediaDrag>()
-        && let Some(media) = show.media.get(drop.0)
-    {
-        let look = Look {
-            name: media.name.trim_end_matches(".mov").to_owned(),
-            color: hue_color(media.hue, 1.0),
-            intensity: 1.0,
-            follows_video: true,
-            moving: false,
-        };
-        if let Some(slot) = show.tracks[track].cells.get_mut(scene) {
-            *slot = Some(look);
-        }
     }
 }

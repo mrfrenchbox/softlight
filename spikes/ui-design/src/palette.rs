@@ -20,6 +20,9 @@ pub enum Action {
     Release,
     ResetView,
     Help,
+    AddQuad,
+    ImportSvg,
+    ExportSvg,
 }
 
 #[derive(Debug, Default)]
@@ -54,6 +57,17 @@ pub fn actions(show: &Show) -> Vec<(Action, String, &'static str)> {
         ),
         (Action::ResetView, "Recadrer la scène".to_owned(), "Origine"),
         (Action::Help, "Aide et raccourcis".to_owned(), "F1"),
+        (
+            Action::AddQuad,
+            "Ajouter une surface (quad)".to_owned(),
+            "Q",
+        ),
+        (Action::ImportSvg, "Importer des formes SVG".to_owned(), ""),
+        (
+            Action::ExportSvg,
+            "Exporter les surfaces en SVG".to_owned(),
+            "",
+        ),
     ];
     for (index, name) in show.scenes.iter().enumerate() {
         list.push((

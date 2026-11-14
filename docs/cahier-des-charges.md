@@ -88,14 +88,20 @@ Validée comme base ; l'ergonomie et le graphisme seront revus plus tard.
 - Les formes génèrent des étapes modifiables pour les cas complexes.
 
 ### 4.7 Médias et pixel mapping
-- Vidéos, images et shaders posés sur le canevas.
+- Bibliothèque triée comme MadMapper : Images, Vidéos, Matériaux (générateurs en shader), Flux live (caméra USB, NDI, Spout/Syphon — les flux réels arrivent après les bases), Effets.
+- Une quinzaine de matériaux et une douzaine d'effets fournis, chacun avec une explication et ses réglages ; vitesses calées sur le tempo.
+- Import par glisser-déposer de fichiers images et vidéos.
+- Un look = un média + une pile d'effets ordonnée, réglable dans l'inspecteur.
 - Les barres LED et la couleur des projecteurs échantillonnent ce qui passe en dessous.
 - Calques média avec modes de fusion.
 - L'échantillonnage n'est jamais automatique : c'est le look d'une piste qui dit si un paramètre suit la vidéo (voir 4.9).
 
 ### 4.8 Mapping vidéo
-- Surfaces : quads déformables, triangles, cercles, masques.
+- Surfaces : quads déformables par leurs coins, triangles, cercles, formes libres, masques.
+- Chaque surface affiche une piste de la grille ou un média fixe ; opacité ; ordre des calques (une surface plus haut passe devant).
+- Import de formes SVG (tracés, courbes, rectangles, cercles) et export des surfaces en SVG.
 - Sorties plein écran sur un ou plusieurs vidéoprojecteurs.
+- Après les bases : mapping sur objets 3D (modèle 3D calé sur l'objet réel par points de repère), avec le visualiseur 3D.
 - Lecture vidéo adaptée au live (HAP, H.264).
 
 ### 4.9 Grille de scènes et conduite
@@ -175,7 +181,7 @@ Choix retenu à ce stade. Il reste à valider par des essais avant d'écrire le 
 - **Architecture :**
   - Un moteur qui calcule et envoie le DMX sur son propre fil d'exécution, à cadence fixe, sans jamais attendre l'interface.
   - L'interface dialogue avec le moteur par des commandes ; toute modification passe par ce chemin unique, ce qui donne l'annulation, les macros et le pilotage externe.
-  - Le visualiseur 3D sera un programme séparé : s'il plante, la sortie DMX continue.
+  - Le visualiseur 3D fait partie de softlight pour l'utilisateur : une vue « 3D » qu'on ouvre depuis le logiciel, dans un onglet ou une fenêtre (par exemple sur un second écran), avec le même patch, les mêmes positions et le même show, sans rien installer ni configurer à part. Techniquement, il tourne dans un processus séparé lancé automatiquement par softlight : s'il plante ou rame, la sortie DMX et la vidéo continuent.
 
 Pourquoi Rust : le compilateur refuse la plupart des erreurs de mémoire et d'accès concurrent qui font planter un logiciel en plein show, il n'y a pas de pauses imprévisibles, et les bibliothèques nécessaires existent (Art-Net, laser, GDTF, NDI).
 
