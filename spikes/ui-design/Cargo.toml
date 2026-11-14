@@ -1,0 +1,16 @@
+[package]
+name = "spike-ui-design"
+description = "Spike 2b: a minimal, ergonomic mock-up of the régie screen in egui"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+eframe = "0.36"
+egui = "0.36"
+egui-phosphor = "0.14.0"
+image = { version = "0.25.10", default-features = false, features = ["png"] }
+
+[lints]
+workspace = true
