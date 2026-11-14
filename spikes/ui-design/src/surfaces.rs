@@ -495,11 +495,12 @@ pub fn surface_list(ui: &mut Ui, show: &mut Show) {
             }
         });
     }
-    if let Some((index, direction)) = action {
+    let editable = show.layout_editable();
+    if let Some((index, direction)) = action.filter(|_| editable) {
         move_layer(show, index, direction);
     }
     ui.add_space(theme::UNIT * 0.5);
-    ui.horizontal(|ui| {
+    ui.add_enabled_ui(editable, |ui| ui.horizontal(|ui| {
         for (kind, glyph, tip) in [
             ("quad", icon::SQUARE, "Ajouter un quad (Q)"),
             ("triangle", icon::TRIANGLE, "Ajouter un triangle"),
@@ -522,7 +523,7 @@ pub fn surface_list(ui: &mut Ui, show: &mut Show) {
         {
             crate::svg::export_with_dialog(show);
         }
-    });
+    }));
     ui.label(
         RichText::new(
             "Glisse un média de l'onglet Médias sur une surface du plan pour le jouer dessus.",

@@ -177,6 +177,8 @@ pub struct Show {
     pub live: State,
     /// What is sent out this frame, after timelines and cues.
     pub output: State,
+    /// The output before tempo effects, which fades start from.
+    base_output: State,
     pub scenes: Vec<Scene>,
     pub cues: Vec<Cue>,
     pub current_scene: Option<usize>,
@@ -193,8 +195,9 @@ pub struct Show {
     pub blackout: bool,
     pub mode: Mode,
     pub view: View,
-    pub midi_learn: Option<String>,
-    pub midi_map: Vec<(String, String)>,
+    pub midi_learn: Option<MidiTarget>,
+    /// Controls assigned so far: what they drive, and the control.
+    pub midi_map: Vec<(MidiTarget, String)>,
     /// Current time, kept so scene and cue actions can be called anywhere.
     pub now: f64,
     pub aids: EditAids,
@@ -219,6 +222,7 @@ impl Show {
             materials_dir: materials.to_path_buf(),
             live: State::default(),
             output: State::default(),
+            base_output: State::default(),
             scenes: Vec::new(),
             cues: Vec::new(),
             current_scene: None,
@@ -235,7 +239,7 @@ impl Show {
             mode: Mode::Edit,
             view: View::Canvas,
             midi_learn: None,
-            midi_map: vec![("Master".to_owned(), "CC 7".to_owned())],
+            midi_map: vec![(MidiTarget::named("master", "Master"), "CC 7".to_owned())],
             now: 0.0,
             aids: EditAids::default(),
             render_quality: crate::render::Quality::Sharp,
@@ -465,9 +469,20 @@ impl Show {
         copy.shape.translate(Vec2::new(0.5, 0.5));
         self.surfaces.push(copy);
         let new = self.surfaces.len() - 1;
-        let copied = self.live.subset(|s| surface_of(s) == Some(index));
-        for (setting, value) in copied.iter() {
-            self.live.set(rebind_surface(*setting, new), value.clone());
+        // The copy plays the same in every scene and cue; it is not spread
+        // over the original's group, which it is not part of.
+        let copy_into = |state: &mut State| {
+            let copied = state.subset(|s| surface_of(s) == Some(index) && !matches!(s, Setting::SurfaceSpan(_)));
+            for (setting, value) in copied.iter() {
+                state.set(rebind_surface(*setting, new), value.clone());
+            }
+        };
+        copy_into(&mut self.live);
+        for scene in &mut self.scenes {
+            copy_into(&mut scene.state);
+        }
+        for cue in &mut self.cues {
+            copy_into(&mut cue.state);
         }
         self.focus = Focus::Surface(new);
     }
@@ -496,7 +511,9 @@ impl Show {
         let Some(scene) = self.scenes.get(index) else {
             return;
         };
-        self.fade = Some((self.output.clone(), self.now, scene.fade));
+        // From what is out before tempo effects: they keep running on top
+        // of the fade instead of being counted twice.
+        self.fade = Some((self.base_output.clone(), self.now, scene.fade));
         self.live = scene.state.clone();
         self.current_scene = Some(index);
         self.scene_started = self.now;
@@ -538,7 +555,8 @@ impl Show {
         let Some(scene) = self.current_scene.and_then(|i| self.scenes.get(i)) else {
             return;
         };
-        let fixtures = self.selection.clone();
+        // Only what the inspector shows: the selected fixtures, or the surface.
+        let fixtures = if self.focus == Focus::Fixtures { self.selection.clone() } else { BTreeSet::new() };
         let surface = match self.focus {
             Focus::Surface(i) => Some(i),
             _ => None,
@@ -564,7 +582,7 @@ impl Show {
 
     /// A new cue holding the settings of what is selected.
     pub fn new_cue_from_selection(&mut self) {
-        let fixtures = self.selection.clone();
+        let fixtures = if self.focus == Focus::Fixtures { self.selection.clone() } else { BTreeSet::new() };
         let surface = match self.focus {
             Focus::Surface(i) => Some(i),
             _ => None,
@@ -595,6 +613,53 @@ impl Show {
         } else if index < self.cues.len() {
             self.active_cues.push((index, self.now));
         }
+    }
+
+    /// Deletes a cue; running cues and the timeline editor keep pointing
+    /// at the same cues.
+    pub fn delete_cue(&mut self, index: usize) {
+        if index >= self.cues.len() {
+            return;
+        }
+        self.cues.remove(index);
+        self.active_cues.retain(|(i, _)| *i != index);
+        for (i, _) in &mut self.active_cues {
+            if *i > index {
+                *i -= 1;
+            }
+        }
+        self.clip = match self.clip {
+            Some(Clip::Cue(i)) if i == index => None,
+            Some(Clip::Cue(i)) if i > index => Some(Clip::Cue(i - 1)),
+            other => other,
+        };
+        self.focus = Focus::Fixtures;
+    }
+
+    /// Deletes a scene; the running scene keeps running if it is another.
+    pub fn delete_scene(&mut self, index: usize) {
+        if index >= self.scenes.len() {
+            return;
+        }
+        self.scenes.remove(index);
+        self.current_scene = match self.current_scene {
+            Some(i) if i == index => None,
+            Some(i) if i > index => Some(i - 1),
+            other => other,
+        };
+        self.clip = match self.clip {
+            Some(Clip::Scene(i)) if i == index => None,
+            Some(Clip::Scene(i)) if i > index => Some(Clip::Scene(i - 1)),
+            other => other,
+        };
+        self.focus = Focus::Fixtures;
+    }
+
+    /// Whether shapes, cut-outs, outputs and the patch may be changed
+    /// (Edit mode); Live mode locks them during a show.
+    #[must_use]
+    pub fn layout_editable(&self) -> bool {
+        self.mode == Mode::Edit
     }
 
     #[must_use]
@@ -653,6 +718,7 @@ impl Show {
             }
         }
         self.active_cues.retain(|(i, _)| !finished.contains(i));
+        self.base_output = out.clone();
         self.output = self.apply_attribute_effects(out);
     }
 
@@ -703,7 +769,42 @@ impl Show {
             self.fade = None;
             return target;
         }
+        // A setting set on one side only fades from or to its resting value
+        // (an intensity missing from the new scene fades to 0, not at once).
+        let mut from = from.clone();
+        let mut target = target;
+        let missing_in_target: Vec<Setting> = from.iter().map(|(s, _)| *s).filter(|s| !target.contains(*s)).collect();
+        let missing_in_from: Vec<Setting> = target.iter().map(|(s, _)| *s).filter(|s| !from.contains(*s)).collect();
+        for setting in missing_in_target {
+            if let Some(rest) = self.resting_value(setting) {
+                target.set(setting, rest);
+            }
+        }
+        for setting in missing_in_from {
+            if let Some(rest) = self.resting_value(setting) {
+                from.set(setting, rest);
+            }
+        }
         from.blend(&target, t)
+    }
+
+    /// The value a setting has when nothing sets it, for settings that can
+    /// fade; `None` for the others (media, lists), which switch.
+    fn resting_value(&self, setting: Setting) -> Option<Value> {
+        let number = |v: f32| Some(Value::Number(v));
+        match setting {
+            Setting::FixtureIntensity(_) => number(0.0),
+            Setting::FixtureColor(_) => Some(Value::Color(Color32::WHITE)),
+            Setting::SurfaceOpacity(_) => number(1.0),
+            Setting::SurfaceAdjust(_, a) => number(a.neutral()),
+            Setting::Attr(_, a) => number(a.default_value()),
+            Setting::MediaParam(m, key) => self.library.get(m).map(|m| Value::Number(m.defaults.number(key.index()))),
+            Setting::SurfaceParam(s, key) => {
+                let media = self.base_output.media(Setting::SurfaceMedia(s))?;
+                number(self.media_params(media).number(key.index()))
+            }
+            _ => None,
+        }
     }
 
     /// Where the value of a setting comes from, for the inspector chips.
@@ -886,30 +987,61 @@ impl Show {
                 Value::Number(self.surface_params(s, media).number(key.index()))
             }
             Setting::Attr(i, a) => Value::Number(self.attr(i, a)),
+            Setting::FixtureIntensity(_) => Value::Number(self.output.number(setting, 0.0)),
             Setting::SurfaceAdjust(_, a) => Value::Number(self.output.number(setting, a.neutral())),
             other => Value::Number(self.output.number(other, 1.0)),
         }
     }
 
-    /// The MIDI control assigned to a parameter, if any.
+    /// The MIDI control assigned to a target (by its key), if any.
     #[must_use]
-    pub fn midi_for(&self, parameter: &str) -> Option<&str> {
-        self.midi_map
-            .iter()
-            .find(|(p, _)| p == parameter)
-            .map(|(_, c)| c.as_str())
+    pub fn midi_for(&self, key: &str) -> Option<&str> {
+        self.midi_map.iter().find(|(t, _)| t.key == key).map(|(_, c)| c.as_str())
+    }
+
+    /// Whether `key` is waiting for a control to be moved.
+    #[must_use]
+    pub fn midi_learning(&self, key: &str) -> bool {
+        self.midi_learn.as_ref().is_some_and(|t| t.key == key)
+    }
+
+    /// Name of what a MIDI assignment drives, as it is called now.
+    #[must_use]
+    pub fn midi_label(&self, target: &MidiTarget) -> String {
+        target.setting.map_or_else(|| target.label.clone(), |s| self.setting_label(s))
     }
 
     /// Completes a MIDI learn with a simulated control number.
     pub fn finish_midi_learn(&mut self) {
-        if let Some(parameter) = self.midi_learn.take() {
+        if let Some(target) = self.midi_learn.take() {
             let control = format!("CC {}", 20 + self.midi_map.len());
-            self.midi_map.retain(|(p, _)| *p != parameter);
-            self.midi_map.push((parameter, control));
+            self.midi_map.retain(|(t, _)| t.key != target.key);
+            self.midi_map.push((target, control));
         }
     }
 }
 
+/// What a MIDI control drives. The key stays the same when things are
+/// renamed, so an assignment never gets lost.
+#[derive(Debug, Clone, PartialEq)]
+pub struct MidiTarget {
+    pub key: String,
+    /// Name at the time of assignment, for targets that are not one setting.
+    pub label: String,
+    pub setting: Option<Setting>,
+}
+
+impl MidiTarget {
+    #[must_use]
+    pub fn of(setting: Setting) -> Self {
+        Self { key: format!("{setting:?}"), label: String::new(), setting: Some(setting) }
+    }
+
+    #[must_use]
+    pub fn named(key: &str, label: &str) -> Self {
+        Self { key: key.to_owned(), label: label.to_owned(), setting: None }
+    }
+}
 /// The surface a setting belongs to, if any.
 #[must_use]
 pub const fn surface_of(setting: Setting) -> Option<usize> {
@@ -1125,5 +1257,64 @@ mod tests {
         let mut show = demo();
         show.selection = (0..show.elements.len()).collect();
         assert_eq!(show.selection_in_order().len(), show.elements.len());
+    }
+
+    #[test]
+    fn deleting_a_cue_keeps_the_other_running_cues_right() {
+        let mut show = demo();
+        let count = show.cues.len();
+        assert!(count >= 3);
+        show.toggle_cue(2);
+        show.delete_cue(0);
+        assert_eq!(show.active_cues.iter().map(|(i, _)| *i).collect::<Vec<_>>(), vec![1]);
+        assert_eq!(show.cues.len(), count - 1);
+    }
+
+    #[test]
+    fn deleting_another_scene_keeps_the_running_one() {
+        let mut show = demo();
+        show.launch_scene(2);
+        show.delete_scene(0);
+        assert_eq!(show.current_scene, Some(1));
+        show.delete_scene(1);
+        assert_eq!(show.current_scene, None);
+    }
+
+    #[test]
+    fn an_intensity_missing_from_the_next_scene_fades_out() {
+        let mut show = demo();
+        show.now = 10.0;
+        show.live = State::default();
+        show.live.set(Setting::FixtureIntensity(0), Value::Number(1.0));
+        show.update(10.0);
+        show.scenes[0].state = State::default();
+        show.scenes[0].fade = 2.0;
+        show.launch_scene(0);
+        show.update(11.0);
+        let level = show.output.number(Setting::FixtureIntensity(0), 0.0);
+        assert!((level - 0.5).abs() < 0.05, "half-way through the fade, got {level}");
+    }
+
+    #[test]
+    fn a_duplicated_surface_plays_in_every_scene() {
+        let mut show = demo();
+        let wall = 1;
+        let in_scene = show.scenes.iter().position(|s| s.state.contains(Setting::SurfaceMedia(wall)));
+        show.duplicate_surface(wall);
+        let copy = show.surfaces.len() - 1;
+        if let Some(scene) = in_scene {
+            assert_eq!(show.scenes[scene].state.get(Setting::SurfaceMedia(copy)), show.scenes[scene].state.get(Setting::SurfaceMedia(wall)));
+        }
+        assert!(!show.live.contains(Setting::SurfaceSpan(copy)));
+    }
+
+    #[test]
+    fn a_surface_cue_ignores_fixtures_selected_earlier() {
+        let mut show = demo();
+        show.selection = (0..4).collect();
+        show.focus = Focus::Surface(0);
+        show.new_cue_from_selection();
+        let cue = show.cues.last().map(|c| c.state.clone()).unwrap_or_default();
+        assert!(cue.iter().all(|(s, _)| fixture_of(*s).is_none()));
     }
 }

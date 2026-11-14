@@ -18,6 +18,10 @@ const SNAP: f32 = 10.0;
 /// Handles clicks and keys while the tool is active.
 pub fn interact(ui: &Ui, response: &Response, show: &mut Show, t: Transform) {
     let Some(target) = show.aids.pen else { return };
+    if !show.layout_editable() {
+        show.aids.cancel_pen();
+        return;
+    }
     // Keys typed in a text field (renaming a surface) are not for the tool.
     let typing = ui.ctx().egui_wants_keyboard_input();
     let (enter, back, escape, shift) = ui.input(|i| {
@@ -75,6 +79,7 @@ fn snap_targets(show: &Show) -> Vec<Pos2> {
     let mut points: Vec<Pos2> = show.aids.draft.clone();
     for surface in &show.surfaces {
         points.extend(surface.shape.handles());
+        points.extend(surface.warp_points());
         for cutout in &surface.cutouts {
             points.extend(cutout.points.iter().map(|uv| surface.local_to_stage(*uv)));
         }

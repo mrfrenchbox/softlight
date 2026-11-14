@@ -94,8 +94,9 @@ pub fn setting_row(ui: &mut Ui, show: &mut Show, label: &str, setting: Setting, 
 /// A setting row whose value is shown by `format` (for example in the
 /// setting's own unit) instead of a percentage.
 pub fn setting_row_with(ui: &mut Ui, show: &mut Show, label: &str, setting: Setting, default: f32, format: &dyn Fn(f32) -> String) {
-    let key = show.setting_label(setting);
-    let learning = show.midi_learn.as_deref() == Some(key.as_str());
+    let target = crate::model::MidiTarget::of(setting);
+    let key = target.key.clone();
+    let learning = show.midi_learning(&key);
     let mut value = show.live.number(setting, default);
     let shown = show.output.number(setting, value);
     let fx_setting = effect_setting(setting);
@@ -109,7 +110,7 @@ pub fn setting_row_with(ui: &mut Ui, show: &mut Show, label: &str, setting: Sett
         let midi = show.midi_for(&key).map(str::to_owned);
         let midi_tip = midi.as_ref().map_or_else(|| "Assigner à un contrôle MIDI (apprendre)".to_owned(), |c| format!("Assigné à {c} · clic pour réassigner"));
         if icon_button(ui, icon::PIANO_KEYS, &midi_tip, midi.is_some() || learning).clicked() {
-            show.midi_learn = Some(key.clone());
+            show.midi_learn = Some(target.clone());
         }
         let tempo = fx_setting.is_some() && icon_button(ui, icon::METRONOME, "Faire bouger ce réglage avec le tempo", fx.is_some()).clicked();
         (changed, tempo)

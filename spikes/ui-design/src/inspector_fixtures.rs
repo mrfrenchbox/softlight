@@ -105,8 +105,9 @@ fn attr_row(ui: &mut Ui, show: &mut Show, selected: &[usize], attribute: Attribu
     let first = selected[0];
     let setting = attr_setting(first, attribute);
     let fx_setting = Setting::AttrFx(first, attribute);
-    let key = midi_key(show, selected, attribute);
-    let learning = show.midi_learn.as_deref() == Some(key.as_str());
+    let target = midi_target(show, selected, attribute);
+    let key = target.key.clone();
+    let learning = show.midi_learning(&key);
     let mut value = show.live.number(setting, attribute.default_value());
     let shown = show.output.number(setting, value);
     let fx = show.live.effect(fx_setting);
@@ -119,7 +120,7 @@ fn attr_row(ui: &mut Ui, show: &mut Show, selected: &[usize], attribute: Attribu
         let midi = show.midi_for(&key).map(str::to_owned);
         let tip = midi.map_or_else(|| "Assigner à un contrôle MIDI (apprendre)".to_owned(), |c| format!("Assigné à {c}"));
         if icon_button(ui, icon::PIANO_KEYS, &tip, show.midi_for(&key).is_some() || learning).clicked() {
-            show.midi_learn = Some(key.clone());
+            show.midi_learn = Some(target.clone());
         }
         let tempo = icon_button(ui, icon::METRONOME, "Effet au tempo sur cet attribut, réparti sur la sélection", fx.is_some()).clicked();
         (changed, tempo)
@@ -168,13 +169,17 @@ fn current_spread(show: &Show, selected: &[usize], attribute: Attribute) -> f32 
     show.live.effect(Setting::AttrFx(second, attribute)).map_or(0.0, |fx| fx.phase * count)
 }
 
-/// Name under which a MIDI control is stored for this attribute.
-fn midi_key(show: &Show, selected: &[usize], attribute: Attribute) -> String {
+/// What a MIDI control drives for this attribute: one setting, or the same
+/// attribute on a set of fixtures (keyed by their numbers, not their names).
+fn midi_target(show: &Show, selected: &[usize], attribute: Attribute) -> crate::model::MidiTarget {
     if selected.len() == 1 {
-        return show.setting_label(attr_setting(selected[0], attribute));
+        return crate::model::MidiTarget::of(attr_setting(selected[0], attribute));
     }
+    let mut ids = selected.to_vec();
+    ids.sort_unstable();
     let names: Vec<&str> = selected.iter().take(2).map(|i| show.elements[*i].name.as_str()).collect();
-    format!("{}… ({}) · {}", names.join(", "), selected.len(), attribute.label().to_lowercase())
+    let label = format!("{}… ({}) · {}", names.join(", "), selected.len(), attribute.label().to_lowercase());
+    crate::model::MidiTarget::named(&format!("{attribute:?}:{ids:?}"), &label)
 }
 
 fn color_section(ui: &mut Ui, show: &mut Show, selected: &[usize], first: usize) {

@@ -108,8 +108,14 @@ fn members_section(ui: &mut Ui, show: &mut Show, index: usize) {
     }
     let group = &mut show.groups[index];
     if let Some(position) = remove {
-        group.members.remove(position);
+        // A surface leaving the group stops showing part of its picture.
+        if let Member::Surface(surface) = group.members.remove(position)
+            && show.live.index(Setting::SurfaceSpan(surface)) == Some(index)
+        {
+            show.live.remove(Setting::SurfaceSpan(surface));
+        }
     }
+    let group = &mut show.groups[index];
     if let Some(position) = raise {
         group.members.swap(position, position - 1);
     }
@@ -134,7 +140,12 @@ fn add_members(ui: &mut Ui, show: &mut Show, index: usize) {
                 for (surface, name) in names {
                     let present = show.groups[index].members.contains(&Member::Surface(surface));
                     if ui.add_enabled(!present, egui::Button::selectable(false, name)).clicked() {
+                        // Joining a group spread over one picture: take your part of it.
+                        let spread = show.group_surfaces(index).next().is_some_and(|s| show.live.index(Setting::SurfaceSpan(s)) == Some(index));
                         show.groups[index].members.push(Member::Surface(surface));
+                        if spread {
+                            show.live.set(Setting::SurfaceSpan(surface), Value::Index(Some(index)));
+                        }
                     }
                 }
             });

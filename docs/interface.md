@@ -17,12 +17,12 @@ Maquette : `spikes/ui-design`, version 4 (14 novembre 2026), sur le modèle MadM
   - un métronome, pour le faire bouger au tempo (forme d'onde, durée en mesures, amplitude).
 - **Bas** : un menu choisit le panneau, comme dans MadMapper : Scènes · Cues · Timelines, Liste de contrôle, Moniteur DMX, Notes. La Bibliothèque, l'Éditeur de matériaux et l'Éditeur de fixtures viendront ensuite.
 
-Mode d'emploi : [creer-des-effets.md](creer-des-effets.md).
+Modes d'emploi : [creer-des-effets.md](creer-des-effets.md) et [materiaux-isf.md](materiaux-isf.md) pour écrire ses propres matériaux.
 
 ## Ce que montre l'inspecteur
 
 - **Lyres et wash** : les attributs sont rangés par familles, comme sur une console (Dimmer, Position, Couleur, Gobo, Faisceau, Focus). Seuls les attributs que tous les projecteurs sélectionnés possèdent apparaissent : un wash ne montre ni gobo ni prisme. Un effet au tempo se répartit sur la sélection : Ensemble, Demi-vague ou Vague.
-- **Médias** : réglages par défaut (vitesse, taille, teinte…), avec MIDI et tempo. Le bouton « Dupliquer (variante) » crée une copie à régler autrement. La liste « Joué sur » mène aux surfaces qui le jouent.
+- **Médias** : les réglages propres à chaque matériau, lus dans son fichier ISF (un nombre dans son unité, une couleur, une case, une liste), avec MIDI et tempo. Sous la bibliothèque : « Nouveau matériau » et « Dossier » pour écrire les siens ; un crayon marque tes fichiers, un triangle rouge un fichier en erreur. Le bouton « Dupliquer (variante) » crée une copie à régler autrement. La liste « Joué sur » mène aux surfaces qui le jouent.
 - **Surfaces** : les réglages du média pour cette surface seulement (le même média peut tourner plus vite ailleurs), l'opacité, la correction de couleur, la fusion (Normal ou Addition) et les découpes. Le **Calage** regroupe :
   - la grille fine (3 × 3, 4 × 4 ou 6 × 6 points, en losanges violets à glisser) ;
   - les bords adoucis ;
@@ -54,13 +54,10 @@ Mode d'emploi : [creer-des-effets.md](creer-des-effets.md).
 ## Limites de la maquette
 
 - Aucune sortie DMX réelle ; le moniteur DMX montre ce qui serait envoyé.
-- Les sorties vidéo sont réelles, mais le contenu est calculé par le processeur. La qualité se choisit dans l'inspecteur d'une sortie :
-  - Brouillon : 192 × 108 ;
-  - Nette (par défaut) : 480 × 270 ;
-  - Haute : 960 × 540, plus lente.
-  
-  Les bords des surfaces, des découpes et de la mire restent toujours nets. Le vrai logiciel calculera tout sur la carte graphique, en pleine résolution.
-- Le retard de sortie se règle mais n'est pas encore appliqué ; les fusions Produit et Écran attendent la carte graphique (Normal et Addition marchent).
+- Les images sont calculées par la carte graphique ; leur taille se choisit dans l'inspecteur d'une sortie : Légère 640 × 360, Nette 1280 × 720 (par défaut), Full HD 1920 × 1080.
+- Le pixel mapping lit l'image de la surface du dessus seulement : il ne tient pas encore compte des bords adoucis, de la fusion Addition ni du mélange d'opacité avec la surface du dessous. Le moniteur DMX montre la couleur réglée, pas encore la couleur prise à l'image.
+- Le retard de sortie se règle mais n'est pas encore appliqué ; les fusions Produit et Écran ne sont pas encore appliquées (Normal et Addition marchent).
+- Dans les timelines, raccourcir la durée laisse les clés au-delà de la fin, et glisser une clé par-dessus une autre peut les intervertir.
 - Vidéos décodées par le programme `ffmpeg` ; flux live simulés ; pas encore de sortie NDI.
 - L'export SVG écrit les découpes comme des trous ; à la réimportation, chaque trou revient comme une surface séparée.
 

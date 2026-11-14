@@ -161,6 +161,7 @@ fn hit_test(show: &Show, t: Transform, pointer: Pos2) -> Hit {
     let editing = show.mode == Mode::Edit;
     if let Focus::Surface(index) = show.focus
         && editing
+        && crate::layers::surface_visible(show, index)
         && let Some(surface) = show.surfaces.get(index).filter(|s| !s.locked)
     {
         if let Some(handle) = surface_draw::handle_at(surface, t, pointer) {
@@ -374,7 +375,12 @@ fn drop_media(response: &egui::Response, show: &mut Show, t: Transform) {
     let Some(payload) = response.dnd_release_payload::<MediaDrag>() else {
         return;
     };
-    let Some(index) = surface_draw::surface_at(show, t.to_stage(pointer)) else {
+    // A mask plays nothing: the media goes to the surface under it.
+    let p = t.to_stage(pointer);
+    let Some(index) = (0..show.surfaces.len())
+        .rev()
+        .find(|i| crate::layers::surface_visible(show, *i) && !show.surfaces[*i].mask && show.surfaces[*i].covers(p))
+    else {
         return;
     };
     show.set_surface_media(index, payload.0);
@@ -445,21 +451,19 @@ fn fixture_menu(ui: &mut Ui, show: &mut Show, state: &mut CanvasState, index: us
 }
 
 fn canvas_menu(ui: &mut Ui, show: &mut Show, state: &mut CanvasState) {
+    let editable = show.layout_editable();
     for (kind, glyph, label) in [
         ("quad", icon::SQUARE, "Ajouter un quad"),
         ("triangle", icon::TRIANGLE, "Ajouter un triangle"),
         ("cercle", icon::CIRCLE, "Ajouter un cercle"),
     ] {
-        if ui.button(format!("{glyph}  {label}")).clicked() {
+        if ui.add_enabled(editable, egui::Button::new(format!("{glyph}  {label}"))).clicked() {
             crate::surfaces::add_surface(show, kind);
             ui.close();
         }
     }
     if ui
-        .button(format!(
-            "{}  Importer des formes SVG…",
-            icon::FILE_ARROW_DOWN
-        ))
+        .add_enabled(editable, egui::Button::new(format!("{}  Importer des formes SVG…", icon::FILE_ARROW_DOWN)))
         .clicked()
     {
         crate::svg::import_with_dialog(show);
@@ -560,6 +564,11 @@ fn toolbar(ui: &mut Ui, rect: Rect, show: &mut Show, state: &mut CanvasState, t:
                 "Molette : zoom · Molette enfoncée ou Espace + glisser : déplacer la vue",
             );
             ui.separator();
+            if !show.layout_editable() {
+                ui.label(RichText::new(format!("{}  Plan verrouillé (Live)", icon::LOCK)).small().color(theme::TEXT_MUTED))
+                    .on_hover_text("Repasse en Édition (touche E) pour modifier les surfaces");
+                return;
+            }
             for (kind, glyph, tip) in [
                 ("quad", icon::SQUARE, "Ajouter un quad (Q)"),
                 ("triangle", icon::TRIANGLE, "Ajouter un triangle"),

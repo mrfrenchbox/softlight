@@ -151,8 +151,8 @@ pub fn bottom_panel(ui: &mut Ui, show: &mut Show, state: &mut PanelState) {
 }
 
 fn control_list(ui: &mut Ui, show: &mut Show) {
-    ui.label(RichText::new("Tout ce qui est assigné à un contrôleur. Pour en ajouter : clic droit sur un réglage, puis « Apprendre MIDI ».").small().color(theme::TEXT_FAINT));
-    if let Some(learning) = &show.midi_learn {
+    ui.label(RichText::new("Tout ce qui est assigné à un contrôleur. Pour en ajouter : clique le piano à droite d'un réglage, puis bouge un contrôle.").small().color(theme::TEXT_FAINT));
+    if let Some(learning) = show.midi_learn.as_ref().map(|t| show.midi_label(t)) {
         ui.label(
             RichText::new(format!(
                 "En apprentissage : {learning} — bouge un contrôle MIDI (touche M pour simuler)"
@@ -169,8 +169,8 @@ fn control_list(ui: &mut Ui, show: &mut Show) {
             ui.label(RichText::new("Contrôle").small().color(theme::TEXT_MUTED));
             ui.label("");
             ui.end_row();
-            for (index, (parameter, control)) in show.midi_map.iter().enumerate() {
-                ui.label(parameter);
+            for (index, (target, control)) in show.midi_map.iter().enumerate() {
+                ui.label(show.midi_label(target));
                 ui.label(RichText::new(format!("{}  {control}", icon::PIANO_KEYS)).monospace());
                 if crate::widgets::icon_button(ui, icon::TRASH, "Retirer l'assignation", false)
                     .clicked()

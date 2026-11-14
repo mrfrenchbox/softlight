@@ -22,11 +22,15 @@ pub fn output_panel(ui: &mut Ui, show: &mut Show, index: usize, layers: &Layers,
     ui.label(RichText::new(format!("{}  {}", output.kind.icon(), output.kind.label())).heading());
     hint(ui, "Une sortie diffuse la zone du plan encadrée en bleu, avec toutes les surfaces qui s'y trouvent. Déplace ou redimensionne le cadre sur le plan.");
     preview(ui, show, layers, &output);
+    let editable = show.layout_editable();
     let o = &mut show.outputs[index];
     ui.add(egui::TextEdit::singleline(&mut o.name).desired_width(f32::INFINITY));
     destination(ui, o, monitors);
-    resolution(ui, o, monitors);
-    calibration(ui, o);
+    // Resolution and calibration stay fixed during a show (Live mode).
+    ui.add_enabled_ui(editable, |ui| {
+        resolution(ui, o, monitors);
+        calibration(ui, o);
+    });
     quality(ui, show);
 }
 

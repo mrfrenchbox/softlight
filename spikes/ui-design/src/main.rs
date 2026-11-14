@@ -203,6 +203,11 @@ impl DesignApp {
 
     fn run(&mut self, action: Action) {
         let show = &mut self.show;
+        let changes_layout = matches!(action, Action::AddQuad | Action::DrawQuad | Action::DrawShape | Action::ImportSvg);
+        if changes_layout && !show.layout_editable() {
+            // Live mode: the layout is locked during the show.
+            return;
+        }
         match action {
             Action::LaunchScene(scene) => show.launch_scene(scene),
             Action::NextScene => show.go(),
@@ -217,6 +222,10 @@ impl DesignApp {
                 show.focus = Focus::Fixtures;
             }
             Action::Release => show.revert_selection(),
+            Action::Deselect => {
+                show.focus = Focus::Fixtures;
+                show.selection.clear();
+            }
             Action::ResetView => self.canvas.reset_view(),
             Action::Help => self.palette.help_open = true,
             Action::AddQuad => surfaces::add_surface(show, "quad"),
@@ -231,6 +240,10 @@ impl DesignApp {
     /// Keyboard shortcuts; single keys are ignored while typing in a field.
     fn shortcuts(&mut self, ctx: &egui::Context) -> Option<Action> {
         let ctrl = |key| KeyboardShortcut::new(Modifiers::COMMAND, key);
+        if ctx.egui_wants_keyboard_input() {
+            // Typing in a field: no shortcut, not even with Ctrl.
+            return None;
+        }
         if ctx.input_mut(|i| i.consume_shortcut(&ctrl(Key::K))) {
             self.palette.open = true;
             return None;
@@ -244,7 +257,7 @@ impl DesignApp {
                 return Some(action);
             }
         }
-        if ctx.egui_wants_keyboard_input() || self.palette.open {
+        if self.palette.open || self.palette.help_open {
             return None;
         }
         if ctx.input_mut(|i| i.consume_shortcut(&ctrl(Key::A))) {
@@ -291,13 +304,13 @@ impl DesignApp {
         }
         if pressed(Key::Delete)
             && let Focus::Surface(index) = self.show.focus
-            && self.show.mode == Mode::Edit
+            && self.show.layout_editable()
+            && self.show.surfaces.get(index).is_some_and(|s| !s.locked)
         {
             self.show.delete_surface(index);
         }
         if pressed(Key::Escape) && self.show.midi_learn.take().is_none() {
-            self.show.focus = Focus::Fixtures;
-            self.show.selection.clear();
+            return Some(Action::Deselect);
         }
         None
     }
@@ -318,6 +331,9 @@ impl DesignApp {
                 .extension()
                 .is_some_and(|e| e.eq_ignore_ascii_case("svg"))
             {
+                if !self.show.layout_editable() {
+                    continue;
+                }
                 if let Err(e) = svg::import_file(&mut self.show, &path) {
                     eprintln!("import SVG {} : {e}", path.display());
                 }

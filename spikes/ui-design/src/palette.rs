@@ -18,6 +18,7 @@ pub enum Action {
     SelectGroup(usize),
     SelectAll,
     Release,
+    Deselect,
     ResetView,
     Help,
     AddQuad,
@@ -66,11 +67,8 @@ pub fn actions(show: &Show) -> Vec<(Action, String, &'static str)> {
             "E",
         ),
         (Action::SelectAll, "Tout sélectionner".to_owned(), "Ctrl+A"),
-        (
-            Action::Release,
-            "Revenir à la scène (sélection)".to_owned(),
-            "Échap",
-        ),
+        (Action::Release, "Revenir à la scène (sélection)".to_owned(), ""),
+        (Action::Deselect, "Tout désélectionner".to_owned(), "Échap"),
         (Action::ResetView, "Recadrer la scène".to_owned(), "Origine"),
         (Action::Help, "Aide et raccourcis".to_owned(), "F1"),
         (
@@ -279,7 +277,7 @@ const IDEAS: [(&str, &str, &str); 5] = [
     (
         icon::PIANO_KEYS,
         "Tout est assignable.",
-        "Clic droit sur un paramètre, puis « Apprendre MIDI ».",
+        "Clique le piano à droite d'un réglage, puis bouge un bouton du contrôleur ; le métronome le fait bouger au tempo.",
     ),
     (
         icon::FILM_SLATE,
@@ -294,7 +292,7 @@ const IDEAS: [(&str, &str, &str); 5] = [
     (
         icon::LOCK,
         "Le mode Live protège le plan.",
-        "En Live, on ne peut plus déplacer de projecteur par erreur.",
+        "En Live, ni surfaces, ni découpes, ni sorties ne bougent par erreur ; les scènes et les cues restent jouables.",
     ),
 ];
 

@@ -1,10 +1,11 @@
 # softlight — cahier des charges
 
-Version 0.5 — 14 novembre 2026. Document de travail : seuls des essais et des maquettes sont codés.
+Version 0.6 — 14 novembre 2026. Document de travail : seuls des essais et des maquettes sont codés.
 
 - Version 0.2 : relecture de cohérence (vocabulaire, règle de priorité, ordre de construction).
 - Version 0.3 : modèle MadMapper complet. Les médias se jouent sur des surfaces, les sorties diffusent une zone du canevas, les scènes et cues remplacent la grille façon Resolume, les timelines internes entrent dans les bases, la colonne de gauche passe en onglets par type.
 - Version 0.4 : tous les attributs de toutes les lyres du marché (familles GDTF), effets sur n'importe quel attribut, groupes mixtes (surfaces et projecteurs), réglages de média propres à chaque surface, réglages avancés des sorties et des surfaces.
+- Version 0.6 : matériaux, flux live et effets au format ISF (celui de MadMapper), calculés par la carte graphique ; chacun montre ses propres réglages ; chacun peut écrire les siens dans un dossier, rechargés dès l'enregistrement. Résolution réelle de l'écran pour les sorties, limite d'images par seconde. Mode Live qui verrouille tout le plan.
 - Version 0.5 : surfaces dessinées point par point (stylo), découpes à l'intérieur d'une surface qui suivent sa déformation, curseur et tracé visibles sur la vraie projection, sortie plein écran réelle sur un écran ou un projecteur, sortie de chaque zone en flux NDI (après les bases).
 
 ## Vocabulaire
@@ -105,7 +106,9 @@ Validée comme base ; l'ergonomie et le graphisme seront revus plus tard.
 - Les formes génèrent des étapes modifiables pour les cas complexes.
 
 ### 4.7 Médias et pixel mapping
-- Bibliothèque triée comme MadMapper : Images, Vidéos, Matériaux (générateurs en shader), Flux live (caméra USB, NDI, Spout/Syphon — les flux réels arrivent après les bases), Effets.
+- Bibliothèque triée comme MadMapper : Images, Vidéos, Matériaux, Flux live (caméra USB, NDI, Spout/Syphon — les flux réels arrivent après les bases), Effets.
+- Matériaux et effets au format **ISF** (GLSL avec un en-tête de réglages), le format de MadMapper, Resolume et VDMX : les matériaux livrés sont eux-mêmes des fichiers ISF, et chacun peut ajouter les siens dans le dossier des matériaux (rechargés dès l'enregistrement, erreurs affichées sans rien casser). Chaque matériau montre exactement ses réglages, déclarés dans son en-tête (nombre dans son unité, couleur, interrupteur, liste), tous assignables au MIDI, animables au tempo et mémorisés dans les scènes. softlight ajoute BEAT et BPM pour caler un matériau sur la musique. Mode d'emploi : docs/materiaux-isf.md.
+- Tout le calcul des images (matériaux, effets, correction de couleur) se fait sur la carte graphique ; une petite copie relue sans attendre sert au pixel mapping. Une limite d'images par seconde (60 par défaut) ménage la machine.
 - Une quinzaine de matériaux et une douzaine d'effets fournis, chacun avec une explication et ses réglages ; vitesses calées sur le tempo.
 - Import par glisser-déposer de fichiers images et vidéos.
 - Les médias se jouent sur les surfaces (4.8), jamais directement sur une sortie.

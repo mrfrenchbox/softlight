@@ -77,7 +77,13 @@ pub fn surface_mesh(scene: &Scene<'_>, index: usize) -> Mesh {
     if scene.show.output.index(Setting::SurfaceSpan(index)).is_some() {
         spread_uv(&mut shape_mesh, scene.t, scene.show.picture_bounds(index));
     }
-    if !surface.frame.is_plain() {
+    if texture == TextureId::default() {
+        // No picture (a mask, or nothing playing): a flat colour, so the
+        // surface really hides what is below it.
+        for vertex in &mut shape_mesh.vertices {
+            vertex.uv = egui::epaint::WHITE_UV;
+        }
+    } else if !surface.frame.is_plain() {
         for vertex in &mut shape_mesh.vertices {
             vertex.uv = surface.frame.picture_uv(vertex.uv);
         }

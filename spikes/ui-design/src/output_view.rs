@@ -37,7 +37,8 @@ pub fn draw(painter: &Painter, scene: &Scene<'_>, output: &Output, target: Rect)
                 painter.add(Shape::mesh(mesh));
             }
         }
-        if scene.show.aids.on_outputs {
+        // Never on the real projection during a show (Live mode).
+        if scene.show.aids.on_outputs && scene.show.layout_editable() {
             draw_aids(&painter, scene, &view);
         }
     } else {

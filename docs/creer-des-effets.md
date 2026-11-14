@@ -33,7 +33,7 @@ Le chemin d'une image : **média → surface → sortie**. On ne met jamais un m
 ## 2. Jouer des médias sur les surfaces
 
 1. Glisse un média de l'onglet Médias sur une surface du plan. Ou sélectionne la surface et choisis son média dans l'inspecteur.
-2. Pour un matériau (Plasma, Vagues, Tunnel…), clique-le dans l'onglet Médias : l'inspecteur montre un aperçu, une explication et ses réglages (vitesse, taille, couleurs). Les vitesses suivent le tempo.
+2. Pour un matériau (Plasma, Vagues, Tunnel…), clique-le dans l'onglet Médias : l'inspecteur montre un aperçu, une explication et **ses propres réglages** (Plasma : vitesse, taille des formes, teinte, variété des couleurs, contraste ; Stroboscope : flashs par mesure, durée, couleur…). Les vitesses suivent le tempo.
 3. Pour ajouter un effet, glisse-le sur la surface, ou « Ajouter un effet » dans l'inspecteur de la surface. Les effets s'appliquent de haut en bas ; chacun a son curseur.
 4. **Même média, réglages différents selon l'endroit** : clique la surface. Sous « Réglages de … ici », change la vitesse ou la taille pour cette surface seulement. Les réglages du média lui-même (clic sur le média) valent pour toutes les surfaces qui n'ont pas les leurs. Pour une vraie variante, « Dupliquer (variante) » dans l'inspecteur du média.
 5. Chaque réglage a deux boutons à droite. Le **piano** l'assigne à un bouton MIDI. Le **métronome** le fait bouger au tempo : choisis la forme (sinus, rampe, créneau, aléatoire), la durée en mesures et l'amplitude. Tout cela est mémorisé dans la scène.
@@ -78,7 +78,7 @@ Le chemin d'une image : **média → surface → sortie**. On ne met jamais un m
 
 ## À venir
 
-- **Écrire ses propres matériaux** (panneau « Éditeur de matériaux ») : GLSL compatible ISF, aperçu en direct, accès à des milliers de matériaux gratuits.
+- **Éditeur de matériaux intégré** (panneau du bas) : le code et l'aperçu côte à côte. En attendant, on écrit déjà ses matériaux ISF dans un éditeur de texte : voir [materiaux-isf.md](materiaux-isf.md).
 - **Effets réactifs à la caméra** : silhouette, mouvement, position d'une personne, comme sources prêtes à l'emploi, utilisables comme masque ou pour piloter n'importe quel réglage.
 - **Grande timeline du show** avec l'audio et le timecode, qui enchaîne scènes et cues.
 - **Mode simple** avec grille de lancement, pour un opérateur occasionnel.

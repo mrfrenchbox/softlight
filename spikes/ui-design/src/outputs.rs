@@ -335,7 +335,8 @@ pub fn output_list(ui: &mut Ui, show: &mut Show) {
             }
         });
     }
-    ui.horizontal(|ui| {
+    let editable = show.layout_editable();
+    ui.add_enabled_ui(editable, |ui| ui.horizontal(|ui| {
         if ui.button(format!("{}  Écran LED", icon::PLUS)).clicked() {
             add_output(show, OutputKind::LedScreen);
         }
@@ -345,7 +346,7 @@ pub fn output_list(ui: &mut Ui, show: &mut Show) {
         {
             add_output(show, OutputKind::Projector);
         }
-    });
+    }));
 }
 
 fn add_output(show: &mut Show, kind: OutputKind) {

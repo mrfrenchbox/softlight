@@ -116,8 +116,12 @@ fn surface_panel(ui: &mut Ui, show: &mut Show, index: usize) {
         setting_row(ui, show, "Opacité", Setting::SurfaceOpacity(index), 1.0);
         crate::inspector_surface::look_settings(ui, show, index);
     }
-    crate::inspector_surface::cutouts_section(ui, show, index);
-    crate::inspector_surface::calibration_section(ui, show, index);
+    // Shape, cut-outs and calibration are locked during a show.
+    let editable = show.layout_editable();
+    ui.add_enabled_ui(editable, |ui| {
+        crate::inspector_surface::cutouts_section(ui, show, index);
+        crate::inspector_surface::calibration_section(ui, show, index);
+    });
     let mut visible = show.live.get(Setting::SurfaceVisible(index)) != Some(&Value::Flag(false));
     ui.horizontal(|ui| {
         if ui.checkbox(&mut visible, "Visible").changed() {
@@ -127,11 +131,10 @@ fn surface_panel(ui: &mut Ui, show: &mut Show, index: usize) {
         origin_chip(ui, show, Setting::SurfaceVisible(index));
     });
     let surface = &mut show.surfaces[index];
-    ui.checkbox(
-        &mut surface.mask,
-        "Masque (cache en noir ce qui est dessous)",
-    );
-    ui.checkbox(&mut surface.locked, "Verrouiller la forme");
+    ui.add_enabled_ui(editable, |ui| {
+        ui.checkbox(&mut surface.mask, "Masque (cache en noir ce qui est dessous)");
+        ui.checkbox(&mut surface.locked, "Verrouiller la forme");
+    });
     hint(
         ui,
         &format!(
@@ -247,21 +250,24 @@ fn effects(ui: &mut Ui, show: &mut Show, index: usize) {
 
 /// Actions on one surface, shared by the inspector and the right-click menu.
 pub fn surface_actions(ui: &mut Ui, show: &mut Show, index: usize) {
+    // Changing the layout is for Edit mode; a locked shape cannot be deleted.
+    let editable = show.layout_editable();
+    let deletable = editable && show.surfaces.get(index).is_some_and(|s| !s.locked);
     if ui
-        .button(format!("{}  Monter d'un calque", icon::ARROW_UP))
+        .add_enabled(editable, egui::Button::new(format!("{}  Monter d'un calque", icon::ARROW_UP)))
         .clicked()
     {
         crate::surfaces::move_layer(show, index, 1);
         ui.close();
     }
     if ui
-        .button(format!("{}  Descendre d'un calque", icon::ARROW_DOWN))
+        .add_enabled(editable, egui::Button::new(format!("{}  Descendre d'un calque", icon::ARROW_DOWN)))
         .clicked()
     {
         crate::surfaces::move_layer(show, index, -1);
         ui.close();
     }
-    if ui.button(format!("{}  Dupliquer", icon::COPY)).clicked() {
+    if ui.add_enabled(editable, egui::Button::new(format!("{}  Dupliquer", icon::COPY))).clicked() {
         show.duplicate_surface(index);
         ui.close();
     }
@@ -287,7 +293,8 @@ pub fn surface_actions(ui: &mut Ui, show: &mut Show, index: usize) {
         ui.close();
     }
     if ui
-        .button(RichText::new(format!("{}  Supprimer", icon::TRASH)).color(theme::DANGER))
+        .add_enabled(deletable, egui::Button::new(RichText::new(format!("{}  Supprimer", icon::TRASH)).color(theme::DANGER)))
+        .on_disabled_hover_text("Forme verrouillée, ou mode Live")
         .clicked()
     {
         show.delete_surface(index);
@@ -335,10 +342,7 @@ fn scene_panel(ui: &mut Ui, show: &mut Show, index: usize) {
             .button(RichText::new(format!("{}  Supprimer", icon::TRASH)).color(theme::DANGER))
             .clicked()
         {
-            show.scenes.remove(index);
-            show.current_scene = None;
-            show.clip = None;
-            show.focus = Focus::Fixtures;
+            show.delete_scene(index);
         }
     });
 }
@@ -397,10 +401,7 @@ fn cue_panel(ui: &mut Ui, show: &mut Show, index: usize) {
             .button(RichText::new(format!("{}  Supprimer", icon::TRASH)).color(theme::DANGER))
             .clicked()
         {
-            show.active_cues.retain(|(i, _)| *i != index);
-            show.cues.remove(index);
-            show.clip = None;
-            show.focus = Focus::Fixtures;
+            show.delete_cue(index);
         }
     });
 }
