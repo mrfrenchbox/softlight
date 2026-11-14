@@ -1,8 +1,15 @@
-//! The media library, sorted like MadMapper: images, videos, materials
-//! (generators written as small programs), live streams and effects.
-//! Every entry carries a plain explanation of what it does and how to use it.
+//! The media library, sorted like MadMapper: images, videos, materials,
+//! live streams and effects. Materials, live inputs and effects are ISF
+//! shaders (see `isf`): the built-in ones come with the program, and any
+//! `.fs` file a user drops in the materials folder joins the library,
+//! reloaded as soon as it is saved. Each shader's settings come from its
+//! own header, so every material shows exactly its own values.
 
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::time::SystemTime;
+
+use crate::isf::{self, Input, InputKind};
 
 /// Library categories, in the order shown in the side bar.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -15,13 +22,7 @@ pub enum Category {
 }
 
 impl Category {
-    pub const ALL: [Self; 5] = [
-        Self::Image,
-        Self::Video,
-        Self::Material,
-        Self::Live,
-        Self::Effect,
-    ];
+    pub const ALL: [Self; 5] = [Self::Image, Self::Video, Self::Material, Self::Live, Self::Effect];
 
     #[must_use]
     pub const fn label(self) -> &'static str {
@@ -38,121 +39,99 @@ impl Category {
     pub const fn explanation(self) -> &'static str {
         match self {
             Self::Image => "Une image fixe (PNG, JPEG). Pratique pour un logo, un fond, un décor.",
-            Self::Video => {
-                "Un fichier vidéo lu en boucle. Le contenu est figé, mais on peut changer sa vitesse et lui ajouter des effets."
-            }
+            Self::Video => "Un fichier vidéo lu en boucle. Le contenu est figé, mais on peut lui ajouter des effets.",
             Self::Material => {
-                "Un petit programme qui dessine l'image en direct. Rien n'est enregistré : tout se recalcule à chaque image, donc chaque curseur change le résultat immédiatement, et tout peut suivre le tempo."
+                "Un petit programme (format ISF, comme MadMapper) qui dessine l'image en direct sur la carte graphique. Chaque réglage change le résultat immédiatement et tout peut suivre le tempo. Tu peux écrire les tiens."
             }
             Self::Live => {
                 "Une image qui arrive en direct : caméra USB, caméra réseau NDI, ou un autre logiciel par Spout (Windows) ou Syphon (Mac)."
             }
             Self::Effect => {
-                "Un traitement posé par-dessus un média : couleur, miroir, kaléidoscope, stroboscope… On les empile sur un look, dans l'ordre."
+                "Un traitement posé par-dessus un média (format ISF) : couleur, miroir, kaléidoscope, stroboscope… On les empile sur une surface, dans l'ordre."
             }
         }
     }
 }
 
-/// Built-in generators ("materials").
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Generator {
-    Solid,
-    Gradient,
-    Rainbow,
-    Waves,
-    Plasma,
-    Stripes,
-    Checker,
-    Rings,
-    Scanner,
-    Noise,
-    Stars,
-    Fire,
-    Strobe,
-    Tunnel,
-    Pulse,
-    Grid,
-}
-
-/// Built-in effects, applied on top of a media.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Effect {
-    Hue,
-    Brightness,
-    Invert,
-    Mirror,
-    Kaleidoscope,
-    Pixelate,
-    Ripple,
-    Posterize,
-    BeatStrobe,
-    Vignette,
-    Scroll,
-    Colorize,
-}
-
-/// Simulated live inputs (the mock-up has no capture).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Live {
-    UsbCamera,
-    NdiCamera,
-    Spout,
-    Silhouette,
-}
-
-#[derive(Debug, Clone, PartialEq)]
-pub enum Source {
-    Generator(Generator),
+/// Where a shader comes from.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub enum Origin {
+    BuiltIn(&'static str),
     File(PathBuf),
-    Live(Live),
-    Effect(Effect),
 }
 
-/// The five adjustable values every media exposes; each media names the
-/// ones it uses.
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub struct Params {
-    pub speed: f32,
-    pub scale: f32,
-    pub hue: f32,
-    pub hue2: f32,
-    pub amount: f32,
+/// A shader as loaded: its text, and what reading it gave.
+#[derive(Debug)]
+pub struct ShaderSource {
+    pub origin: Origin,
+    /// The parsed shader, or why it could not be read.
+    pub parsed: Result<isf::Shader, String>,
+    /// Changes each time the file is reloaded, so the graphics card
+    /// rebuilds its program.
+    pub version: u64,
+    pub modified: Option<SystemTime>,
 }
 
-impl Default for Params {
-    fn default() -> Self {
-        Self {
-            speed: 0.5,
-            scale: 0.5,
-            hue: 0.55,
-            hue2: 0.85,
-            amount: 0.5,
+impl ShaderSource {
+    #[must_use]
+    pub fn new(origin: Origin, text: String, version: u64, modified: Option<SystemTime>) -> Self {
+        let parsed = isf::Shader::parse(&text).map_err(|e| e.to_string());
+        Self { origin, parsed, version, modified }
+    }
+
+    /// Category from the shader's header.
+    #[must_use]
+    pub fn category(&self) -> Category {
+        match &self.parsed {
+            Ok(s) if s.is_filter() => Category::Effect,
+            Ok(s) if s.categories.iter().any(|c| c.eq_ignore_ascii_case("live")) => Category::Live,
+            _ => Category::Material,
         }
     }
 }
 
-/// Which parameter a slider edits.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Param {
-    Speed,
-    Scale,
-    Hue,
-    Hue2,
-    Amount,
+#[derive(Debug, Clone)]
+pub enum Source {
+    Shader(Arc<ShaderSource>),
+    File(PathBuf),
+}
+
+/// The values of a media's settings, one per input of its shader, in the
+/// shader's order. Numbers are stored between 0 and 1 (mapped to the
+/// input's own range when sent to the graphics card); colours as RGBA.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Params {
+    pub values: [[f32; 4]; isf::MAX_INPUTS],
+}
+
+impl Default for Params {
+    fn default() -> Self {
+        Self { values: [[0.0; 4]; isf::MAX_INPUTS] }
+    }
 }
 
 impl Params {
-    /// The value of one parameter.
+    /// Every input at its default.
     #[must_use]
-    pub const fn get(&self, param: Param) -> f32 {
-        match param {
-            Param::Speed => self.speed,
-            Param::Scale => self.scale,
-            Param::Hue => self.hue,
-            Param::Hue2 => self.hue2,
-            Param::Amount => self.amount,
+    pub fn defaults(inputs: &[Input]) -> Self {
+        let mut params = Self::default();
+        for (slot, input) in params.values.iter_mut().zip(inputs) {
+            *slot = match &input.kind {
+                InputKind::Color { default } => *default,
+                InputKind::Point { min, max, default } => {
+                    let unit = |i: usize| if (max[i] - min[i]).abs() < f32::EPSILON { 0.0 } else { (default[i] - min[i]) / (max[i] - min[i]) };
+                    [unit(0), unit(1), 0.0, 0.0]
+                }
+                _ => [input.default_unit(), 0.0, 0.0, 0.0],
+            };
         }
+        params
+    }
+
+    /// The number of input `index` (0..1).
+    #[must_use]
+    pub fn number(&self, index: usize) -> f32 {
+        self.values.get(index).map_or(0.0, |v| v[0])
     }
 }
 
@@ -161,201 +140,115 @@ pub struct Media {
     pub name: String,
     pub category: Category,
     pub source: Source,
-    pub params: Params,
+    /// The settings when nothing else sets them.
+    pub defaults: Params,
 }
 
 impl Media {
-    /// The sliders this media shows, with their labels.
+    /// A library entry for a shader.
     #[must_use]
-    pub fn sliders(&self) -> Vec<(Param, &'static str)> {
+    pub fn from_shader(name: &str, source: ShaderSource) -> Self {
+        let category = source.category();
+        let defaults = source.parsed.as_ref().map_or_else(|_| Params::default(), |s| Params::defaults(&s.inputs));
+        Self { name: name.to_owned(), category, source: Source::Shader(Arc::new(source)), defaults }
+    }
+
+    /// The shader's inputs (empty for files).
+    #[must_use]
+    pub fn inputs(&self) -> &[Input] {
         match &self.source {
-            Source::Generator(g) => generator_sliders(*g),
-            Source::Effect(e) => vec![(Param::Amount, effect_amount_label(*e))],
-            Source::File(_) if self.category == Category::Video => {
-                vec![(Param::Speed, "Vitesse de lecture")]
-            }
-            Source::File(_) => vec![],
-            Source::Live(_) => vec![(Param::Amount, "Contraste")],
+            Source::Shader(s) => s.parsed.as_ref().map_or(&[][..], |p| p.inputs.as_slice()),
+            Source::File(_) => &[],
         }
     }
 
     /// What it does and how to use it, in plain words.
     #[must_use]
-    pub fn explanation(&self) -> &'static str {
+    pub fn explanation(&self) -> &str {
         match &self.source {
-            Source::Generator(g) => generator_text(*g),
-            Source::Effect(e) => effect_text(*e),
-            Source::Live(l) => live_text(*l),
+            Source::Shader(s) => match &s.parsed {
+                Ok(p) if !p.description.is_empty() => &p.description,
+                _ => self.category.explanation(),
+            },
             Source::File(_) => self.category.explanation(),
         }
     }
-}
 
-fn generator_sliders(g: Generator) -> Vec<(Param, &'static str)> {
-    use Param::{Amount, Hue, Hue2, Scale, Speed};
-    match g {
-        Generator::Solid => vec![(Hue, "Couleur"), (Amount, "Saturation")],
-        Generator::Gradient => vec![
-            (Hue, "Couleur A"),
-            (Hue2, "Couleur B"),
-            (Speed, "Défilement"),
-        ],
-        Generator::Rainbow | Generator::Waves | Generator::Stripes => {
-            vec![
-                (Speed, "Vitesse"),
-                (Scale, "Taille"),
-                (Hue, "Couleur"),
-                (Hue2, "Couleur 2"),
-            ]
+    /// Something to know about this media's shader (unsupported parts).
+    #[must_use]
+    pub fn warning(&self) -> Option<&str> {
+        match &self.source {
+            Source::Shader(s) => s.parsed.as_ref().ok().and_then(|p| p.warning.as_deref()),
+            Source::File(_) => None,
         }
-        Generator::Plasma | Generator::Tunnel => {
-            vec![(Speed, "Vitesse"), (Scale, "Zoom"), (Hue, "Teinte")]
+    }
+
+    /// Why this media cannot play, if it cannot.
+    #[must_use]
+    pub fn error(&self) -> Option<&str> {
+        match &self.source {
+            Source::Shader(s) => s.parsed.as_ref().err().map(String::as_str),
+            Source::File(_) => None,
         }
-        Generator::Checker | Generator::Grid => vec![
-            (Speed, "Vitesse"),
-            (Scale, "Nombre de cases"),
-            (Hue, "Couleur"),
-        ],
-        Generator::Rings | Generator::Pulse => {
-            vec![(Speed, "Vitesse"), (Scale, "Espacement"), (Hue, "Couleur")]
+    }
+
+    /// The user's file behind this media, if it is one they can edit.
+    #[must_use]
+    pub fn user_file(&self) -> Option<&Path> {
+        match &self.source {
+            Source::Shader(s) => match &s.origin {
+                Origin::File(path) => Some(path),
+                Origin::BuiltIn(_) => None,
+            },
+            Source::File(_) => None,
         }
-        Generator::Scanner => vec![(Speed, "Vitesse"), (Amount, "Largeur"), (Hue, "Couleur")],
-        Generator::Noise => vec![
-            (Speed, "Vitesse"),
-            (Scale, "Grain"),
-            (Hue, "Teinte"),
-            (Amount, "Contraste"),
-        ],
-        Generator::Stars => vec![
-            (Speed, "Scintillement"),
-            (Amount, "Densité"),
-            (Hue, "Couleur"),
-        ],
-        Generator::Fire => vec![(Speed, "Vitesse"), (Amount, "Hauteur des flammes")],
-        Generator::Strobe => vec![
-            (Amount, "Durée du flash"),
-            (Hue, "Couleur"),
-            (Speed, "Division du tempo"),
-        ],
+    }
+
+    /// Index of the input named `name`, if the shader has one.
+    #[must_use]
+    pub fn input_index(&self, name: &str) -> Option<usize> {
+        self.inputs().iter().position(|i| i.name == name)
     }
 }
 
-const fn generator_text(g: Generator) -> &'static str {
-    match g {
-        Generator::Solid => {
-            "Une couleur unie. Le plus simple : utile pour colorer tout un mur de LED d'un coup."
-        }
-        Generator::Gradient => {
-            "Un fondu entre deux couleurs qui défile lentement. Idéal pour un fond calme."
-        }
-        Generator::Rainbow => {
-            "Toutes les couleurs qui défilent. Sur des barres LED, donne un arc-en-ciel qui court."
-        }
-        Generator::Waves => {
-            "Des vagues de lumière qui traversent l'image ; la vitesse suit le tempo."
-        }
-        Generator::Plasma => {
-            "Des formes organiques qui se mélangent. Classique des clubs, très fluide."
-        }
-        Generator::Stripes => "Des bandes qui défilent : sur des barres LED, c'est un chenillard.",
-        Generator::Checker => "Un damier qui alterne au tempo. Effet très graphique sur un écran.",
-        Generator::Rings => "Des cercles qui partent du centre, comme une onde dans l'eau.",
-        Generator::Scanner => {
-            "Une ligne qui balaie de gauche à droite et revient, comme un scanner."
-        }
-        Generator::Noise => "Un bruit doux et mouvant, façon fumée ou nuage. Bon fond discret.",
-        Generator::Stars => "Des points qui scintillent au hasard. Joli sur des LED clairsemées.",
-        Generator::Fire => "Des flammes qui montent du bas de l'image.",
-        Generator::Strobe => "Un flash calé sur le tempo. La durée règle la dureté de l'effet.",
-        Generator::Tunnel => "Un tunnel qui défile vers le centre. Effet d'aspiration.",
-        Generator::Pulse => "L'image entière respire au rythme du tempo.",
-        Generator::Grid => "Une grille dont les cases s'allument une à une.",
-    }
-}
-
-const fn effect_amount_label(e: Effect) -> &'static str {
-    match e {
-        Effect::Hue => "Rotation de teinte",
-        Effect::Brightness => "Luminosité",
-        Effect::Invert | Effect::Mirror | Effect::Vignette => "Intensité",
-        Effect::Kaleidoscope => "Nombre de facettes",
-        Effect::Pixelate => "Taille des pixels",
-        Effect::Ripple => "Amplitude",
-        Effect::Posterize => "Nombre de niveaux",
-        Effect::BeatStrobe => "Durée du flash",
-        Effect::Scroll => "Vitesse",
-        Effect::Colorize => "Couleur",
-    }
-}
-
-const fn effect_text(e: Effect) -> &'static str {
-    match e {
-        Effect::Hue => {
-            "Fait tourner toutes les couleurs du média. Une vidéo bleue devient rouge, verte…"
-        }
-        Effect::Brightness => "Assombrit ou éclaircit le média sans changer la piste.",
-        Effect::Invert => "Inverse les couleurs : le noir devient blanc.",
-        Effect::Mirror => "Recopie la moitié gauche sur la droite : image symétrique.",
-        Effect::Kaleidoscope => "Découpe l'image en facettes tournantes autour du centre.",
-        Effect::Pixelate => "Agrandit les pixels : rendu rétro, et très lisible sur des LED.",
-        Effect::Ripple => "Fait onduler l'image comme sous l'eau.",
-        Effect::Posterize => "Réduit le nombre de couleurs : aplats francs, style affiche.",
-        Effect::BeatStrobe => "Coupe l'image en rythme : un flash par temps.",
-        Effect::Vignette => "Assombrit les bords pour concentrer le regard au centre.",
-        Effect::Scroll => "Fait défiler l'image horizontalement en boucle.",
-        Effect::Colorize => "Teinte tout le média d'une seule couleur, en gardant la lumière.",
-    }
-}
-
-const fn live_text(l: Live) -> &'static str {
-    match l {
-        Live::UsbCamera => {
-            "Une webcam ou une carte de capture branchée en USB. (Simulée dans la maquette.)"
-        }
-        Live::NdiCamera => "Une caméra ou un logiciel qui diffuse en NDI sur le réseau. (Simulée.)",
-        Live::Spout => {
-            "L'image d'un autre logiciel sur le même PC, par exemple TouchDesigner. (Simulée.)"
-        }
-        Live::Silhouette => {
-            "La silhouette détectée par la caméra : sert de masque ou fait réagir les effets. (Simulée.)"
-        }
-    }
-}
-
-/// The built-in library plus the sample files found in `samples`.
+/// The built-in library, the sample files found in `samples`, and the
+/// user's own shaders in `materials`.
 #[must_use]
-pub fn library(samples: &Path) -> Vec<Media> {
-    let mut list = Vec::new();
-    list.extend(files_in(samples));
-    list.extend(MATERIALS.iter().map(|(name, g, hue)| Media {
-        name: (*name).to_owned(),
-        category: Category::Material,
-        source: Source::Generator(*g),
-        params: Params {
-            hue: *hue,
-            ..Params::default()
-        },
-    }));
+pub fn library(samples: &Path, materials: &Path) -> Vec<Media> {
+    let mut list = files_in(samples);
     list.extend(
-        LIVES
+        crate::builtin_shaders::BUILTIN
             .iter()
-            .map(|(name, l)| media(name, Category::Live, Source::Live(*l))),
+            .map(|(name, text)| Media::from_shader(name, ShaderSource::new(Origin::BuiltIn(name), (*text).to_owned(), 0, None))),
     );
-    list.extend(
-        EFFECTS
-            .iter()
-            .map(|(name, e)| media(name, Category::Effect, Source::Effect(*e))),
-    );
+    list.extend(user_shaders(materials).into_iter().map(|path| load_user_shader(&path, 0)));
     list
 }
 
+/// A user's shader file as a library entry (named after the file).
+#[must_use]
+pub fn load_user_shader(path: &Path, version: u64) -> Media {
+    let name = path.file_stem().map_or_else(|| "Matériau".to_owned(), |s| s.to_string_lossy().into_owned());
+    let modified = std::fs::metadata(path).and_then(|m| m.modified()).ok();
+    let text = std::fs::read_to_string(path).unwrap_or_else(|e| format!("// {e}"));
+    Media::from_shader(&name, ShaderSource::new(Origin::File(path.to_path_buf()), text, version, modified))
+}
+
+/// The `.fs` files in the materials folder, sorted.
+#[must_use]
+pub fn user_shaders(dir: &Path) -> Vec<PathBuf> {
+    let Ok(entries) = std::fs::read_dir(dir) else { return Vec::new() };
+    let mut files: Vec<PathBuf> = entries
+        .filter_map(Result::ok)
+        .map(|e| e.path())
+        .filter(|p| p.extension().is_some_and(|e| e.eq_ignore_ascii_case("fs")))
+        .collect();
+    files.sort();
+    files
+}
+
 fn media(name: &str, category: Category, source: Source) -> Media {
-    Media {
-        name: name.to_owned(),
-        category,
-        source,
-        params: Params::default(),
-    }
+    Media { name: name.to_owned(), category, source, defaults: Params::default() }
 }
 
 /// Classifies a file by extension, for the library and for dropped files.
@@ -380,71 +273,47 @@ fn files_in(dir: &Path) -> Vec<Media> {
     files.iter().filter_map(|p| from_file(p)).collect()
 }
 
-const MATERIALS: [(&str, Generator, f32); 16] = [
-    ("Couleur unie", Generator::Solid, 0.08),
-    ("Dégradé", Generator::Gradient, 0.6),
-    ("Arc-en-ciel", Generator::Rainbow, 0.0),
-    ("Vagues", Generator::Waves, 0.58),
-    ("Plasma", Generator::Plasma, 0.75),
-    ("Bandes", Generator::Stripes, 0.08),
-    ("Damier", Generator::Checker, 0.9),
-    ("Cercles", Generator::Rings, 0.5),
-    ("Scanner", Generator::Scanner, 0.0),
-    ("Fumée", Generator::Noise, 0.62),
-    ("Étoiles", Generator::Stars, 0.15),
-    ("Feu", Generator::Fire, 0.05),
-    ("Stroboscope", Generator::Strobe, 0.0),
-    ("Tunnel", Generator::Tunnel, 0.7),
-    ("Pulsation", Generator::Pulse, 0.95),
-    ("Grille", Generator::Grid, 0.45),
-];
-
-const LIVES: [(&str, Live); 4] = [
-    ("Caméra USB", Live::UsbCamera),
-    ("NDI · Caméra scène", Live::NdiCamera),
-    ("Spout · TouchDesigner", Live::Spout),
-    ("Silhouette caméra", Live::Silhouette),
-];
-
-const EFFECTS: [(&str, Effect); 12] = [
-    ("Teinte", Effect::Hue),
-    ("Luminosité", Effect::Brightness),
-    ("Inverser", Effect::Invert),
-    ("Miroir", Effect::Mirror),
-    ("Kaléidoscope", Effect::Kaleidoscope),
-    ("Pixeliser", Effect::Pixelate),
-    ("Ondulation", Effect::Ripple),
-    ("Postériser", Effect::Posterize),
-    ("Strobe au tempo", Effect::BeatStrobe),
-    ("Vignette", Effect::Vignette),
-    ("Défilement", Effect::Scroll),
-    ("Coloriser", Effect::Colorize),
-];
-
 #[cfg(test)]
 mod tests {
     use super::*;
 
     #[test]
     fn files_are_sorted_by_extension() {
-        assert_eq!(
-            from_file(Path::new("a/clip.MOV")).map(|m| m.category),
-            Some(Category::Video)
-        );
-        assert_eq!(
-            from_file(Path::new("logo.png")).map(|m| m.category),
-            Some(Category::Image)
-        );
+        assert_eq!(from_file(Path::new("a/clip.MOV")).map(|m| m.category), Some(Category::Video));
+        assert_eq!(from_file(Path::new("logo.png")).map(|m| m.category), Some(Category::Image));
         assert!(from_file(Path::new("notes.txt")).is_none());
         assert!(from_file(Path::new("noext")).is_none());
     }
 
     #[test]
     fn library_has_every_built_in_category() {
-        let lib = library(Path::new("does-not-exist"));
+        let lib = library(Path::new("does-not-exist"), Path::new("does-not-exist"));
         for category in [Category::Material, Category::Live, Category::Effect] {
-            assert!(lib.iter().any(|m| m.category == category));
+            assert!(lib.iter().any(|m| m.category == category), "{category:?}");
         }
-        assert!(lib.iter().all(|m| !m.explanation().is_empty()));
+        assert!(lib.iter().all(|m| m.error().is_none() && !m.explanation().is_empty()));
+    }
+
+    #[test]
+    fn each_material_shows_its_own_settings() {
+        let lib = library(Path::new("does-not-exist"), Path::new("does-not-exist"));
+        let strobe = lib.iter().find(|m| m.name == "Stroboscope").map(Media::inputs).unwrap_or_default();
+        let labels: Vec<&str> = strobe.iter().map(|i| i.label.as_str()).collect();
+        assert_eq!(labels, ["Flashs", "Durée du flash", "Couleur"]);
+    }
+
+    #[test]
+    fn defaults_follow_the_header() {
+        let lib = library(Path::new("does-not-exist"), Path::new("does-not-exist"));
+        let solid = lib.iter().find(|m| m.name == "Couleur unie");
+        assert_eq!(solid.map(|m| m.defaults.values[0]), Some([1.0, 0.55, 0.15, 1.0]));
+        assert_eq!(solid.map(|m| m.defaults.number(1)), Some(1.0));
+    }
+
+    #[test]
+    fn a_broken_user_file_shows_why() {
+        let media = Media::from_shader("Cassé", ShaderSource::new(Origin::BuiltIn("x"), "void main() {}".to_owned(), 0, None));
+        assert!(media.error().is_some_and(|e| e.contains("en-tête")));
+        assert!(media.inputs().is_empty());
     }
 }

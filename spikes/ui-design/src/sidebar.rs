@@ -272,6 +272,7 @@ fn library(ui: &mut Ui, show: &mut Show, state: &mut SidebarState, layers: &Laye
         }
     }
     ui.add_space(theme::UNIT);
+    crate::inspector_library::library_tools(ui, show);
     ui.label(RichText::new("Glisse un média ou un effet sur une surface du plan. Glisse tes propres images, vidéos ou SVG dans la fenêtre pour les importer.").small().color(theme::TEXT_FAINT));
 }
 
@@ -295,6 +296,11 @@ fn media_row(ui: &mut Ui, show: &mut Show, index: usize, layers: &Layers) {
                     theme::TEXT_MUTED
                 };
                 ui.label(RichText::new(&media.name).color(color));
+                if media.error().is_some() {
+                    ui.label(RichText::new(icon::WARNING).color(theme::DANGER)).on_hover_text(media.error().unwrap_or_default());
+                } else if media.user_file().is_some() {
+                    ui.label(RichText::new(icon::PENCIL_SIMPLE).small().color(theme::TEXT_FAINT)).on_hover_text("Ton matériau (fichier modifiable)");
+                }
             });
         })
         .response;

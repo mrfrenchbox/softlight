@@ -8,17 +8,22 @@
 
 mod assets;
 mod bars;
+mod builtin_shaders;
 mod canvas;
 mod canvas_draw;
 mod capture;
 mod demo;
 mod fine_mesh;
 mod fixtures;
+mod gpu_programs;
 mod inspector;
 mod inspector_fixtures;
 mod inspector_groups;
+mod inspector_inputs;
+mod inspector_library;
 mod inspector_output;
 mod inspector_surface;
+mod isf;
 mod layers;
 mod media;
 mod model;
@@ -57,8 +62,14 @@ use crate::sidebar::SidebarState;
 const SIDEBAR_WIDTH: f32 = 290.0;
 const INSPECTOR_WIDTH: f32 = 340.0;
 const BOTTOM_HEIGHT: f32 = 300.0;
+/// Default cap on frames per second: smooth for a projector, light on the machine.
+const DEFAULT_FPS: u32 = 60;
+/// Seconds between two checks of the user's materials folder.
+const RELOAD_EVERY: f64 = 1.0;
 /// Sample media generated for the mock-up (videos and images).
 const SAMPLES: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/samples");
+/// The user's own ISF materials and effects, at the top of the project.
+const MATERIALS: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../materiaux");
 
 struct DesignApp {
     show: Show,
@@ -72,12 +83,20 @@ struct DesignApp {
     capture: capture::Capture,
     /// Displays connected, to send outputs to.
     monitors: Vec<output_window::Monitor>,
+    /// Cap on frames per second, to spare the CPU and graphics card.
+    fps_limit: Option<u32>,
+    /// When the user's materials folder was last checked for changes.
+    last_reload: f64,
+    /// When the previous frame started.
+    last_frame: f64,
+    /// Wall-clock start of the previous frame, for the frame cap.
+    frame_start: std::time::Instant,
 }
 
 impl DesignApp {
     fn new(cc: &eframe::CreationContext<'_>) -> Self {
         theme::apply(&cc.egui_ctx);
-        let mut show = Show::demo(Path::new(SAMPLES));
+        let mut show = Show::demo(Path::new(SAMPLES), Path::new(MATERIALS));
         // Test hook: opens the first output in a window on this screen.
         if std::env::var_os("SPIKE_TEST_OUTPUT").is_some()
             && let Some(output) = show.outputs.first_mut()
@@ -96,7 +115,23 @@ impl DesignApp {
             frame_ms: 16.0,
             capture: capture::Capture::from_env(),
             monitors: output_window::monitors(),
+            fps_limit: Some(DEFAULT_FPS),
+            last_reload: 0.0,
+            last_frame: 0.0,
+            frame_start: std::time::Instant::now(),
         }
+    }
+
+    /// Holds the frame back so frames are at least 1/limit apart: the
+    /// processor and the graphics card rest in between.
+    fn wait_for_frame_slot(&mut self) {
+        if let Some(limit) = self.fps_limit {
+            let slot = std::time::Duration::from_secs_f64(1.0 / f64::from(limit.max(1)));
+            if let Some(rest) = slot.checked_sub(self.frame_start.elapsed()) {
+                std::thread::sleep(rest);
+            }
+        }
+        self.frame_start = std::time::Instant::now();
     }
 
     /// Applies the screenshot scenario: the verse scene playing, one view.
@@ -315,7 +350,7 @@ impl DesignApp {
                 } else {
                     0.0
                 };
-                bars::status_bar(ui, &self.show, fps);
+                bars::status_bar(ui, &self.show, fps, &mut self.fps_limit);
             });
         egui::Panel::left("sidebar")
             .resizable(true)
@@ -360,16 +395,27 @@ impl DesignApp {
 }
 
 impl eframe::App for DesignApp {
-    fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
+    fn ui(&mut self, ui: &mut egui::Ui, frame: &mut eframe::Frame) {
+        self.wait_for_frame_slot();
         let ctx = ui.ctx().clone();
         let now = ctx.input(|i| i.time);
-        self.frame_ms = self.frame_ms * 0.95 + ctx.input(|i| i.unstable_dt) * 1000.0 * 0.05;
+        // Real time between two frames (not the time spent computing one).
+        #[allow(clippy::cast_possible_truncation)] // a frame interval in ms
+        let interval = ((now - self.last_frame) * 1000.0) as f32;
+        self.last_frame = now;
+        self.frame_ms = self.frame_ms * 0.95 + interval.clamp(0.0, 1000.0) * 0.05;
         self.show.now = now;
         let step = self.capture.update(&ctx, now);
         self.apply_capture_step(step);
         self.import_dropped(&ctx);
         self.show.update(now);
-        self.layers.update(&ctx, &self.show, &mut self.assets, now);
+        if now - self.last_reload > RELOAD_EVERY {
+            self.last_reload = now;
+            self.show.reload_user_materials();
+        }
+        if let Some(render_state) = frame.wgpu_render_state() {
+            self.layers.update(render_state, &self.show, &mut self.assets, now);
+        }
 
         let mut actions: Vec<Action> = self.shortcuts(&ctx).into_iter().collect();
         actions.extend(palette::palette(&ctx, &self.show, &mut self.palette));
@@ -379,7 +425,10 @@ impl eframe::App for DesignApp {
         for action in actions {
             self.run(action);
         }
-        ctx.request_repaint();
+        match self.fps_limit {
+            Some(limit) => ctx.request_repaint_after(std::time::Duration::from_secs_f64(1.0 / f64::from(limit.max(1)))),
+            None => ctx.request_repaint(),
+        }
     }
 }
 

@@ -141,6 +141,11 @@ fn intro(show: &Show) -> Scene {
     scene("Intro", s, Timeline::default())
 }
 
+/// Key of the input called `name` of the library entry `media`.
+fn input(show: &Show, media: &str, name: &str) -> ParamKey {
+    show.find_media(media).and_then(|m| show.library[m].input_index(name)).map_or(ParamKey(0), ParamKey::of)
+}
+
 fn verse(show: &Show) -> Scene {
     let mut s = base(show);
     let video = if show.find_media("Fractale").is_some() {
@@ -159,9 +164,11 @@ fn verse(show: &Show) -> Scene {
     t.set_key(Setting::SurfaceOpacity(WALL), 0.0, Value::Number(1.0));
     t.set_key(Setting::SurfaceOpacity(WALL), 8.0, Value::Number(0.15));
     t.set_key(Setting::SurfaceOpacity(WALL), 16.0, Value::Number(1.0));
-    t.set_key(Setting::SurfaceParam(LED, ParamKey::Speed), 0.0, Value::Number(0.15));
-    t.set_key(Setting::SurfaceParam(LED, ParamKey::Speed), 8.0, Value::Number(0.95));
-    t.set_key(Setting::SurfaceParam(LED, ParamKey::Speed), 16.0, Value::Number(0.15));
+    // The waves on the LEDs speed up and slow down over four bars.
+    let waves_speed = input(show, "Vagues", "vitesse");
+    t.set_key(Setting::SurfaceParam(LED, waves_speed), 0.0, Value::Number(0.53));
+    t.set_key(Setting::SurfaceParam(LED, waves_speed), 8.0, Value::Number(0.8));
+    t.set_key(Setting::SurfaceParam(LED, waves_speed), 16.0, Value::Number(0.53));
     set_attr(show, &mut s, Kind::Spot, Attribute::Gobo1, 0.3);
     set_attr(show, &mut s, Kind::Spot, Attribute::Zoom, 0.15);
     let first_wash = show.kind_members(Kind::Wash).next().unwrap_or(0);
@@ -183,9 +190,10 @@ fn chorus(show: &Show) -> Scene {
     play(show, &mut s, LED, "Plasma", &[]);
     // The same Plasma, three speeds: slow on the wall, fast on the LEDs,
     // and its colour turning with the tempo on the screen.
-    s.set(Setting::SurfaceParam(WALL, ParamKey::Speed), Value::Number(0.05));
-    s.set(Setting::SurfaceParam(LED, ParamKey::Speed), Value::Number(1.0));
-    s.set(Setting::SurfaceParamFx(SCREEN, ParamKey::Hue), Value::Effect(AttributeEffect { wave: Wave::Ramp, bars: 4.0, size: 1.0, phase: 0.0 }));
+    let speed = input(show, "Plasma", "vitesse");
+    s.set(Setting::SurfaceParam(WALL, speed), Value::Number(0.05));
+    s.set(Setting::SurfaceParam(LED, speed), Value::Number(1.0));
+    s.set(Setting::SurfaceParamFx(SCREEN, input(show, "Plasma", "teinte")), Value::Effect(AttributeEffect { wave: Wave::Ramp, bars: 4.0, size: 1.0, phase: 0.0 }));
     set_attr(show, &mut s, Kind::Spot, Attribute::Prism, 1.0);
     set_attr(show, &mut s, Kind::Spot, Attribute::Zoom, 0.5);
     set_kind(show, &mut s, Kind::Spot, &look(1.0, MAGENTA, true, false));

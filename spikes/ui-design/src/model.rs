@@ -171,6 +171,8 @@ pub struct Show {
     pub surfaces: Vec<Surface>,
     pub outputs: Vec<Output>,
     pub library: Vec<Media>,
+    /// Folder of the user's own ISF shaders (materials and effects).
+    pub materials_dir: std::path::PathBuf,
     /// What the inspector edits: the running scene plus changes made since.
     pub live: State,
     /// What is sent out this frame, after timelines and cues.
@@ -202,18 +204,19 @@ pub struct Show {
 
 impl Show {
     #[must_use]
-    pub fn demo(samples: &Path) -> Self {
+    pub fn demo(samples: &Path, materials: &Path) -> Self {
         let mut elements = row("Spot", Kind::Spot, 0, 8, (3.0, 17.0), 9.5, 1);
         elements.extend(row("Wash", Kind::Wash, 1, 6, (4.0, 16.0), 5.0, 3));
         elements.extend(row("Barre", Kind::LedBar, 2, 12, (2.0, 18.0), 7.2, 10));
         let groups = crate::demo::groups(&elements);
-        let library = media::library(samples);
+        let library = media::library(samples, materials);
         let mut show = Self {
             groups,
             elements,
             surfaces: surfaces::demo(),
             outputs: outputs::demo(),
             library,
+            materials_dir: materials.to_path_buf(),
             live: State::default(),
             output: State::default(),
             scenes: Vec::new(),
@@ -239,6 +242,52 @@ impl Show {
         };
         crate::demo::build(&mut show);
         show
+    }
+
+    /// Reloads the user's shaders whose file changed, adds new ones and
+    /// marks deleted ones, keeping every library index in place.
+    pub fn reload_user_materials(&mut self) {
+        let files = media::user_shaders(&self.materials_dir);
+        for path in &files {
+            let modified = std::fs::metadata(path).and_then(|m| m.modified()).ok();
+            match self.library.iter().position(|m| m.user_file() == Some(path.as_path())) {
+                Some(index) => {
+                    let (changed, version) = match &self.library[index].source {
+                        media::Source::Shader(s) => (s.modified != modified, s.version + 1),
+                        media::Source::File(_) => (false, 0),
+                    };
+                    if changed {
+                        self.library[index] = media::load_user_shader(path, version);
+                    }
+                }
+                None => self.library.push(media::load_user_shader(path, 0)),
+            }
+        }
+        for entry in &mut self.library {
+            if let Some(path) = entry.user_file().map(std::path::Path::to_path_buf)
+                && !files.contains(&path)
+                && entry.error().is_none()
+            {
+                let gone = media::ShaderSource::new(media::Origin::File(path), String::new(), 0, None);
+                entry.source = media::Source::Shader(std::sync::Arc::new(gone));
+            }
+        }
+    }
+
+    /// Writes a new material from the template in the user's folder and
+    /// selects it. Returns its path.
+    pub fn new_user_material(&mut self) -> std::io::Result<std::path::PathBuf> {
+        std::fs::create_dir_all(&self.materials_dir)?;
+        let path = (1..)
+            .map(|n| self.materials_dir.join(format!("mon-materiau-{n}.fs")))
+            .find(|p| !p.exists())
+            .unwrap_or_else(|| self.materials_dir.join("mon-materiau.fs"));
+        std::fs::write(&path, crate::builtin_shaders::TEMPLATE)?;
+        self.reload_user_materials();
+        if let Some(index) = self.library.iter().position(|m| m.user_file() == Some(path.as_path())) {
+            self.focus = Focus::Media(index);
+        }
+        Ok(path)
     }
 
     /// Index of a library entry by name.
@@ -632,11 +681,11 @@ impl Show {
             Setting::AttrFx(i, a) => Some((attr_setting(i, a), a.default_value())),
             Setting::SurfaceParamFx(i, key) => {
                 let media = out.media(Setting::SurfaceMedia(i)).unwrap_or(0);
-                Some((Setting::SurfaceParam(i, key), self.media_params(media).get(key.into())))
+                Some((Setting::SurfaceParam(i, key), self.media_params(media).number(key.index())))
             }
             Setting::MediaParamFx(m, key) => {
-                let base = self.library.get(m).map(|media| media.params).unwrap_or_default();
-                Some((Setting::MediaParam(m, key), base.get(key.into())))
+                let base = self.library.get(m).map(|media| media.defaults).unwrap_or_default();
+                Some((Setting::MediaParam(m, key), base.number(key.index())))
             }
             Setting::SurfaceOpacityFx(i) => Some((Setting::SurfaceOpacity(i), 1.0)),
             Setting::SurfaceAdjustFx(i, a) => Some((Setting::SurfaceAdjust(i, a), a.neutral())),
@@ -698,26 +747,41 @@ impl Show {
             .color(Setting::FixtureColor(index), Color32::WHITE)
     }
 
-    /// A media's parameters as they are out now (scenes can change them).
+    /// A media's settings as they are out now: its defaults, changed by
+    /// the scene, timelines, cues and tempo effects.
     #[must_use]
     pub fn media_params(&self, media: usize) -> Params {
-        let base = self
-            .library
-            .get(media)
-            .map(|m| m.params)
-            .unwrap_or_default();
-        let get = |key: ParamKey, default: f32| {
-            self.output.number(Setting::MediaParam(media, key), default)
-        };
-        Params {
-            speed: get(ParamKey::Speed, base.speed),
-            scale: get(ParamKey::Scale, base.scale),
-            hue: get(ParamKey::Hue, base.hue),
-            hue2: get(ParamKey::Hue2, base.hue2),
-            amount: get(ParamKey::Amount, base.amount),
-        }
+        let Some(entry) = self.library.get(media) else { return Params::default() };
+        self.params_over(entry.defaults, entry.inputs(), |key| Setting::MediaParam(media, key))
     }
 
+    /// `base` with every input that `setting` sets in the output replaced.
+    fn params_over(&self, mut base: Params, inputs: &[crate::isf::Input], setting: impl Fn(ParamKey) -> Setting) -> Params {
+        use crate::isf::InputKind;
+        for (index, input) in inputs.iter().enumerate().take(base.values.len()) {
+            let key = setting(ParamKey::of(index));
+            match input.kind {
+                InputKind::Color { .. } => {
+                    let [r, g, b, a] = base.values[index];
+                    let default = Color32::from_rgba_unmultiplied(crate::render::byte(r), crate::render::byte(g), crate::render::byte(b), crate::render::byte(a));
+                    let c = self.output.color(key, default).to_srgba_unmultiplied();
+                    base.values[index] = c.map(|v| f32::from(v) / 255.0);
+                }
+                InputKind::Image => {}
+                _ => base.values[index][0] = self.output.number(key, base.values[index][0]),
+            }
+        }
+        base
+    }
+
+    /// Label of input `key` of `media`, in lower case for compound labels.
+    #[must_use]
+    pub fn input_label(&self, media: Option<usize>, key: ParamKey) -> String {
+        media
+            .and_then(|m| self.library.get(m))
+            .and_then(|m| m.inputs().get(key.index()))
+            .map_or_else(|| format!("réglage {}", key.index() + 1), |i| i.label.to_lowercase())
+    }
     /// A readable name for a setting, for timeline lanes and chips.
     #[must_use]
     pub fn setting_label(&self, setting: Setting) -> String {
@@ -734,6 +798,7 @@ impl Show {
                 .to_owned()
         };
         let media_name = |m: usize| self.library.get(m).map_or("?", |m| m.name.as_str()).to_owned();
+        let surface_input = |i: usize, key: ParamKey| self.input_label(self.live.media(Setting::SurfaceMedia(i)), key);
         match setting {
             Setting::SurfaceMedia(i) => format!("{} · média", surface(i)),
             Setting::SurfaceEffects(i) => format!("{} · effets", surface(i)),
@@ -744,15 +809,15 @@ impl Show {
             Setting::FixturePixelMap(i) => format!("{} · pixel mapping", fixture(i)),
             Setting::Attr(i, a) => format!("{} · {}", fixture(i), a.label().to_lowercase()),
             Setting::AttrFx(i, a) => format!("{} · effet {}", fixture(i), a.label().to_lowercase()),
-            Setting::SurfaceParam(i, key) => format!("{} · {}", surface(i), param_label(key)),
-            Setting::SurfaceParamFx(i, key) => format!("{} · tempo sur {}", surface(i), param_label(key)),
+            Setting::SurfaceParam(i, key) => format!("{} · {}", surface(i), surface_input(i, key)),
+            Setting::SurfaceParamFx(i, key) => format!("{} · tempo sur {}", surface(i), surface_input(i, key)),
             Setting::SurfaceSpan(i) => format!("{} · image étalée", surface(i)),
             Setting::SurfaceAdjust(i, a) => format!("{} · {}", surface(i), a.label().to_lowercase()),
             Setting::SurfaceBlend(i) => format!("{} · fusion", surface(i)),
             Setting::SurfaceOpacityFx(i) => format!("{} · tempo sur opacité", surface(i)),
             Setting::SurfaceAdjustFx(i, a) => format!("{} · tempo sur {}", surface(i), a.label().to_lowercase()),
-            Setting::MediaParam(m, key) => format!("{} · {}", media_name(m), param_label(key)),
-            Setting::MediaParamFx(m, key) => format!("{} · tempo sur {}", media_name(m), param_label(key)),
+            Setting::MediaParam(m, key) => format!("{} · {}", media_name(m), self.input_label(Some(m), key)),
+            Setting::MediaParamFx(m, key) => format!("{} · tempo sur {}", media_name(m), self.input_label(Some(m), key)),
         }
     }
 
@@ -763,9 +828,7 @@ impl Show {
             Focus::Surface(i) => {
                 let mut list = vec![Setting::SurfaceOpacity(i)];
                 if let Some(m) = self.live.media(Setting::SurfaceMedia(i)) {
-                    list.extend(self.library.get(m).map_or_else(Vec::new, |media| {
-                        media.sliders().into_iter().map(|(p, _)| Setting::SurfaceParam(i, p.into())).collect()
-                    }));
+                    list.extend(self.number_inputs(m).map(|key| Setting::SurfaceParam(i, key)));
                 }
                 list.extend(crate::state::Adjust::ALL.map(|a| Setting::SurfaceAdjust(i, a)));
                 list
@@ -791,25 +854,25 @@ impl Show {
     #[must_use]
     pub fn surface_params(&self, surface: usize, media: usize) -> Params {
         let base = self.media_params(media);
-        let get = |key: ParamKey, default: f32| self.output.number(Setting::SurfaceParam(surface, key), default);
-        Params {
-            speed: get(ParamKey::Speed, base.speed),
-            scale: get(ParamKey::Scale, base.scale),
-            hue: get(ParamKey::Hue, base.hue),
-            hue2: get(ParamKey::Hue2, base.hue2),
-            amount: get(ParamKey::Amount, base.amount),
-        }
+        let inputs = self.library.get(media).map_or(&[][..], Media::inputs);
+        self.params_over(base, inputs, |key| Setting::SurfaceParam(surface, key))
+    }
+
+    /// Keys of a media's inputs that are numbers (sliders, lists, switches).
+    fn number_inputs(&self, media: usize) -> impl Iterator<Item = ParamKey> + '_ {
+        self.library
+            .get(media)
+            .map(Media::inputs)
+            .unwrap_or_default()
+            .iter()
+            .enumerate()
+            .filter(|(_, i)| i.is_number())
+            .map(|(index, _)| ParamKey::of(index))
     }
 
     fn media_param_settings(&self, media: usize) -> Vec<Setting> {
-        self.library.get(media).map_or_else(Vec::new, |m| {
-            m.sliders()
-                .into_iter()
-                .map(|(p, _)| Setting::MediaParam(media, p.into()))
-                .collect()
-        })
+        self.number_inputs(media).map(|key| Setting::MediaParam(media, key)).collect()
     }
-
     /// The value a setting has right now, as a timeline key.
     #[must_use]
     pub fn current_value(&self, setting: Setting) -> Value {
@@ -817,20 +880,10 @@ impl Show {
             Setting::FixtureColor(i) => {
                 Value::Color(self.output.color(setting, self.fixture_color(i)))
             }
-            Setting::MediaParam(m, key) => {
-                let p = self.media_params(m);
-                let v = match key {
-                    ParamKey::Speed => p.speed,
-                    ParamKey::Scale => p.scale,
-                    ParamKey::Hue => p.hue,
-                    ParamKey::Hue2 => p.hue2,
-                    ParamKey::Amount => p.amount,
-                };
-                Value::Number(v)
-            }
+            Setting::MediaParam(m, key) => Value::Number(self.media_params(m).number(key.index())),
             Setting::SurfaceParam(s, key) => {
                 let media = self.output.media(Setting::SurfaceMedia(s)).unwrap_or(0);
-                Value::Number(self.surface_params(s, media).get(key.into()))
+                Value::Number(self.surface_params(s, media).number(key.index()))
             }
             Setting::Attr(i, a) => Value::Number(self.attr(i, a)),
             Setting::SurfaceAdjust(_, a) => Value::Number(self.output.number(setting, a.neutral())),
@@ -908,18 +961,6 @@ pub const fn effect_setting(setting: Setting) -> Option<Setting> {
     }
 }
 
-/// Readable name of a media setting.
-#[must_use]
-pub const fn param_label(key: ParamKey) -> &'static str {
-    match key {
-        ParamKey::Speed => "vitesse",
-        ParamKey::Scale => "taille",
-        ParamKey::Hue => "teinte",
-        ParamKey::Hue2 => "teinte 2",
-        ParamKey::Amount => "intensité",
-    }
-}
-
 const fn rebind_surface(setting: Setting, to: usize) -> Setting {
     match setting {
         Setting::SurfaceMedia(_) => Setting::SurfaceMedia(to),
@@ -985,7 +1026,7 @@ mod tests {
     use super::*;
 
     fn demo() -> Show {
-        Show::demo(Path::new("does-not-exist"))
+        Show::demo(Path::new("does-not-exist"), Path::new("does-not-exist"))
     }
 
     #[test]

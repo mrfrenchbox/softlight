@@ -88,6 +88,12 @@ pub fn origin_chip(ui: &mut Ui, show: &Show, setting: Setting) {
 /// button (learn) and a tempo button (make it move with the BPM). Edits go
 /// to the live state, so "Mettre à jour" stores them in the scene.
 pub fn setting_row(ui: &mut Ui, show: &mut Show, label: &str, setting: Setting, default: f32) {
+    setting_row_with(ui, show, label, setting, default, &|v| format!("{:>3.0} %", v * 100.0));
+}
+
+/// A setting row whose value is shown by `format` (for example in the
+/// setting's own unit) instead of a percentage.
+pub fn setting_row_with(ui: &mut Ui, show: &mut Show, label: &str, setting: Setting, default: f32, format: &dyn Fn(f32) -> String) {
     let key = show.setting_label(setting);
     let learning = show.midi_learn.as_deref() == Some(key.as_str());
     let mut value = show.live.number(setting, default);
@@ -98,7 +104,7 @@ pub fn setting_row(ui: &mut Ui, show: &mut Show, label: &str, setting: Setting, 
         ui.add_sized([LABEL_WIDTH, theme::ROW_HEIGHT], egui::Label::new(egui::RichText::new(label).color(theme::TEXT_MUTED)).truncate());
         ui.spacing_mut().slider_width = 110.0;
         let changed = ui.add(egui::Slider::new(&mut value, 0.0..=1.0).show_value(false)).changed();
-        ui.label(egui::RichText::new(format!("{:>3.0} %", shown * 100.0)).monospace().color(theme::TEXT));
+        ui.label(egui::RichText::new(format(shown)).monospace().color(theme::TEXT));
         origin_chip(ui, show, setting);
         let midi = show.midi_for(&key).map(str::to_owned);
         let midi_tip = midi.as_ref().map_or_else(|| "Assigner à un contrôle MIDI (apprendre)".to_owned(), |c| format!("Assigné à {c} · clic pour réassigner"));

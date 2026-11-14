@@ -14,17 +14,15 @@ use crate::widgets::{origin_chip, section_header, setting_row};
 /// The media settings of one surface, starting from the media's own.
 pub fn media_settings(ui: &mut Ui, show: &mut Show, index: usize) {
     let Some(media) = show.live.media(Setting::SurfaceMedia(index)) else { return };
-    let Some(sliders) = show.library.get(media).map(crate::media::Media::sliders) else { return };
-    if sliders.is_empty() {
+    let Some(entry) = show.library.get(media) else { return };
+    if !entry.inputs().iter().any(|i| i.kind != crate::isf::InputKind::Image) {
         return;
     }
-    let name = show.library[media].name.clone();
+    let name = entry.name.clone();
     section_header(ui, &format!("Réglages de « {name} » ici"), None);
     ui.label(RichText::new("Valables pour cette surface seulement : le même média peut tourner plus vite ailleurs.").small().color(theme::TEXT_FAINT));
     let defaults = show.media_params(media);
-    for (param, label) in sliders {
-        setting_row(ui, show, label, Setting::SurfaceParam(index, param.into()), defaults.get(param));
-    }
+    crate::inspector_inputs::input_rows(ui, show, media, &defaults, &|key| Setting::SurfaceParam(index, key));
     let overridden = show.live.iter().any(|(s, _)| matches!(s, Setting::SurfaceParam(i, _) | Setting::SurfaceParamFx(i, _) if *i == index));
     ui.horizontal(|ui| {
         if ui.add_enabled(overridden, egui::Button::new(format!("{}  Reprendre les réglages du média", icon::ARROW_COUNTER_CLOCKWISE))).clicked() {

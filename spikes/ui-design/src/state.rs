@@ -9,7 +9,6 @@ use std::collections::BTreeMap;
 use egui::Color32;
 
 use crate::fixtures::{Attribute, AttributeEffect};
-use crate::media::Param;
 
 /// One effect applied to a surface's media: which library effect, how strong.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -84,37 +83,20 @@ impl Adjust {
     }
 }
 
-/// `Param` with an order, so it can be part of a map key.
+/// One setting of a media: the position of the input in its shader.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub enum ParamKey {
-    Speed,
-    Scale,
-    Hue,
-    Hue2,
-    Amount,
-}
+pub struct ParamKey(pub u8);
 
-impl From<ParamKey> for Param {
-    fn from(k: ParamKey) -> Self {
-        match k {
-            ParamKey::Speed => Self::Speed,
-            ParamKey::Scale => Self::Scale,
-            ParamKey::Hue => Self::Hue,
-            ParamKey::Hue2 => Self::Hue2,
-            ParamKey::Amount => Self::Amount,
-        }
+impl ParamKey {
+    /// The key of input number `index`.
+    #[must_use]
+    pub fn of(index: usize) -> Self {
+        Self(u8::try_from(index).unwrap_or(u8::MAX))
     }
-}
 
-impl From<Param> for ParamKey {
-    fn from(p: Param) -> Self {
-        match p {
-            Param::Speed => Self::Speed,
-            Param::Scale => Self::Scale,
-            Param::Hue => Self::Hue,
-            Param::Hue2 => Self::Hue2,
-            Param::Amount => Self::Amount,
-        }
+    #[must_use]
+    pub const fn index(self) -> usize {
+        self.0 as usize
     }
 }
 

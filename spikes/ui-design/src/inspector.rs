@@ -41,15 +41,19 @@ fn media_panel(ui: &mut Ui, show: &mut Show, index: usize, layers: &Layers) {
     ui.label(RichText::new(format!("{}  {}", category_icon(media.category), media.name)).heading());
     chip(ui, media.category.label(), theme::TEXT_MUTED);
     preview(ui, layers.preview());
+    if let Some(error) = media.error().or_else(|| layers.shader_error(&media)) {
+        ui.label(RichText::new(format!("{}  {error}", icon::WARNING)).color(theme::DANGER));
+    }
+    if let Some(warning) = media.warning() {
+        ui.label(RichText::new(format!("{}  {warning}", icon::INFO)).small().color(theme::WARN));
+    }
     ui.label(RichText::new(media.explanation()).color(theme::TEXT_MUTED));
-    let sliders = media.sliders();
-    if !sliders.is_empty() {
+    crate::inspector_library::user_file_actions(ui, &media);
+    if media.inputs().iter().any(|i| i.kind != crate::isf::InputKind::Image) {
         section_header(ui, "Réglages par défaut", None);
         hint(ui, "Pour toutes les surfaces qui le jouent, mémorisés dans la scène. Piano : contrôle MIDI · Métronome : bouge au tempo.");
-        for (param, label) in sliders {
-            let value = media.params.get(param);
-            setting_row(ui, show, label, Setting::MediaParam(index, param.into()), value);
-        }
+        let defaults = media.defaults;
+        crate::inspector_inputs::input_rows(ui, show, index, &defaults, &|key| Setting::MediaParam(index, key));
     }
     if ui
         .button(format!("{}  Dupliquer (variante)", icon::COPY))

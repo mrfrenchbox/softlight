@@ -192,7 +192,10 @@ fn blackout_button(ui: &mut Ui, show: &mut Show) {
     }
 }
 
-pub fn status_bar(ui: &mut Ui, show: &Show, fps: f32) {
+/// Frame-rate caps offered; None follows the screen.
+pub const FPS_LIMITS: [Option<u32>; 5] = [Some(30), Some(50), Some(60), Some(120), None];
+
+pub fn status_bar(ui: &mut Ui, show: &Show, fps: f32, limit: &mut Option<u32>) {
     ui.horizontal_centered(|ui| {
         status(ui, theme::OK, "Art-Net · 14 univers")
             .on_hover_text("Sortie réseau active, aucune erreur");
@@ -205,6 +208,16 @@ pub fn status_bar(ui: &mut Ui, show: &Show, fps: f32) {
         };
         status(ui, midi.0, midi.1);
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+            let text = |l: Option<u32>| l.map_or_else(|| "Max : écran".to_owned(), |n| format!("Max : {n} img/s"));
+            egui::ComboBox::from_id_salt("fps-limit")
+                .selected_text(RichText::new(text(*limit)).small())
+                .show_ui(ui, |ui| {
+                    for option in FPS_LIMITS {
+                        ui.selectable_value(limit, option, text(option));
+                    }
+                })
+                .response
+                .on_hover_text("Limite d'images par seconde : moins de calcul, carte graphique et processeur moins chargés. 60 suffit pour un projecteur ; « écran » suit la fréquence de l'écran.");
             ui.label(
                 RichText::new(format!("{fps:.0} img/s"))
                     .small()

@@ -9,7 +9,7 @@ use egui::{Align2, Color32, CornerRadius, FontId, Mesh, Painter, Pos2, Rect, Sha
 
 use crate::canvas_draw::{Scene, Transform};
 use crate::layers::surface_visible;
-use crate::outputs::{Output, OutputSettings, Pattern, RESOLUTIONS};
+use crate::outputs::{Output, OutputSettings, Pattern};
 use crate::surface_draw::surface_mesh;
 
 /// Slices used to draw a soft edge.
@@ -21,11 +21,14 @@ const AID: Color32 = Color32::from_rgb(0x4C, 0xFF, 0xB4);
 
 /// Draws output `output` into `target` (the window or the preview box).
 pub fn draw(painter: &Painter, scene: &Scene<'_>, output: &Output, target: Rect) {
-    let painter = painter.with_clip_rect(target);
-    painter.rect_filled(target, CornerRadius::ZERO, Color32::BLACK);
+    painter.with_clip_rect(target).rect_filled(target, CornerRadius::ZERO, Color32::BLACK);
+    let view = OutputMapping::new(output, target);
+    // Only the output's picture is drawn: nothing from outside its zone
+    // shows in the black bars when the screen has another shape.
+    let picture = view.picture.intersect(target);
+    let painter = painter.with_clip_rect(picture);
     let s = output.settings;
     if s.pattern == Pattern::Off {
-        let view = OutputMapping::new(output, target);
         let local = Scene { t: view.t, ..*scene };
         for index in 0..scene.show.surfaces.len() {
             if surface_visible(scene.show, index) {
@@ -38,11 +41,11 @@ pub fn draw(painter: &Painter, scene: &Scene<'_>, output: &Output, target: Rect)
             draw_aids(&painter, scene, &view);
         }
     } else {
-        draw_pattern(&painter, output, target);
+        draw_pattern(&painter, output, picture);
     }
-    draw_soft_edges(&painter, &s, target);
+    draw_soft_edges(&painter, &s, picture);
     if s.brightness < 1.0 {
-        painter.rect_filled(target, CornerRadius::ZERO, Color32::from_black_alpha(alpha(1.0 - s.brightness)));
+        painter.rect_filled(picture, CornerRadius::ZERO, Color32::from_black_alpha(alpha(1.0 - s.brightness)));
     }
 }
 
@@ -52,6 +55,8 @@ struct OutputMapping {
     t: Transform,
     center: Pos2,
     settings: OutputSettings,
+    /// Where the output's picture lands in the target, after turning.
+    picture: Rect,
 }
 
 impl OutputMapping {
@@ -62,7 +67,10 @@ impl OutputMapping {
         let zoom = (size.x / zone.width()).min(size.y / zone.height());
         let drawn = zone.size() * zoom;
         let origin = target.center() - drawn / 2.0 - zone.min.to_vec2() * zoom;
-        Self { t: Transform { origin, zoom }, center: target.center(), settings: output.settings }
+        let mut mapping = Self { t: Transform { origin, zoom }, center: target.center(), settings: output.settings, picture: target };
+        let unturned = Rect::from_center_size(target.center(), drawn);
+        mapping.picture = Rect::from_two_pos(mapping.orient(unturned.min), mapping.orient(unturned.max));
+        mapping
     }
 
     /// Screen position of a point drawn with `t`, after rotation and flips.
@@ -218,7 +226,7 @@ fn draw_grid(painter: &Painter, output: &Output, r: Rect) {
         let cell = Rect::from_center_size(corner, Vec2::splat(side * 2.0)).intersect(r);
         painter.rect_filled(cell, CornerRadius::ZERO, color);
     }
-    let (w, h) = RESOLUTIONS.get(output.resolution).copied().unwrap_or((0, 0));
+    let (w, h) = output.resolution;
     let size = (r.height() / 18.0).max(10.0);
     let label = format!("{}\n{w} × {h}", output.name);
     painter.text(r.center() + Vec2::new(0.0, r.height() * 0.2), Align2::CENTER_CENTER, label, FontId::proportional(size), Color32::WHITE);
@@ -235,7 +243,7 @@ mod tests {
     use crate::outputs::OutputKind;
 
     fn output() -> Output {
-        Output::new("A", OutputKind::Projector, Rect::from_min_size(Pos2::ZERO, Vec2::new(16.0, 9.0)))
+        Output::new("A", OutputKind::Projector, Rect::from_min_size(Pos2::ZERO, Vec2::new(16.0, 9.0)), (1600, 900))
     }
 
     #[test]
@@ -257,8 +265,9 @@ mod tests {
 
     #[test]
     fn a_quarter_turn_puts_the_top_left_corner_top_right() {
-        let mut o = Output::new("A", OutputKind::Projector, Rect::from_min_size(Pos2::ZERO, Vec2::new(9.0, 16.0)));
+        let mut o = Output::new("A", OutputKind::Projector, Rect::from_min_size(Pos2::ZERO, Vec2::new(9.0, 16.0)), (1600, 900));
         o.settings.quarter_turns = 1;
+        o.region = Rect::from_min_size(Pos2::ZERO, Vec2::new(9.0, 16.0));
         let target = Rect::from_min_size(Pos2::ZERO, Vec2::new(1600.0, 900.0));
         let view = OutputMapping::new(&o, target);
         assert!(view.stage_to_output(Pos2::ZERO).distance(Pos2::new(1600.0, 0.0)) < 1e-2);

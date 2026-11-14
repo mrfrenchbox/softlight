@@ -15,10 +15,12 @@ use crate::widgets::{icon_button, section_header};
 
 /// Colour of output frames on the plan, distinct from surfaces and selection.
 pub const FRAME: Color32 = Color32::from_rgb(0x4C, 0xB4, 0xE6);
+/// Smallest zone side, in metres.
+const MIN_ZONE: f32 = 0.3;
 /// Screen distance at which an output corner can be grabbed.
 const CORNER_HIT: f32 = 8.0;
 /// Resolutions offered.
-pub const RESOLUTIONS: [(u32, u32); 4] = [(1920, 1080), (3840, 2160), (1280, 720), (1920, 1200)];
+pub const RESOLUTIONS: [(u32, u32); 6] = [(1920, 1080), (3840, 2160), (1280, 720), (1920, 1200), (1400, 1050), (1024, 768)];
 
 /// Where an output is sent.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -129,66 +131,76 @@ impl OutputKind {
 pub struct Output {
     pub name: String,
     pub kind: OutputKind,
-    /// Zone of the canvas it broadcasts, in stage metres.
+    /// Zone of the canvas it broadcasts, in stage metres. Always the same
+    /// shape as the output's picture (see `aspect`), so nothing is
+    /// squeezed and no black bars are needed.
     pub region: Rect,
-    pub resolution: usize,
+    /// Picture size in pixels: the screen's own size when sent to a
+    /// display, or the pixel size of an LED wall.
+    pub resolution: (u32, u32),
     pub destination: Destination,
     pub enabled: bool,
     pub settings: OutputSettings,
 }
 
 impl Output {
+    /// A new output whose zone starts at `region`'s top-left corner with
+    /// its width, and takes the height that matches `resolution`.
     #[must_use]
-    pub fn new(name: &str, kind: OutputKind, region: Rect) -> Self {
-        Self {
+    pub fn new(name: &str, kind: OutputKind, region: Rect, resolution: (u32, u32)) -> Self {
+        let mut output = Self {
             name: name.to_owned(),
             kind,
             region,
-            resolution: 0,
+            resolution,
             destination: Destination::Preview,
             enabled: true,
             settings: OutputSettings::default(),
-        }
+        };
+        output.fit_region_to_aspect();
+        output
     }
 
-    /// Width / height of the chosen resolution.
+    /// Width / height of the picture as it lies on the canvas (a projector
+    /// hung on its side turns it).
     #[must_use]
     pub fn aspect(&self) -> f32 {
-        let (w, h) = RESOLUTIONS.get(self.resolution).copied().unwrap_or((16, 9));
-        #[allow(clippy::cast_precision_loss)] // screen sizes
-        let aspect = w as f32 / h.max(1) as f32;
+        let aspect = self.screen_aspect();
         if self.settings.quarter_turns % 2 == 1 { 1.0 / aspect } else { aspect }
     }
 
-    /// Makes the zone the same shape as the output, keeping its width.
+    /// Width / height of the screen itself, before any turning.
+    #[must_use]
+    pub fn screen_aspect(&self) -> f32 {
+        let (w, h) = self.resolution;
+        #[allow(clippy::cast_precision_loss)] // screen sizes
+        let aspect = w.max(1) as f32 / h.max(1) as f32;
+        aspect
+    }
+
+    /// Gives the zone the output's shape, keeping its width and centre.
     pub fn fit_region_to_aspect(&mut self) {
-        let height = self.region.width() / self.aspect();
-        self.region = Rect::from_min_size(self.region.min, Vec2::new(self.region.width(), height));
+        let size = Vec2::new(self.region.width(), self.region.width() / self.aspect());
+        self.region = Rect::from_center_size(self.region.center(), size);
+    }
+
+    /// Changes the picture size and reshapes the zone to match.
+    pub fn set_resolution(&mut self, resolution: (u32, u32)) {
+        self.resolution = (resolution.0.max(1), resolution.1.max(1));
+        self.fit_region_to_aspect();
     }
 }
 
-/// Demo outputs: the LED screen over the central surface, two projectors.
+/// Demo outputs: the LED wall over the central surface (its own pixel
+/// size), two 4:3 projectors on the side walls.
 #[must_use]
 pub fn demo() -> Vec<Output> {
     vec![
-        Output::new(
-            "Écran LED scène",
-            OutputKind::LedScreen,
-            Rect::from_min_max(Pos2::new(5.4, 0.6), Pos2::new(14.6, 3.8)),
-        ),
-        Output::new(
-            "VP jardin",
-            OutputKind::Projector,
-            Rect::from_min_max(Pos2::new(0.3, 0.3), Pos2::new(5.2, 4.4)),
-        ),
-        Output::new(
-            "VP cour",
-            OutputKind::Projector,
-            Rect::from_min_max(Pos2::new(14.8, 0.2), Pos2::new(19.8, 4.3)),
-        ),
+        Output::new("Écran LED scène", OutputKind::LedScreen, Rect::from_min_size(Pos2::new(5.4, 0.6), Vec2::new(9.2, 3.2)), (2304, 800)),
+        Output::new("VP jardin", OutputKind::Projector, Rect::from_min_size(Pos2::new(0.25, 0.35), Vec2::new(5.0, 3.75)), (1400, 1050)),
+        Output::new("VP cour", OutputKind::Projector, Rect::from_min_size(Pos2::new(14.9, 0.4), Vec2::new(4.8, 3.6)), (1400, 1050)),
     ]
 }
-
 /// Draws output frames over the plan, labelled, the selected one with handles.
 pub fn draw_frames(painter: &Painter, show: &Show, t: Transform) {
     for (index, output) in show.outputs.iter().enumerate() {
@@ -273,21 +285,21 @@ pub fn frame_at(show: &Show, t: Transform, pointer: Pos2) -> Option<usize> {
     })
 }
 
-/// Moves one corner of an output zone, keeping the opposite corner fixed.
+/// Moves one corner of an output zone, keeping the opposite corner fixed
+/// and the zone's shape (it always matches the output's picture).
 pub fn drag_corner(output: &mut Output, corner: usize, to: Pos2) {
     let r = output.region;
-    let opposite = [
-        r.right_bottom(),
-        r.left_bottom(),
-        r.left_top(),
-        r.right_top(),
-    ][corner % 4];
-    let zone = Rect::from_two_pos(opposite, to);
-    if zone.width() > 0.3 && zone.height() > 0.3 {
-        output.region = zone;
+    let opposite = [r.right_bottom(), r.left_bottom(), r.left_top(), r.right_top()][corner % 4];
+    let aspect = output.aspect();
+    let pull = to - opposite;
+    let width = pull.x.abs().max(pull.y.abs() * aspect);
+    let size = Vec2::new(width, width / aspect);
+    if size.x < MIN_ZONE || size.y < MIN_ZONE {
+        return;
     }
+    let corner_at = opposite + Vec2::new(size.x.copysign(pull.x), size.y.copysign(pull.y));
+    output.region = Rect::from_two_pos(opposite, corner_at);
 }
-
 /// Sorties tab.
 pub fn output_list(ui: &mut Ui, show: &mut Show) {
     section_header(ui, "Sorties", Some(show.outputs.len()));
@@ -339,11 +351,7 @@ pub fn output_list(ui: &mut Ui, show: &mut Show) {
 fn add_output(show: &mut Show, kind: OutputKind) {
     let number = show.outputs.len() + 1;
     let region = Rect::from_center_size(Pos2::new(10.0, 6.0), Vec2::new(5.3, 3.0));
-    show.outputs.push(Output::new(
-        &format!("{} {number}", kind.label()),
-        kind,
-        region,
-    ));
+    show.outputs.push(Output::new(&format!("{} {number}", kind.label()), kind, region, (1920, 1080)));
     show.focus = Focus::Output(show.outputs.len() - 1);
 }
 
@@ -361,38 +369,42 @@ pub fn preview_frame(painter: &Painter, rect: Rect) {
 mod tests {
     use super::*;
 
+    fn wide() -> Output {
+        Output::new("A", OutputKind::Projector, Rect::from_min_size(Pos2::ZERO, Vec2::new(16.0, 4.0)), (1600, 900))
+    }
+
     #[test]
-    fn dragging_a_corner_keeps_the_opposite_one() {
-        let mut o = Output::new(
-            "A",
-            OutputKind::Projector,
-            Rect::from_min_max(Pos2::ZERO, Pos2::new(4.0, 2.0)),
-        );
-        drag_corner(&mut o, 2, Pos2::new(6.0, 3.0));
-        assert_eq!(
-            o.region,
-            Rect::from_min_max(Pos2::ZERO, Pos2::new(6.0, 3.0))
-        );
+    fn a_new_zone_takes_the_shape_of_the_picture() {
+        let o = wide();
+        assert!((o.region.height() - 9.0).abs() < 1e-4);
+        assert_eq!(o.region.center(), Pos2::new(8.0, 2.0));
+    }
+
+    #[test]
+    fn dragging_a_corner_keeps_the_opposite_one_and_the_shape() {
+        let mut o = wide();
+        let fixed = o.region.left_top();
+        drag_corner(&mut o, 2, fixed + Vec2::new(32.0, 3.0));
+        assert_eq!(o.region.left_top(), fixed);
+        assert!((o.region.width() - 32.0).abs() < 1e-4);
+        assert!((o.aspect() - o.region.width() / o.region.height()).abs() < 1e-4);
     }
 
     #[test]
     fn a_zone_cannot_collapse() {
-        let mut o = Output::new(
-            "A",
-            OutputKind::Projector,
-            Rect::from_min_max(Pos2::ZERO, Pos2::new(4.0, 2.0)),
-        );
-        drag_corner(&mut o, 2, Pos2::new(0.1, 0.1));
-        assert_eq!(o.region.width(), 4.0);
+        let mut o = wide();
+        let fixed = o.region.left_top();
+        drag_corner(&mut o, 2, fixed + Vec2::new(0.1, 0.1));
+        assert!((o.region.width() - 16.0).abs() < 1e-4);
     }
 
     #[test]
-    fn fitting_the_zone_follows_resolution_and_rotation() {
-        let mut o = Output::new("A", OutputKind::Projector, Rect::from_min_size(Pos2::ZERO, Vec2::new(16.0, 4.0)));
-        o.fit_region_to_aspect();
-        assert!((o.region.height() - 9.0).abs() < 1e-4);
+    fn turning_the_projector_reshapes_the_zone() {
+        let mut o = wide();
         o.settings.quarter_turns = 1;
         o.fit_region_to_aspect();
         assert!((o.region.height() - 16.0 * 16.0 / 9.0).abs() < 1e-3);
+        o.set_resolution((1000, 1000));
+        assert!((o.region.height() - 16.0).abs() < 1e-3);
     }
 }

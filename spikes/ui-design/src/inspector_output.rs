@@ -25,7 +25,7 @@ pub fn output_panel(ui: &mut Ui, show: &mut Show, index: usize, layers: &Layers,
     let o = &mut show.outputs[index];
     ui.add(egui::TextEdit::singleline(&mut o.name).desired_width(f32::INFINITY));
     destination(ui, o, monitors);
-    resolution(ui, o);
+    resolution(ui, o, monitors);
     calibration(ui, o);
     quality(ui, show);
 }
@@ -50,7 +50,7 @@ fn hint(ui: &mut Ui, text: &str) {
 
 fn preview(ui: &mut Ui, show: &Show, layers: &Layers, output: &Output) {
     let width = ui.available_width();
-    let (rect, _) = ui.allocate_exact_size(Vec2::new(width, width / output.aspect().max(0.1)), Sense::hover());
+    let (rect, _) = ui.allocate_exact_size(Vec2::new(width, width / output.screen_aspect().max(0.1)), Sense::hover());
     let scene = Scene { show, layers, t: Transform { origin: egui::Pos2::ZERO, zoom: 1.0 }, time: ui.input(|i| i.time) };
     crate::output_view::draw(ui.painter(), &scene, output, rect);
     crate::outputs::preview_frame(ui.painter(), rect);
@@ -83,6 +83,12 @@ fn destination(ui: &mut Ui, o: &mut Output, monitors: &mut Vec<Monitor>) {
     if chosen != o.destination {
         o.destination = chosen;
         o.enabled = true;
+        // A screen shows its own number of pixels: the output takes it.
+        if let Destination::Monitor(i) = chosen
+            && let Some(m) = monitors.get(i)
+        {
+            o.set_resolution((m.width, m.height));
+        }
     }
     let sending = o.enabled && o.destination != Destination::Preview;
     let text = if sending { format!("{}  Diffusion en cours · Échap sur la sortie pour l'arrêter", icon::BROADCAST) } else { "Choisis l'écran du projecteur pour diffuser en plein écran.".to_owned() };
@@ -95,25 +101,40 @@ fn destination(ui: &mut Ui, o: &mut Output, monitors: &mut Vec<Monitor>) {
     ui.checkbox(&mut o.enabled, "Sortie active");
 }
 
-fn resolution(ui: &mut Ui, o: &mut Output) {
-    let text = |i: usize| RESOLUTIONS.get(i).map_or_else(String::new, |(w, h)| format!("{w} × {h}"));
-    egui::ComboBox::from_label("Résolution")
-        .selected_text(text(o.resolution))
-        .show_ui(ui, |ui| {
-            for i in 0..RESOLUTIONS.len() {
-                ui.selectable_value(&mut o.resolution, i, text(i));
-            }
-        });
-    let zone = o.region.width() / o.region.height().max(1e-3);
+fn resolution(ui: &mut Ui, o: &mut Output, monitors: &[Monitor]) {
+    let native = match o.destination {
+        Destination::Monitor(i) => monitors.get(i).map(|m| (m.width, m.height)),
+        _ => None,
+    };
+    let mut chosen = o.resolution;
     ui.horizontal(|ui| {
-        hint(ui, &format!("Zone diffusée : {:.1} × {:.1} m", o.region.width(), o.region.height()));
-        if (zone - o.aspect()).abs() > 0.01 && ui.small_button("Adapter au format").on_hover_text("Donne au cadre la même forme que l'image de la sortie, sans bandes noires").clicked() {
-            o.fit_region_to_aspect();
-        }
+        ui.add_sized([crate::widgets::LABEL_WIDTH, theme::ROW_HEIGHT], egui::Label::new(RichText::new("Résolution").color(theme::TEXT_MUTED)));
+        let text = |(w, h): (u32, u32)| if Some((w, h)) == native { format!("{w} × {h} · écran") } else { format!("{w} × {h}") };
+        egui::ComboBox::from_id_salt("resolution")
+            .selected_text(text(o.resolution))
+            .show_ui(ui, |ui| {
+                for size in native.into_iter().chain(RESOLUTIONS) {
+                    ui.selectable_value(&mut chosen, size, text(size));
+                }
+            });
     });
+    ui.horizontal(|ui| {
+        ui.add_sized([crate::widgets::LABEL_WIDTH, theme::ROW_HEIGHT], egui::Label::new(RichText::new("Sur mesure").color(theme::TEXT_MUTED)))
+            .on_hover_text("Pour un mur LED : sa taille en pixels (par exemple 2304 × 800)");
+        ui.add(egui::DragValue::new(&mut chosen.0).range(16..=16384).suffix(" px"));
+        ui.label("×");
+        ui.add(egui::DragValue::new(&mut chosen.1).range(16..=16384).suffix(" px"));
+    });
+    if chosen != o.resolution {
+        o.set_resolution(chosen);
+    }
+    if native.is_some_and(|n| n != o.resolution) {
+        ui.label(RichText::new("La résolution n'est pas celle de l'écran : l'image est mise à l'échelle, avec des bandes noires si la forme diffère.").small().color(theme::WARN));
+    }
+    hint(ui, &format!("Zone diffusée : {:.1} × {:.1} m, toujours de la même forme que l'image.", o.region.width(), o.region.height()));
 }
-
 fn calibration(ui: &mut Ui, o: &mut Output) {
+    let mut turned = false;
     let s = &mut o.settings;
     section_header(ui, "Calage", None);
     ui.horizontal_wrapped(|ui| {
@@ -129,6 +150,7 @@ fn calibration(ui: &mut Ui, o: &mut Output) {
         for (turns, label) in [(0, "0°"), (1, "90°"), (2, "180°"), (3, "270°")] {
             if ui.add(choice_button(s.quarter_turns == turns, label)).clicked() {
                 s.quarter_turns = turns;
+                turned = true;
             }
         }
     });
@@ -147,6 +169,9 @@ fn calibration(ui: &mut Ui, o: &mut Output) {
         ui.add(egui::DragValue::new(&mut s.latency_ms).range(0..=500).suffix(" ms"))
             .on_hover_text("Pour caler cette sortie sur une autre plus lente (processeur LED…). Pas encore appliqué dans la maquette.");
     });
+    if turned {
+        o.fit_region_to_aspect();
+    }
 }
 
 fn slider(ui: &mut Ui, label: &str, value: &mut f32, range: std::ops::RangeInclusive<f32>, tip: &str) {
