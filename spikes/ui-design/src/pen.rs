@@ -18,8 +18,10 @@ const SNAP: f32 = 10.0;
 /// Handles clicks and keys while the tool is active.
 pub fn interact(ui: &Ui, response: &Response, show: &mut Show, t: Transform) {
     let Some(target) = show.aids.pen else { return };
+    // Keys typed in a text field (renaming a surface) are not for the tool.
+    let typing = ui.ctx().egui_wants_keyboard_input();
     let (enter, back, escape, shift) = ui.input(|i| {
-        (i.key_pressed(Key::Enter), i.key_pressed(Key::Backspace), i.key_pressed(Key::Escape), i.modifiers.shift)
+        (i.key_pressed(Key::Enter) && !typing, i.key_pressed(Key::Backspace) && !typing, i.key_pressed(Key::Escape), i.modifiers.shift)
     });
     if escape {
         show.aids.cancel_pen();
@@ -28,12 +30,9 @@ pub fn interact(ui: &Ui, response: &Response, show: &mut Show, t: Transform) {
     if back {
         show.aids.draft.pop();
     }
-    if enter || response.secondary_clicked() {
-        finish(show, target);
-        return;
-    }
-    if response.double_clicked() {
-        dedupe_last(&mut show.aids.draft);
+    // The second click of a double-click is not added as a point, so
+    // finishing here keeps every point placed.
+    if enter || response.secondary_clicked() || response.double_clicked() {
         finish(show, target);
         return;
     }
@@ -83,14 +82,12 @@ fn snap_targets(show: &Show) -> Vec<Pos2> {
     points
 }
 
-fn dedupe_last(points: &mut Vec<Pos2>) {
-    if points.len() >= 2 && points[points.len() - 1].distance(points[points.len() - 2]) < 1e-3 {
-        points.pop();
-    }
-}
-
 /// Turns the outline into a surface or a cut-out, then leaves the tool.
+/// A quad needs its four corners: closing earlier keeps drawing.
 fn finish(show: &mut Show, target: PenTarget) {
+    if target == PenTarget::Quad && show.aids.draft.len() < 4 {
+        return;
+    }
     let points = std::mem::take(&mut show.aids.draft);
     show.aids.pen = None;
     if points.len() < 3 {

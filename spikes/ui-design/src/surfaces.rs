@@ -151,13 +151,21 @@ impl Shape {
     #[must_use]
     pub fn stage_to_local(&self, p: Pos2) -> Pos2 {
         match self {
-            Self::Quad(c) => inverse_bilinear(c, p),
-            other => {
-                let b = egui::Rect::from_points(&other.outline());
-                let size = b.size().max(Vec2::splat(1e-3));
-                Pos2::new((p.x - b.left()) / size.x, (p.y - b.top()) / size.y)
+            Self::Quad(c) => {
+                let uv = inverse_bilinear(c, p);
+                // A twisted quad can make the solver diverge: fall back to
+                // the bounds, which is always defined.
+                if uv.x.is_finite() && uv.y.is_finite() { uv } else { self.bounds_local(p) }
             }
+            _ => self.bounds_local(p),
         }
+    }
+
+    /// Position of a point across the shape's bounds (0..1).
+    fn bounds_local(&self, p: Pos2) -> Pos2 {
+        let b = egui::Rect::from_points(&self.outline());
+        let size = b.size().max(Vec2::splat(1e-3));
+        Pos2::new((p.x - b.left()) / size.x, (p.y - b.top()) / size.y)
     }
 
     #[must_use]

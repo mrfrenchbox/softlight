@@ -359,6 +359,21 @@ impl Show {
                 _ => {}
             }
         }
+        for lane in self.timelines_mut().flat_map(|t| t.lanes.iter_mut()) {
+            match surface_of(lane.setting) {
+                Some(i) if i == a => lane.setting = rebind_surface(lane.setting, b),
+                Some(i) if i == b => lane.setting = rebind_surface(lane.setting, a),
+                _ => {}
+            }
+        }
+        if let Some(PenTarget::Cutout(i)) = &mut self.aids.pen {
+            *i = if *i == a { b } else if *i == b { a } else { *i };
+        }
+    }
+
+    /// Every scene and cue timeline.
+    fn timelines_mut(&mut self) -> impl Iterator<Item = &mut Timeline> {
+        self.scenes.iter_mut().map(|s| &mut s.timeline).chain(self.cues.iter_mut().map(|c| &mut c.timeline))
     }
 
     pub fn delete_surface(&mut self, index: usize) {
@@ -380,6 +395,9 @@ impl Show {
         }
         for group in &mut self.groups {
             group.members.retain(|m| *m != Member::Surface(last));
+        }
+        for timeline in self.timelines_mut() {
+            timeline.lanes.retain(|lane| surface_of(lane.setting) != Some(last));
         }
         if matches!(self.aids.pen, Some(PenTarget::Cutout(_))) {
             self.aids.cancel_pen();
@@ -1043,6 +1061,19 @@ mod tests {
         show.delete_surface(1);
         assert_eq!(show.groups[0].members, vec![Member::Surface(1)]);
         assert_eq!(show.surfaces[1].name, "Pyramide");
+    }
+
+    #[test]
+    fn timelines_follow_surfaces_when_layers_move() {
+        let mut show = demo();
+        let animated = |show: &Show, s: usize| show.scenes.iter().any(|sc| sc.timeline.lanes.iter().any(|l| surface_of(l.setting) == Some(s)));
+        let wall = show.surfaces.iter().position(|s| s.name == "Mur gauche").unwrap_or(0);
+        assert!(animated(&show, wall));
+        let other = if wall == 0 { 1 } else { 0 };
+        let other_was_animated = animated(&show, other);
+        show.swap_surfaces(wall, other);
+        assert!(animated(&show, other));
+        assert_eq!(animated(&show, wall), other_was_animated);
     }
 
     #[test]
