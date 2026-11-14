@@ -26,8 +26,9 @@ Le chemin d'une image : **média → surface → sortie**. On ne met jamais un m
    - Pour une forme précise, utilise le **stylo** (touche P) : clique chaque point, puis reclique le premier pour fermer. Les points s'aimantent aux coins des autres surfaces, pour que les formes se touchent sans trou. Maj donne un bord bien droit, Retour arrière enlève le dernier point.
    - Tu peux aussi importer un SVG.
 4. **Découper** une partie à ne pas éclairer (une porte, une fenêtre, un musicien) : sélectionne la surface, puis « Découpes » dans l'inspecteur. « Rectangle » pose une découpe à 4 coins carrés orange à glisser ; « Point par point » la dessine au stylo. La découpe suit la surface quand tu la déformes. Exemple dans la démo : la porte du mur gauche.
-5. Si deux projecteurs se recouvrent, règle le **fondu de bord** de chacun (gauche ou droite, avec le gamma) jusqu'à ce que la bande de recouvrement disparaisse.
-6. Ces formes, découpes, cadres et réglages de sortie sont **communs à tout le show** : une correction faite sur place vaut pour toutes les scènes.
+5. **Support courbe ou inégal** (colonne, toile qui ondule) : dans l'inspecteur de la surface, section Calage, choisis une « Grille fine ». Des losanges violets apparaissent ; glisse-les là où l'image doit épouser le support. « Bords adoucis » fond l'image vers le noir près des bords et des découpes, pour cacher un calage imparfait. « Image dans la surface » zoome, décale ou tourne l'image sans toucher à la forme.
+6. Si deux projecteurs se recouvrent, règle le **fondu de bord** de chacun (gauche ou droite, avec le gamma) jusqu'à ce que la bande de recouvrement disparaisse.
+7. Ces formes, découpes, cadres et réglages de sortie sont **communs à tout le show** : une correction faite sur place vaut pour toutes les scènes.
 
 ## 2. Jouer des médias sur les surfaces
 

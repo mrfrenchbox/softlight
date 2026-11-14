@@ -196,6 +196,8 @@ pub struct Show {
     /// Current time, kept so scene and cue actions can be called anywhere.
     pub now: f64,
     pub aids: EditAids,
+    /// How finely the mock-up computes surface pictures.
+    pub render_quality: crate::render::Quality,
 }
 
 impl Show {
@@ -233,6 +235,7 @@ impl Show {
             midi_map: vec![("Master".to_owned(), "CC 7".to_owned())],
             now: 0.0,
             aids: EditAids::default(),
+            render_quality: crate::render::Quality::Sharp,
         };
         crate::demo::build(&mut show);
         show

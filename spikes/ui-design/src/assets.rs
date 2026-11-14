@@ -1,6 +1,6 @@
 //! Loads image files and plays video files for the mock-up, and turns any
 //! library entry into a picture. Videos are decoded by the `ffmpeg` command
-//! at layer size; the final software will use a native decoder.
+//! at a fixed size; the final software will use a native decoder.
 
 use std::collections::HashMap;
 use std::io::Read;
@@ -9,10 +9,15 @@ use std::process::{Child, Command, Stdio};
 use std::sync::{Arc, Mutex};
 
 use crate::media::{Category, Generator, Media, Params, Source};
-use crate::render::{self, Buffer, LAYER_H, LAYER_W};
+use crate::render::{self, Buffer};
 
-/// Bytes in one decoded RGBA video frame at layer size.
-const FRAME_BYTES: usize = LAYER_W * LAYER_H * 4;
+/// Size videos are decoded at, and images loaded at.
+const VIDEO_W: usize = 960;
+const VIDEO_H: usize = 540;
+const IMAGE_W: usize = 1920;
+const IMAGE_H: usize = 1080;
+/// Bytes in one decoded RGBA video frame.
+const FRAME_BYTES: usize = VIDEO_W * VIDEO_H * 4;
 
 #[derive(Debug)]
 struct VideoPlayer {
@@ -65,14 +70,14 @@ impl Assets {
         }
     }
 
-    fn image(&mut self, path: &Path) -> Option<Buffer> {
+    fn image(&mut self, path: &Path) -> Option<&Buffer> {
         self.images
             .entry(path.to_path_buf())
             .or_insert_with(|| load_image(path))
-            .clone()
+            .as_ref()
     }
 
-    fn video_frame(&mut self, path: &Path) -> Option<Buffer> {
+    fn video_frame(&mut self, path: &Path) -> Option<&Buffer> {
         let player = self
             .videos
             .entry(path.to_path_buf())
@@ -80,22 +85,22 @@ impl Assets {
             .as_mut()?;
         let fresh = player.latest.lock().ok().and_then(|mut slot| slot.take());
         if let Some(bytes) = fresh {
-            player.last = Some(Buffer::from_rgba(LAYER_W, LAYER_H, &bytes));
+            player.last = Some(Buffer::from_rgba(VIDEO_W, VIDEO_H, &bytes));
         }
-        player.last.clone()
+        player.last.as_ref()
     }
 }
 
 fn load_image(path: &Path) -> Option<Buffer> {
     let img = image::open(path).ok()?.to_rgba8();
-    let w = u32::try_from(LAYER_W).ok()?;
-    let h = u32::try_from(LAYER_H).ok()?;
+    let w = u32::try_from(IMAGE_W).ok()?;
+    let h = u32::try_from(IMAGE_H).ok()?;
     let resized = image::imageops::resize(&img, w, h, image::imageops::FilterType::Triangle);
-    Some(Buffer::from_rgba(LAYER_W, LAYER_H, resized.as_raw()))
+    Some(Buffer::from_rgba(IMAGE_W, IMAGE_H, resized.as_raw()))
 }
 
 fn start_video(path: &Path) -> Option<VideoPlayer> {
-    let size = format!("scale={LAYER_W}:{LAYER_H}");
+    let size = format!("scale={VIDEO_W}:{VIDEO_H}");
     let mut child = Command::new("ffmpeg")
         .args([
             "-hide_banner",

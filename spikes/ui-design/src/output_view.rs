@@ -99,10 +99,13 @@ fn draw_aids(painter: &Painter, scene: &Scene<'_>, view: &OutputMapping) {
     if let crate::model::Focus::Surface(index) = show.focus
         && let Some(surface) = show.surfaces.get(index)
     {
-        let outline: Vec<Pos2> = surface.shape.outline().iter().map(|p| view.stage_to_output(*p)).collect();
+        let outline: Vec<Pos2> = surface.stage_outline().iter().map(|p| view.stage_to_output(*p)).collect();
         painter.add(Shape::closed_line(outline, Stroke::new(2.0, AID)));
         for handle in surface.shape.handles() {
             painter.circle_stroke(view.stage_to_output(handle), 6.0, Stroke::new(2.0, AID));
+        }
+        for point in surface.warp_points() {
+            painter.circle_stroke(view.stage_to_output(point), 4.0, Stroke::new(1.5, crate::surface_draw::WARP));
         }
         for cutout in surface.cutout_outlines() {
             let outline: Vec<Pos2> = cutout.iter().map(|p| view.stage_to_output(*p)).collect();

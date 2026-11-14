@@ -7,9 +7,42 @@ use std::f32::consts::{PI, TAU};
 
 use crate::media::{Effect, Generator, Live, Params};
 
-/// Size of a layer buffer (16:9).
+/// Size of a preview buffer (16:9), for the inspector.
 pub const LAYER_W: usize = 192;
 pub const LAYER_H: usize = 108;
+/// Buffers with at least this many pixels are computed on several cores.
+const PARALLEL_FROM: usize = 40_000;
+
+/// How finely surface pictures are computed in the mock-up. The final
+/// software computes everything on the graphics card at full resolution.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Quality {
+    Draft,
+    Sharp,
+    High,
+}
+
+impl Quality {
+    pub const ALL: [Self; 3] = [Self::Draft, Self::Sharp, Self::High];
+
+    #[must_use]
+    pub const fn size(self) -> (usize, usize) {
+        match self {
+            Self::Draft => (192, 108),
+            Self::Sharp => (480, 270),
+            Self::High => (960, 540),
+        }
+    }
+
+    #[must_use]
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::Draft => "Brouillon",
+            Self::Sharp => "Nette",
+            Self::High => "Haute",
+        }
+    }
+}
 /// Size of a library thumbnail.
 pub const THUMB_W: usize = 48;
 pub const THUMB_H: usize = 27;
@@ -32,13 +65,27 @@ impl Buffer {
         }
     }
 
-    /// Builds a buffer by evaluating `f(u, v)` at every pixel centre (u, v in 0..1).
-    pub fn from_fn(w: usize, h: usize, f: impl Fn(f32, f32) -> [f32; 3]) -> Self {
-        let mut px = Vec::with_capacity(w * h);
-        for y in 0..h {
-            for x in 0..w {
-                px.push(f(unit(x, w), unit(y, h)));
+    /// Builds a buffer by evaluating `f(u, v)` at every pixel centre (u, v
+    /// in 0..1). Large buffers are shared out by rows over the CPU cores.
+    pub fn from_fn(w: usize, h: usize, f: impl Fn(f32, f32) -> [f32; 3] + Sync) -> Self {
+        let mut px = vec![[0.0; 3]; w * h];
+        let fill = |rows: &mut [[f32; 3]], first_row: usize| {
+            for (i, p) in rows.iter_mut().enumerate() {
+                let (x, y) = (i % w, first_row + i / w);
+                *p = f(unit(x, w), unit(y, h));
             }
+        };
+        let threads = std::thread::available_parallelism().map_or(1, std::num::NonZero::get);
+        if w * h < PARALLEL_FROM || threads < 2 || w == 0 {
+            fill(&mut px, 0);
+        } else {
+            let rows_per_part = h.div_ceil(threads);
+            std::thread::scope(|scope| {
+                for (part, rows) in px.chunks_mut(rows_per_part * w).enumerate() {
+                    let fill = &fill;
+                    scope.spawn(move || fill(rows, part * rows_per_part));
+                }
+            });
         }
         Self { w, h, px }
     }

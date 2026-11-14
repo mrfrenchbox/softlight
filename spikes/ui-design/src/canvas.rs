@@ -36,6 +36,8 @@ enum Drag {
     Handle(usize, usize),
     /// Surface, cut-out, point.
     CutoutHandle(usize, usize, usize),
+    /// Surface, point of the fine warp grid.
+    WarpHandle(usize, usize),
     OutputCorner(usize, usize),
     Output(usize),
 }
@@ -45,6 +47,7 @@ enum Drag {
 enum Hit {
     Handle(usize, usize),
     CutoutHandle(usize, usize, usize),
+    WarpHandle(usize, usize),
     OutputCorner(usize, usize),
     Fixture(usize),
     Output(usize),
@@ -160,11 +163,14 @@ fn hit_test(show: &Show, t: Transform, pointer: Pos2) -> Hit {
         && editing
         && let Some(surface) = show.surfaces.get(index).filter(|s| !s.locked)
     {
+        if let Some(handle) = surface_draw::handle_at(surface, t, pointer) {
+            return Hit::Handle(index, handle);
+        }
         if let Some((cutout, point)) = surface_draw::cutout_handle_at(surface, t, pointer) {
             return Hit::CutoutHandle(index, cutout, point);
         }
-        if let Some(handle) = surface_draw::handle_at(surface, t, pointer) {
-            return Hit::Handle(index, handle);
+        if let Some(point) = surface_draw::warp_handle_at(surface, t, pointer) {
+            return Hit::WarpHandle(index, point);
         }
     }
     if let Focus::Output(index) = show.focus
@@ -241,7 +247,7 @@ fn click(show: &mut Show, hit: Hit, additive: bool) {
             }
             show.focus = Focus::Fixtures;
         }
-        Hit::Surface(index) | Hit::Handle(index, _) | Hit::CutoutHandle(index, ..) => show.focus = Focus::Surface(index),
+        Hit::Surface(index) | Hit::Handle(index, _) | Hit::CutoutHandle(index, ..) | Hit::WarpHandle(index, _) => show.focus = Focus::Surface(index),
         Hit::Output(index) | Hit::OutputCorner(index, _) => show.focus = Focus::Output(index),
         Hit::Nothing if !additive => {
             show.selection.clear();
@@ -261,6 +267,7 @@ fn start_drag(
     match hit {
         Hit::Handle(surface, handle) => Some(Drag::Handle(surface, handle)),
         Hit::CutoutHandle(surface, cutout, point) => Some(Drag::CutoutHandle(surface, cutout, point)),
+        Hit::WarpHandle(surface, point) => Some(Drag::WarpHandle(surface, point)),
         Hit::OutputCorner(output, corner) => Some(Drag::OutputCorner(output, corner)),
         Hit::Fixture(index) if editing => {
             if !show.selection.contains(&index) || show.focus != Focus::Fixtures {
@@ -316,10 +323,15 @@ fn continue_drag(
         }
         Some(Drag::CutoutHandle(index, cutout, point)) => {
             if let (Some(s), Some(p)) = (show.surfaces.get_mut(index), pointer) {
-                let uv = s.shape.stage_to_local(p);
+                let uv = s.stage_to_local(p);
                 if let Some(target) = s.cutouts.get_mut(cutout).and_then(|c| c.points.get_mut(point)) {
                     *target = uv;
                 }
+            }
+        }
+        Some(Drag::WarpHandle(index, point)) => {
+            if let (Some(s), Some(p)) = (show.surfaces.get_mut(index), pointer) {
+                s.set_warp_point(point, p);
             }
         }
         Some(Drag::OutputCorner(index, corner)) => {
@@ -382,14 +394,14 @@ fn context_menu(
                 show.selection = std::iter::once(index).collect();
                 show.focus = Focus::Fixtures;
             }
-            Hit::Surface(index) | Hit::Handle(index, _) | Hit::CutoutHandle(index, ..) => show.focus = Focus::Surface(index),
+            Hit::Surface(index) | Hit::Handle(index, _) | Hit::CutoutHandle(index, ..) | Hit::WarpHandle(index, _) => show.focus = Focus::Surface(index),
             Hit::Output(index) | Hit::OutputCorner(index, _) => show.focus = Focus::Output(index),
             _ => {}
         }
     }
     response.context_menu(|ui| match state.context_target {
         Some(Hit::Fixture(index)) => fixture_menu(ui, show, state, index, time),
-        Some(Hit::Surface(index) | Hit::Handle(index, _) | Hit::CutoutHandle(index, ..)) => {
+        Some(Hit::Surface(index) | Hit::Handle(index, _) | Hit::CutoutHandle(index, ..) | Hit::WarpHandle(index, _)) => {
             crate::inspector::surface_actions(ui, show, index)
         }
         _ => canvas_menu(ui, show, state),
@@ -492,6 +504,7 @@ fn hover_tooltip(response: &egui::Response, show: &Show, hit: Hit) {
             });
         }
         Hit::Handle(..) => response.show_tooltip_text("Glisser pour déformer la surface"),
+        Hit::WarpHandle(..) => response.show_tooltip_text("Glisser pour courber la surface à cet endroit"),
         Hit::CutoutHandle(..) => response.show_tooltip_text("Glisser pour ajuster la découpe (elle suit la surface)"),
         Hit::OutputCorner(..) => {
             response.show_tooltip_text("Glisser pour agrandir ou réduire la zone diffusée")

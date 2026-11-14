@@ -14,6 +14,10 @@ use crate::theme;
 const EMPTY: Color32 = Color32::from_rgb(0x08, 0x08, 0x0A);
 /// Colour of cut-out outlines and handles.
 pub const CUTOUT: Color32 = Color32::from_rgb(0xFF, 0x7A, 0x45);
+/// Colour of the fine warp grid.
+pub const WARP: Color32 = Color32::from_rgb(0xC0, 0x8B, 0xFF);
+/// Index of "Addition" in `BLEND_MODES`.
+const BLEND_ADD: usize = 1;
 
 /// Grid cells per side when warping a quad.
 pub const QUAD_GRID: usize = 12;
@@ -39,28 +43,17 @@ pub fn draw_surfaces(painter: &Painter, scene: &Scene<'_>, selected: Option<usiz
 fn draw_surface(painter: &Painter, scene: &Scene<'_>, index: usize) {
     let surface = &scene.show.surfaces[index];
     painter.add(EguiShape::mesh(surface_mesh(scene, index)));
-    let outline: Vec<Pos2> = surface
-        .shape
-        .outline()
-        .iter()
-        .map(|p| scene.t.to_screen(*p))
-        .collect();
-    painter.add(EguiShape::closed_line(
-        outline,
-        Stroke::new(1.0, theme::BORDER),
-    ));
+    let outline: Vec<Pos2> = surface.stage_outline().iter().map(|p| scene.t.to_screen(*p)).collect();
+    painter.add(EguiShape::closed_line(outline, Stroke::new(1.0, theme::BORDER)));
 }
 
 /// The textured mesh of one surface on screen: its picture (or black for a
-/// mask), with master, opacity and a picture spread over a group applied.
+/// mask), with master, opacity, blend, picture frame and a picture spread
+/// over a group applied.
 #[must_use]
 pub fn surface_mesh(scene: &Scene<'_>, index: usize) -> Mesh {
     let surface = &scene.show.surfaces[index];
-    let level = if scene.show.blackout {
-        0.0
-    } else {
-        scene.show.master
-    };
+    let level = if scene.show.blackout { 0.0 } else { scene.show.master };
     let (texture, color) = if surface.mask {
         (TextureId::default(), Color32::BLACK)
     } else {
@@ -69,23 +62,25 @@ pub fn surface_mesh(scene: &Scene<'_>, index: usize) -> Mesh {
             None => (TextureId::default(), EMPTY),
         }
     };
-    let opacity = scene
-        .show
-        .output
-        .number(Setting::SurfaceOpacity(index), 1.0);
-    let tint = if surface.mask {
-        color
+    let opacity = scene.show.output.number(Setting::SurfaceOpacity(index), 1.0);
+    let mut tint = if surface.mask { color } else { color.gamma_multiply(opacity.clamp(0.0, 1.0)) };
+    if !surface.mask && scene.show.output.index(Setting::SurfaceBlend(index)) == Some(BLEND_ADD) {
+        // In egui's premultiplied colours, a zero alpha adds light.
+        tint = Color32::from_rgba_premultiplied(tint.r(), tint.g(), tint.b(), 0);
+    }
+    let detailed = !surface.cutouts.is_empty() || surface.warp.is_some() || surface.feather > 0.0;
+    let mut shape_mesh = if detailed {
+        crate::fine_mesh::build(surface, scene.t, texture, tint)
     } else {
-        color.gamma_multiply(opacity.clamp(0.0, 1.0))
-    };
-    let spread = scene.show.output.index(Setting::SurfaceSpan(index)).map(|_| scene.show.picture_bounds(index));
-    let mut shape_mesh = if surface.cutouts.is_empty() {
         mesh(&surface.shape, scene.t, texture, tint)
-    } else {
-        crate::cutout_mesh::build(surface, scene.t, texture, tint)
     };
-    if let Some(bounds) = spread {
-        spread_uv(&mut shape_mesh, scene.t, bounds);
+    if scene.show.output.index(Setting::SurfaceSpan(index)).is_some() {
+        spread_uv(&mut shape_mesh, scene.t, scene.show.picture_bounds(index));
+    }
+    if !surface.frame.is_plain() {
+        for vertex in &mut shape_mesh.vertices {
+            vertex.uv = surface.frame.picture_uv(vertex.uv);
+        }
     }
     shape_mesh
 }
@@ -103,24 +98,19 @@ fn spread_uv(mesh: &mut Mesh, t: Transform, bounds: Rect) {
 /// A textured mesh filling the shape, picture stretched over its bounds.
 fn mesh(shape: &Shape, t: Transform, texture: TextureId, tint: Color32) -> Mesh {
     match shape {
-        Shape::Quad(corners) => quad_mesh(corners, t, texture, tint),
+        Shape::Quad(_) => quad_mesh(shape, t, texture, tint),
         other => outline_mesh(&other.outline(), t, texture, tint),
     }
 }
 
-fn quad_mesh(c: &[Pos2; 4], t: Transform, texture: TextureId, tint: Color32) -> Mesh {
+/// A quad as a fine grid laid in perspective, so the picture follows the
+/// angle of the wall.
+fn quad_mesh(shape: &Shape, t: Transform, texture: TextureId, tint: Color32) -> Mesh {
     let mut mesh = Mesh::with_texture(texture);
     for row in 0..=QUAD_GRID {
         for col in 0..=QUAD_GRID {
-            let (u, v) = (fraction(col), fraction(row));
-            let top = c[0] + (c[1] - c[0]) * u;
-            let bottom = c[3] + (c[2] - c[3]) * u;
-            let p = top + (bottom - top) * v;
-            mesh.vertices.push(egui::epaint::Vertex {
-                pos: t.to_screen(p),
-                uv: Pos2::new(u, v),
-                color: tint,
-            });
+            let uv = Pos2::new(fraction(col), fraction(row));
+            mesh.vertices.push(egui::epaint::Vertex { pos: t.to_screen(shape.local_to_stage(uv)), uv, color: tint });
         }
     }
     let stride = u32::try_from(QUAD_GRID + 1).unwrap_or(1);
@@ -141,24 +131,13 @@ fn outline_mesh(points: &[Pos2], t: Transform, texture: TextureId, tint: Color32
     let bounds = Rect::from_points(points);
     let size = bounds.size().max(egui::Vec2::splat(1e-3));
     for p in points {
-        let uv = Pos2::new(
-            (p.x - bounds.left()) / size.x,
-            (p.y - bounds.top()) / size.y,
-        );
-        mesh.vertices.push(egui::epaint::Vertex {
-            pos: t.to_screen(*p),
-            uv,
-            color: tint,
-        });
+        let uv = Pos2::new((p.x - bounds.left()) / size.x, (p.y - bounds.top()) / size.y);
+        mesh.vertices.push(egui::epaint::Vertex { pos: t.to_screen(*p), uv, color: tint });
     }
     let flat: Vec<f32> = points.iter().flat_map(|p| [p.x, p.y]).collect();
     let triangles = earcutr::earcut(&flat, &[], 2).unwrap_or_default();
     for tri in triangles.as_chunks::<3>().0 {
-        if let (Ok(a), Ok(b), Ok(c)) = (
-            u32::try_from(tri[0]),
-            u32::try_from(tri[1]),
-            u32::try_from(tri[2]),
-        ) {
+        if let (Ok(a), Ok(b), Ok(c)) = (u32::try_from(tri[0]), u32::try_from(tri[1]), u32::try_from(tri[2])) {
             mesh.add_triangle(a, b, c);
         }
     }
@@ -166,16 +145,8 @@ fn outline_mesh(points: &[Pos2], t: Transform, texture: TextureId, tint: Color32
 }
 
 fn draw_selection(painter: &Painter, surface: &Surface, t: Transform, editable: bool) {
-    let outline: Vec<Pos2> = surface
-        .shape
-        .outline()
-        .iter()
-        .map(|p| t.to_screen(*p))
-        .collect();
-    painter.add(EguiShape::closed_line(
-        outline,
-        Stroke::new(2.0, theme::ACCENT),
-    ));
+    let outline: Vec<Pos2> = surface.stage_outline().iter().map(|p| t.to_screen(*p)).collect();
+    painter.add(EguiShape::closed_line(outline, Stroke::new(2.0, theme::ACCENT)));
     let cut = Stroke::new(1.5, CUTOUT);
     for outline in surface.cutout_outlines() {
         let mut closed: Vec<Pos2> = outline.iter().map(|p| t.to_screen(*p)).collect();
@@ -187,6 +158,7 @@ fn draw_selection(painter: &Painter, surface: &Surface, t: Transform, editable: 
     if !editable {
         return;
     }
+    draw_warp_grid(painter, surface, t);
     for handle in surface.shape.handles() {
         let center = t.to_screen(handle);
         painter.circle_filled(center, HANDLE_RADIUS, theme::BG_PANEL);
@@ -194,11 +166,46 @@ fn draw_selection(painter: &Painter, surface: &Surface, t: Transform, editable: 
     }
     for cutout in &surface.cutouts {
         for uv in &cutout.points {
-            let square = Rect::from_center_size(t.to_screen(surface.shape.local_to_stage(*uv)), egui::Vec2::splat(HANDLE_RADIUS * 1.8));
+            let square = Rect::from_center_size(t.to_screen(surface.local_to_stage(*uv)), egui::Vec2::splat(HANDLE_RADIUS * 1.8));
             painter.rect_filled(square, egui::CornerRadius::same(1), theme::BG_PANEL);
             painter.rect_stroke(square, egui::CornerRadius::same(1), Stroke::new(2.0, CUTOUT), egui::StrokeKind::Inside);
         }
     }
+}
+
+/// Lines and diamond handles of the fine warp grid.
+fn draw_warp_grid(painter: &Painter, surface: &Surface, t: Transform) {
+    let Some(grid) = &surface.warp else { return };
+    let stroke = Stroke::new(1.0, theme::dim(WARP, 0.6));
+    let line = |from: Pos2, to: Pos2| -> Vec<Pos2> {
+        (0..=16).map(|s| {
+            #[allow(clippy::cast_precision_loss)] // 16 steps
+            let f = s as f32 / 16.0;
+            t.to_screen(surface.local_to_stage(from + (to - from) * f))
+        }).collect()
+    };
+    for col in 0..=grid.cols {
+        #[allow(clippy::cast_precision_loss)] // small grids
+        let u = col as f32 / grid.cols as f32;
+        painter.add(EguiShape::line(line(Pos2::new(u, 0.0), Pos2::new(u, 1.0)), stroke));
+    }
+    for row in 0..=grid.rows {
+        #[allow(clippy::cast_precision_loss)] // small grids
+        let v = row as f32 / grid.rows as f32;
+        painter.add(EguiShape::line(line(Pos2::new(0.0, v), Pos2::new(1.0, v)), stroke));
+    }
+    for p in surface.warp_points() {
+        let c = t.to_screen(p);
+        let r = HANDLE_RADIUS;
+        let diamond = vec![c + egui::vec2(0.0, -r), c + egui::vec2(r, 0.0), c + egui::vec2(0.0, r), c + egui::vec2(-r, 0.0)];
+        painter.add(EguiShape::convex_polygon(diamond, theme::BG_PANEL, Stroke::new(2.0, WARP)));
+    }
+}
+
+/// Point of the fine warp grid under a screen point.
+#[must_use]
+pub fn warp_handle_at(surface: &Surface, t: Transform, pointer: Pos2) -> Option<usize> {
+    surface.warp_points().iter().position(|p| t.to_screen(*p).distance(pointer) <= HANDLE_RADIUS + 3.0)
 }
 
 /// Point of a cut-out under a screen point: (cut-out, point).
@@ -208,11 +215,10 @@ pub fn cutout_handle_at(surface: &Surface, t: Transform, pointer: Pos2) -> Optio
         cutout
             .points
             .iter()
-            .position(|uv| t.to_screen(surface.shape.local_to_stage(*uv)).distance(pointer) <= HANDLE_RADIUS + 3.0)
+            .position(|uv| t.to_screen(surface.local_to_stage(*uv)).distance(pointer) <= HANDLE_RADIUS + 3.0)
             .map(|p| (c, p))
     })
 }
-
 /// Topmost visible surface under a stage point.
 #[must_use]
 pub fn surface_at(show: &crate::model::Show, p: Pos2) -> Option<usize> {

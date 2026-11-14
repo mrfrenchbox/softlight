@@ -174,6 +174,16 @@ pub fn export(surfaces: &[Surface]) -> String {
     for s in surfaces {
         let name = escape(&s.name);
         let fill = if s.mask { "#000000" } else { "none" };
+        if !s.cutouts.is_empty() || s.warp.as_ref().is_some_and(|g| !g.is_flat()) {
+            // One path: the outline as warped, then each hole (even-odd).
+            let mut d = ring_path(&s.stage_outline());
+            for hole in s.cutout_outlines() {
+                d.push(' ');
+                d.push_str(&ring_path(&hole));
+            }
+            let _ = writeln!(out, "  <path id=\"{name}\" d=\"{d}\" fill=\"{fill}\" fill-rule=\"evenodd\" stroke=\"#f2a93b\"/>");
+            continue;
+        }
         // Writing into a String cannot fail.
         let _ = match &s.shape {
             Shape::Ellipse { center, radius } => writeln!(
@@ -200,6 +210,12 @@ pub fn export(surfaces: &[Surface]) -> String {
     }
     out.push_str("</svg>\n");
     out
+}
+
+/// A closed sub-path through stage points, in SVG units.
+fn ring_path(points: &[Pos2]) -> String {
+    let coords: Vec<String> = points.iter().map(|p| format!("{:.1},{:.1}", p.x * UNITS_PER_METRE, p.y * UNITS_PER_METRE)).collect();
+    format!("M {} Z", coords.join(" L "))
 }
 
 fn escape(text: &str) -> String {
@@ -279,6 +295,16 @@ mod tests {
         let text = export(&surfaces);
         assert!(text.contains("A &amp; B"));
         assert_eq!(outlines(text.as_bytes()).unwrap().len(), 2);
+    }
+
+    #[test]
+    fn cutouts_are_exported_as_holes() {
+        let mut wall = Surface::new("Mur", Shape::Quad([Pos2::ZERO, Pos2::new(4.0, 0.0), Pos2::new(4.0, 2.0), Pos2::new(0.0, 2.0)]));
+        wall.cutouts.push(crate::surfaces::Cutout::centered());
+        let text = export(&[wall]);
+        assert!(text.contains("fill-rule=\"evenodd\""));
+        assert_eq!(text.matches(" Z").count(), 2, "{text}");
+        assert!(outlines(text.as_bytes()).is_ok());
     }
 
     #[test]

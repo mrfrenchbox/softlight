@@ -27,6 +27,21 @@ pub fn output_panel(ui: &mut Ui, show: &mut Show, index: usize, layers: &Layers,
     destination(ui, o, monitors);
     resolution(ui, o);
     calibration(ui, o);
+    quality(ui, show);
+}
+
+/// How finely the mock-up computes pictures: sharper costs more CPU.
+fn quality(ui: &mut Ui, show: &mut Show) {
+    section_header(ui, "Qualité de l'image (maquette)", None);
+    ui.horizontal(|ui| {
+        for quality in crate::render::Quality::ALL {
+            let (w, h) = quality.size();
+            if ui.add(choice_button(show.render_quality == quality, quality.label())).on_hover_text(format!("{w} × {h} par surface")).clicked() {
+                show.render_quality = quality;
+            }
+        }
+    });
+    hint(ui, "La maquette calcule les images sur le processeur : « Haute » est plus nette mais plus lente. Le vrai logiciel calculera tout sur la carte graphique, en pleine résolution.");
 }
 
 fn hint(ui: &mut Ui, text: &str) {

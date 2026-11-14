@@ -23,7 +23,10 @@ Mode d'emploi : [creer-des-effets.md](creer-des-effets.md).
 
 - **Lyres et wash** : les attributs sont rangés par familles, comme sur une console (Dimmer, Position, Couleur, Gobo, Faisceau, Focus). Seuls les attributs que tous les projecteurs sélectionnés possèdent apparaissent : un wash ne montre ni gobo ni prisme. Un effet au tempo se répartit sur la sélection : Ensemble, Demi-vague ou Vague.
 - **Médias** : réglages par défaut (vitesse, taille, teinte…), avec MIDI et tempo. Le bouton « Dupliquer (variante) » crée une copie à régler autrement. La liste « Joué sur » mène aux surfaces qui le jouent.
-- **Surfaces** : les réglages du média pour cette surface seulement (le même média peut tourner plus vite ailleurs), l'opacité, la correction de couleur, la fusion et les découpes.
+- **Surfaces** : les réglages du média pour cette surface seulement (le même média peut tourner plus vite ailleurs), l'opacité, la correction de couleur, la fusion (Normal ou Addition) et les découpes. Le **Calage** regroupe :
+  - la grille fine (3 × 3, 4 × 4 ou 6 × 6 points, en losanges violets à glisser) ;
+  - les bords adoucis ;
+  - l'image dans la surface : zoom, décalage, rotation.
 - **Groupes** : ils mélangent surfaces et projecteurs, dans un ordre réglable. On peut mettre un même média sur toutes les surfaces, ou étaler une seule image sur tout le groupe, et régler l'opacité ou les effets de toutes à la fois.
 - **Sorties** : l'écran de diffusion (plein écran sur le projecteur, ou fenêtre de test) et la résolution. Le calage comprend la mire (grille, blanc, couleurs), la rotation, les miroirs, la luminosité, le fondu de bord gauche / droite avec son gamma, et le retard.
 
@@ -51,11 +54,15 @@ Mode d'emploi : [creer-des-effets.md](creer-des-effets.md).
 ## Limites de la maquette
 
 - Aucune sortie DMX réelle ; le moniteur DMX montre ce qui serait envoyé.
-- Les sorties vidéo sont réelles, mais le contenu est calculé par le processeur en basse résolution (192 × 108). L'image paraît donc floue sur un projecteur, alors que les bords des surfaces, des découpes et de la mire restent nets. Le vrai logiciel calculera tout sur la carte graphique, en pleine résolution.
-- Le retard de sortie et le mode de fusion se règlent mais ne sont pas encore appliqués.
+- Les sorties vidéo sont réelles, mais le contenu est calculé par le processeur. La qualité se choisit dans l'inspecteur d'une sortie :
+  - Brouillon : 192 × 108 ;
+  - Nette (par défaut) : 480 × 270 ;
+  - Haute : 960 × 540, plus lente.
+  
+  Les bords des surfaces, des découpes et de la mire restent toujours nets. Le vrai logiciel calculera tout sur la carte graphique, en pleine résolution.
+- Le retard de sortie se règle mais n'est pas encore appliqué ; les fusions Produit et Écran attendent la carte graphique (Normal et Addition marchent).
 - Vidéos décodées par le programme `ffmpeg` ; flux live simulés ; pas encore de sortie NDI.
-- La déformation des quads se fait par interpolation simple, pas encore en vraie perspective.
-- L'export SVG n'inclut pas encore les découpes.
+- L'export SVG écrit les découpes comme des trous ; à la réimportation, chaque trou revient comme une surface séparée.
 
 Lancer la maquette :
 

@@ -38,7 +38,7 @@ impl Layers {
     pub fn update(&mut self, ctx: &egui::Context, show: &Show, assets: &mut Assets, now: f64) {
         self.frame += 1;
         self.surface_pictures = (0..show.surfaces.len())
-            .map(|i| surface_picture(show, i, assets, now))
+            .map(|i| surface_picture(show, i, assets, now, show.render_quality.size()))
             .collect();
         for (index, picture) in self.surface_pictures.iter().enumerate() {
             if let Some(picture) = picture {
@@ -132,7 +132,7 @@ impl Layers {
             let size = bounds.size().max(egui::Vec2::splat(1e-3));
             ((pos.x - bounds.left()) / size.x, (pos.y - bounds.top()) / size.y)
         } else {
-            let uv = surface.shape.stage_to_local(pos);
+            let uv = surface.stage_to_local(pos);
             (uv.x, uv.y)
         };
         let opacity = show.output.number(Setting::SurfaceOpacity(index), 1.0);
@@ -148,7 +148,7 @@ pub fn surface_visible(show: &Show, index: usize) -> bool {
 }
 
 /// The picture of a surface: its media, then each of its effects in order.
-fn surface_picture(show: &Show, index: usize, assets: &mut Assets, now: f64) -> Option<Buffer> {
+fn surface_picture(show: &Show, index: usize, assets: &mut Assets, now: f64, size: (usize, usize)) -> Option<Buffer> {
     if !surface_visible(show, index) || show.surfaces[index].mask {
         return None;
     }
@@ -159,7 +159,7 @@ fn surface_picture(show: &Show, index: usize, assets: &mut Assets, now: f64) -> 
         &show.surface_params(index, media_index),
         now,
         show.bpm,
-        (LAYER_W, LAYER_H),
+        size,
     );
     for slot in show.output.effects(Setting::SurfaceEffects(index)) {
         if let Some(Source::Effect(effect)) = show.library.get(slot.media).map(|m| &m.source) {

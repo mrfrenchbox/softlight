@@ -11,8 +11,8 @@ mod bars;
 mod canvas;
 mod canvas_draw;
 mod capture;
-mod cutout_mesh;
 mod demo;
+mod fine_mesh;
 mod fixtures;
 mod inspector;
 mod inspector_fixtures;
@@ -38,6 +38,7 @@ mod svg;
 mod theme;
 mod timeline;
 mod timeline_ui;
+mod warp;
 mod widgets;
 
 use std::path::{Path, PathBuf};
@@ -134,6 +135,16 @@ impl DesignApp {
                 }
                 self.show.focus = Focus::Output(1);
                 self.show.tab = Tab::Outputs;
+            }
+            Some("warp") => {
+                if let Some(wall) = self.show.surfaces.get_mut(1) {
+                    wall.warp = Some(warp::WarpGrid::new(3, 3));
+                    let bulge = wall.local_to_stage(egui::Pos2::new(1.0 / 3.0, 2.0 / 3.0)) + egui::vec2(-0.35, 0.25);
+                    wall.set_warp_point(9, bulge);
+                    wall.feather = 0.04;
+                }
+                self.show.focus = Focus::Surface(1);
+                self.show.tab = Tab::Surfaces;
             }
             Some("group") => {
                 self.show.focus = self

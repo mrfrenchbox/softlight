@@ -76,7 +76,7 @@ fn snap_targets(show: &Show) -> Vec<Pos2> {
     for surface in &show.surfaces {
         points.extend(surface.shape.handles());
         for cutout in &surface.cutouts {
-            points.extend(cutout.points.iter().map(|uv| surface.shape.local_to_stage(*uv)));
+            points.extend(cutout.points.iter().map(|uv| surface.local_to_stage(*uv)));
         }
     }
     points
@@ -96,7 +96,7 @@ fn finish(show: &mut Show, target: PenTarget) {
     match target {
         PenTarget::Cutout(index) => {
             if let Some(surface) = show.surfaces.get_mut(index) {
-                let local = points.iter().map(|p| surface.shape.stage_to_local(*p)).collect();
+                let local = points.iter().map(|p| surface.stage_to_local(*p)).collect();
                 surface.cutouts.push(Cutout { points: local });
                 show.focus = Focus::Surface(index);
             }

@@ -100,6 +100,48 @@ pub fn cutouts_section(ui: &mut Ui, show: &mut Show, index: usize) {
     });
 }
 
+/// Grid sizes offered for the fine warp: label, cells per side.
+const WARP_SIZES: [(&str, usize); 4] = [("Non", 0), ("3 × 3", 2), ("4 × 4", 3), ("6 × 6", 5)];
+
+/// Fine warp, soft edges and the picture's frame: calibration shared by
+/// every scene, like the shape.
+pub fn calibration_section(ui: &mut Ui, show: &mut Show, index: usize) {
+    let Some(surface) = show.surfaces.get_mut(index) else { return };
+    section_header(ui, "Calage", None);
+    ui.label(RichText::new("Commun à toutes les scènes, comme la forme.").small().color(theme::TEXT_FAINT));
+    let current = surface.warp.as_ref().map_or(0, |g| g.cols);
+    ui.horizontal_wrapped(|ui| {
+        ui.add_sized([crate::widgets::LABEL_WIDTH, theme::ROW_HEIGHT], egui::Label::new(RichText::new("Grille fine").color(theme::TEXT_MUTED)))
+            .on_hover_text("Des points en plus (losanges violets) pour épouser une surface courbe ou inégale");
+        for (label, cells) in WARP_SIZES {
+            if ui.add(crate::widgets::choice_button(current == cells, label)).clicked() && current != cells {
+                surface.warp = (cells > 0).then(|| crate::warp::WarpGrid::new(cells, cells));
+            }
+        }
+    });
+    if surface.warp.as_ref().is_some_and(|g| !g.is_flat()) && ui.small_button("Remettre la grille à plat").clicked() {
+        surface.warp = surface.warp.as_ref().map(|g| crate::warp::WarpGrid::new(g.cols, g.rows));
+    }
+    let frame = &mut surface.frame;
+    let feather = &mut surface.feather;
+    number(ui, "Bords adoucis", feather, 0.0..=0.3, "Fond l'image vers le noir près des bords et des découpes, pour cacher un calage imparfait");
+    ui.label(RichText::new("Image dans la surface").small().color(theme::TEXT_MUTED));
+    number(ui, "Zoom", &mut frame.zoom, 0.25..=4.0, "1 : toute l'image · plus : on agrandit une partie");
+    number(ui, "Décalage X", &mut frame.offset.x, -1.0..=1.0, "Déplace l'image dans la surface");
+    number(ui, "Décalage Y", &mut frame.offset.y, -1.0..=1.0, "Déplace l'image dans la surface");
+    number(ui, "Rotation", &mut frame.rotation, -180.0..=180.0, "Tourne l'image dans la surface, en degrés");
+    if !frame.is_plain() && ui.small_button("Image entière, droite").clicked() {
+        *frame = crate::surfaces::PictureFrame::default();
+    }
+}
+
+fn number(ui: &mut Ui, label: &str, value: &mut f32, range: std::ops::RangeInclusive<f32>, tip: &str) {
+    ui.horizontal(|ui| {
+        ui.add_sized([crate::widgets::LABEL_WIDTH, theme::ROW_HEIGHT], egui::Label::new(RichText::new(label).color(theme::TEXT_MUTED)));
+        ui.add(egui::Slider::new(value, range).max_decimals(2)).on_hover_text(tip);
+    });
+}
+
 /// Surfaces playing a media right now, to jump to their own settings.
 pub fn played_on(ui: &mut Ui, show: &mut Show, media: usize) {
     let surfaces: Vec<(usize, String)> = show

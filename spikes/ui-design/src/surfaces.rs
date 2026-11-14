@@ -7,6 +7,7 @@ use egui::{Pos2, RichText, Ui, Vec2};
 use egui_phosphor::regular as icon;
 
 use crate::model::{Focus, Show};
+use crate::warp::{self, WarpGrid};
 use crate::state::{Setting, Value};
 use crate::theme;
 use crate::widgets::{icon_button, section_header};
@@ -34,6 +35,47 @@ pub struct Surface {
     pub locked: bool,
     /// Parts of this surface that are not projected (a door, a window…).
     pub cutouts: Vec<Cutout>,
+    /// Fine warp, for curved or uneven supports.
+    pub warp: Option<WarpGrid>,
+    /// Width of the soft edge, as a part of the surface (0 = sharp edge).
+    pub feather: f32,
+    /// Which part of the picture is shown, and how it is turned.
+    pub frame: PictureFrame,
+}
+
+/// Which part of the picture a surface shows: zoom, offset and turn of the
+/// image inside the surface, like MadMapper's input settings. Shared by all
+/// scenes, like the shape.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct PictureFrame {
+    /// 1 shows the whole picture; 2 shows half of it, twice as big.
+    pub zoom: f32,
+    /// Shift of the picture, as a part of its size.
+    pub offset: Vec2,
+    /// Turn of the picture, in degrees.
+    pub rotation: f32,
+}
+
+impl Default for PictureFrame {
+    fn default() -> Self {
+        Self { zoom: 1.0, offset: Vec2::ZERO, rotation: 0.0 }
+    }
+}
+
+impl PictureFrame {
+    /// Point of the picture shown at surface coordinates `uv`.
+    #[must_use]
+    pub fn picture_uv(&self, uv: Pos2) -> Pos2 {
+        let center = Pos2::new(0.5, 0.5);
+        let d = (uv - center) / self.zoom.max(0.05);
+        let (sin, cos) = self.rotation.to_radians().sin_cos();
+        center + Vec2::new(d.x * cos - d.y * sin, d.x * sin + d.y * cos) + self.offset
+    }
+
+    #[must_use]
+    pub fn is_plain(&self) -> bool {
+        *self == Self::default()
+    }
 }
 
 /// A hole in one surface, drawn like a quad or point by point. Its points
@@ -134,12 +176,12 @@ impl Shape {
         point_in_polygon(&self.outline(), p)
     }
 
-    /// Stage position of a point given in the surface's own coordinates
-    /// (0..1 across it). On a quad this follows the warp.
+    /// Stage position of a point given in the shape's own coordinates
+    /// (0..1 across it). A quad is laid in perspective.
     #[must_use]
     pub fn local_to_stage(&self, uv: Pos2) -> Pos2 {
         match self {
-            Self::Quad(c) => bilinear(c, uv),
+            Self::Quad(c) => warp::quad_point(c, uv),
             other => {
                 let b = egui::Rect::from_points(&other.outline());
                 Pos2::new(b.left() + uv.x * b.width(), b.top() + uv.y * b.height())
@@ -147,12 +189,12 @@ impl Shape {
         }
     }
 
-    /// The surface's own coordinates (0..1 across it) of a stage point.
+    /// The shape's own coordinates (0..1 across it) of a stage point.
     #[must_use]
     pub fn stage_to_local(&self, p: Pos2) -> Pos2 {
         match self {
             Self::Quad(c) => {
-                let uv = inverse_bilinear(c, p);
+                let uv = warp::quad_uv(c, p);
                 // A twisted quad can make the solver diverge: fall back to
                 // the bounds, which is always defined.
                 if uv.x.is_finite() && uv.y.is_finite() { uv } else { self.bounds_local(p) }
@@ -168,6 +210,14 @@ impl Shape {
         Pos2::new((p.x - b.left()) / size.x, (p.y - b.top()) / size.y)
     }
 
+    /// The outline in the shape's own coordinates.
+    #[must_use]
+    pub fn local_outline(&self) -> Vec<Pos2> {
+        match self {
+            Self::Quad(_) => vec![Pos2::ZERO, Pos2::new(1.0, 0.0), Pos2::new(1.0, 1.0), Pos2::new(0.0, 1.0)],
+            other => other.outline().iter().map(|p| other.stage_to_local(*p)).collect(),
+        }
+    }
     #[must_use]
     pub const fn kind_label(&self) -> &'static str {
         match self {
@@ -195,32 +245,6 @@ fn set_point(points: &mut [Pos2], index: usize, pos: Pos2) {
     }
 }
 
-/// Point of a quad at (u, v), corners in order TL, TR, BR, BL.
-#[must_use]
-pub fn bilinear(c: &[Pos2; 4], uv: Pos2) -> Pos2 {
-    let top = c[0] + (c[1] - c[0]) * uv.x;
-    let bottom = c[3] + (c[2] - c[3]) * uv.x;
-    top + (bottom - top) * uv.y
-}
-
-/// (u, v) of a stage point in a quad, by Newton steps on `bilinear`.
-#[must_use]
-fn inverse_bilinear(c: &[Pos2; 4], p: Pos2) -> Pos2 {
-    let mut uv = Pos2::new(0.5, 0.5);
-    for _ in 0..12 {
-        let error = bilinear(c, uv) - p;
-        let du = (c[1] - c[0]) * (1.0 - uv.y) + (c[2] - c[3]) * uv.y;
-        let dv = (c[3] - c[0]) * (1.0 - uv.x) + (c[2] - c[1]) * uv.x;
-        let det = du.x * dv.y - du.y * dv.x;
-        if det.abs() < 1e-9 {
-            break;
-        }
-        uv.x -= (error.x * dv.y - error.y * dv.x) / det;
-        uv.y -= (du.x * error.y - du.y * error.x) / det;
-    }
-    uv
-}
-
 impl Surface {
     #[must_use]
     pub fn new(name: &str, shape: Shape) -> Self {
@@ -230,6 +254,40 @@ impl Surface {
             mask: false,
             locked: false,
             cutouts: Vec::new(),
+            warp: None,
+            feather: 0.0,
+            frame: PictureFrame::default(),
+        }
+    }
+
+    /// The fine warp, if one is set and moved.
+    fn active_warp(&self) -> Option<&WarpGrid> {
+        self.warp.as_ref().filter(|g| !g.is_flat())
+    }
+
+    /// Stage position of a point in the surface's own coordinates (0..1),
+    /// with the perspective and the fine warp.
+    #[must_use]
+    pub fn local_to_stage(&self, uv: Pos2) -> Pos2 {
+        let base = self.shape.local_to_stage(uv);
+        self.warp.as_ref().map_or(base, |g| base + g.offset_at(uv))
+    }
+
+    /// The surface's own coordinates (0..1) of a stage point.
+    #[must_use]
+    pub fn stage_to_local(&self, p: Pos2) -> Pos2 {
+        let start = self.shape.stage_to_local(p);
+        let Some(_) = self.active_warp() else { return start };
+        let uv = warp::solve(|uv| self.local_to_stage(uv), p, start);
+        if uv.x.is_finite() && uv.y.is_finite() { uv } else { start }
+    }
+
+    /// The outline on stage, following the fine warp.
+    #[must_use]
+    pub fn stage_outline(&self) -> Vec<Pos2> {
+        match self.active_warp() {
+            Some(_) => densify(&self.shape.local_outline()).into_iter().map(|uv| self.local_to_stage(uv)).collect(),
+            None => self.shape.outline(),
         }
     }
 
@@ -237,17 +295,36 @@ impl Surface {
     /// inside the shape and outside every cut-out.
     #[must_use]
     pub fn covers(&self, p: Pos2) -> bool {
-        if !self.shape.contains(p) {
+        let inside = match self.active_warp() {
+            Some(_) => point_in_polygon(&self.shape.local_outline(), self.stage_to_local(p)),
+            None => self.shape.contains(p),
+        };
+        if !inside {
             return false;
         }
-        let uv = self.shape.stage_to_local(p);
+        let uv = self.stage_to_local(p);
         !self.cutouts.iter().any(|c| c.contains(uv))
     }
 
     /// Stage outline of each cut-out, following the warp of the surface.
     #[must_use]
     pub fn cutout_outlines(&self) -> Vec<Vec<Pos2>> {
-        self.cutouts.iter().map(|c| densify(&c.points).into_iter().map(|uv| self.shape.local_to_stage(uv)).collect()).collect()
+        self.cutouts.iter().map(|c| densify(&c.points).into_iter().map(|uv| self.local_to_stage(uv)).collect()).collect()
+    }
+
+    /// Stage positions of the fine warp's points.
+    #[must_use]
+    pub fn warp_points(&self) -> Vec<Pos2> {
+        self.warp.as_ref().map_or_else(Vec::new, |g| (0..g.offsets.len()).map(|i| self.local_to_stage(g.point_uv(i))).collect())
+    }
+
+    /// Moves one point of the fine warp to a stage position.
+    pub fn set_warp_point(&mut self, index: usize, to: Pos2) {
+        let Some(grid) = &self.warp else { return };
+        let base = self.shape.local_to_stage(grid.point_uv(index));
+        if let Some(offset) = self.warp.as_mut().and_then(|g| g.offsets.get_mut(index)) {
+            *offset = to - base;
+        }
     }
 }
 

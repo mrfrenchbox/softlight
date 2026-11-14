@@ -113,6 +113,7 @@ fn surface_panel(ui: &mut Ui, show: &mut Show, index: usize) {
         crate::inspector_surface::look_settings(ui, show, index);
     }
     crate::inspector_surface::cutouts_section(ui, show, index);
+    crate::inspector_surface::calibration_section(ui, show, index);
     let mut visible = show.live.get(Setting::SurfaceVisible(index)) != Some(&Value::Flag(false));
     ui.horizontal(|ui| {
         if ui.checkbox(&mut visible, "Visible").changed() {
