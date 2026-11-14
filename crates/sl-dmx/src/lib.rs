@@ -5,6 +5,7 @@
 //! without allocating.
 
 pub mod artnet;
+pub mod sacn;
 pub mod universe;
 
 pub use universe::{ChannelOutOfRange, DMX_SLOT_COUNT, DMX_SLOTS, DmxFrame, TooManySlots};

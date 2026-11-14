@@ -1,0 +1,48 @@
+# Étape 1 — Allumer et piloter de vrais projecteurs
+
+Démarrée le 14 novembre 2026. Objectif du cahier des charges (section 5) : à la fin de l'étape, softlight allume et règle de vrais projecteurs, en Art-Net, sACN ou par un boîtier USB, depuis un patch et un inspecteur, avec master, noir d'urgence et annulation. La maquette (`spikes/ui-design`) reste la référence d'ergonomie ; le vrai logiciel est écrit à part, proprement, avec ses tests.
+
+## Ce que l'étape contient
+
+| Partie | Contenu | Où dans le code |
+|---|---|---|
+| Protocoles | Art-Net 4 (déjà fait), sACN E1.31, découverte des nodes Art-Net (ArtPoll) | `crates/sl-dmx` |
+| Moteur de sortie | Un fil d'exécution à cadence fixe (44 images/s par défaut), en priorité haute, qui envoie les univers sans jamais attendre l'interface ni allouer de mémoire | `crates/sl-engine` |
+| Modèle du show | Types de projecteurs (modes, canaux, 8/16 bits, valeurs par défaut), patch (univers, adresse, position), contrôles de cohérence (adresses qui se chevauchent, hors univers), commandes et annulation | `crates/sl-show` |
+| Bibliothèque de projecteurs | Lecteur GDTF tolérant (fichiers 1.0 à 1.2 des fabricants), éditeur simple pour les projecteurs sans fichier | `crates/sl-gdtf` |
+| Fichier de show | SQLite avec schéma versionné, sauvegarde automatique | `crates/sl-store` |
+| Boîtiers USB | ENTTEC DMX USB Pro, puis Open DMX | `crates/sl-dmx` (un module par famille) |
+| Interface | Le logiciel lui-même : patch, plan, inspecteur, sorties, moniteur DMX, master et noir, reprenant l'ergonomie validée sur la maquette | `apps/softlight` |
+| Outil de test | Petit programme en ligne de commande pour la soirée de test : trouver les nodes, allumer un canal, faire un chenillard, sans attendre l'interface | `apps/sl-test` |
+
+## Ordre de travail
+
+1. sACN et découverte Art-Net, testés sans matériel (paquets construits et relus).
+2. Moteur de sortie et outil de test : dès ce point, on peut allumer une vraie lyre.
+3. Modèle du show : types de projecteurs, patch, commandes, annulation.
+4. Lecteur GDTF et bibliothèque.
+5. Fichier de show et sauvegarde automatique.
+6. Interface : patch, plan, inspecteur, sorties, moniteur DMX.
+7. Boîtiers USB ENTTEC.
+8. Soirée de test.
+
+## Règles appliquées
+
+Celles de la section 8 du cahier des charges : pas de `unsafe`, aucune erreur ignorée, toute donnée extérieure validée, le fil DMX n'alloue pas et ne se bloque jamais, petits fichiers, tests écrits avant le code pour le moteur, les protocoles et les fichiers, relecture de chaque changement.
+
+## Soirée de test (fin de l'étape)
+
+À préparer de ton côté :
+
+- un node Art-Net ou sACN, ou un boîtier USB ENTTEC, avec son adresse IP et ses univers ;
+- au moins un projecteur (une lyre et une barre LED, idéalement), avec son mode DMX et son adresse ;
+- le câble réseau ou USB, et ton ordinateur sur le même réseau que le node.
+
+À vérifier ensemble :
+
+1. softlight trouve le node sur le réseau.
+2. Un canal s'allume, puis un chenillard tourne sans saccade.
+3. Le projecteur patché répond à l'inspecteur : intensité, couleur, pan/tilt, gobo, zoom.
+4. Master et noir d'urgence coupent bien tout, instantanément.
+5. Annuler / refaire, puis fermer et rouvrir le show : tout est retrouvé.
+6. 10 minutes de sortie continue sans trame perdue (moniteur DMX).

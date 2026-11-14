@@ -117,35 +117,34 @@ fn tab_count(show: &Show, tab: Tab) -> usize {
     }
 }
 
-/// One tab per fixture kind: groups, then each fixture with its live state.
+/// One tab per fixture kind: its groups (the patch group and any block
+/// made from a selection), a button to make a new block, then every
+/// fixture with its live state.
 fn fixture_list(ui: &mut Ui, show: &mut Show, kind: Kind, search: &str) {
     let needle = search.to_lowercase();
-    for group in 0..show.groups.len() {
-        if show.groups[group].kind != Some(kind) {
-            continue;
-        }
-        let members: Vec<usize> = show
-            .group_members(group)
-            .filter(|i| show.elements[*i].name.to_lowercase().contains(&needle))
-            .collect();
-        section_header(ui, &show.groups[group].name, Some(members.len()));
-        let all = !members.is_empty()
-            && members.iter().all(|i| show.selection.contains(i))
-            && show.focus == Focus::Fixtures;
-        if ui
-            .add(choice_button(
-                all,
-                &format!("{}  Sélectionner le groupe", icon::SELECTION),
-            ))
-            .clicked()
-        {
-            show.select_group(group);
-        }
-        for index in members {
-            fixture_row(ui, show, index);
-        }
+    let groups: Vec<usize> = (0..show.groups.len()).filter(|g| group_of_kind(show, *g, kind)).collect();
+    section_header(ui, "Groupes", Some(groups.len()));
+    for group in groups {
+        group_row(ui, show, group);
     }
-    let hint = match kind {
+    let picked: Vec<usize> = show.selection_in_order().into_iter().filter(|i| show.elements[*i].kind == kind).collect();
+    let label = format!("{}  Nouveau groupe avec la sélection ({})", icon::PLUS, picked.len());
+    if ui
+        .add_enabled(!picked.is_empty(), egui::Button::new(label))
+        .on_hover_text("Un bloc de projecteurs (par exemple les wash côté jardin) pour lui donner ses propres réglages et effets")
+        .on_disabled_hover_text("Sélectionne d'abord des projecteurs de cet onglet (clic, Maj + clic, lasso)")
+        .clicked()
+    {
+        let name = format!("{} {}", kind_name(kind), show.groups.iter().filter(|g| g.kind == Some(kind)).count() + 1);
+        let members = picked.into_iter().map(crate::model::Member::Fixture).collect();
+        show.groups.push(crate::model::Group { name, kind: Some(kind), members, locked: false });
+        show.select_group(show.groups.len() - 1);
+    }
+    let fixtures: Vec<usize> = show.kind_members(kind).filter(|i| show.elements[*i].name.to_lowercase().contains(&needle)).collect();
+    section_header(ui, kind_name(kind), Some(fixtures.len()));
+    for index in fixtures {
+        fixture_row(ui, show, index);
+    }    let hint = match kind {
         Kind::LedBar => {
             "Les barres LED peuvent prendre l'image des surfaces sous elles : réglage « Pixel mapping » dans l'inspecteur."
         }
@@ -157,6 +156,40 @@ fn fixture_list(ui: &mut Ui, show: &mut Show, kind: Kind, search: &str) {
     ui.label(RichText::new(hint).small().color(theme::TEXT_FAINT));
 }
 
+/// Whether a group holds only fixtures of `kind` (and at least one).
+fn group_of_kind(show: &Show, group: usize, kind: Kind) -> bool {
+    let g = &show.groups[group];
+    g.kind == Some(kind)
+        || (!g.members.is_empty()
+            && g.members.iter().all(|m| matches!(m, crate::model::Member::Fixture(i) if show.elements.get(*i).is_some_and(|e| e.kind == kind))))
+}
+
+/// A group in a fixture tab: select it (to set or animate it as a block),
+/// open it, lock it.
+fn group_row(ui: &mut Ui, show: &mut Show, group: usize) {
+    let members: Vec<usize> = show.group_members(group).collect();
+    let all = !members.is_empty() && members.iter().all(|i| show.selection.contains(i)) && members.len() == show.selection.len() && show.focus == Focus::Fixtures;
+    ui.horizontal(|ui| {
+        let name = format!("{}  {} ({})", icon::SELECTION, show.groups[group].name, members.len());
+        if ui.add(choice_button(all, &name)).on_hover_text("Sélectionner ce groupe : l'inspecteur règle et anime tout le bloc").clicked() {
+            show.select_group(group);
+        }
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            crate::widgets::lock_button(ui, &mut show.groups[group].locked);
+            if crate::widgets::icon_button(ui, icon::PENCIL_SIMPLE, "Renommer, ordre des membres…", false).clicked() {
+                show.focus = Focus::Group(group);
+            }
+        });
+    });
+}
+
+const fn kind_name(kind: Kind) -> &'static str {
+    match kind {
+        Kind::Spot => "Lyres spot",
+        Kind::Wash => "Wash",
+        Kind::LedBar => "Barres LED",
+    }
+}
 fn fixture_row(ui: &mut Ui, show: &mut Show, index: usize) {
     let selected = show.focus == Focus::Fixtures && show.selection.contains(&index);
     let level = show.fixture_level(index);
