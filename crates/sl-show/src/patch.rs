@@ -85,31 +85,50 @@ impl Patch {
     pub fn check(&self, candidate: &Fixture) -> Result<(), PatchError> {
         let footprint = self.mode_of(candidate)?.footprint();
         let Some(address) = candidate.address else { return Ok(()) };
-        let last = u32::from(address.channel) + u32::from(footprint).saturating_sub(1);
-        if address.universe == 0 || address.channel == 0 || last > u32::from(sl_dmx::DMX_SLOT_COUNT) {
+        let wanted = span(address.channel, footprint);
+        if address.universe == 0 || address.channel == 0 || wanted.1 > u32::from(sl_dmx::DMX_SLOT_COUNT) {
             return Err(PatchError::OutOfUniverse { id: candidate.id, address, footprint });
         }
         for other in self.fixtures.iter().filter(|f| f.id != candidate.id) {
-            let Some(other_address) = other.address.filter(|a| a.universe == address.universe) else { continue };
-            let other_last = u32::from(other_address.channel) + u32::from(self.mode_of(other)?.footprint()).saturating_sub(1);
-            if u32::from(address.channel) <= other_last && u32::from(other_address.channel) <= last {
+            let Some(taken) = self.taken(other, address.universe) else { continue };
+            if overlaps(wanted, taken) {
                 return Err(PatchError::Overlap { id: candidate.id, with: other.id });
             }
         }
         Ok(())
     }
 
-    /// The first free start channel for `footprint` channels in `universe`.
+    /// The first free start channel for `footprint` channels in `universe`
+    /// (1 and up), by the same rules as [`Patch::check`].
     #[must_use]
     pub fn first_free(&self, universe: u16, footprint: u16) -> Option<Address> {
-        (1..=sl_dmx::DMX_SLOT_COUNT.saturating_sub(footprint.saturating_sub(1))).map(|channel| Address { universe, channel }).find(|address| {
-            self.fixtures.iter().all(|f| {
-                let Some(a) = f.address.filter(|a| a.universe == universe) else { return true };
-                let size = self.mode_of(f).map_or(1, Mode::footprint);
-                address.channel + footprint <= a.channel || a.channel + size <= address.channel
-            })
+        if universe == 0 {
+            return None;
+        }
+        (1..=sl_dmx::DMX_SLOT_COUNT).map(|channel| Address { universe, channel }).find(|address| {
+            let wanted = span(address.channel, footprint);
+            wanted.1 <= u32::from(sl_dmx::DMX_SLOT_COUNT) && self.fixtures.iter().all(|f| self.taken(f, universe).is_none_or(|taken| !overlaps(wanted, taken)))
         })
     }
+
+    /// The channels a patched fixture takes in `universe`, first and last.
+    /// A fixture whose type is broken still holds at least its first
+    /// channel, so one broken fixture never blocks the rest of a universe.
+    fn taken(&self, fixture: &Fixture, universe: u16) -> Option<(u32, u32)> {
+        let address = fixture.address.filter(|a| a.universe == universe)?;
+        Some(span(address.channel, self.mode_of(fixture).map_or(1, Mode::footprint)))
+    }
+}
+
+/// First and last channel of `footprint` channels from `first`; an empty
+/// footprint still takes its start channel.
+fn span(first: u16, footprint: u16) -> (u32, u32) {
+    let first = u32::from(first);
+    (first, first + u32::from(footprint.max(1)) - 1)
+}
+
+const fn overlaps(a: (u32, u32), b: (u32, u32)) -> bool {
+    a.0 <= b.1 && b.0 <= a.1
 }
 
 #[cfg(test)]
@@ -152,6 +171,26 @@ mod tests {
         p.fixtures.push(fixture(2, builtin::RGB, 1, 7));
         assert_eq!(p.first_free(1, 3), Some(Address { universe: 1, channel: 4 }));
         assert_eq!(p.first_free(1, 4), Some(Address { universe: 1, channel: 10 }));
+    }
+
+    #[test]
+    fn the_first_free_address_follows_the_same_rules_as_the_check() {
+        let mut p = patch();
+        p.fixtures.push(fixture(1, builtin::RGB, 1, 508)); // 508-510
+        assert_eq!(p.first_free(1, 3), Some(Address { universe: 1, channel: 1 }));
+        p.fixtures.push(fixture(2, builtin::DIMMER, 1, 1));
+        assert_eq!(p.first_free(1, 512), None, "no room left for a full universe");
+        assert_eq!(p.first_free(0, 1), None, "universe 0 does not exist");
+        let found = p.first_free(1, 3).unwrap();
+        assert!(p.check(&Fixture { address: Some(found), ..fixture(3, builtin::RGB, 1, 1) }).is_ok());
+    }
+
+    #[test]
+    fn a_fixture_with_a_broken_type_does_not_block_its_universe() {
+        let mut p = patch();
+        p.fixtures.push(Fixture { mode: 99, ..fixture(1, builtin::RGB, 1, 1) });
+        assert!(p.check(&fixture(2, builtin::RGB, 1, 2)).is_ok());
+        assert!(matches!(p.check(&fixture(2, builtin::RGB, 1, 1)), Err(PatchError::Overlap { .. })), "its first channel stays taken");
     }
 
     #[test]

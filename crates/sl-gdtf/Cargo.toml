@@ -1,0 +1,16 @@
+[package]
+name = "sl-gdtf"
+description = "softlight's tolerant GDTF reader: fixture types from manufacturers' files (GDTF 1.0 to 1.2)"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+roxmltree = "0.21.2"
+sl-dmx = { path = "../sl-dmx" }
+sl-show = { path = "../sl-show" }
+zip = { version = "9.5.1", default-features = false, features = ["deflate"] }
+
+[lints]
+workspace = true

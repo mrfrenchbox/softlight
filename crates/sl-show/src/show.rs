@@ -1,11 +1,13 @@
 //! The show, changed only through commands. Each command is checked, then
 //! applied, and its exact opposite is kept so it can be undone (and
-//! redone). Dragging a slider makes many small changes of one value: they
-//! count as one step to undo.
+//! redone). Dragging a slider (a value, the master) or typing a name makes
+//! many small changes of one thing: they count as one step to undo.
+
+use std::collections::VecDeque;
 
 use crate::fixture_type::Attribute;
 use crate::patch::{Address, Fixture, FixtureId, Patch, PatchError};
-use crate::render::{Values, render};
+use crate::render::{Values, render, unit};
 
 /// Most steps kept to undo.
 const HISTORY_LIMIT: usize = 500;
@@ -29,7 +31,7 @@ pub struct Show {
     pub patch: Patch,
     pub values: Values,
     master: f32,
-    undo: Vec<Command>,
+    undo: VecDeque<Command>,
     redo: Vec<Command>,
 }
 
@@ -38,6 +40,12 @@ impl Show {
     #[must_use]
     pub fn new() -> Self {
         Self { patch: Patch { types: crate::builtin::types(), fixtures: Vec::new() }, master: 1.0, ..Self::default() }
+    }
+
+    /// A show as it was saved, with nothing to undo yet.
+    #[must_use]
+    pub fn from_parts(patch: Patch, values: Values, master: f32) -> Self {
+        Self { patch, values, master: unit(master), ..Self::default() }
     }
 
     #[must_use]
@@ -50,9 +58,9 @@ impl Show {
         let merges = self.merges_with_last(&command);
         let inverse = self.execute(command)?;
         if !merges {
-            self.undo.push(inverse);
+            self.undo.push_back(inverse);
             if self.undo.len() > HISTORY_LIMIT {
-                self.undo.remove(0);
+                self.undo.pop_front();
             }
         }
         self.redo.clear();
@@ -81,26 +89,37 @@ impl Show {
     }
 
     fn step(&mut self, undoing: bool) -> bool {
-        let source = if undoing { &mut self.undo } else { &mut self.redo };
-        let Some(command) = source.pop() else { return false };
-        // An inverse was valid when recorded and the show has only changed
-        // through the history since, so it applies again.
-        match self.execute(command) {
+        let command = if undoing { self.undo.pop_back() } else { self.redo.pop() };
+        let Some(command) = command else { return false };
+        // An inverse was valid when recorded. If the show was changed behind
+        // the history's back and it no longer applies, it is put back so
+        // nothing is lost, and the show stays as it is.
+        match self.execute(command.clone()) {
             Ok(opposite) => {
-                if undoing { self.redo.push(opposite) } else { self.undo.push(opposite) }
+                if undoing { self.redo.push(opposite) } else { self.undo.push_back(opposite) }
                 true
             }
-            Err(_) => false,
+            Err(_) => {
+                if undoing { self.undo.push_back(command) } else { self.redo.push(command) }
+                false
+            }
         }
     }
 
-    /// A value changed again on the same attribute keeps the first undo
-    /// step, so one slider drag is undone at once.
+    /// Changing the same thing again keeps the first undo step, so one
+    /// slider drag or one typed name is undone at once.
     fn merges_with_last(&self, command: &Command) -> bool {
-        let (Command::SetValue { fixture, attribute, .. }, Some(Command::SetValue { fixture: last_fixture, attribute: last_attribute, .. })) = (command, self.undo.last()) else {
+        if !self.redo.is_empty() {
             return false;
-        };
-        fixture == last_fixture && attribute == last_attribute && self.redo.is_empty()
+        }
+        match (command, self.undo.back()) {
+            (Command::SetValue { fixture, attribute, .. }, Some(Command::SetValue { fixture: last_fixture, attribute: last_attribute, .. })) => {
+                fixture == last_fixture && attribute == last_attribute
+            }
+            (Command::SetMaster(_), Some(Command::SetMaster(_))) => true,
+            (Command::Rename(id, _), Some(Command::Rename(last_id, _))) => id == last_id,
+            _ => false,
+        }
     }
 
     /// Applies a command and returns its opposite.
@@ -123,6 +142,9 @@ impl Show {
                 Ok(Command::RestoreFixture { index, fixture, values })
             }
             Command::RestoreFixture { index, fixture, values } => {
+                if self.patch.fixture(fixture.id).is_some() {
+                    return Err(PatchError::IdTaken(fixture.id));
+                }
                 self.patch.check(&fixture)?;
                 let id = fixture.id;
                 self.patch.fixtures.insert(index.min(self.patch.fixtures.len()), fixture);
@@ -154,7 +176,7 @@ impl Show {
             }
             Command::SetMaster(level) => {
                 let previous = self.master;
-                self.master = level.clamp(0.0, 1.0);
+                self.master = unit(level);
                 Ok(Command::SetMaster(previous))
             }
         }
@@ -229,6 +251,60 @@ mod tests {
         assert!(show.undo());
         assert_eq!(red(&show, 1), None, "back to before the drag");
         assert_eq!(show.patch.fixtures.len(), 1);
+    }
+
+    #[test]
+    fn a_master_drag_and_a_typed_name_are_one_step_each() {
+        let mut show = Show::new();
+        show.apply(Command::AddFixture(rgb(1, 1))).unwrap();
+        for v in [0.9, 0.5, 0.1] {
+            show.apply(Command::SetMaster(v)).unwrap();
+        }
+        for name in ["F", "Fa", "Face"] {
+            show.apply(Command::Rename(FixtureId(1), name.to_owned())).unwrap();
+        }
+        assert!(show.undo());
+        assert_eq!(show.patch.fixtures[0].name, "LED 1");
+        assert!(show.undo());
+        assert!((show.master() - 1.0).abs() < f32::EPSILON);
+        assert!(show.redo() && show.redo());
+        assert_eq!(show.patch.fixtures[0].name, "Face");
+    }
+
+    #[test]
+    fn an_undo_that_no_longer_applies_is_kept() {
+        let mut show = Show::new();
+        show.apply(Command::AddFixture(rgb(1, 1))).unwrap();
+        show.apply(Command::RemoveFixture(FixtureId(1))).unwrap();
+        // Changed behind the history's back: the restore would clash.
+        show.patch.fixtures.push(rgb(2, 1));
+        assert!(!show.undo());
+        assert!(show.can_undo(), "the step is still there");
+        show.patch.fixtures.clear();
+        assert!(show.undo());
+        assert_eq!(show.patch.fixtures[0].id, FixtureId(1));
+    }
+
+    #[test]
+    fn a_restore_never_duplicates_a_number() {
+        let mut show = Show::new();
+        show.apply(Command::AddFixture(rgb(1, 1))).unwrap();
+        let again = Command::RestoreFixture { index: 0, fixture: rgb(1, 100), values: Vec::new() };
+        assert_eq!(show.apply(again), Err(PatchError::IdTaken(FixtureId(1))));
+    }
+
+    #[test]
+    fn the_history_keeps_the_latest_steps() {
+        let mut show = Show::new();
+        for i in 0..=u32::try_from(HISTORY_LIMIT).unwrap() {
+            show.apply(Command::AddFixture(Fixture { address: None, ..rgb(i, 1) })).unwrap();
+        }
+        let mut undone = 0;
+        while show.undo() {
+            undone += 1;
+        }
+        assert_eq!(undone, HISTORY_LIMIT);
+        assert_eq!(show.patch.fixtures.len(), 1, "the oldest step fell off");
     }
 
     #[test]

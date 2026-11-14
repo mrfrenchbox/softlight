@@ -35,6 +35,16 @@ cargo run --release -p sl-test -- chenillard --vers 2.0.0.10 --debut 1 --nombre 
 
 Allume les canaux 1 à 8 l'un après l'autre, quatre fois par seconde, pendant 30 secondes. Une saccade visible ou un compteur « en retard » ou « sautées » non nul à la fin signale un problème de réseau ou de machine.
 
+## Vérifier le fichier GDTF de ton projecteur
+
+Télécharge le fichier de ton projecteur sur gdtf-share.com (compte gratuit), puis :
+
+```bash
+cargo run --release -p sl-test -- lire-gdtf "Chemin\vers\Fabricant@Projecteur.gdtf"
+```
+
+Affiche chaque mode avec ses canaux dans l'ordre (numéro, attribut, 8 ou 16 bits, valeur de repos) et les avertissements éventuels. Compare avec le manuel du projecteur : c'est ce que softlight enverra.
+
 ## En sACN
 
 Ajouter `--sacn` (et `--univers` à partir de 1) :

@@ -81,6 +81,18 @@ impl Home {
     pub const HALF: Self = Self(0x8000);
     pub const FULL: Self = Self(0xFFFF);
 
+    /// A resting value on the 16-bit scale (0..=65535).
+    #[must_use]
+    pub const fn exact(value: u16) -> Self {
+        Self(value)
+    }
+
+    /// The value on the 16-bit scale, as given to [`Home::exact`].
+    #[must_use]
+    pub const fn raw(self) -> u16 {
+        self.0
+    }
+
     #[must_use]
     pub fn unit(self) -> f32 {
         f32::from(self.0) / f32::from(u16::MAX)
@@ -95,10 +107,12 @@ pub struct Mode {
 }
 
 impl Mode {
-    /// Number of DMX channels the mode takes.
+    /// Number of DMX channels the mode takes. A broken type with offsets
+    /// near the top of `u16` saturates, so it is refused at patch time
+    /// instead of wrapping to a tiny footprint.
     #[must_use]
     pub fn footprint(&self) -> u16 {
-        self.channels.iter().map(|c| c.offset + c.resolution.width()).max().unwrap_or(0)
+        self.channels.iter().map(|c| c.offset.saturating_add(c.resolution.width())).max().unwrap_or(0)
     }
 
     #[must_use]
@@ -151,6 +165,12 @@ mod tests {
         assert!(Attribute::Dimmer.is_intensity());
         assert!(!Attribute::Pan.is_intensity());
         assert!(!Attribute::Shutter.is_intensity());
+    }
+
+    #[test]
+    fn a_footprint_never_wraps_around() {
+        let m = Mode { name: "Cassé".to_owned(), channels: vec![Channel { attribute: Attribute::Pan, offset: u16::MAX - 1, resolution: Fine, home: Home::ZERO }] };
+        assert_eq!(m.footprint(), u16::MAX);
     }
 
     #[test]

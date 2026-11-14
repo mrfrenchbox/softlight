@@ -25,7 +25,7 @@ impl Values {
     /// Sets (clamped to 0..=1) or clears a value; returns the previous one.
     pub fn set(&mut self, fixture: FixtureId, attribute: Attribute, value: Option<f32>) -> Option<f32> {
         match value {
-            Some(v) => self.map.insert((fixture, attribute), v.clamp(0.0, 1.0)),
+            Some(v) => self.map.insert((fixture, attribute), unit(v)),
             None => self.map.remove(&(fixture, attribute)),
         }
     }
@@ -42,23 +42,35 @@ impl Values {
     }
 }
 
+/// A value brought into 0..=1; NaN and infinities count as 0 so they are
+/// never stored.
+#[must_use]
+pub fn unit(value: f32) -> f32 {
+    if value.is_finite() { value.clamp(0.0, 1.0) } else { 0.0 }
+}
+
 /// The DMX frames of the whole show. Fixtures whose type or mode is
-/// unknown are skipped (the patch refuses them anyway).
+/// unknown are skipped (the patch refuses them anyway), and so is any
+/// channel that would fall outside its universe.
 #[must_use]
 pub fn render(patch: &Patch, values: &Values, master: f32) -> Frames {
+    let master = unit(master);
     let mut universes: BTreeMap<u16, UniverseFrame> = BTreeMap::new();
     for fixture in &patch.fixtures {
         let (Some(address), Ok(mode)) = (fixture.address, patch.mode_of(fixture)) else { continue };
         let universe = universes.entry(address.universe).or_insert_with(|| UniverseFrame::new(address.universe));
         for channel in &mode.channels {
+            // `patch` is public, so the checks made at patch time cannot
+            // be relied on here: compute without any chance of wrapping.
+            let Some(first) = address.channel.checked_add(channel.offset) else { continue };
+            let Some(end) = first.checked_add(channel.resolution.width()) else { continue };
             let mut value = values.get(fixture.id, &channel.attribute).unwrap_or_else(|| channel.home.unit());
             if channel.attribute.is_intensity() {
-                value *= master.clamp(0.0, 1.0);
+                value *= master;
             }
-            let first = address.channel + channel.offset;
             write_value(universe, first, channel.resolution, value);
             if channel.attribute.is_intensity() {
-                for c in first..first + channel.resolution.width() {
+                for c in first..end {
                     universe.intensities.insert(c);
                 }
             }
@@ -68,10 +80,11 @@ pub fn render(patch: &Patch, values: &Values, master: f32) -> Frames {
 }
 
 /// Writes a 0..1 value at 8 bits, or at 16 bits as coarse then fine.
+/// `channel + 1` cannot wrap: the caller checked `channel + width`.
 fn write_value(universe: &mut UniverseFrame, channel: u16, resolution: Resolution, value: f32) {
-    let value = value.clamp(0.0, 1.0);
-    // Channels were checked when patched; a failure here would only drop
-    // a value, never panic.
+    let value = unit(value);
+    // A channel past 512 is refused by `set`: the value is dropped, never
+    // written elsewhere.
     match resolution {
         Resolution::Coarse => {
             let _ = universe.levels.set(channel, to_u8(value));
@@ -79,7 +92,7 @@ fn write_value(universe: &mut UniverseFrame, channel: u16, resolution: Resolutio
         Resolution::Fine => {
             let [coarse, fine] = to_u16(value).to_be_bytes();
             let _ = universe.levels.set(channel, coarse);
-            let _ = universe.levels.set(channel + 1, fine);
+            let _ = universe.levels.set(channel.saturating_add(1), fine);
         }
     }
 }
@@ -142,6 +155,25 @@ mod tests {
         assert_eq!(u.levels.get(10), Ok(255), "pan untouched");
         assert!(u.intensities.contains(1) && u.intensities.contains(15));
         assert!(!u.intensities.contains(10));
+    }
+
+    #[test]
+    fn values_that_are_not_numbers_are_stored_as_zero() {
+        let mut values = Values::default();
+        values.set(FixtureId(1), Attribute::Red, Some(f32::NAN));
+        values.set(FixtureId(1), Attribute::Green, Some(f32::INFINITY));
+        assert_eq!(values.get(FixtureId(1), &Attribute::Red), Some(0.0));
+        assert_eq!(values.get(FixtureId(1), &Attribute::Green), Some(0.0));
+    }
+
+    #[test]
+    fn a_broken_type_near_the_top_of_the_range_does_not_panic() {
+        use crate::fixture_type::{Channel, FixtureType, Home, Mode};
+        let broken = Channel { attribute: Attribute::Pan, offset: u16::MAX - 1, resolution: Resolution::Fine, home: Home::ZERO };
+        let ty = FixtureType { manufacturer: String::new(), name: String::new(), modes: vec![Mode { name: String::new(), channels: vec![broken] }] };
+        let p = Patch { types: vec![ty], fixtures: vec![Fixture { id: FixtureId(1), name: String::new(), fixture_type: 0, mode: 0, address: Some(Address { universe: 1, channel: 1 }) }] };
+        let frames = render(&p, &Values::default(), 1.0);
+        assert!(frames.universe(1).is_some_and(|u| u.levels.get(1) == Ok(0)));
     }
 
     #[test]

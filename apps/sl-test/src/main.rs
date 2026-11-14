@@ -48,6 +48,11 @@ enum Command {
         #[arg(long)]
         interface: Option<Ipv4Addr>,
     },
+    /// Lit un fichier GDTF et montre ses modes et canaux, comme softlight les comprend.
+    LireGdtf {
+        /// Chemin du fichier .gdtf.
+        fichier: std::path::PathBuf,
+    },
     /// Allume un canal à une valeur.
     Canal {
         #[command(flatten)]
@@ -93,6 +98,7 @@ fn main() {
     let cli = Cli::parse();
     let result = match cli.command {
         Command::Decouvrir { secondes, interface } => discover::run(Duration::from_secs(secondes), interface),
+        Command::LireGdtf { fichier } => show_gdtf(&fichier),
         Command::Canal { sortie, canal, valeur, secondes } => check_channels(canal, 1).and_then(|()| run_output(&sortie, Duration::from_secs(secondes), |_| vec![(canal, valeur)])),
         Command::Chenillard { sortie, debut, nombre, secondes } => check_channels(debut, nombre).and_then(|()| run_output(&sortie, Duration::from_secs(secondes), |elapsed| {
             let step = u16::try_from(elapsed.as_millis() / CHASE_STEP.as_millis()).unwrap_or(0) % nombre.max(1);
@@ -103,6 +109,23 @@ fn main() {
         println!("Erreur : {e}");
         std::process::exit(1);
     }
+}
+
+/// Prints what softlight reads from a GDTF file.
+fn show_gdtf(path: &std::path::Path) -> Result<(), String> {
+    let d = sl_gdtf::read_file(path).map_err(|e| e.to_string())?;
+    println!("{} — {}", d.fixture_type.manufacturer, d.fixture_type.name);
+    for mode in &d.fixture_type.modes {
+        println!("  Mode « {} » : {} canaux", mode.name, mode.footprint());
+        for channel in &mode.channels {
+            let bits = if channel.resolution == sl_show::Resolution::Fine { "16 bits" } else { "8 bits" };
+            println!("    {:>3}  {:<16} {bits}, repos {:.0} %", channel.offset + 1, format!("{:?}", channel.attribute), channel.home.unit() * 100.0);
+        }
+    }
+    for warning in &d.warnings {
+        println!("  ⚠ {warning}");
+    }
+    Ok(())
 }
 
 /// Refuses channels outside 1..=512 before anything is sent.
