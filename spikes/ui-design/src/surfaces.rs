@@ -8,6 +8,9 @@ use egui_phosphor::regular as icon;
 
 use crate::model::{Focus, Show};
 use crate::warp::{self, WarpGrid};
+
+/// How close, in metres, a found surface position must land on the point.
+const SOLVE_TOLERANCE: f32 = 1e-3;
 use crate::state::{Setting, Value};
 use crate::theme;
 use crate::widgets::{icon_button, section_header};
@@ -215,7 +218,12 @@ impl Shape {
     pub fn local_outline(&self) -> Vec<Pos2> {
         match self {
             Self::Quad(_) => vec![Pos2::ZERO, Pos2::new(1.0, 0.0), Pos2::new(1.0, 1.0), Pos2::new(0.0, 1.0)],
-            other => other.outline().iter().map(|p| other.stage_to_local(*p)).collect(),
+            other => {
+                let outline = other.outline();
+                let b = egui::Rect::from_points(&outline);
+                let size = b.size().max(Vec2::splat(1e-3));
+                outline.iter().map(|p| Pos2::new((p.x - b.left()) / size.x, (p.y - b.top()) / size.y)).collect()
+            }
         }
     }
     #[must_use]
@@ -279,7 +287,9 @@ impl Surface {
         let start = self.shape.stage_to_local(p);
         let Some(_) = self.active_warp() else { return start };
         let uv = warp::solve(|uv| self.local_to_stage(uv), p, start);
-        if uv.x.is_finite() && uv.y.is_finite() { uv } else { start }
+        // Keep the answer only if it really lands on the point.
+        let found = uv.x.is_finite() && uv.y.is_finite() && self.local_to_stage(uv).distance(p) < SOLVE_TOLERANCE;
+        if found { uv } else { start }
     }
 
     /// The outline on stage, following the fine warp.
@@ -295,14 +305,13 @@ impl Surface {
     /// inside the shape and outside every cut-out.
     #[must_use]
     pub fn covers(&self, p: Pos2) -> bool {
-        let inside = match self.active_warp() {
-            Some(_) => point_in_polygon(&self.shape.local_outline(), self.stage_to_local(p)),
-            None => self.shape.contains(p),
-        };
-        if !inside {
+        if self.active_warp().is_none() && !self.shape.contains(p) {
             return false;
         }
         let uv = self.stage_to_local(p);
+        if self.active_warp().is_some() && !point_in_polygon(&self.shape.local_outline(), uv) {
+            return false;
+        }
         !self.cutouts.iter().any(|c| c.contains(uv))
     }
 

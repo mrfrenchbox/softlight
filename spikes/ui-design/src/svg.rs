@@ -177,7 +177,7 @@ pub fn export(surfaces: &[Surface]) -> String {
         if !s.cutouts.is_empty() || s.warp.as_ref().is_some_and(|g| !g.is_flat()) {
             // One path: the outline as warped, then each hole (even-odd).
             let mut d = ring_path(&s.stage_outline());
-            for hole in s.cutout_outlines() {
+            for hole in s.cutout_outlines().into_iter().filter(|h| h.len() >= 3) {
                 d.push(' ');
                 d.push_str(&ring_path(&hole));
             }

@@ -127,16 +127,17 @@ impl Layers {
             return Some(Color32::BLACK);
         }
         let picture = self.surface_pictures.get(index)?.as_ref()?;
-        let (u, v) = if show.output.index(Setting::SurfaceSpan(index)).is_some() {
+        // Same order as the drawn mesh: spread over the group, then the frame.
+        let uv = if show.output.index(Setting::SurfaceSpan(index)).is_some() {
             let bounds = show.picture_bounds(index);
             let size = bounds.size().max(egui::Vec2::splat(1e-3));
-            ((pos.x - bounds.left()) / size.x, (pos.y - bounds.top()) / size.y)
+            egui::Pos2::new((pos.x - bounds.left()) / size.x, (pos.y - bounds.top()) / size.y)
         } else {
-            let uv = surface.stage_to_local(pos);
-            (uv.x, uv.y)
+            surface.stage_to_local(pos)
         };
+        let uv = surface.frame.picture_uv(uv);
         let opacity = show.output.number(Setting::SurfaceOpacity(index), 1.0);
-        let [r, g, b] = picture.sample(u, v).map(|c| render::byte(c * opacity));
+        let [r, g, b] = picture.sample(uv.x, uv.y).map(|c| render::byte(c * opacity));
         Some(Color32::from_rgb(r, g, b))
     }
 }

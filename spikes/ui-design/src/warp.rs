@@ -143,7 +143,7 @@ impl WarpGrid {
     pub fn point_uv(&self, index: usize) -> Pos2 {
         let (col, row) = (index % (self.cols + 1), index / (self.cols + 1));
         #[allow(clippy::cast_precision_loss)] // small grids
-        let uv = Pos2::new(col as f32 / self.cols as f32, row as f32 / self.rows as f32);
+        let uv = Pos2::new(col as f32 / self.cols.max(1) as f32, row as f32 / self.rows.max(1) as f32);
         uv
     }
 
@@ -153,7 +153,7 @@ impl WarpGrid {
         #[allow(clippy::cast_precision_loss)] // small grids
         let (fx, fy) = (uv.x.clamp(0.0, 1.0) * self.cols as f32, uv.y.clamp(0.0, 1.0) * self.rows as f32);
         #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)] // clamped to the grid
-        let (col, row) = ((fx.floor() as usize).min(self.cols - 1), (fy.floor() as usize).min(self.rows - 1));
+        let (col, row) = ((fx.floor() as usize).min(self.cols.saturating_sub(1)), (fy.floor() as usize).min(self.rows.saturating_sub(1)));
         #[allow(clippy::cast_precision_loss)] // small grids
         let (tx, ty) = (fx - col as f32, fy - row as f32);
         let at = |c: usize, r: usize| self.offsets.get(r * (self.cols + 1) + c).copied().unwrap_or(Vec2::ZERO);

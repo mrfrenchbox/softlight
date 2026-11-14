@@ -323,7 +323,8 @@ fn continue_drag(
         }
         Some(Drag::CutoutHandle(index, cutout, point)) => {
             if let (Some(s), Some(p)) = (show.surfaces.get_mut(index), pointer) {
-                let uv = s.stage_to_local(p);
+                // Near the horizon of a steep perspective, keep the point close to the surface.
+                let uv = s.stage_to_local(p).clamp(Pos2::new(-0.5, -0.5), Pos2::new(1.5, 1.5));
                 if let Some(target) = s.cutouts.get_mut(cutout).and_then(|c| c.points.get_mut(point)) {
                     *target = uv;
                 }
