@@ -9,8 +9,8 @@ use std::path::Path;
 
 use egui::{Pos2, Vec2};
 
-use crate::model::{Focus, STAGE_SIZE, Show};
-use crate::surfaces::{Content, Shape, Surface};
+use crate::model::{STAGE_SIZE, Show};
+use crate::surfaces::{Shape, Surface};
 
 /// Straight segments used to approximate one curve.
 const CURVE_STEPS: u16 = 12;
@@ -148,13 +148,8 @@ pub fn import_data(show: &mut Show, name: &str, data: &[u8]) -> Result<usize, Sv
     let fitted = fit_to_stage(&outlines(data)?);
     for (index, outline) in fitted.iter().enumerate() {
         let label = format!("{name} {}", index + 1);
-        show.surfaces.push(Surface::new(
-            &label,
-            Shape::Polygon(outline.clone()),
-            Content::Track(0),
-        ));
+        show.add_surface(Surface::new(&label, Shape::Polygon(outline.clone())));
     }
-    show.focus = Focus::Surface(show.surfaces.len() - 1);
     Ok(fitted.len())
 }
 
@@ -166,7 +161,7 @@ pub fn import_file(show: &mut Show, path: &Path) -> Result<usize, SvgError> {
     import_data(show, &name, &data)
 }
 
-/// Writes every visible surface as an SVG document, in centimetres.
+/// Writes every surface as an SVG document, in centimetres.
 #[must_use]
 pub fn export(surfaces: &[Surface]) -> String {
     let (w, h) = (
@@ -176,7 +171,7 @@ pub fn export(surfaces: &[Surface]) -> String {
     let mut out = format!(
         "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"{w}\" height=\"{h}\" viewBox=\"0 0 {w} {h}\">\n"
     );
-    for s in surfaces.iter().filter(|s| s.visible) {
+    for s in surfaces {
         let name = escape(&s.name);
         let fill = if s.mask { "#000000" } else { "none" };
         // Writing into a String cannot fail.
@@ -272,7 +267,6 @@ mod tests {
             Surface::new(
                 "A & B",
                 Shape::Triangle([Pos2::ZERO, Pos2::new(1.0, 0.0), Pos2::new(0.0, 1.0)]),
-                Content::Track(0),
             ),
             Surface::new(
                 "Rond",
@@ -280,7 +274,6 @@ mod tests {
                     center: Pos2::new(5.0, 5.0),
                     radius: Vec2::splat(1.0),
                 },
-                Content::Track(0),
             ),
         ];
         let text = export(&surfaces);

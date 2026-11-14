@@ -1,6 +1,7 @@
-//! Per-frame pictures: one layer per track whose look plays a picture (with
-//! its effect stack applied), library thumbnails, and the large preview of
-//! the media shown in the inspector. Each picture is uploaded as a texture.
+//! Per-frame pictures: what each surface plays (media with its effects,
+//! as set by the output state), library thumbnails, and the large preview
+//! of the media shown in the inspector. Also answers "what colour is the
+//! canvas here", for pixel-mapped fixtures.
 
 use std::collections::HashMap;
 
@@ -8,18 +9,18 @@ use egui::{Color32, Pos2, TextureHandle, TextureId, TextureOptions};
 
 use crate::assets::Assets;
 use crate::media::Source;
-use crate::model::{Look, Show, stage_to_uv};
+use crate::model::{Focus, Show};
 use crate::render::{self, Buffer, LAYER_H, LAYER_W, THUMB_H, THUMB_W};
+use crate::state::{Setting, Value};
 
 /// Thumbnails are refreshed every this many frames, to save work.
 const THUMB_EVERY: u64 = 3;
 
 #[derive(Default)]
 pub struct Layers {
-    buffers: Vec<Option<Buffer>>,
-    textures: HashMap<usize, TextureHandle>,
+    surface_pictures: Vec<Option<Buffer>>,
+    surface_textures: HashMap<usize, TextureHandle>,
     thumbs: HashMap<usize, TextureHandle>,
-    media_textures: HashMap<usize, TextureHandle>,
     preview: Option<TextureHandle>,
     frame: u64,
 }
@@ -27,38 +28,38 @@ pub struct Layers {
 impl std::fmt::Debug for Layers {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("Layers")
-            .field("tracks", &self.buffers.len())
-            .field("thumbs", &self.thumbs.len())
+            .field("surfaces", &self.surface_pictures.len())
             .finish()
     }
 }
 
 impl Layers {
-    /// Renders every playing picture and refreshes the textures.
+    /// Renders every surface's picture and refreshes the textures.
     pub fn update(&mut self, ctx: &egui::Context, show: &Show, assets: &mut Assets, now: f64) {
         self.frame += 1;
-        self.buffers = show
-            .tracks
-            .iter()
-            .map(|t| {
-                t.active_look()
-                    .and_then(|look| render_look(show, look, assets, now, (LAYER_W, LAYER_H)))
-            })
+        self.surface_pictures = (0..show.surfaces.len())
+            .map(|i| surface_picture(show, i, assets, now))
             .collect();
-        for (index, buffer) in self.buffers.iter().enumerate() {
-            if let Some(buffer) = buffer {
+        for (index, picture) in self.surface_pictures.iter().enumerate() {
+            if let Some(picture) = picture {
                 upload(
                     ctx,
-                    &mut self.textures,
+                    &mut self.surface_textures,
                     index,
-                    &format!("layer-{index}"),
-                    buffer,
+                    &format!("surface-{index}"),
+                    picture,
                 );
             }
         }
         if self.frame % THUMB_EVERY == 1 {
             for (index, media) in show.library.iter().enumerate() {
-                let thumb = assets.render(media, now, show.bpm, THUMB_W, THUMB_H);
+                let thumb = assets.render(
+                    media,
+                    &show.media_params(index),
+                    now,
+                    show.bpm,
+                    (THUMB_W, THUMB_H),
+                );
                 upload(
                     ctx,
                     &mut self.thumbs,
@@ -68,57 +69,21 @@ impl Layers {
                 );
             }
         }
-        self.update_surface_media(ctx, show, assets, now);
         self.update_preview(ctx, show, assets, now);
-    }
-
-    /// Renders the library entries that surfaces show directly.
-    fn update_surface_media(
-        &mut self,
-        ctx: &egui::Context,
-        show: &Show,
-        assets: &mut Assets,
-        now: f64,
-    ) {
-        let used: std::collections::BTreeSet<usize> = show
-            .surfaces
-            .iter()
-            .filter(|s| s.visible)
-            .filter_map(|s| match s.content {
-                crate::surfaces::Content::Media(m) => Some(m),
-                _ => None,
-            })
-            .collect();
-        for media in used {
-            if let Some(entry) = show.library.get(media) {
-                let picture = assets.render(entry, now, show.bpm, LAYER_W, LAYER_H);
-                upload(
-                    ctx,
-                    &mut self.media_textures,
-                    media,
-                    &format!("media-{media}"),
-                    &picture,
-                );
-            }
-        }
-    }
-
-    /// Texture of a library entry shown on a surface.
-    #[must_use]
-    pub fn media_texture(&self, media: usize) -> Option<TextureId> {
-        self.media_textures.get(&media).map(TextureHandle::id)
     }
 
     fn update_preview(&mut self, ctx: &egui::Context, show: &Show, assets: &mut Assets, now: f64) {
         let picture = match show.focus {
-            crate::model::Focus::Media(index) => show
-                .library
-                .get(index)
-                .map(|m| assets.render(m, now, show.bpm, LAYER_W, LAYER_H)),
-            crate::model::Focus::Look(track, scene) => show
-                .look(track, scene)
-                .and_then(|look| render_look(show, look, assets, now, (LAYER_W, LAYER_H))),
-            crate::model::Focus::Fixtures | crate::model::Focus::Surface(_) => None,
+            Focus::Media(index) => show.library.get(index).map(|m| {
+                assets.render(
+                    m,
+                    &show.media_params(index),
+                    now,
+                    show.bpm,
+                    (LAYER_W, LAYER_H),
+                )
+            }),
+            _ => None,
         };
         let Some(picture) = picture else {
             self.preview = None;
@@ -131,11 +96,13 @@ impl Layers {
         }
     }
 
-    /// Texture of a track's picture, if it plays one.
+    /// Texture of what a surface plays, if it plays something.
     #[must_use]
-    pub fn texture(&self, track: usize) -> Option<TextureId> {
-        self.buffers.get(track).and_then(Option::as_ref)?;
-        self.textures.get(&track).map(TextureHandle::id)
+    pub fn surface_texture(&self, surface: usize) -> Option<TextureId> {
+        self.surface_pictures
+            .get(surface)
+            .and_then(Option::as_ref)?;
+        self.surface_textures.get(&surface).map(TextureHandle::id)
     }
 
     #[must_use]
@@ -148,27 +115,46 @@ impl Layers {
         self.preview.as_ref().map(TextureHandle::id)
     }
 
-    /// Colour of a track's picture at a stage position.
+    /// Colour of the canvas at a stage point: the topmost visible surface
+    /// there, black under a mask, `None` where no surface plays.
     #[must_use]
-    pub fn sample(&self, track: usize, pos: Pos2) -> Option<Color32> {
-        let buffer = self.buffers.get(track)?.as_ref()?;
-        let (u, v) = stage_to_uv(pos);
-        let [r, g, b] = buffer.sample(u, v).map(render::byte);
+    pub fn canvas_color(&self, show: &Show, pos: Pos2) -> Option<Color32> {
+        let index = (0..show.surfaces.len())
+            .rev()
+            .find(|i| surface_visible(show, *i) && show.surfaces[*i].shape.contains(pos))?;
+        let surface = &show.surfaces[index];
+        if surface.mask {
+            return Some(Color32::BLACK);
+        }
+        let picture = self.surface_pictures.get(index)?.as_ref()?;
+        let (u, v) = surface.shape.uv_of(pos);
+        let opacity = show.output.number(Setting::SurfaceOpacity(index), 1.0);
+        let [r, g, b] = picture.sample(u, v).map(|c| render::byte(c * opacity));
         Some(Color32::from_rgb(r, g, b))
     }
 }
 
-/// The picture of a look: its media, then each effect in order.
-pub fn render_look(
-    show: &Show,
-    look: &Look,
-    assets: &mut Assets,
-    now: f64,
-    (w, h): (usize, usize),
-) -> Option<Buffer> {
-    let media = show.library.get(look.media?)?;
-    let mut picture = assets.render(media, now, show.bpm, w, h);
-    for slot in &look.effects {
+/// Whether a surface is shown in the output state.
+#[must_use]
+pub fn surface_visible(show: &Show, index: usize) -> bool {
+    show.output.get(Setting::SurfaceVisible(index)) != Some(&Value::Flag(false))
+}
+
+/// The picture of a surface: its media, then each of its effects in order.
+fn surface_picture(show: &Show, index: usize, assets: &mut Assets, now: f64) -> Option<Buffer> {
+    if !surface_visible(show, index) || show.surfaces[index].mask {
+        return None;
+    }
+    let media_index = show.output.media(Setting::SurfaceMedia(index))?;
+    let media = show.library.get(media_index)?;
+    let mut picture = assets.render(
+        media,
+        &show.media_params(media_index),
+        now,
+        show.bpm,
+        (LAYER_W, LAYER_H),
+    );
+    for slot in show.output.effects(Setting::SurfaceEffects(index)) {
         if let Some(Source::Effect(effect)) = show.library.get(slot.media).map(|m| &m.source) {
             picture = render::apply(*effect, slot.amount, &picture, now, show.bpm);
         }

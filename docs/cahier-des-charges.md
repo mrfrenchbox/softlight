@@ -1,8 +1,9 @@
 # softlight — cahier des charges
 
-Version 0.2 — 14 novembre 2026. Document de travail : rien n'est encore codé.
+Version 0.3 — 14 novembre 2026. Document de travail : seuls des essais et des maquettes sont codés.
 
-Version 0.2 : relecture de cohérence (vocabulaire, règle de priorité, ordre de construction, ce qui est dans les bases ou après).
+- Version 0.2 : relecture de cohérence (vocabulaire, règle de priorité, ordre de construction).
+- Version 0.3 : modèle MadMapper complet. Les médias se jouent sur des surfaces, les sorties diffusent une zone du canevas, les scènes et cues remplacent la grille façon Resolume, les timelines internes entrent dans les bases, la colonne de gauche passe en onglets par type.
 
 ## Vocabulaire
 
@@ -10,14 +11,15 @@ Ces mots ont un seul sens dans tout le document.
 
 | Mot | Sens |
 |---|---|
-| Canevas | Le plan 2D où tout est posé : surfaces, projecteurs, barres LED |
-| Élément | Ce qui est posé sur le canevas : une surface vidéo, un projecteur, une barre LED, un groupe |
-| Piste | Une ligne de la grille de scènes. Elle pilote un ou plusieurs éléments (par exemple le groupe « lyres face ») |
-| Look | Le contenu d'une case de la grille : ce que fait une piste à un moment donné |
-| Scène | Une colonne de la grille : un look par piste |
-| Conduite | Une liste ordonnée d'étapes, déroulée au bouton Go |
-| Cue | Une étape de la conduite : elle lance une scène ou quelques looks, avec ses temps |
-| Calque média | Une couche de vidéo ou de shader empilée sur le canevas, avec un mode de fusion |
+| Canevas | Le plan 2D où tout est posé : surfaces, projecteurs, barres LED, zones de sortie |
+| Média | Une image qui se joue : image fixe, vidéo, matériau (générateur), flux live |
+| Effet | Un traitement posé sur le média d'une surface (miroir, kaléidoscope…) |
+| Surface | Une forme posée sur le canevas qui joue un média : quad, triangle, cercle, forme libre, masque |
+| Sortie | Un appareil physique (écran LED, vidéoprojecteur) et la zone du canevas qu'il diffuse |
+| Scène | Un état mémorisé de tous les réglages (médias, effets, couleurs, intensités, mouvements), avec éventuellement une timeline interne |
+| Cue | Un changement précis : quelques réglages ou une animation, lancé par-dessus la scène en cours |
+| Timeline | Des courbes de réglages dans le temps, à l'intérieur d'une scène ou d'une cue, qui peuvent tourner en boucle |
+| Conducteur | La liste ordonnée des scènes et cues du show, déroulée au bouton Go ou au timecode |
 | Preset | Une valeur mémorisée et liée (une position, une couleur) |
 
 ## 1. Vision
@@ -45,10 +47,10 @@ Aucun logiciel actuel ne réunit proprement console lumière, pixel mapping et v
 Validée comme base ; l'ergonomie et le graphisme seront revus plus tard.
 
 - **Haut :** vues (canevas, patch, sorties), tempo, master, noir d'urgence. La vue 3D s'ajoute après les bases.
-- **Gauche :** éléments du show (surfaces, groupes de lyres, barres LED), puis médias et sources. Les lasers s'ajoutent après les bases.
-- **Centre :** le canevas unique. Il sert à la fois de plan de sélection et de surface d'échantillonnage vidéo. Plusieurs canevas possibles.
-- **Droite :** inspecteur de la sélection.
-- **Bas :** grille de scènes à la Resolume (pistes en lignes, scènes en colonnes) et conduite. La timeline s'ajoute après les bases, au même endroit.
+- **Gauche :** un onglet par type, pour voir d'un coup d'œil ce qui est utilisé : Surfaces · Lyres · Wash · Barres LED · Sorties · Médias. Chaque onglet ne montre que ses éléments. Les lasers auront leur onglet après les bases.
+- **Centre :** le canevas unique : on y pose les surfaces, les projecteurs et les zones de sortie. Il sert aussi de canevas de pixel mapping. Plusieurs canevas possibles.
+- **Droite :** inspecteur de ce qui est sélectionné.
+- **Bas :** scènes et cues (listes à gauche) et timeline de la scène ou de la cue sélectionnée (à droite).
 
 ## 4. Les bases (première version utilisable)
 
@@ -91,52 +93,52 @@ Validée comme base ; l'ergonomie et le graphisme seront revus plus tard.
 - Bibliothèque triée comme MadMapper : Images, Vidéos, Matériaux (générateurs en shader), Flux live (caméra USB, NDI, Spout/Syphon — les flux réels arrivent après les bases), Effets.
 - Une quinzaine de matériaux et une douzaine d'effets fournis, chacun avec une explication et ses réglages ; vitesses calées sur le tempo.
 - Import par glisser-déposer de fichiers images et vidéos.
-- Un look = un média + une pile d'effets ordonnée, réglable dans l'inspecteur.
-- Les barres LED et la couleur des projecteurs échantillonnent ce qui passe en dessous.
-- Calques média avec modes de fusion.
-- L'échantillonnage n'est jamais automatique : c'est le look d'une piste qui dit si un paramètre suit la vidéo (voir 4.9).
+- Les médias se jouent sur les surfaces (4.8), jamais directement sur une sortie.
+- Les barres LED et la couleur des projecteurs peuvent échantillonner ce qui passe sous elles sur le canevas (pixel mapping). C'est un réglage de chaque projecteur, mémorisé dans les scènes.
 
 ### 4.8 Mapping vidéo
 - Surfaces : quads déformables par leurs coins, triangles, cercles, formes libres, masques.
-- Chaque surface affiche une piste de la grille ou un média fixe ; opacité ; ordre des calques (une surface plus haut passe devant).
+- Chaque surface joue un média, avec ses effets éventuels, son opacité, et une place dans l'ordre des calques (une surface plus haut passe devant).
 - Import de formes SVG (tracés, courbes, rectangles, cercles) et export des surfaces en SVG.
-- Sorties plein écran sur un ou plusieurs vidéoprojecteurs.
+- **Sorties** : chaque écran LED ou vidéoprojecteur est une sortie qui diffuse une zone du canevas, posée et redimensionnée sur le plan ; on choisit sa résolution et l'écran physique, en plein écran. Une sortie ne choisit pas de média : elle montre les surfaces qui sont dans sa zone.
 - Après les bases : mapping sur objets 3D (modèle 3D calé sur l'objet réel par points de repère), avec le visualiseur 3D.
 - Lecture vidéo adaptée au live (HAP, H.264).
 
-### 4.9 Grille de scènes et conduite
+### 4.9 Scènes, cues, timelines et conducteur
 
-**La grille**, à la Resolume, pour qu'un opérateur de remplacement s'y retrouve :
-- Une ligne par piste (un groupe de lyres, les barres LED, un écran).
-- Une colonne par scène.
-- Un clic sur une case lance ce look sur cette piste ; un clic sur l'en-tête de colonne lance toute la scène.
-- Par piste : intensité, fondu, arrêt ; lancement calé sur le tempo.
-- Temps de fondu par look et par scène.
+Modèle MadMapper, avec deux améliorations : la géométrie partagée et des timelines dans les scènes dès les bases.
 
-**Le look.** Pour chaque paramètre de la piste, il dit d'où vient la valeur :
-- une valeur fixe ou un preset ;
-- un effet (4.6) ;
-- la vidéo qui passe sous l'élément sur le canevas (4.7) ;
-- rien : le paramètre n'est pas touché par ce look.
+**Les scènes.**
+- Une scène mémorise l'état de tous les réglages : média et effets de chaque surface, opacités, couleurs, intensités, mouvements, pixel mapping des projecteurs, réglages des matériaux.
+- On règle tout en direct, puis « Enregistrer la scène » ; « Mettre à jour » réécrit la scène en cours.
+- Lancer une scène fond vers son état, avec un temps de fondu réglable.
+- **La géométrie n'est pas dans les scènes** : positions et formes des surfaces, zones de sortie, patch et presets restent communs à tout le show. Une correction faite sur site vaut pour toutes les scènes (défaut connu de MadMapper, corrigé ici).
 
-Pour une piste vidéo, le look est le média ou le shader joué sur la surface.
+**Les cues.**
+- Une cue ne contient que quelques réglages choisis (par exemple : la couleur des wash, ou un flash sur une surface), ou une animation.
+- Elle se lance par-dessus la scène en cours, sans l'effacer ; on peut en lancer plusieurs.
+- Créée depuis la sélection : « Nouvelle cue avec les réglages sélectionnés ».
 
-**La règle de priorité**, quand un projecteur est piloté par plusieurs sources :
+**Les timelines internes.**
+- Une scène ou une cue peut contenir une timeline : des courbes de réglages dans le temps (images clés), en secondes ou en mesures calées sur le tempo.
+- Elle peut tourner en boucle, pour qu'une scène vive seule ; ou une seule fois, pour une animation précise.
+- Tout réglage animable peut aussi être piloté en direct par un contrôleur MIDI, et plus tard par la caméra (blocs réactifs) : une scène peut donc tourner seule, être automatisée, ou être jouée à la main.
+
+**Le conducteur.**
+- La liste ordonnée des scènes et cues du show, déroulée au bouton Go, avec enchaînements automatiques.
+- Les lyres éteintes se prépositionnent pour l'étape suivante.
+- Plus tard, il se cale sur le timecode et la grande timeline audio (section 6).
+
+**La règle de priorité**, quand un réglage est piloté par plusieurs sources :
 1. Le noir d'urgence et le master général passent avant tout.
-2. Ce qui est réglé à la main dans l'inspecteur passe avant la grille, jusqu'à ce qu'on le relâche.
-3. Entre deux pistes qui pilotent le même projecteur, la piste la plus haute dans la grille gagne, paramètre par paramètre.
-4. Un paramètre que personne ne pilote garde sa dernière valeur ; l'intensité, elle, retombe à zéro.
+2. Ce qui est réglé à la main dans l'inspecteur ou au contrôleur passe ensuite, jusqu'à ce qu'on le relâche.
+3. Puis les cues en cours : si deux cues touchent le même réglage, la plus récente gagne.
+4. Puis la scène en cours, avec sa timeline.
+5. Un réglage que personne ne pilote garde sa dernière valeur ; l'intensité, elle, retombe à zéro.
 
-Cette règle remplace les conflits entre cues et vidéo constatés dans d'autres logiciels : la vidéo ne prend un paramètre que si un look le lui confie.
+La vidéo ne prend la couleur d'un projecteur que si son réglage « pixel mapping » est activé dans la scène ou la cue.
 
-**La conduite**, pour les shows écrits :
-- Une liste de cues déroulée au bouton Go, avec fondu, délai et enchaînement automatique.
-- Une cue lance une scène entière ou seulement certains looks.
-- Les lyres éteintes se prépositionnent pour la cue suivante.
-
-**Dans tous les cas :**
-- Une correction de géométrie ou de patch se propage à toutes les scènes, parce que les looks pointent vers les éléments et les presets au lieu de les copier.
-- Le reste du logiciel garde la logique MadMapper (canevas, surfaces, inspecteur, assignation par clic droit).
+**Mode simple, après les bases :** la grille de lancement façon Resolume (pistes × colonnes de looks) pourra revenir comme « version easy » pour un opérateur occasionnel. Elle ne fait plus partie des bases.
 
 ### 4.10 Contrôle et sécurité
 - Assignation MIDI par apprentissage, avec retour vers le contrôleur (LED, faders motorisés).
@@ -151,23 +153,23 @@ Cette règle remplace les conflits entre cues et vidéo constatés dans d'autres
 Chaque étape se termine par une soirée de test avant de passer à la suivante.
 
 1. **Allumer et piloter de vrais projecteurs.** Projet et annulation (4.1), sorties Art-Net, sACN, ENTTEC Pro et Open DMX (4.2), patch (4.3), canevas (4.4), réglage direct depuis l'inspecteur (début de 4.5), master et noir d'urgence (4.10).
-2. **Faire un petit show lumière.** Groupes et presets (4.5), effets avec tempo au tap (4.6), grille de scènes, règle de priorité et conduite (4.9), vue « d'où vient cette valeur » (4.10).
+2. **Faire un petit show lumière.** Groupes et presets (4.5), effets avec tempo au tap (4.6), scènes, cues, timelines internes, règle de priorité et conducteur (4.9), vue « d'où vient cette valeur » (4.10).
 3. **Le jouer au contrôleur.** MIDI avec retour, OSC, clavier, profils de mapping, détection du BPM sur l'audio (4.10).
-4. **Retrouver le terrain de MadMapper.** Médias, shaders, calques média et pixel mapping (4.7), surfaces et sorties vidéo (4.8), pistes vidéo dans la grille.
+4. **Retrouver le terrain de MadMapper.** Médias, matériaux et pixel mapping (4.7), surfaces, effets et sorties vidéo (4.8), dans les mêmes scènes et cues.
 
 Les boîtiers USB de marque (annexe A) s'ajoutent un par un à partir de l'étape 2.
 
-Jusqu'à l'arrivée de la timeline, les shows timecodés se font avec la conduite et le bouton Go.
+Jusqu'à l'arrivée de la grande timeline audio, les shows timecodés se font avec le conducteur et le bouton Go.
 
 ## 6. Après les bases
 
 Dans cet ordre :
 
-1. Timeline visuelle : les mêmes pistes que la grille, avec forme d'onde audio et marqueurs ; les looks, les cues et les clips vidéo se posent sur la même ligne de temps ; timecode externe (LTC, MTC, Art-Net) ou horloge interne ; enregistrement en direct de ce qui est joué. Saisie de commandes au clavier.
+1. Grande timeline du show (le « Conductor » de MadMapper 6) : forme d'onde audio et marqueurs ; les scènes, cues et clips vidéo se posent sur la même ligne de temps ; timecode externe (LTC, MTC, Art-Net) ou horloge interne ; enregistrement en direct de ce qui est joué. Saisie de commandes au clavier. Mode simple avec grille de lancement.
 2. Entrées vidéo en direct (NDI, Spout sur Windows, Syphon sur Mac, webcams, cartes de capture, caméras IP) et blocs réactifs à la caméra prêts à l'emploi.
 3. Visualiseur 3D (faisceaux, gobos, brouillard), dans un programme séparé ; calibrage des lyres dans l'espace et presets de position « point de la scène ».
 4. Suivi de personne par les lyres à partir de la caméra (s'appuie sur les points 2 et 3).
-5. Laser (Ether Dream, Helios, IDN, LaserCube ; fichiers ILDA), sous forme de pistes dans la même grille.
+5. Laser (Ether Dream, Helios, IDN, LaserCube ; fichiers ILDA), avec son onglet, ses surfaces laser, et piloté par les mêmes scènes et cues.
 6. Contrôleur sur mesure, puis éditeur de nœuds façon TouchDesigner.
 
 ## 7. Base technique
@@ -272,7 +274,7 @@ Ordre de travail proposé : Eurolite, puis la famille sans pilote (Nodle, FX5), 
 
 ## Annexe B — Idées reprises d'autres logiciels
 
-Recherche élargie du 14 novembre 2026. Propositions à valider, non encore intégrées aux bases, sauf deux déjà reprises : le laser traité comme une piste de la grille (section 6) et les deux vues du même contenu, grille et timeline (section 6).
+Recherche élargie du 14 novembre 2026. Propositions à valider, non encore intégrées aux bases, sauf deux déjà reprises : le laser piloté par les mêmes scènes et cues que le reste (section 6), et les timelines dans les scènes (section 4.9).
 
 - **Effets dans l'espace** (Lightjams, MADRIX) : un effet est une zone posée sur le canevas ; tout ce qui se trouve dessous y réagit, pixel, lyre ou laser.
 - **Laser traité comme un projecteur** (Liberation) : un seul patch pour la lumière et le laser.

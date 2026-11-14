@@ -1,12 +1,13 @@
 //! Projection surfaces, as in MadMapper: shapes placed on the canvas that
-//! each show a picture, stacked in layer order. A quad's four corners can
-//! be dragged to fit a real wall, screen or object; a mask hides what is
-//! under it. Shapes can come from SVG files.
+//! each play a media. The shape is shared by the whole show (a correction
+//! on site applies to every scene); what the surface plays — media,
+//! effects, opacity, visibility — is a setting stored in scenes.
 
-use egui::{Color32, Pos2, RichText, Ui, Vec2};
+use egui::{Pos2, RichText, Ui, Vec2};
 use egui_phosphor::regular as icon;
 
 use crate::model::{Focus, Show};
+use crate::state::{Setting, Value};
 use crate::theme;
 use crate::widgets::{icon_button, section_header};
 
@@ -24,26 +25,12 @@ pub enum Shape {
     Polygon(Vec<Pos2>),
 }
 
-/// What a surface shows.
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub enum Content {
-    /// The picture currently playing on a grid track.
-    Track(usize),
-    /// One library entry, always playing.
-    Media(usize),
-    /// A flat colour.
-    Color(Color32),
-}
-
 #[derive(Debug, Clone)]
 pub struct Surface {
     pub name: String,
     pub shape: Shape,
-    pub content: Content,
-    pub opacity: f32,
     /// Masks draw black over everything below them.
     pub mask: bool,
-    pub visible: bool,
     pub locked: bool,
 }
 
@@ -116,6 +103,18 @@ impl Shape {
         inside
     }
 
+    /// Position of a stage point inside the shape's bounds (0..1), used to
+    /// read the surface's picture under a pixel-mapped fixture.
+    #[must_use]
+    pub fn uv_of(&self, p: Pos2) -> (f32, f32) {
+        let bounds = egui::Rect::from_points(&self.outline());
+        let size = bounds.size().max(Vec2::splat(1e-3));
+        (
+            (p.x - bounds.left()) / size.x,
+            (p.y - bounds.top()) / size.y,
+        )
+    }
+
     #[must_use]
     pub const fn kind_label(&self) -> &'static str {
         match self {
@@ -145,14 +144,11 @@ fn set_point(points: &mut [Pos2], index: usize, pos: Pos2) {
 
 impl Surface {
     #[must_use]
-    pub fn new(name: &str, shape: Shape, content: Content) -> Self {
+    pub fn new(name: &str, shape: Shape) -> Self {
         Self {
             name: name.to_owned(),
             shape,
-            content,
-            opacity: 1.0,
             mask: false,
-            visible: true,
             locked: false,
         }
     }
@@ -184,11 +180,10 @@ pub fn new_shape(kind: &str) -> Shape {
     }
 }
 
-/// Demo surfaces: a warped quad on a side wall, a triangle, a circle and a mask.
+/// Demo surfaces: the LED screen content, a warped quad on a side wall, a
+/// pyramid, a balloon and a mask.
 #[must_use]
-pub fn demo(library: &[crate::media::Media]) -> Vec<Surface> {
-    let find = |name: &str| library.iter().position(|m| m.name == name);
-    let content = |name: &str| find(name).map_or(Content::Color(theme::ACCENT), Content::Media);
+pub fn demo() -> Vec<Surface> {
     let mut mask = Surface::new(
         "Masque poutre",
         Shape::Quad([
@@ -197,10 +192,18 @@ pub fn demo(library: &[crate::media::Media]) -> Vec<Surface> {
             Pos2::new(19.6, 2.2),
             Pos2::new(15.0, 2.4),
         ]),
-        Content::Color(Color32::BLACK),
     );
     mask.mask = true;
     vec![
+        Surface::new(
+            "Écran central",
+            Shape::Quad([
+                Pos2::new(5.6, 0.8),
+                Pos2::new(14.4, 0.8),
+                Pos2::new(14.4, 3.6),
+                Pos2::new(5.6, 3.6),
+            ]),
+        ),
         Surface::new(
             "Mur gauche",
             Shape::Quad([
@@ -209,7 +212,6 @@ pub fn demo(library: &[crate::media::Media]) -> Vec<Surface> {
                 Pos2::new(4.7, 3.7),
                 Pos2::new(0.8, 4.1),
             ]),
-            Content::Track(0),
         ),
         Surface::new(
             "Pyramide",
@@ -218,46 +220,63 @@ pub fn demo(library: &[crate::media::Media]) -> Vec<Surface> {
                 Pos2::new(19.6, 4.0),
                 Pos2::new(15.0, 4.0),
             ]),
-            content("Grille"),
         ),
+        // Not inside any output: only the LED bars and wash sample it.
         Surface::new(
-            "Ballon",
-            Shape::Ellipse {
-                center: Pos2::new(18.7, 5.6),
-                radius: Vec2::new(0.9, 0.9),
-            },
-            content("Plasma"),
+            "Contenu LED (pixel mapping)",
+            Shape::Quad([
+                Pos2::new(1.3, 4.5),
+                Pos2::new(18.7, 4.5),
+                Pos2::new(18.7, 7.9),
+                Pos2::new(1.3, 7.9),
+            ]),
         ),
         mask,
     ]
 }
 
-/// Side bar section: surfaces from top layer to bottom, with order controls.
+/// Surfaces tab: layers from top to bottom, with order controls.
 pub fn surface_list(ui: &mut Ui, show: &mut Show) {
-    section_header(ui, "Surfaces · calques", Some(show.surfaces.len()));
+    section_header(
+        ui,
+        "Surfaces · calques (le haut passe devant)",
+        Some(show.surfaces.len()),
+    );
     let mut action: Option<(usize, i32)> = None;
     for index in (0..show.surfaces.len()).rev() {
         let selected = show.focus == Focus::Surface(index);
+        let visible = show.live.get(Setting::SurfaceVisible(index)) != Some(&Value::Flag(false));
+        let media = show
+            .live
+            .media(Setting::SurfaceMedia(index))
+            .and_then(|m| show.library.get(m))
+            .map(|m| m.name.clone());
         ui.horizontal(|ui| {
-            let s = &mut show.surfaces[index];
-            let tag = if s.mask { " · masque" } else { "" };
-            let text = RichText::new(format!("{}  {}{tag}", s.shape.icon(), s.name))
+            let s = &show.surfaces[index];
+            let detail = if s.mask {
+                "masque".to_owned()
+            } else {
+                media.unwrap_or_else(|| "vide".to_owned())
+            };
+            let text = RichText::new(format!("{}  {}", s.shape.icon(), s.name))
                 .color(if selected { theme::ACCENT } else { theme::TEXT });
-            let row = ui.add(
-                egui::Button::selectable(selected, text)
-                    .min_size(Vec2::new(0.0, theme::ROW_HEIGHT)),
-            );
-            let clicked = row
-                .on_hover_text("Clic : sélectionner · les calques du haut passent devant")
+            let clicked = ui
+                .add(egui::Button::selectable(selected, text))
+                .on_hover_text("Clic : sélectionner et régler")
                 .clicked();
+            ui.label(RichText::new(detail).small().color(theme::TEXT_FAINT));
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                let eye = if s.visible {
-                    icon::EYE
-                } else {
-                    icon::EYE_SLASH
-                };
-                if icon_button(ui, eye, "Afficher / masquer", false).clicked() {
-                    s.visible = !s.visible;
+                let eye = if visible { icon::EYE } else { icon::EYE_SLASH };
+                if icon_button(
+                    ui,
+                    eye,
+                    "Afficher / masquer (mémorisé dans la scène)",
+                    false,
+                )
+                .clicked()
+                {
+                    show.live
+                        .set(Setting::SurfaceVisible(index), Value::Flag(!visible));
                 }
                 if icon_button(ui, icon::ARROW_DOWN, "Descendre d'un calque", false).clicked() {
                     action = Some((index, -1));
@@ -274,6 +293,7 @@ pub fn surface_list(ui: &mut Ui, show: &mut Show) {
     if let Some((index, direction)) = action {
         move_layer(show, index, direction);
     }
+    ui.add_space(theme::UNIT * 0.5);
     ui.horizontal(|ui| {
         for (kind, glyph, tip) in [
             ("quad", icon::SQUARE, "Ajouter un quad (Q)"),
@@ -298,6 +318,13 @@ pub fn surface_list(ui: &mut Ui, show: &mut Show) {
             crate::svg::export_with_dialog(show);
         }
     });
+    ui.label(
+        RichText::new(
+            "Glisse un média de l'onglet Médias sur une surface du plan pour le jouer dessus.",
+        )
+        .small()
+        .color(theme::TEXT_FAINT),
+    );
 }
 
 /// Adds a new surface on top and selects it.
@@ -305,9 +332,7 @@ pub fn add_surface(show: &mut Show, kind: &str) {
     let number = show.surfaces.len() + 1;
     let shape = new_shape(kind);
     let name = format!("{} {number}", shape.kind_label());
-    show.surfaces
-        .push(Surface::new(&name, shape, Content::Track(0)));
-    show.focus = Focus::Surface(show.surfaces.len() - 1);
+    show.add_surface(Surface::new(&name, shape));
 }
 
 /// Moves a surface one layer up (+1) or down (-1), keeping it selected.
@@ -318,26 +343,8 @@ pub fn move_layer(show: &mut Show, index: usize, direction: i32) {
         index.wrapping_sub(1)
     };
     if target < show.surfaces.len() {
-        show.surfaces.swap(index, target);
+        show.swap_surfaces(index, target);
         show.focus = Focus::Surface(target);
-    }
-}
-
-/// Removes a surface and clears the focus.
-pub fn delete_surface(show: &mut Show, index: usize) {
-    if index < show.surfaces.len() {
-        show.surfaces.remove(index);
-        show.focus = Focus::Fixtures;
-    }
-}
-
-/// Copies a surface slightly offset, on top.
-pub fn duplicate_surface(show: &mut Show, index: usize) {
-    if let Some(mut copy) = show.surfaces.get(index).cloned() {
-        copy.name = format!("{} (copie)", copy.name);
-        copy.shape.translate(Vec2::new(0.5, 0.5));
-        show.surfaces.push(copy);
-        show.focus = Focus::Surface(show.surfaces.len() - 1);
     }
 }
 
@@ -359,6 +366,7 @@ mod tests {
         let quad = unit_quad();
         assert!(quad.contains(Pos2::new(1.0, 0.5)));
         assert!(!quad.contains(Pos2::new(3.0, 0.5)));
+        assert_eq!(quad.uv_of(Pos2::new(1.0, 0.5)), (0.5, 0.5));
     }
 
     #[test]
@@ -378,12 +386,5 @@ mod tests {
         circle.set_handle(0, Pos2::new(8.0, 5.0));
         assert!(circle.contains(Pos2::new(7.5, 5.0)));
         assert!(!circle.contains(Pos2::new(5.0, 6.5)));
-    }
-
-    #[test]
-    fn translate_moves_every_point() {
-        let mut tri = Shape::Triangle([Pos2::ZERO, Pos2::new(1.0, 0.0), Pos2::new(0.0, 1.0)]);
-        tri.translate(Vec2::new(2.0, 3.0));
-        assert_eq!(tri.handles()[0], Pos2::new(2.0, 3.0));
     }
 }

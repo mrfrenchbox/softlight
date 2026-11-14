@@ -1,9 +1,9 @@
 //! The canvas: one plan for placing, selecting and watching everything.
 //! Wheel zooms around the cursor, middle button (or Space + drag) pans.
-//! Click selects a fixture or a surface, Shift adds, drag on empty space
-//! draws a lasso. In Edit mode, drag a fixture or a surface to move it, and
-//! drag the round handles of the selected surface to warp it. Drop a
-//! library entry on a surface to show it there. Right-click opens actions.
+//! Click selects a fixture, a surface or an output frame; Shift adds; drag
+//! on empty space draws a lasso. In Edit mode, drag to move, drag the round
+//! handles of a surface to warp it, drag the square corners of an output
+//! to resize its zone. Drop a media on a surface to play it there.
 
 use egui::{Align2, CornerRadius, Pos2, Rect, RichText, Sense, Ui, Vec2};
 use egui_phosphor::regular as icon;
@@ -11,9 +11,9 @@ use egui_phosphor::regular as icon;
 use crate::canvas_draw::{self, Highlight, Scene, Transform};
 use crate::layers::Layers;
 use crate::model::{Focus, Mode, STAGE_SIZE, Show};
+use crate::outputs;
 use crate::sidebar::MediaDrag;
 use crate::surface_draw;
-use crate::surfaces::Content;
 use crate::theme;
 use crate::widgets::icon_button;
 
@@ -34,13 +34,17 @@ enum Drag {
     Fixtures,
     Surface(usize),
     Handle(usize, usize),
+    OutputCorner(usize, usize),
+    Output(usize),
 }
 
 /// What is under the pointer, by priority.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Hit {
     Handle(usize, usize),
+    OutputCorner(usize, usize),
     Fixture(usize),
+    Output(usize),
     Surface(usize),
     Nothing,
 }
@@ -71,27 +75,25 @@ pub fn canvas(ui: &mut Ui, show: &mut Show, state: &mut CanvasState, layers: &La
     let hit = response
         .hover_pos()
         .map_or(Hit::Nothing, |p| hit_test(show, t, p));
-    interact(ui, &response, show, state, hit, t);
+    interact(ui, &response, show, state, (hit, t));
     drop_media(&response, show, t);
     context_menu(&response, show, state, hit, time);
 
     let painter = ui.painter_at(rect);
     let scene = Scene {
-        show,
+        show: &*show,
         layers,
         t,
         time,
     };
-    canvas_draw::draw_background(&painter, rect, &scene);
+    canvas_draw::draw_background(&painter, rect, t);
     let selected_surface = match show.focus {
         Focus::Surface(i) => Some(i),
         _ => None,
     };
     surface_draw::draw_surfaces(&painter, &scene, selected_surface, show.mode == Mode::Edit);
+    outputs::draw_frames(&painter, show, t);
     for index in 0..show.elements.len() {
-        if !show.groups[show.elements[index].group].visible {
-            continue;
-        }
         let hl = Highlight {
             selected: show.focus == Focus::Fixtures && show.selection.contains(&index),
             hovered: hit == Hit::Fixture(index),
@@ -144,25 +146,36 @@ fn navigate(ui: &Ui, response: &egui::Response, t: &mut Transform) {
 }
 
 fn hit_test(show: &Show, t: Transform, pointer: Pos2) -> Hit {
+    let editing = show.mode == Mode::Edit;
     if let Focus::Surface(index) = show.focus
-        && show.mode == Mode::Edit
-        && let Some(surface) = show.surfaces.get(index).filter(|s| s.visible && !s.locked)
+        && editing
+        && let Some(surface) = show.surfaces.get(index).filter(|s| !s.locked)
         && let Some(handle) = surface_draw::handle_at(surface, t, pointer)
     {
         return Hit::Handle(index, handle);
     }
+    if let Focus::Output(index) = show.focus
+        && editing
+        && let Some(corner) = show
+            .outputs
+            .get(index)
+            .and_then(|o| outputs::corner_at(o, t, pointer))
+    {
+        return Hit::OutputCorner(index, corner);
+    }
     // Topmost fixture first: elements later in the list are drawn on top.
     let fixture = (0..show.elements.len()).rev().find(|i| {
-        let e = &show.elements[*i];
-        show.groups[e.group].visible
-            && canvas_draw::element_rect(e, t)
-                .expand(HIT_MARGIN)
-                .contains(pointer)
+        canvas_draw::element_rect(&show.elements[*i], t)
+            .expand(HIT_MARGIN)
+            .contains(pointer)
     });
     if let Some(index) = fixture {
         return Hit::Fixture(index);
     }
-    surface_draw::surface_at(&show.surfaces, t.to_stage(pointer)).map_or(Hit::Nothing, Hit::Surface)
+    if let Some(index) = outputs::frame_at(show, t, pointer) {
+        return Hit::Output(index);
+    }
+    surface_draw::surface_at(show, t.to_stage(pointer)).map_or(Hit::Nothing, Hit::Surface)
 }
 
 fn interact(
@@ -170,8 +183,7 @@ fn interact(
     response: &egui::Response,
     show: &mut Show,
     state: &mut CanvasState,
-    hit: Hit,
-    t: Transform,
+    (hit, t): (Hit, Transform),
 ) {
     let (additive, space) = ui.input(|i| {
         (
@@ -217,6 +229,7 @@ fn click(show: &mut Show, hit: Hit, additive: bool) {
             show.focus = Focus::Fixtures;
         }
         Hit::Surface(index) | Hit::Handle(index, _) => show.focus = Focus::Surface(index),
+        Hit::Output(index) | Hit::OutputCorner(index, _) => show.focus = Focus::Output(index),
         Hit::Nothing if !additive => {
             show.selection.clear();
             show.focus = Focus::Fixtures;
@@ -234,12 +247,17 @@ fn start_drag(
     let editing = show.mode == Mode::Edit;
     match hit {
         Hit::Handle(surface, handle) => Some(Drag::Handle(surface, handle)),
-        Hit::Fixture(index) if editing && !show.groups[show.elements[index].group].locked => {
+        Hit::OutputCorner(output, corner) => Some(Drag::OutputCorner(output, corner)),
+        Hit::Fixture(index) if editing => {
             if !show.selection.contains(&index) || show.focus != Focus::Fixtures {
                 show.selection = std::iter::once(index).collect();
             }
             show.focus = Focus::Fixtures;
             Some(Drag::Fixtures)
+        }
+        Hit::Output(index) => {
+            show.focus = Focus::Output(index);
+            editing.then_some(Drag::Output(index))
         }
         Hit::Surface(index) => {
             show.focus = Focus::Surface(index);
@@ -263,6 +281,7 @@ fn continue_drag(
     t: Transform,
 ) {
     let delta = response.drag_delta() / t.zoom;
+    let pointer = response.interact_pointer_pos().map(|p| t.to_stage(p));
     match state.drag {
         Some(Drag::Fixtures) => {
             for index in show.selection.clone() {
@@ -277,11 +296,18 @@ fn continue_drag(
             }
         }
         Some(Drag::Handle(index, handle)) => {
-            if let (Some(s), Some(p)) = (
-                show.surfaces.get_mut(index),
-                response.interact_pointer_pos(),
-            ) {
-                s.shape.set_handle(handle, t.to_stage(p));
+            if let (Some(s), Some(p)) = (show.surfaces.get_mut(index), pointer) {
+                s.shape.set_handle(handle, p);
+            }
+        }
+        Some(Drag::OutputCorner(index, corner)) => {
+            if let (Some(o), Some(p)) = (show.outputs.get_mut(index), pointer) {
+                outputs::drag_corner(o, corner, p);
+            }
+        }
+        Some(Drag::Output(index)) => {
+            if let Some(o) = show.outputs.get_mut(index) {
+                o.region = o.region.translate(delta);
             }
         }
         Some(Drag::Lasso(from, _)) => {
@@ -298,14 +324,14 @@ fn lasso_select(show: &mut Show, t: Transform, area: Rect, additive: bool) {
         show.selection.clear();
     }
     for (index, e) in show.elements.iter().enumerate() {
-        if show.groups[e.group].visible && area.intersects(canvas_draw::element_rect(e, t)) {
+        if area.intersects(canvas_draw::element_rect(e, t)) {
             show.selection.insert(index);
         }
     }
     show.focus = Focus::Fixtures;
 }
 
-/// A library entry dropped on a surface becomes what the surface shows.
+/// A media dropped on a surface is played there; an effect joins its stack.
 fn drop_media(response: &egui::Response, show: &mut Show, t: Transform) {
     let Some(pointer) = response.hover_pos() else {
         return;
@@ -313,14 +339,11 @@ fn drop_media(response: &egui::Response, show: &mut Show, t: Transform) {
     let Some(payload) = response.dnd_release_payload::<MediaDrag>() else {
         return;
     };
-    let Some(index) = surface_draw::surface_at(&show.surfaces, t.to_stage(pointer)) else {
+    let Some(index) = surface_draw::surface_at(show, t.to_stage(pointer)) else {
         return;
     };
-    if !show.is_effect(payload.0) {
-        show.surfaces[index].content = Content::Media(payload.0);
-        show.surfaces[index].mask = false;
-        show.focus = Focus::Surface(index);
-    }
+    show.set_surface_media(index, payload.0);
+    show.focus = Focus::Surface(index);
 }
 
 fn context_menu(
@@ -338,6 +361,7 @@ fn context_menu(
                 show.focus = Focus::Fixtures;
             }
             Hit::Surface(index) | Hit::Handle(index, _) => show.focus = Focus::Surface(index),
+            Hit::Output(index) | Hit::OutputCorner(index, _) => show.focus = Focus::Output(index),
             _ => {}
         }
     }
@@ -367,13 +391,20 @@ fn fixture_menu(ui: &mut Ui, show: &mut Show, state: &mut CanvasState, index: us
         ui.close();
     }
     if ui
-        .add_enabled(
-            show.selection_has_manual(),
-            egui::Button::new(format!("{}  Relâcher", icon::ARROWS_CLOCKWISE)),
-        )
+        .button(format!("{}  Revenir à la scène", icon::ARROWS_CLOCKWISE))
         .clicked()
     {
-        show.release_selection();
+        show.revert_selection();
+        ui.close();
+    }
+    if ui
+        .button(format!(
+            "{}  Nouvelle cue avec ces réglages",
+            icon::LIGHTNING
+        ))
+        .clicked()
+    {
+        show.new_cue_from_selection();
         ui.close();
     }
 }
@@ -401,14 +432,17 @@ fn canvas_menu(ui: &mut Ui, show: &mut Show, state: &mut CanvasState) {
     }
     ui.separator();
     if ui
-        .button(format!("{}  Recadrer la scène", icon::ARROWS_OUT_SIMPLE))
+        .button(format!("{}  Recadrer la vue", icon::ARROWS_OUT_SIMPLE))
         .clicked()
     {
         state.reset_view();
         ui.close();
     }
     if ui
-        .button(format!("{}  Tout sélectionner", icon::SELECTION))
+        .button(format!(
+            "{}  Sélectionner tous les projecteurs",
+            icon::SELECTION
+        ))
         .clicked()
     {
         show.selection = (0..show.elements.len()).collect();
@@ -429,13 +463,20 @@ fn hover_tooltip(response: &egui::Response, show: &Show, hit: Hit) {
                         .color(theme::TEXT_MUTED),
                 );
                 ui.label(
-                    RichText::new(format!("Sortie {:.0} %", show.output_level(e) * 100.0))
+                    RichText::new(format!("Sortie {:.0} %", show.fixture_level(index) * 100.0))
                         .small()
                         .color(theme::TEXT_MUTED),
                 );
             });
         }
         Hit::Handle(..) => response.show_tooltip_text("Glisser pour déformer la surface"),
+        Hit::OutputCorner(..) => {
+            response.show_tooltip_text("Glisser pour agrandir ou réduire la zone diffusée")
+        }
+        Hit::Output(index) => response.show_tooltip_text(format!(
+            "Sortie « {} » · glisser le cadre pour déplacer la zone diffusée",
+            show.outputs[index].name
+        )),
         Hit::Surface(index) => {
             let s = &show.surfaces[index];
             response.show_tooltip_text(format!(
@@ -466,7 +507,7 @@ fn toolbar(ui: &mut Ui, rect: Rect, show: &mut Show, state: &mut CanvasState, t:
             if icon_button(
                 ui,
                 icon::ARROWS_OUT_SIMPLE,
-                "Recadrer la scène (Origine)",
+                "Recadrer la vue (Origine)",
                 false,
             )
             .clicked()
@@ -498,7 +539,7 @@ fn toolbar(ui: &mut Ui, rect: Rect, show: &mut Show, state: &mut CanvasState, t:
     ui.painter().text(
         rect.right_bottom() - Vec2::splat(theme::UNIT),
         Align2::RIGHT_BOTTOM,
-        "Glisser : lasso ou déplacer · Poignées rondes : déformer · Clic droit : actions",
+        "Glisser : lasso ou déplacer · Poignées : déformer · Clic droit : actions",
         theme::small_font(),
         theme::TEXT_FAINT,
     );

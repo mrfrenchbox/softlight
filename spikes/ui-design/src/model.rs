@@ -1,32 +1,36 @@
-//! Demo show used by the mock-up: a small festival rig with two groups of
-//! moving heads, LED bars, an LED screen, a media library and a scene grid.
-//! Nothing here talks to hardware; it only feeds the screens.
+//! The demo show and its playback, MadMapper-style. Settings live in a
+//! "live" state that the inspector edits; a scene stores a copy of it and
+//! can carry a timeline; cues hold a few settings (or an animation) and
+//! play on top. Every frame the output is computed with the priority rule:
+//! blackout and master, then cues (most recent wins), then the scene and
+//! its timeline. Geometry is shared by all scenes.
 
 use std::collections::BTreeSet;
 use std::path::Path;
 
 use egui::{Color32, Pos2, Vec2};
 
-use crate::media::{self, Category, Media};
+use crate::media::{self, Category, Media, Params};
+use crate::outputs::{self, Output};
+use crate::state::{EffectSlot, ParamKey, Setting, State, Value};
+use crate::surfaces::{self, Surface};
+use crate::timeline::Timeline;
 
-/// Fade time when a look is launched, in seconds.
-pub const FADE_SECONDS: f32 = 1.0;
 /// Size of the stage drawn on the canvas, in metres.
 pub const STAGE_SIZE: Vec2 = Vec2::new(20.0, 12.0);
-/// Track whose picture is the main canvas content ("Écran").
-pub const MAIN_TRACK: usize = 0;
+/// Default fade time when a scene is launched, in seconds.
+pub const DEFAULT_FADE: f32 = 1.5;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Kind {
     Spot,
     Wash,
     LedBar,
-    Screen,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Mode {
-    /// Layout and patch can be changed.
+    /// Layout can be changed.
     Edit,
     /// Layout is locked; only playback and live controls react.
     Live,
@@ -39,35 +43,48 @@ pub enum View {
     Outputs,
 }
 
-/// Where a fixture parameter takes its value from, shown as a chip.
+/// Left column tabs: one per kind of thing.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Source {
-    Manual,
-    Look,
-    Video,
-    Effect,
+pub enum Tab {
+    Surfaces,
+    Spots,
+    Washes,
+    Bars,
+    Outputs,
+    Media,
 }
 
 /// What the inspector shows.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Focus {
-    /// The selected fixtures.
     Fixtures,
-    /// One library entry.
     Media(usize),
-    /// One cell of the grid: (track, scene).
-    Look(usize, usize),
-    /// One projection surface.
     Surface(usize),
+    Output(usize),
+    Scene(usize),
+    Cue(usize),
+}
+
+/// Scene or cue shown in the timeline editor.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Clip {
+    Scene(usize),
+    Cue(usize),
+}
+
+/// Where the value of a setting comes from, for the inspector chips.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Origin {
+    Scene,
+    Modified,
+    Timeline,
+    Cue(String),
 }
 
 #[derive(Debug, Clone)]
 pub struct Group {
     pub name: String,
     pub kind: Kind,
-    pub expanded: bool,
-    pub visible: bool,
-    pub locked: bool,
 }
 
 #[derive(Debug, Clone)]
@@ -75,126 +92,98 @@ pub struct Element {
     pub name: String,
     pub kind: Kind,
     pub group: usize,
-    /// Position on stage, in metres.
+    /// Position on stage, in metres (shared by every scene).
     pub pos: Pos2,
     pub address: String,
-    pub intensity: f32,
-    pub color: Color32,
-    /// Track whose picture gives this element its colour, if any.
-    pub video_track: Option<usize>,
-    pub moving: bool,
-    /// Intensity set by hand in the inspector; wins over the grid until released.
-    pub manual_intensity: Option<f32>,
-    /// Colour set by hand in the inspector; wins over the grid until released.
-    pub manual_color: Option<Color32>,
-    /// Movement switched on or off by hand; wins over the grid until released.
-    pub manual_moving: Option<bool>,
-}
-
-impl Element {
-    /// Whether the fixture is currently running a movement effect.
-    #[must_use]
-    pub fn is_moving(&self) -> bool {
-        self.manual_moving.unwrap_or(self.moving)
-    }
-}
-
-/// One effect in a look's stack: which library effect, and how strong.
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub struct EffectSlot {
-    pub media: usize,
-    pub amount: f32,
 }
 
 #[derive(Debug, Clone)]
-pub struct Look {
+pub struct Scene {
     pub name: String,
-    pub color: Color32,
-    pub intensity: f32,
-    /// Picture played by this look (image, video, material, live), if any.
-    pub media: Option<usize>,
-    /// Effects applied on top of the picture, first to last.
-    pub effects: Vec<EffectSlot>,
-    /// Fixtures take their colour from the main canvas picture.
-    pub follows_video: bool,
-    pub moving: bool,
+    pub state: State,
+    pub timeline: Timeline,
+    pub fade: f32,
 }
 
 #[derive(Debug, Clone)]
-pub struct Track {
+pub struct Cue {
     pub name: String,
-    pub group: usize,
-    pub level: f32,
-    pub cells: Vec<Option<Look>>,
-    pub active: Option<usize>,
-    /// Time (seconds) when the active look was launched.
-    pub launched_at: f64,
-}
-
-impl Track {
-    /// The look playing on this track, if any.
-    #[must_use]
-    pub fn active_look(&self) -> Option<&Look> {
-        self.active
-            .and_then(|s| self.cells.get(s))
-            .and_then(Option::as_ref)
-    }
+    pub state: State,
+    pub timeline: Timeline,
 }
 
 #[derive(Debug)]
 pub struct Show {
     pub groups: Vec<Group>,
     pub elements: Vec<Element>,
+    pub surfaces: Vec<Surface>,
+    pub outputs: Vec<Output>,
     pub library: Vec<Media>,
-    pub surfaces: Vec<crate::surfaces::Surface>,
-    pub tracks: Vec<Track>,
-    pub scenes: Vec<String>,
+    /// What the inspector edits: the running scene plus changes made since.
+    pub live: State,
+    /// What is sent out this frame, after timelines and cues.
+    pub output: State,
+    pub scenes: Vec<Scene>,
+    pub cues: Vec<Cue>,
+    pub current_scene: Option<usize>,
+    scene_started: f64,
+    fade: Option<(State, f64, f32)>,
+    /// Running cues with their start time, oldest first.
+    pub active_cues: Vec<(usize, f64)>,
+    pub clip: Option<Clip>,
     pub selection: BTreeSet<usize>,
     pub focus: Focus,
+    pub tab: Tab,
     pub bpm: f32,
     pub master: f32,
     pub blackout: bool,
     pub mode: Mode,
     pub view: View,
-    /// Parameter waiting for a MIDI control (MIDI learn), if any.
     pub midi_learn: Option<String>,
-    /// Parameters already assigned to a MIDI control.
     pub midi_map: Vec<(String, String)>,
+    /// Current time, kept so scene and cue actions can be called anywhere.
+    pub now: f64,
 }
 
 impl Show {
     #[must_use]
     pub fn demo(samples: &Path) -> Self {
         let groups = vec![
-            group("Écran LED", Kind::Screen),
-            group("Lyres face", Kind::Spot),
-            group("Lyres contre", Kind::Wash),
-            group("Barres LED", Kind::LedBar),
+            Group {
+                name: "Lyres face".to_owned(),
+                kind: Kind::Spot,
+            },
+            Group {
+                name: "Lyres contre".to_owned(),
+                kind: Kind::Wash,
+            },
+            Group {
+                name: "Barres LED".to_owned(),
+                kind: Kind::LedBar,
+            },
         ];
-        let mut elements = vec![element(
-            "Écran LED",
-            Kind::Screen,
-            0,
-            Pos2::new(10.0, 2.2),
-            "U20.001",
-        )];
-        elements.extend(row("Spot", Kind::Spot, 1, 8, (3.0, 17.0), 9.5, 1));
-        elements.extend(row("Wash", Kind::Wash, 2, 6, (4.0, 16.0), 5.0, 3));
-        elements.extend(row("Barre", Kind::LedBar, 3, 12, (2.0, 18.0), 7.2, 10));
+        let mut elements = row("Spot", Kind::Spot, 0, 8, (3.0, 17.0), 9.5, 1);
+        elements.extend(row("Wash", Kind::Wash, 1, 6, (4.0, 16.0), 5.0, 3));
+        elements.extend(row("Barre", Kind::LedBar, 2, 12, (2.0, 18.0), 7.2, 10));
         let library = media::library(samples);
-        let tracks = demo_tracks(&library);
-        let surfaces = crate::surfaces::demo(&library);
-        Self {
+        let mut show = Self {
             groups,
             elements,
+            surfaces: surfaces::demo(),
+            outputs: outputs::demo(),
             library,
-            surfaces,
-            tracks,
-            scenes: ["Intro", "Couplet", "Refrain", "Break", "Drop", "Final"]
-                .map(String::from)
-                .to_vec(),
+            live: State::default(),
+            output: State::default(),
+            scenes: Vec::new(),
+            cues: Vec::new(),
+            current_scene: None,
+            scene_started: 0.0,
+            fade: None,
+            active_cues: Vec::new(),
+            clip: None,
             selection: BTreeSet::new(),
             focus: Focus::Fixtures,
+            tab: Tab::Surfaces,
             bpm: 128.0,
             master: 1.0,
             blackout: false,
@@ -202,10 +191,18 @@ impl Show {
             view: View::Canvas,
             midi_learn: None,
             midi_map: vec![("Master".to_owned(), "CC 7".to_owned())],
-        }
+            now: 0.0,
+        };
+        crate::demo::build(&mut show);
+        show
     }
 
-    /// Indices of the elements of one group.
+    /// Index of a library entry by name.
+    #[must_use]
+    pub fn find_media(&self, name: &str) -> Option<usize> {
+        self.library.iter().position(|m| m.name == name)
+    }
+
     pub fn group_members(&self, group: usize) -> impl Iterator<Item = usize> + '_ {
         self.elements
             .iter()
@@ -214,118 +211,417 @@ impl Show {
             .map(|(i, _)| i)
     }
 
-    /// Selects a whole group, replacing the selection.
+    pub fn kind_members(&self, kind: Kind) -> impl Iterator<Item = usize> + '_ {
+        self.elements
+            .iter()
+            .enumerate()
+            .filter(move |(_, e)| e.kind == kind)
+            .map(|(i, _)| i)
+    }
+
     pub fn select_group(&mut self, group: usize) {
         self.selection = self.group_members(group).collect();
         self.focus = Focus::Fixtures;
     }
 
-    /// Launches one look on one track, or stops the track if it is the active look.
-    pub fn launch(&mut self, track: usize, scene: usize, now: f64) {
-        let Some(t) = self.tracks.get_mut(track) else {
+    pub fn add_surface(&mut self, surface: Surface) {
+        self.surfaces.push(surface);
+        let index = self.surfaces.len() - 1;
+        self.live
+            .set(Setting::SurfaceOpacity(index), Value::Number(1.0));
+        self.focus = Focus::Surface(index);
+    }
+
+    /// Swaps two surfaces' layers, moving their settings everywhere with them.
+    pub fn swap_surfaces(&mut self, a: usize, b: usize) {
+        self.surfaces.swap(a, b);
+        let swap = |state: &mut State| swap_surface_settings(state, a, b);
+        swap(&mut self.live);
+        for scene in &mut self.scenes {
+            swap(&mut scene.state);
+        }
+        for cue in &mut self.cues {
+            swap(&mut cue.state);
+        }
+    }
+
+    pub fn delete_surface(&mut self, index: usize) {
+        if index >= self.surfaces.len() {
+            return;
+        }
+        let last = self.surfaces.len() - 1;
+        for i in index..last {
+            self.swap_surfaces(i, i + 1);
+        }
+        self.surfaces.pop();
+        let gone = |s: Setting| surface_of(s) != Some(last);
+        self.live = self.live.subset(gone);
+        for scene in &mut self.scenes {
+            scene.state = scene.state.subset(gone);
+        }
+        for cue in &mut self.cues {
+            cue.state = cue.state.subset(gone);
+        }
+        self.focus = Focus::Fixtures;
+    }
+
+    pub fn duplicate_surface(&mut self, index: usize) {
+        let Some(mut copy) = self.surfaces.get(index).cloned() else {
             return;
         };
-        if t.active == Some(scene) {
-            t.active = None;
-        } else if t.cells.get(scene).is_some_and(Option::is_some) {
-            t.active = Some(scene);
+        copy.name = format!("{} (copie)", copy.name);
+        copy.shape.translate(Vec2::new(0.5, 0.5));
+        self.surfaces.push(copy);
+        let new = self.surfaces.len() - 1;
+        let copied = self.live.subset(|s| surface_of(s) == Some(index));
+        for (setting, value) in copied.iter() {
+            self.live.set(rebind_surface(*setting, new), value.clone());
         }
-        t.launched_at = now;
+        self.focus = Focus::Surface(new);
     }
 
-    /// Launches a whole scene column on every track that has a look in it.
-    pub fn launch_scene(&mut self, scene: usize, now: f64) {
-        for t in &mut self.tracks {
-            if t.cells.get(scene).is_some_and(Option::is_some) {
-                t.active = Some(scene);
-                t.launched_at = now;
-            }
-        }
-    }
-
-    /// Puts a picture on a track right away: replaces the picture of the
-    /// playing look, or creates a look in the first free cell and plays it.
-    pub fn play_media(&mut self, track: usize, media: usize, now: f64) {
-        let name = self
+    /// Plays a media on a surface (in the live state).
+    pub fn set_surface_media(&mut self, surface: usize, media: usize) {
+        if self
             .library
-            .get(media)
-            .map(|m| m.name.clone())
-            .unwrap_or_default();
-        let Some(t) = self.tracks.get_mut(track) else {
-            return;
-        };
-        if let Some(look) = t
-            .active
-            .and_then(|s| t.cells.get_mut(s))
-            .and_then(Option::as_mut)
-        {
-            look.media = Some(media);
-            look.name = name;
-            return;
-        }
-        let slot = t.cells.iter().position(Option::is_none).unwrap_or(0);
-        if let Some(cell) = t.cells.get_mut(slot) {
-            *cell = Some(media_look(&name, media));
-            t.active = Some(slot);
-            t.launched_at = now;
-        }
-    }
-
-    /// Fills one grid cell with a picture (new look or new picture for the look).
-    pub fn set_cell_media(&mut self, track: usize, scene: usize, media: usize) {
-        let name = self
-            .library
-            .get(media)
-            .map(|m| m.name.clone())
-            .unwrap_or_default();
-        let Some(cell) = self
-            .tracks
-            .get_mut(track)
-            .and_then(|t| t.cells.get_mut(scene))
-        else {
-            return;
-        };
-        match cell {
-            Some(look) => {
-                look.media = Some(media);
-                look.name = name;
-            }
-            None => *cell = Some(media_look(&name, media)),
-        }
-    }
-
-    /// Adds an effect at the end of a look's stack.
-    pub fn add_effect(&mut self, track: usize, scene: usize, effect: usize) {
-        let amount = self.library.get(effect).map_or(0.5, |m| m.params.amount);
-        if let Some(look) = self.look_mut(track, scene) {
-            look.effects.push(EffectSlot {
-                media: effect,
-                amount,
-            });
-        }
-    }
-
-    #[must_use]
-    pub fn look(&self, track: usize, scene: usize) -> Option<&Look> {
-        self.tracks
-            .get(track)
-            .and_then(|t| t.cells.get(scene))
-            .and_then(Option::as_ref)
-    }
-
-    pub fn look_mut(&mut self, track: usize, scene: usize) -> Option<&mut Look> {
-        self.tracks
-            .get_mut(track)
-            .and_then(|t| t.cells.get_mut(scene))
-            .and_then(Option::as_mut)
-    }
-
-    /// Whether a library entry is an effect (goes on top of a picture).
-    #[must_use]
-    pub fn is_effect(&self, media: usize) -> bool {
-        self.library
             .get(media)
             .is_some_and(|m| m.category == Category::Effect)
+        {
+            self.live
+                .edit_effects(Setting::SurfaceEffects(surface), |list| {
+                    list.push(EffectSlot { media, amount: 0.5 })
+                });
+        } else {
+            self.live
+                .set(Setting::SurfaceMedia(surface), Value::Media(Some(media)));
+        }
+    }
+
+    // ------------------------------------------------------------ scenes
+
+    /// Launches a scene: fades from what is out now to the scene's state.
+    pub fn launch_scene(&mut self, index: usize) {
+        let Some(scene) = self.scenes.get(index) else {
+            return;
+        };
+        self.fade = Some((self.output.clone(), self.now, scene.fade));
+        self.live = scene.state.clone();
+        self.current_scene = Some(index);
+        self.scene_started = self.now;
+        self.clip = Some(Clip::Scene(index));
+    }
+
+    /// Go: the next scene in the conductor.
+    pub fn go(&mut self) {
+        let next = self
+            .current_scene
+            .map_or(0, |s| (s + 1) % self.scenes.len().max(1));
+        self.launch_scene(next);
+    }
+
+    /// Saves what is live as a new scene and makes it current.
+    pub fn store_scene(&mut self) {
+        let name = format!("Scène {}", self.scenes.len() + 1);
+        self.scenes.push(Scene {
+            name,
+            state: self.live.clone(),
+            timeline: Timeline::default(),
+            fade: DEFAULT_FADE,
+        });
+        self.current_scene = Some(self.scenes.len() - 1);
+        self.scene_started = self.now;
+        self.clip = self.current_scene.map(Clip::Scene);
+    }
+
+    /// Writes what is live into the current scene.
+    pub fn update_scene(&mut self) {
+        if let Some(scene) = self.current_scene.and_then(|i| self.scenes.get_mut(i)) {
+            scene.state = self.live.clone();
+        }
+    }
+
+    /// Puts the selected fixtures (or the focused surface) back to what the
+    /// current scene says, dropping changes made since.
+    pub fn revert_selection(&mut self) {
+        let Some(scene) = self.current_scene.and_then(|i| self.scenes.get(i)) else {
+            return;
+        };
+        let fixtures = self.selection.clone();
+        let surface = match self.focus {
+            Focus::Surface(i) => Some(i),
+            _ => None,
+        };
+        let concerned = |s: Setting| {
+            fixture_of(s).is_some_and(|f| fixtures.contains(&f))
+                || (surface.is_some() && surface_of(s) == surface)
+        };
+        let saved = scene.state.subset(concerned);
+        self.live = self.live.subset(|s| !concerned(s));
+        self.live.apply(&saved);
+    }
+
+    /// Whether live settings differ from the saved current scene.
+    #[must_use]
+    pub fn scene_modified(&self) -> bool {
+        self.current_scene
+            .and_then(|i| self.scenes.get(i))
+            .is_some_and(|s| s.state != self.live)
+    }
+
+    // ------------------------------------------------------------ cues
+
+    /// A new cue holding the settings of what is selected.
+    pub fn new_cue_from_selection(&mut self) {
+        let fixtures = self.selection.clone();
+        let surface = match self.focus {
+            Focus::Surface(i) => Some(i),
+            _ => None,
+        };
+        let state = self.live.subset(|s| {
+            fixture_of(s).is_some_and(|f| fixtures.contains(&f))
+                || (surface.is_some() && surface_of(s) == surface)
+        });
+        let name = format!("Cue {}", self.cues.len() + 1);
+        self.cues.push(Cue {
+            name,
+            state,
+            timeline: Timeline {
+                looped: false,
+                length_beats: 4.0,
+                lanes: Vec::new(),
+            },
+        });
+        let index = self.cues.len() - 1;
+        self.clip = Some(Clip::Cue(index));
+        self.focus = Focus::Cue(index);
+    }
+
+    /// Starts a cue, or stops it if it is running.
+    pub fn toggle_cue(&mut self, index: usize) {
+        if let Some(pos) = self.active_cues.iter().position(|(i, _)| *i == index) {
+            self.active_cues.remove(pos);
+        } else if index < self.cues.len() {
+            self.active_cues.push((index, self.now));
+        }
+    }
+
+    #[must_use]
+    pub fn cue_running(&self, index: usize) -> bool {
+        self.active_cues.iter().any(|(i, _)| *i == index)
+    }
+
+    /// The scene or cue shown in the timeline editor.
+    pub fn clip_timeline_mut(&mut self) -> Option<&mut Timeline> {
+        match self.clip? {
+            Clip::Scene(i) => self.scenes.get_mut(i).map(|s| &mut s.timeline),
+            Clip::Cue(i) => self.cues.get_mut(i).map(|c| &mut c.timeline),
+        }
+    }
+
+    /// Beats since the clip in the editor started (scene or running cue).
+    #[must_use]
+    pub fn clip_elapsed_beats(&self) -> Option<f32> {
+        let started = match self.clip? {
+            Clip::Scene(i) if self.current_scene == Some(i) => self.scene_started,
+            Clip::Cue(i) => self.active_cues.iter().find(|(c, _)| *c == i)?.1,
+            Clip::Scene(_) => return None,
+        };
+        Some(self.beats_since(started))
+    }
+
+    fn beats_since(&self, start: f64) -> f32 {
+        #[allow(clippy::cast_possible_truncation)] // a beat count, precision irrelevant
+        let beats = ((self.now - start) * f64::from(self.bpm) / 60.0) as f32;
+        beats
+    }
+
+    // ------------------------------------------------------------ output
+
+    /// Computes the output for this frame (priority rule of the spec).
+    pub fn update(&mut self, now: f64) {
+        self.now = now;
+        let mut out = self.live.clone();
+        if let Some(scene) = self.current_scene.and_then(|i| self.scenes.get(i)) {
+            let (beat, _) = scene
+                .timeline
+                .position(self.beats_since(self.scene_started));
+            out.apply(&scene.timeline.evaluate(beat));
+        }
+        out = self.apply_fade(out);
+        let mut finished = Vec::new();
+        for (index, started) in &self.active_cues {
+            let Some(cue) = self.cues.get(*index) else {
+                continue;
+            };
+            out.apply(&cue.state);
+            let (beat, done) = cue.timeline.position(self.beats_since(*started));
+            out.apply(&cue.timeline.evaluate(beat));
+            if done && !cue.timeline.lanes.is_empty() {
+                finished.push(*index);
+            }
+        }
+        self.active_cues.retain(|(i, _)| !finished.contains(i));
+        self.output = out;
+    }
+
+    fn apply_fade(&mut self, target: State) -> State {
+        let Some((from, started, duration)) = &self.fade else {
+            return target;
+        };
+        #[allow(clippy::cast_possible_truncation)] // a fade fraction
+        let t = ((self.now - started) as f32 / duration.max(0.01)).clamp(0.0, 1.0);
+        if t >= 1.0 {
+            self.fade = None;
+            return target;
+        }
+        from.blend(&target, t)
+    }
+
+    /// Where the value of a setting comes from, for the inspector chips.
+    #[must_use]
+    pub fn origin(&self, setting: Setting) -> Origin {
+        if let Some((index, _)) = self.active_cues.iter().rev().find(|(i, _)| {
+            self.cues
+                .get(*i)
+                .is_some_and(|c| c.state.contains(setting) || c.timeline.animates(setting))
+        }) {
+            return Origin::Cue(self.cues[*index].name.clone());
+        }
+        let scene = self.current_scene.and_then(|i| self.scenes.get(i));
+        if scene.is_some_and(|s| s.timeline.animates(setting)) {
+            return Origin::Timeline;
+        }
+        if scene.is_some_and(|s| s.state.get(setting) != self.live.get(setting)) {
+            return Origin::Modified;
+        }
+        Origin::Scene
+    }
+
+    /// Output level of a fixture after blackout and master.
+    #[must_use]
+    pub fn fixture_level(&self, index: usize) -> f32 {
+        if self.blackout {
+            return 0.0;
+        }
+        self.output.number(Setting::FixtureIntensity(index), 0.0) * self.master
+    }
+
+    /// Output colour of a fixture, before pixel mapping.
+    #[must_use]
+    pub fn fixture_color(&self, index: usize) -> Color32 {
+        self.output
+            .color(Setting::FixtureColor(index), Color32::WHITE)
+    }
+
+    /// A media's parameters as they are out now (scenes can change them).
+    #[must_use]
+    pub fn media_params(&self, media: usize) -> Params {
+        let base = self
+            .library
+            .get(media)
+            .map(|m| m.params)
+            .unwrap_or_default();
+        let get = |key: ParamKey, default: f32| {
+            self.output.number(Setting::MediaParam(media, key), default)
+        };
+        Params {
+            speed: get(ParamKey::Speed, base.speed),
+            scale: get(ParamKey::Scale, base.scale),
+            hue: get(ParamKey::Hue, base.hue),
+            hue2: get(ParamKey::Hue2, base.hue2),
+            amount: get(ParamKey::Amount, base.amount),
+        }
+    }
+
+    /// A readable name for a setting, for timeline lanes and chips.
+    #[must_use]
+    pub fn setting_label(&self, setting: Setting) -> String {
+        let surface = |i: usize| {
+            self.surfaces
+                .get(i)
+                .map_or("?", |s| s.name.as_str())
+                .to_owned()
+        };
+        let fixture = |i: usize| {
+            self.elements
+                .get(i)
+                .map_or("?", |e| e.name.as_str())
+                .to_owned()
+        };
+        match setting {
+            Setting::SurfaceMedia(i) => format!("{} · média", surface(i)),
+            Setting::SurfaceEffects(i) => format!("{} · effets", surface(i)),
+            Setting::SurfaceOpacity(i) => format!("{} · opacité", surface(i)),
+            Setting::SurfaceVisible(i) => format!("{} · visible", surface(i)),
+            Setting::FixtureIntensity(i) => format!("{} · intensité", fixture(i)),
+            Setting::FixtureColor(i) => format!("{} · couleur", fixture(i)),
+            Setting::FixtureMoving(i) => format!("{} · mouvement", fixture(i)),
+            Setting::FixturePixelMap(i) => format!("{} · pixel mapping", fixture(i)),
+            Setting::MediaParam(m, key) => {
+                let name = self.library.get(m).map_or("?", |m| m.name.as_str());
+                let param = match key {
+                    ParamKey::Speed => "vitesse",
+                    ParamKey::Scale => "taille",
+                    ParamKey::Hue => "teinte",
+                    ParamKey::Hue2 => "teinte 2",
+                    ParamKey::Amount => "intensité",
+                };
+                format!("{name} · {param}")
+            }
+        }
+    }
+
+    /// Settings of what is in focus that a timeline can animate.
+    #[must_use]
+    pub fn animatable_settings(&self) -> Vec<Setting> {
+        match self.focus {
+            Focus::Surface(i) => {
+                let mut list = vec![Setting::SurfaceOpacity(i)];
+                if let Some(m) = self.live.media(Setting::SurfaceMedia(i)) {
+                    list.extend(self.media_param_settings(m));
+                }
+                list
+            }
+            Focus::Media(m) => self.media_param_settings(m),
+            Focus::Fixtures => self
+                .selection
+                .iter()
+                .take(8)
+                .flat_map(|i| [Setting::FixtureIntensity(*i), Setting::FixtureColor(*i)])
+                .collect(),
+            _ => Vec::new(),
+        }
+    }
+
+    fn media_param_settings(&self, media: usize) -> Vec<Setting> {
+        self.library.get(media).map_or_else(Vec::new, |m| {
+            m.sliders()
+                .into_iter()
+                .map(|(p, _)| Setting::MediaParam(media, p.into()))
+                .collect()
+        })
+    }
+
+    /// The value a setting has right now, as a timeline key.
+    #[must_use]
+    pub fn current_value(&self, setting: Setting) -> Value {
+        match setting {
+            Setting::FixtureColor(i) => {
+                Value::Color(self.output.color(setting, self.fixture_color(i)))
+            }
+            Setting::MediaParam(m, key) => {
+                let p = self.media_params(m);
+                let v = match key {
+                    ParamKey::Speed => p.speed,
+                    ParamKey::Scale => p.scale,
+                    ParamKey::Hue => p.hue,
+                    ParamKey::Hue2 => p.hue2,
+                    ParamKey::Amount => p.amount,
+                };
+                Value::Number(v)
+            }
+            other => Value::Number(self.output.number(other, 1.0)),
+        }
     }
 
     /// The MIDI control assigned to a parameter, if any.
@@ -345,108 +641,54 @@ impl Show {
             self.midi_map.push((parameter, control));
         }
     }
-
-    /// Moves every element towards what the grid asks for this frame.
-    pub fn update_playback(&mut self, now: f64) {
-        for (index, track) in self.tracks.iter().enumerate() {
-            let look = track.active_look();
-            #[allow(clippy::cast_possible_truncation)] // a fade fraction, precision irrelevant
-            let progress = ((now - track.launched_at) as f32 / FADE_SECONDS).clamp(0.0, 1.0);
-            let video_track = match look {
-                Some(l) if l.media.is_some() => Some(index),
-                Some(l) if l.follows_video => Some(MAIN_TRACK),
-                _ => None,
-            };
-            for element in self.elements.iter_mut().filter(|e| e.group == track.group) {
-                let (color, level) = look.map_or((element.color, 0.0), |l| (l.color, l.intensity));
-                element.color = lerp_color(element.color, color, progress);
-                element.intensity += (level * track.level - element.intensity) * progress;
-                element.video_track = video_track;
-                element.moving = look.is_some_and(|l| l.moving);
-            }
-        }
-    }
-
-    /// Final output level of an element: blackout first, then master, then a
-    /// hand-set value, then the grid (the priority rule of the specification).
-    #[must_use]
-    pub fn output_level(&self, element: &Element) -> f32 {
-        if self.blackout {
-            return 0.0;
-        }
-        element.manual_intensity.unwrap_or(element.intensity) * self.master
-    }
-
-    /// Hands the selected elements back to the grid.
-    pub fn release_selection(&mut self) {
-        for index in &self.selection {
-            if let Some(e) = self.elements.get_mut(*index) {
-                e.manual_intensity = None;
-                e.manual_color = None;
-                e.manual_moving = None;
-            }
-        }
-    }
-
-    /// Whether any selected element has a hand-set value.
-    #[must_use]
-    pub fn selection_has_manual(&self) -> bool {
-        self.selection
-            .iter()
-            .filter_map(|i| self.elements.get(*i))
-            .any(|e| {
-                e.manual_intensity.is_some()
-                    || e.manual_color.is_some()
-                    || e.manual_moving.is_some()
-            })
-    }
 }
 
-/// Converts a stage position to a position on a layer picture (0..1).
+/// The surface a setting belongs to, if any.
 #[must_use]
-pub fn stage_to_uv(pos: Pos2) -> (f32, f32) {
-    (pos.x / STAGE_SIZE.x, pos.y / STAGE_SIZE.y)
-}
-
-fn lerp_color(from: Color32, to: Color32, t: f32) -> Color32 {
-    let mix = |a: u8, b: u8| {
-        // Interpolation between two bytes stays within 0..=255.
-        #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
-        let v = (f32::from(a) + (f32::from(b) - f32::from(a)) * t).round() as u8;
-        v
-    };
-    Color32::from_rgb(
-        mix(from.r(), to.r()),
-        mix(from.g(), to.g()),
-        mix(from.b(), to.b()),
-    )
-}
-
-fn group(name: &str, kind: Kind) -> Group {
-    Group {
-        name: name.to_owned(),
-        kind,
-        expanded: false,
-        visible: true,
-        locked: false,
+pub const fn surface_of(setting: Setting) -> Option<usize> {
+    match setting {
+        Setting::SurfaceMedia(i)
+        | Setting::SurfaceEffects(i)
+        | Setting::SurfaceOpacity(i)
+        | Setting::SurfaceVisible(i) => Some(i),
+        _ => None,
     }
 }
 
-fn element(name: &str, kind: Kind, group: usize, pos: Pos2, address: &str) -> Element {
-    Element {
-        name: name.to_owned(),
-        kind,
-        group,
-        pos,
-        address: address.to_owned(),
-        intensity: 0.0,
-        color: Color32::WHITE,
-        video_track: None,
-        moving: false,
-        manual_intensity: None,
-        manual_color: None,
-        manual_moving: None,
+/// The fixture a setting belongs to, if any.
+#[must_use]
+pub const fn fixture_of(setting: Setting) -> Option<usize> {
+    match setting {
+        Setting::FixtureIntensity(i)
+        | Setting::FixtureColor(i)
+        | Setting::FixtureMoving(i)
+        | Setting::FixturePixelMap(i) => Some(i),
+        _ => None,
     }
+}
+
+const fn rebind_surface(setting: Setting, to: usize) -> Setting {
+    match setting {
+        Setting::SurfaceMedia(_) => Setting::SurfaceMedia(to),
+        Setting::SurfaceEffects(_) => Setting::SurfaceEffects(to),
+        Setting::SurfaceOpacity(_) => Setting::SurfaceOpacity(to),
+        Setting::SurfaceVisible(_) => Setting::SurfaceVisible(to),
+        other => other,
+    }
+}
+
+fn swap_surface_settings(state: &mut State, a: usize, b: usize) {
+    let moved: Vec<(Setting, Value)> = state
+        .iter()
+        .filter(|(s, _)| matches!(surface_of(**s), Some(i) if i == a || i == b))
+        .map(|(s, v)| (*s, v.clone()))
+        .collect();
+    let mut next = state.subset(|s| !matches!(surface_of(s), Some(i) if i == a || i == b));
+    for (setting, value) in moved {
+        let target = if surface_of(setting) == Some(a) { b } else { a };
+        next.set(rebind_surface(setting, target), value);
+    }
+    *state = next;
 }
 
 fn row(
@@ -462,122 +704,15 @@ fn row(
         .map(|i| {
             #[allow(clippy::cast_precision_loss)] // tiny counts
             let px = x.0 + (x.1 - x.0) * i as f32 / (count.max(2) - 1) as f32;
-            let address = format!("U{universe}.{:03}", 1 + i * 16);
-            element(
-                &format!("{prefix} {}", i + 1),
+            Element {
+                name: format!("{prefix} {}", i + 1),
                 kind,
                 group,
-                Pos2::new(px, y),
-                &address,
-            )
+                pos: Pos2::new(px, y),
+                address: format!("U{universe}.{:03}", 1 + i * 16),
+            }
         })
         .collect()
-}
-
-fn media_look(name: &str, media: usize) -> Look {
-    Look {
-        name: name.to_owned(),
-        color: Color32::WHITE,
-        intensity: 1.0,
-        media: Some(media),
-        effects: Vec::new(),
-        follows_video: false,
-        moving: false,
-    }
-}
-
-fn color_look(name: &str, color: Color32, follows_video: bool, moving: bool) -> Option<Look> {
-    Some(Look {
-        name: name.to_owned(),
-        color,
-        intensity: 1.0,
-        media: None,
-        effects: Vec::new(),
-        follows_video,
-        moving,
-    })
-}
-
-/// A look playing the library entry called `media`, with optional effects.
-fn picture_look(library: &[Media], media: &str, effects: &[&str]) -> Option<Look> {
-    let find = |name: &str| library.iter().position(|m| m.name == name);
-    let index = find(media)?;
-    let mut look = media_look(media, index);
-    look.effects = effects
-        .iter()
-        .filter_map(|e| find(e))
-        .map(|m| EffectSlot {
-            media: m,
-            amount: 0.5,
-        })
-        .collect();
-    Some(look)
-}
-
-fn demo_tracks(library: &[Media]) -> Vec<Track> {
-    let amber = Color32::from_rgb(0xFF, 0x9A, 0x2E);
-    let blue = Color32::from_rgb(0x2E, 0x6B, 0xFF);
-    let magenta = Color32::from_rgb(0xE0, 0x2E, 0xD0);
-    let white = Color32::from_rgb(0xF4, 0xF1, 0xEA);
-    let track = |name: &str, group: usize, cells: Vec<Option<Look>>| Track {
-        name: name.to_owned(),
-        group,
-        level: 1.0,
-        cells,
-        active: None,
-        launched_at: 0.0,
-    };
-    let pic = |media: &str, effects: &[&str]| picture_look(library, media, effects);
-    vec![
-        track(
-            "Écran",
-            0,
-            vec![
-                pic("Fumée", &[]),
-                pic("Fractale", &[]),
-                pic("Plasma", &["Kaléidoscope"]),
-                pic("Cellules", &["Miroir"]),
-                pic("Tunnel", &["Strobe au tempo"]),
-                pic("Dégradé", &[]),
-            ],
-        ),
-        track(
-            "Lyres face",
-            1,
-            vec![
-                color_look("Douche ambre", amber, false, false),
-                color_look("Croisés bleus", blue, false, false),
-                color_look("Cercle blanc", white, false, true),
-                None,
-                color_look("Ballyhoo", magenta, false, true),
-                color_look("Face blanche", white, false, false),
-            ],
-        ),
-        track(
-            "Lyres contre",
-            2,
-            vec![
-                color_look("Contre bleu", blue, false, false),
-                color_look("Contre ambre", amber, false, false),
-                color_look("Suit l'écran", white, true, false),
-                color_look("Pulse", magenta, false, false),
-                color_look("Suit l'écran", white, true, false),
-                color_look("Contre blanc", white, false, false),
-            ],
-        ),
-        track(
-            "Barres LED",
-            3,
-            vec![
-                None,
-                pic("Arc-en-ciel", &[]),
-                color_look("Suit l'écran", white, true, false),
-                pic("Bandes", &[]),
-                pic("Scanner", &[]),
-                None,
-            ],
-        ),
-    ]
 }
 
 #[cfg(test)]
@@ -589,124 +724,69 @@ mod tests {
     }
 
     #[test]
-    fn demo_rig_has_one_screen_and_all_groups() {
-        let show = demo();
-        assert_eq!(show.group_members(0).count(), 1);
-        assert_eq!(show.group_members(1).count(), 8);
-        assert_eq!(show.group_members(3).count(), 12);
+    fn launching_a_scene_fades_to_its_settings() {
+        let mut show = demo();
+        show.update(0.0);
+        show.launch_scene(1);
+        show.update(10.0);
+        let target = show.scenes[1]
+            .state
+            .number(Setting::FixtureIntensity(0), -1.0);
+        assert!((show.output.number(Setting::FixtureIntensity(0), -2.0) - target).abs() < 1e-6);
     }
 
     #[test]
-    fn launching_the_active_look_again_stops_the_track() {
+    fn editing_marks_the_scene_as_modified_until_updated() {
         let mut show = demo();
-        show.launch(1, 0, 0.0);
-        assert_eq!(show.tracks[1].active, Some(0));
-        show.launch(1, 0, 1.0);
-        assert_eq!(show.tracks[1].active, None);
+        show.launch_scene(0);
+        assert!(!show.scene_modified());
+        show.live
+            .set(Setting::FixtureIntensity(0), Value::Number(0.123));
+        assert!(show.scene_modified());
+        assert_eq!(show.origin(Setting::FixtureIntensity(0)), Origin::Modified);
+        show.update_scene();
+        assert!(!show.scene_modified());
     }
 
     #[test]
-    fn empty_cells_cannot_be_launched() {
+    fn a_running_cue_wins_over_the_scene() {
         let mut show = demo();
-        show.launch(1, 3, 0.0);
-        assert_eq!(show.tracks[1].active, None);
+        show.launch_scene(0);
+        show.update(10.0);
+        show.selection = std::iter::once(0).collect();
+        show.live
+            .set(Setting::FixtureColor(0), Value::Color(Color32::RED));
+        show.new_cue_from_selection();
+        let cue = show.cues.len() - 1;
+        show.launch_scene(0);
+        show.toggle_cue(cue);
+        show.update(20.0);
+        assert_eq!(show.fixture_color(0), Color32::RED);
+        assert_eq!(
+            show.origin(Setting::FixtureColor(0)),
+            Origin::Cue(show.cues[cue].name.clone())
+        );
+        show.toggle_cue(cue);
+        show.update(21.0);
+        assert_ne!(show.fixture_color(0), Color32::RED);
     }
 
     #[test]
     fn blackout_wins_over_everything() {
         let mut show = demo();
-        show.launch_scene(0, 0.0);
-        show.update_playback(5.0);
-        let spot = show.elements[1].clone();
-        assert!(show.output_level(&spot) > 0.9);
+        show.launch_scene(0);
+        show.update(10.0);
+        assert!(show.fixture_level(0) > 0.0);
         show.blackout = true;
-        assert!(show.output_level(&spot).abs() < f32::EPSILON);
+        assert!(show.fixture_level(0).abs() < f32::EPSILON);
     }
 
     #[test]
-    fn hand_set_values_win_over_the_grid_until_released() {
+    fn swapping_layers_keeps_each_surface_with_its_media() {
         let mut show = demo();
-        show.launch_scene(0, 0.0);
-        show.update_playback(5.0);
-        show.selection.insert(1);
-        show.elements[1].manual_intensity = Some(0.2);
-        let spot = show.elements[1].clone();
-        assert!((show.output_level(&spot) - 0.2).abs() < 1e-6);
-        show.release_selection();
-        let spot = show.elements[1].clone();
-        assert!(show.output_level(&spot) > 0.9);
-    }
-
-    #[test]
-    fn playing_media_on_an_idle_track_creates_and_launches_a_look() {
-        let mut show = demo();
-        let plasma = show
-            .library
-            .iter()
-            .position(|m| m.name == "Plasma")
-            .unwrap();
-        show.play_media(3, plasma, 0.0);
-        let active = show.tracks[3].active.unwrap();
-        assert_eq!(show.look(3, active).unwrap().media, Some(plasma));
-    }
-
-    #[test]
-    fn bars_follow_their_own_picture_or_the_screen() {
-        let mut show = demo();
-        show.launch(3, 1, 0.0); // Arc-en-ciel: own picture
-        show.update_playback(1.0);
-        assert_eq!(
-            show.elements
-                .iter()
-                .find(|e| e.kind == Kind::LedBar)
-                .unwrap()
-                .video_track,
-            Some(3)
-        );
-        show.launch(3, 2, 2.0); // Suit l'écran
-        show.update_playback(3.0);
-        assert_eq!(
-            show.elements
-                .iter()
-                .find(|e| e.kind == Kind::LedBar)
-                .unwrap()
-                .video_track,
-            Some(MAIN_TRACK)
-        );
-    }
-
-    #[test]
-    fn effects_stack_in_order() {
-        let mut show = demo();
-        let mirror = show
-            .library
-            .iter()
-            .position(|m| m.name == "Miroir")
-            .unwrap();
-        let invert = show
-            .library
-            .iter()
-            .position(|m| m.name == "Inverser")
-            .unwrap();
-        show.add_effect(0, 0, mirror);
-        show.add_effect(0, 0, invert);
-        let stack: Vec<usize> = show
-            .look(0, 0)
-            .unwrap()
-            .effects
-            .iter()
-            .map(|e| e.media)
-            .collect();
-        assert_eq!(stack, vec![mirror, invert]);
-        assert!(show.is_effect(mirror));
-    }
-
-    #[test]
-    fn midi_learn_assigns_one_control_per_parameter() {
-        let mut show = demo();
-        show.midi_learn = Some("Intensité".to_owned());
-        show.finish_midi_learn();
-        assert_eq!(show.midi_for("Intensité"), Some("CC 21"));
-        assert!(show.midi_learn.is_none());
+        let before = show.live.media(Setting::SurfaceMedia(0));
+        show.swap_surfaces(0, 1);
+        assert_eq!(show.live.media(Setting::SurfaceMedia(1)), before);
+        assert_eq!(show.surfaces[1].name, "Écran central");
     }
 }

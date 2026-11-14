@@ -23,6 +23,9 @@ pub enum Action {
     AddQuad,
     ImportSvg,
     ExportSvg,
+    StoreScene,
+    UpdateScene,
+    ToggleCue(usize),
 }
 
 #[derive(Debug, Default)]
@@ -37,7 +40,17 @@ pub struct PaletteState {
 #[must_use]
 pub fn actions(show: &Show) -> Vec<(Action, String, &'static str)> {
     let mut list: Vec<(Action, String, &'static str)> = vec![
-        (Action::NextScene, "Scène suivante".to_owned(), "G"),
+        (Action::NextScene, "Go : scène suivante".to_owned(), "G"),
+        (
+            Action::StoreScene,
+            "Enregistrer une nouvelle scène".to_owned(),
+            "Ctrl+S",
+        ),
+        (
+            Action::UpdateScene,
+            "Mettre à jour la scène en cours".to_owned(),
+            "Ctrl+U",
+        ),
         (Action::ToggleBlackout, "Noir général".to_owned(), "Ctrl+B"),
         (
             Action::SetMode(Mode::Live),
@@ -52,7 +65,7 @@ pub fn actions(show: &Show) -> Vec<(Action, String, &'static str)> {
         (Action::SelectAll, "Tout sélectionner".to_owned(), "Ctrl+A"),
         (
             Action::Release,
-            "Relâcher les valeurs réglées à la main".to_owned(),
+            "Revenir à la scène (sélection)".to_owned(),
             "Échap",
         ),
         (Action::ResetView, "Recadrer la scène".to_owned(), "Origine"),
@@ -69,11 +82,18 @@ pub fn actions(show: &Show) -> Vec<(Action, String, &'static str)> {
             "",
         ),
     ];
-    for (index, name) in show.scenes.iter().enumerate() {
+    for (index, scene) in show.scenes.iter().enumerate() {
         list.push((
             Action::LaunchScene(index),
-            format!("Lancer la scène {name}"),
+            format!("Lancer la scène {}", scene.name),
             SCENE_KEYS.get(index).copied().unwrap_or(""),
+        ));
+    }
+    for (index, cue) in show.cues.iter().enumerate() {
+        list.push((
+            Action::ToggleCue(index),
+            format!("Lancer / arrêter la cue {}", cue.name),
+            "",
         ));
     }
     for (index, group) in show.groups.iter().enumerate() {
@@ -256,14 +276,14 @@ const IDEAS: [(&str, &str, &str); 5] = [
         "Clic droit sur un paramètre, puis « Apprendre MIDI ».",
     ),
     (
-        icon::HAND_POINTING,
-        "La main passe avant la grille.",
-        "Une puce « Manuel » le signale ; Relâcher rend la main.",
+        icon::FILM_SLATE,
+        "Régler, puis enregistrer une scène.",
+        "Tout ce qui joue devient une scène (Ctrl+S) ; « Mettre à jour » la réécrit.",
     ),
     (
-        icon::SQUARES_FOUR,
-        "La grille joue le show.",
-        "Une case = un look sur une piste ; l'en-tête lance la colonne.",
+        icon::LIGHTNING,
+        "Les cues passent par-dessus.",
+        "Une cue change quelques réglages sans effacer la scène ; la plus récente gagne.",
     ),
     (
         icon::LOCK,

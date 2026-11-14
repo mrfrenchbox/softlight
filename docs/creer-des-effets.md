@@ -1,76 +1,68 @@
-# Créer des effets dans softlight
+# Créer des effets et des shows dans softlight
 
-Guide pratique, du plus simple au plus avancé. Tout ce qui suit s'essaie déjà dans la maquette (`cargo run --release -p spike-ui-design`), sauf les niveaux 4 et 5.
+Guide pratique, sur le modèle de MadMapper. Tout ce qui suit s'essaie dans la maquette (`cargo run --release -p spike-ui-design`), sauf ce qui est marqué « à venir ».
 
 ## Les briques
 
-| Brique | Ce que c'est | Exemple |
+| Brique | Ce que c'est | Où |
 |---|---|---|
-| **Média** | Une image qui se joue : image fixe, vidéo, matériau, flux live | Une vidéo de fumée, le matériau « Plasma », la caméra NDI |
-| **Effet** | Un traitement posé par-dessus un média | Miroir, Kaléidoscope, Strobe au tempo |
-| **Look** | Un média + une pile d'effets, ou pour des projecteurs une couleur et un mouvement | « Plasma + Kaléidoscope » |
-| **Piste** | Une ligne de la grille : elle joue un look à la fois | Piste Écran, piste Barres LED |
-| **Surface** | Une forme posée sur le plan qui affiche une image | Le mur gauche, une pyramide, un ballon |
+| **Média** | Une image qui se joue : image fixe, vidéo, matériau (générateur), flux live | Onglet Médias |
+| **Effet** | Un traitement posé sur le média d'une surface : miroir, kaléidoscope, strobe… | Onglet Médias, catégorie Effets |
+| **Surface** | Une forme sur le plan qui joue un média : quad, triangle, cercle, forme libre, masque | Onglet Surfaces |
+| **Sortie** | Un écran LED ou un vidéoprojecteur : il diffuse la zone du plan encadrée en bleu | Onglet Sorties |
+| **Projecteurs** | Lyres, wash, barres LED : couleur, intensité, mouvement, pixel mapping | Onglets Lyres, Wash, Barres LED |
+| **Scène** | Tous les réglages mémorisés, avec éventuellement une timeline qui tourne dedans | Panneau du bas |
+| **Cue** | Quelques réglages ou une animation, lancés par-dessus la scène | Panneau du bas |
 
-La bibliothèque (à gauche) range les médias comme MadMapper :
+Le chemin d'une image : **média → surface → sortie**. On ne met jamais un média « sur l'écran » : on le joue sur une surface, et la sortie diffuse la zone où se trouve cette surface.
 
-- **Images** : PNG, JPEG. Pour un logo, un fond, un décor.
-- **Vidéos** : fichiers lus en boucle (MP4, MOV, AVI, MKV, WebM).
-- **Matériaux** : de petits programmes qui dessinent l'image en direct. Rien n'est enregistré, tout se recalcule à chaque image : chaque curseur change le résultat immédiatement, et tout peut suivre le tempo.
-- **Flux live** : caméra USB, caméra réseau NDI, autre logiciel par Spout (Windows) ou Syphon (Mac). Simulés dans la maquette.
-- **Effets** : à empiler sur un look.
+## 1. Poser ses surfaces et ses sorties (une fois par salle)
 
-Pour importer tes propres fichiers, glisse-les dans la fenêtre : les images et vidéos rejoignent la bibliothèque, les SVG deviennent des surfaces.
+1. Onglet **Surfaces** : ajoute un quad (bouton ou touche Q), glisse ses quatre poignées sur le mur, l'écran ou l'objet réel. Pour une forme précise, importe un SVG.
+2. Onglet **Sorties** : chaque vidéoprojecteur ou écran LED a un cadre bleu pointillé. Glisse le cadre et ses coins pour couvrir ce que cet appareil doit montrer ; choisis son écran physique et sa résolution dans l'inspecteur, où un aperçu montre exactement ce qui sort.
+3. Ces formes et ces cadres sont **communs à tout le show** : une correction faite sur place vaut pour toutes les scènes.
 
-## Niveau 1 — Choisir et régler un matériau
+## 2. Jouer des médias sur les surfaces
 
-1. Clique un matériau dans la bibliothèque (par exemple « Vagues »).
-2. L'inspecteur à droite montre un aperçu en direct, une explication et ses réglages : vitesse, taille, couleurs. Les vitesses suivent le tempo affiché en haut.
-3. Clique « Jouer maintenant sur Écran » : il passe à l'écran, sur le plan et sur les surfaces qui affichent la piste Écran.
+1. Glisse un média de l'onglet Médias sur une surface du plan. Ou sélectionne la surface et choisis son média dans l'inspecteur.
+2. Pour un matériau (Plasma, Vagues, Tunnel…), clique-le dans l'onglet Médias : l'inspecteur montre un aperçu, une explication et ses réglages (vitesse, taille, couleurs). Les vitesses suivent le tempo.
+3. Pour ajouter un effet, glisse-le sur la surface, ou « Ajouter un effet » dans l'inspecteur de la surface. Les effets s'appliquent de haut en bas ; chacun a son curseur.
 
-C'est l'équivalent des Materials de MadMapper.
+## 3. Faire suivre l'image aux projecteurs (pixel mapping)
 
-## Niveau 2 — Empiler des effets
+- Sélectionne des barres LED ou des wash, coche « Pixel mapping » : chaque projecteur prend la couleur de l'image qui passe sous lui.
+- Une surface peut servir uniquement à ça : dans la démo, « Contenu LED (pixel mapping) » n'est dans aucune sortie ; seules les barres LED et les wash la lisent.
 
-1. Glisse un effet (par exemple « Miroir ») sur une case de la grille : il s'ajoute à la pile de ce look.
-2. Double-clique la case : l'inspecteur montre l'image du look, puis ses effets de haut en bas, chacun avec son curseur.
-3. L'ordre compte : un miroir puis un kaléidoscope ne donne pas la même chose qu'un kaléidoscope puis un miroir. La flèche fait passer un effet avant le précédent ; la poubelle le retire.
+## 4. Enregistrer des scènes
 
-Exemples à essayer :
+1. Règle tout en direct : médias, effets, couleurs, intensités, mouvements.
+2. « Enregistrer » (Ctrl+S) : tout ce qui joue devient une nouvelle scène.
+3. Si tu modifies ensuite quelque chose, une puce « Modifié » apparaît à côté du réglage et un point orange sur la scène ; « Mettre à jour » (Ctrl+U) réécrit la scène, « Revenir à la scène » annule.
+4. Clic sur une scène pour la lancer (fondu réglable), Go (G) pour passer à la suivante, touches 1 à 9.
 
-- Vidéo « Cellules » + Miroir + Coloriser : un motif symétrique d'une seule couleur.
-- Matériau « Tunnel » + Strobe au tempo : un tunnel qui flashe en rythme.
-- Image « Fractale fixe » + Défilement + Ondulation : une image fixe qui devient vivante.
+## 5. Faire vivre une scène avec sa timeline
 
-## Niveau 3 — Faire suivre l'image par les projecteurs (pixel mapping)
+1. Double-clique une scène : sa timeline s'affiche à droite du panneau du bas.
+2. Sélectionne ce que tu veux animer (une surface, des projecteurs, un média), puis « Animer un réglage ».
+3. Double-clic dans un couloir pour ajouter une clé ; glisse les clés dans le temps et en hauteur ; clic droit pour en supprimer une.
+4. « En boucle » : la scène tourne seule, calée sur le tempo (1, 2, 4 ou 8 mesures). Exemple : la scène « Couplet » fait respirer le mur gauche et change la couleur du premier wash.
 
-Le plan est aussi le canevas de pixel mapping. L'image de la piste Écran est visible en transparence sous tout le plan.
+## 6. Lancer des cues par-dessus
 
-- Un look de projecteurs avec « Suivre l'image de l'écran » colore chaque projecteur avec ce qui se trouve sous lui. Exemple : le look « Suit l'écran » des barres LED.
-- Un look qui a sa propre image (par exemple « Arc-en-ciel » sur la piste Barres LED) colore ses projecteurs avec sa propre image, sans toucher l'écran.
+- Sélectionne des projecteurs ou une surface, règle-les, puis « Nouvelle cue avec ces réglages » (inspecteur, clic droit ou panneau du bas).
+- Clic sur une cue pour la lancer ou l'arrêter. Elle passe par-dessus la scène sans l'effacer ; si deux cues touchent le même réglage, la plus récente gagne. La puce du réglage indique « Cue … ».
+- Une cue peut avoir sa propre animation qui se joue une fois : la démo « Flash écran » fait un flash blanc qui s'éteint en deux temps.
 
-## Niveau 4 — Écrire son propre matériau (à venir)
+## 7. Jouer au contrôleur
 
-Dans le vrai logiciel, un matériau est un petit programme graphique (un « shader », en GLSL), comme dans MadMapper. Il reçoit la position du pixel, le temps et le tempo, et renvoie une couleur. Les curseurs de l'inspecteur sont générés automatiquement à partir de ses paramètres.
+- Clic droit sur un réglage, puis « Apprendre MIDI », puis bouge un bouton de ton contrôleur (dans la maquette, touche M pour simuler).
+- Panneau du bas, menu « Liste de contrôle » : tout ce qui est assigné.
+- Tout réglage animable par une timeline peut aussi être tenu à la main par un contrôleur.
 
-Prévu :
+## À venir
 
-- un éditeur intégré, avec l'aperçu qui se met à jour pendant qu'on tape ;
-- la compatibilité avec le format libre ISF, qui donne accès à des milliers de matériaux gratuits déjà écrits ;
-- un assistant qui écrit un premier jet à partir d'une description en français.
-
-## Niveau 5 — Effets réactifs à la caméra et nœuds (à venir)
-
-- Des sources caméra prêtes à l'emploi : silhouette, mouvement, position d'une personne, utilisables comme masque ou comme signal sur n'importe quel paramètre.
-- Plus tard, un éditeur de nœuds façon TouchDesigner pour inventer ses propres chaînes.
-
-## Les surfaces (mapping vidéo)
-
-- **Ajouter** : boutons quad, triangle, cercle au-dessus du plan, touche Q, ou clic droit dans le vide.
-- **Ajuster** : sélectionne la surface, puis glisse ses poignées rondes pour la caler exactement sur le mur, l'écran ou l'objet réel. Glisse l'intérieur pour la déplacer.
-- **Choisir l'image** : glisse un média de la bibliothèque sur la surface, ou choisis dans l'inspecteur une piste (elle suit la grille) ou un média fixe.
-- **Calques** : la liste « Surfaces · calques » se lit de haut en bas ; une surface plus haut passe devant. Les flèches changent l'ordre.
-- **Masques** : coche « Masque » pour qu'une forme cache en noir ce qui est dessous. Exemple : « Masque poutre » qui coupe la pyramide là où passe une poutre.
-- **SVG** : importe un dessin (Illustrator, Inkscape, plan DAO) pour obtenir des formes précises ; exporte tes surfaces en SVG (en centimètres) pour les retravailler ailleurs.
-
-Le mapping sur un objet en 3D (un modèle 3D calé sur l'objet réel en pointant quelques points de repère) arrive avec le visualiseur 3D, après les bases.
+- **Écrire ses propres matériaux** (panneau « Éditeur de matériaux ») : GLSL compatible ISF, aperçu en direct, accès à des milliers de matériaux gratuits.
+- **Effets réactifs à la caméra** : silhouette, mouvement, position d'une personne, comme sources prêtes à l'emploi, utilisables comme masque ou pour piloter n'importe quel réglage.
+- **Grande timeline du show** avec l'audio et le timecode, qui enchaîne scènes et cues.
+- **Mode simple** avec grille de lancement, pour un opérateur occasionnel.
+- **Mapping sur objets 3D**, avec le visualiseur 3D.

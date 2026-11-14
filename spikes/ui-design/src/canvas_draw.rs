@@ -1,16 +1,15 @@
-//! Drawing of the canvas: stage grid, the main picture faintly under the
-//! plan (the canvas is also the pixel-mapping input), LED screen, LED bars,
-//! moving heads with their beams, washes, selection and hover outlines.
-//! The canvas doubles as a live view: every element shows its real output.
+//! Drawing of the canvas: stage grid, LED bars, moving heads with their
+//! beams, washes, selection and hover outlines. Surfaces and output frames
+//! are drawn by their own modules. The canvas doubles as a live view:
+//! every fixture shows its real output.
 
 use egui::{Align2, Color32, CornerRadius, Painter, Pos2, Rect, Shape, Stroke, StrokeKind, Vec2};
 
 use crate::layers::Layers;
-use crate::model::{Element, Kind, MAIN_TRACK, STAGE_SIZE, Show};
+use crate::model::{Element, Kind, STAGE_SIZE, Show};
+use crate::state::Setting;
 use crate::theme;
 
-/// Width and height of the LED screen, in metres.
-const SCREEN_SIZE: Vec2 = Vec2::new(9.0, 3.0);
 /// Pixels per LED bar.
 const BAR_PIXELS: usize = 10;
 /// Length of a LED bar, in metres.
@@ -22,8 +21,6 @@ const WASH_RADIUS: f32 = 0.4;
 const BEAM_LENGTH: f32 = 3.2;
 /// Zoom (pixels per metre) above which fixture names are shown.
 const LABEL_ZOOM: f32 = 38.0;
-/// Opacity of the main picture shown under the whole plan.
-const INPUT_OPACITY: f32 = 0.16;
 /// Body colour of fixtures.
 const BODY: Color32 = Color32::from_rgb(0x2A, 0x2C, 0x31);
 
@@ -64,19 +61,26 @@ pub struct Scene<'a> {
 }
 
 impl Scene<'_> {
-    /// Colour of an element at a stage position, before its level.
-    fn color_at(&self, e: &Element, pos: Pos2) -> Color32 {
-        if let Some(color) = e.manual_color {
-            return color;
-        }
-        e.video_track
-            .and_then(|track| self.layers.sample(track, pos))
-            .unwrap_or(e.color)
+    /// Colour of a fixture at a stage position: the canvas picture there if
+    /// its pixel mapping is on, otherwise its own colour.
+    fn color_at(&self, index: usize, pos: Pos2) -> Color32 {
+        let pixel_map = self.show.output.flag(Setting::FixturePixelMap(index));
+        let mapped = if pixel_map {
+            self.layers.canvas_color(self.show, pos)
+        } else {
+            None
+        };
+        mapped.unwrap_or_else(|| {
+            if pixel_map {
+                Color32::BLACK
+            } else {
+                self.show.fixture_color(index)
+            }
+        })
     }
 }
 
-pub fn draw_background(painter: &Painter, rect: Rect, scene: &Scene<'_>) {
-    let t = scene.t;
+pub fn draw_background(painter: &Painter, rect: Rect, t: Transform) {
     painter.rect_filled(rect, CornerRadius::ZERO, theme::BG_CANVAS);
     let stage = Rect::from_min_max(
         t.to_screen(Pos2::ZERO),
@@ -87,21 +91,12 @@ pub fn draw_background(painter: &Painter, rect: Rect, scene: &Scene<'_>) {
         CornerRadius::same(4),
         Color32::from_rgb(0x15, 0x16, 0x1A),
     );
-    if let Some(texture) = scene.layers.texture(MAIN_TRACK) {
-        let tint = Color32::WHITE.gamma_multiply(INPUT_OPACITY);
-        painter.image(
-            texture,
-            stage,
-            Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0)),
-            tint,
-        );
-    }
     for metre in 0..=20u8 {
         let x = f32::from(metre);
         let color = if metre % 5 == 0 {
             theme::BORDER
         } else {
-            Color32::from_rgba_unmultiplied(0x2A, 0x2D, 0x33, 90)
+            Color32::from_rgb(0x1E, 0x20, 0x25)
         };
         if x <= STAGE_SIZE.x {
             painter.line_segment(
@@ -128,20 +123,13 @@ pub fn draw_background(painter: &Painter, rect: Rect, scene: &Scene<'_>) {
         Stroke::new(1.0, theme::BORDER),
         StrokeKind::Outside,
     );
-    painter.text(
-        stage.left_bottom() + Vec2::new(0.0, 6.0),
-        Align2::LEFT_TOP,
-        "Scène 20 × 12 m · public en bas · en transparence : l'image de la piste Écran",
-        theme::small_font(),
-        theme::TEXT_FAINT,
-    );
+    painter.text(stage.left_bottom() + Vec2::new(0.0, 6.0), Align2::LEFT_TOP, "Scène 20 × 12 m · public en bas · cadres bleus pointillés : zones diffusées par les sorties", theme::small_font(), theme::TEXT_FAINT);
 }
 
 /// Screen-space rectangle an element occupies, for hit testing and outlines.
 #[must_use]
 pub fn element_rect(element: &Element, t: Transform) -> Rect {
     let size = match element.kind {
-        Kind::Screen => SCREEN_SIZE,
         Kind::LedBar => Vec2::new(BAR_LENGTH, 0.22),
         Kind::Spot => Vec2::splat(SPOT_RADIUS * 2.0),
         Kind::Wash => Vec2::splat(WASH_RADIUS * 2.0),
@@ -151,15 +139,14 @@ pub fn element_rect(element: &Element, t: Transform) -> Rect {
 
 pub fn draw_element(painter: &Painter, scene: &Scene<'_>, index: usize, hl: Highlight) {
     let element = &scene.show.elements[index];
-    let level = scene.show.output_level(element);
+    let level = scene.show.fixture_level(index);
     match element.kind {
-        Kind::Screen => draw_screen(painter, scene, element, level),
-        Kind::LedBar => draw_bar(painter, scene, element, level),
+        Kind::LedBar => draw_bar(painter, scene, (index, element), level),
         Kind::Spot => draw_spot(painter, scene, (index, element), level),
-        Kind::Wash => draw_wash(painter, scene, element, level),
+        Kind::Wash => draw_wash(painter, scene, (index, element), level),
     }
     draw_outline(painter, element, scene.t, hl, scene.time);
-    if scene.t.zoom > LABEL_ZOOM && element.kind != Kind::Screen {
+    if scene.t.zoom > LABEL_ZOOM {
         let below = element_rect(element, scene.t).center_bottom() + Vec2::new(0.0, 3.0);
         painter.text(
             below,
@@ -171,28 +158,8 @@ pub fn draw_element(painter: &Painter, scene: &Scene<'_>, index: usize, hl: High
     }
 }
 
-/// The LED screen shows its picture whole, like a surface showing a media.
-fn draw_screen(painter: &Painter, scene: &Scene<'_>, e: &Element, level: f32) {
-    let rect = element_rect(e, scene.t);
-    painter.rect_filled(rect, CornerRadius::same(2), Color32::BLACK);
-    let texture = e.video_track.and_then(|track| scene.layers.texture(track));
-    match (e.manual_color, texture) {
-        (None, Some(texture)) => {
-            let uv = Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0));
-            painter.image(texture, rect, uv, theme::dim(Color32::WHITE, level));
-        }
-        _ => {
-            painter.rect_filled(
-                rect,
-                CornerRadius::same(2),
-                theme::dim(scene.color_at(e, e.pos), level),
-            );
-        }
-    }
-}
-
 /// LED bars sample the picture under each of their pixels: pixel mapping.
-fn draw_bar(painter: &Painter, scene: &Scene<'_>, e: &Element, level: f32) {
+fn draw_bar(painter: &Painter, scene: &Scene<'_>, (index, e): (usize, &Element), level: f32) {
     let rect = element_rect(e, scene.t);
     painter.rect_filled(
         rect.expand(1.5),
@@ -208,7 +175,7 @@ fn draw_bar(painter: &Painter, scene: &Scene<'_>, e: &Element, level: f32) {
             Pos2::new(x + 0.5, rect.top()),
             Vec2::new(width - 1.0, rect.height()),
         );
-        let color = scene.color_at(e, scene.t.to_stage(cell.center()));
+        let color = scene.color_at(index, scene.t.to_stage(cell.center()));
         painter.rect_filled(cell, CornerRadius::same(1), theme::dim(color, level));
     }
 }
@@ -216,9 +183,9 @@ fn draw_bar(painter: &Painter, scene: &Scene<'_>, e: &Element, level: f32) {
 fn draw_spot(painter: &Painter, scene: &Scene<'_>, (index, e): (usize, &Element), level: f32) {
     let t = scene.t;
     let center = t.to_screen(e.pos);
-    let color = scene.color_at(e, e.pos);
+    let color = scene.color_at(index, e.pos);
     if level > 0.01 {
-        let direction = Vec2::angled(beam_angle(scene, index, e));
+        let direction = Vec2::angled(beam_angle(scene, index));
         let tip = center + direction * BEAM_LENGTH * t.zoom;
         let side = direction.rot90() * BEAM_LENGTH * t.zoom * 0.14;
         let beam = theme::dim(color, level).gamma_multiply(0.28);
@@ -237,9 +204,9 @@ fn draw_spot(painter: &Painter, scene: &Scene<'_>, (index, e): (usize, &Element)
 }
 
 /// Pan direction of a moving head; a circle effect phase-shifted along the group.
-fn beam_angle(scene: &Scene<'_>, index: usize, e: &Element) -> f32 {
+fn beam_angle(scene: &Scene<'_>, index: usize) -> f32 {
     let base = -std::f32::consts::FRAC_PI_2;
-    if !e.is_moving() {
+    if !scene.show.output.flag(Setting::FixtureMoving(index)) {
         return base;
     }
     let bars_per_second = f64::from(scene.show.bpm) / 60.0 / 4.0;
@@ -248,10 +215,10 @@ fn beam_angle(scene: &Scene<'_>, index: usize, e: &Element) -> f32 {
     base + phase.sin() * 0.7
 }
 
-fn draw_wash(painter: &Painter, scene: &Scene<'_>, e: &Element, level: f32) {
+fn draw_wash(painter: &Painter, scene: &Scene<'_>, (index, e): (usize, &Element), level: f32) {
     let zoom = scene.t.zoom;
     let center = scene.t.to_screen(e.pos);
-    let color = scene.color_at(e, e.pos);
+    let color = scene.color_at(index, e.pos);
     if level > 0.01 {
         painter.circle_filled(
             center,

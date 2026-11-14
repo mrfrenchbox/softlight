@@ -5,9 +5,13 @@
 use egui::{Color32, Mesh, Painter, Pos2, Rect, Shape as EguiShape, Stroke, TextureId};
 
 use crate::canvas_draw::{Scene, Transform};
-use crate::layers::Layers;
-use crate::surfaces::{Content, Shape, Surface};
+use crate::layers::surface_visible;
+use crate::state::Setting;
+use crate::surfaces::{Shape, Surface};
 use crate::theme;
+
+/// Colour of a surface with nothing to play: black, like a real output.
+const EMPTY: Color32 = Color32::from_rgb(0x08, 0x08, 0x0A);
 
 /// Grid cells per side when warping a quad.
 const QUAD_GRID: usize = 12;
@@ -17,17 +21,21 @@ pub const HANDLE_RADIUS: f32 = 5.0;
 /// Draws every visible surface from the bottom layer to the top one.
 pub fn draw_surfaces(painter: &Painter, scene: &Scene<'_>, selected: Option<usize>, edit: bool) {
     for (index, surface) in scene.show.surfaces.iter().enumerate() {
-        if !surface.visible {
+        if !surface_visible(scene.show, index) {
+            if selected == Some(index) {
+                draw_selection(painter, surface, scene.t, false);
+            }
             continue;
         }
-        draw_surface(painter, scene, surface);
+        draw_surface(painter, scene, index);
         if selected == Some(index) {
             draw_selection(painter, surface, scene.t, edit && !surface.locked);
         }
     }
 }
 
-fn draw_surface(painter: &Painter, scene: &Scene<'_>, surface: &Surface) {
+fn draw_surface(painter: &Painter, scene: &Scene<'_>, index: usize) {
+    let surface = &scene.show.surfaces[index];
     let level = if scene.show.blackout {
         0.0
     } else {
@@ -36,15 +44,20 @@ fn draw_surface(painter: &Painter, scene: &Scene<'_>, surface: &Surface) {
     let (texture, color) = if surface.mask {
         (TextureId::default(), Color32::BLACK)
     } else {
-        match content_texture(surface.content, scene.layers) {
+        match scene.layers.surface_texture(index) {
             Some(texture) => (texture, theme::dim(Color32::WHITE, level)),
-            None => (
-                TextureId::default(),
-                theme::dim(fallback_color(surface.content), level),
-            ),
+            None => (TextureId::default(), EMPTY),
         }
     };
-    let tint = color.gamma_multiply(surface.opacity.clamp(0.0, 1.0));
+    let opacity = scene
+        .show
+        .output
+        .number(Setting::SurfaceOpacity(index), 1.0);
+    let tint = if surface.mask {
+        color
+    } else {
+        color.gamma_multiply(opacity.clamp(0.0, 1.0))
+    };
     painter.add(EguiShape::mesh(mesh(
         &surface.shape,
         scene.t,
@@ -63,19 +76,21 @@ fn draw_surface(painter: &Painter, scene: &Scene<'_>, surface: &Surface) {
     ));
 }
 
-fn content_texture(content: Content, layers: &Layers) -> Option<TextureId> {
-    match content {
-        Content::Track(track) => layers.texture(track),
-        Content::Media(media) => layers.media_texture(media),
-        Content::Color(_) => None,
-    }
-}
-
-const fn fallback_color(content: Content) -> Color32 {
-    match content {
-        Content::Color(c) => c,
-        // A track with nothing playing shows black, like a real output.
-        Content::Track(_) | Content::Media(_) => Color32::from_rgb(0x08, 0x08, 0x0A),
+/// Draws every visible surface clipped to an output zone, scaled into
+/// `target`: the preview of what that output sends.
+pub fn draw_output_preview(painter: &Painter, scene: &Scene<'_>, zone: Rect, target: Rect) {
+    let zoom = (target.width() / zone.width()).min(target.height() / zone.height());
+    let t = Transform {
+        origin: target.min - zone.min.to_vec2() * zoom,
+        zoom,
+    };
+    let clipped = painter.with_clip_rect(target);
+    clipped.rect_filled(target, egui::CornerRadius::ZERO, Color32::BLACK);
+    let preview = Scene { t, ..*scene };
+    for index in 0..scene.show.surfaces.len() {
+        if surface_visible(scene.show, index) {
+            draw_surface(&clipped, &preview, index);
+        }
     }
 }
 
@@ -167,10 +182,10 @@ fn draw_selection(painter: &Painter, surface: &Surface, t: Transform, editable: 
 
 /// Topmost visible surface under a stage point.
 #[must_use]
-pub fn surface_at(surfaces: &[Surface], p: Pos2) -> Option<usize> {
-    (0..surfaces.len())
+pub fn surface_at(show: &crate::model::Show, p: Pos2) -> Option<usize> {
+    (0..show.surfaces.len())
         .rev()
-        .find(|i| surfaces[*i].visible && surfaces[*i].shape.contains(p))
+        .find(|i| surface_visible(show, *i) && show.surfaces[*i].shape.contains(p))
 }
 
 /// Handle of a surface under a screen point, if any.

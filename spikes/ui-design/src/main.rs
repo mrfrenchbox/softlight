@@ -1,29 +1,35 @@
-//! Spike 2b — ergonomic mock-up of the régie screen.
+//! Spike 2b — ergonomic mock-up of the régie screen, MadMapper model.
 //!
-//! Not connected to any hardware: a demo festival rig animated in memory.
-//! It shows the layout, the minimal dark style and the interactions the
-//! real software will offer: selection, grid launching, a media library
-//! sorted like MadMapper (images, videos, materials, live, effects), effect
-//! stacks, projection surfaces with warping and masks, SVG import/export,
-//! MIDI learn, drag and drop, shortcuts, command palette and help.
+//! Not connected to any hardware: a demo rig animated in memory. Media play
+//! on surfaces; outputs broadcast zones of the canvas; scenes store every
+//! setting (geometry stays shared) and can carry a looping timeline; cues
+//! play a few settings or an animation on top. Left column in compact
+//! tabs per kind; bottom panel chosen from a menu, as in MadMapper.
 
 mod assets;
 mod bars;
 mod canvas;
 mod canvas_draw;
 mod capture;
-mod grid;
+mod demo;
 mod inspector;
+mod inspector_fixtures;
 mod layers;
 mod media;
 mod model;
+mod outputs;
 mod palette;
+mod panels;
 mod render;
+mod scenes_ui;
 mod sidebar;
+mod state;
 mod surface_draw;
 mod surfaces;
 mod svg;
 mod theme;
+mod timeline;
+mod timeline_ui;
 mod widgets;
 
 use std::path::{Path, PathBuf};
@@ -32,25 +38,25 @@ use egui::{Key, KeyboardShortcut, Modifiers};
 
 use crate::assets::Assets;
 use crate::canvas::CanvasState;
-use crate::inspector::InspectorState;
 use crate::layers::Layers;
-use crate::model::{Focus, Mode, Show, View};
+use crate::model::{Focus, Mode, Show, Tab, View};
 use crate::palette::{Action, PaletteState};
+use crate::panels::PanelState;
 use crate::sidebar::SidebarState;
 
 /// Panel sizes, in points.
-const SIDEBAR_WIDTH: f32 = 280.0;
+const SIDEBAR_WIDTH: f32 = 290.0;
 const INSPECTOR_WIDTH: f32 = 340.0;
-const GRID_HEIGHT: f32 = 300.0;
+const BOTTOM_HEIGHT: f32 = 300.0;
 /// Sample media generated for the mock-up (videos and images).
 const SAMPLES: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/samples");
 
 struct DesignApp {
     show: Show,
     canvas: CanvasState,
-    inspector: InspectorState,
     palette: PaletteState,
     sidebar: SidebarState,
+    panels: PanelState,
     assets: Assets,
     layers: Layers,
     frame_ms: f32,
@@ -63,9 +69,9 @@ impl DesignApp {
         Self {
             show: Show::demo(Path::new(SAMPLES)),
             canvas: CanvasState::default(),
-            inspector: InspectorState::default(),
             palette: PaletteState::default(),
             sidebar: SidebarState::default(),
+            panels: PanelState::default(),
             assets: Assets::default(),
             layers: Layers::default(),
             frame_ms: 16.0,
@@ -73,46 +79,50 @@ impl DesignApp {
         }
     }
 
-    /// Applies the screenshot scenario: a group selected, a scene playing.
-    fn apply_capture_step(&mut self, step: capture::Step, now: f64) {
-        if let capture::Step::Script {
+    /// Applies the screenshot scenario: the verse scene playing, one view.
+    fn apply_capture_step(&mut self, step: capture::Step) {
+        let capture::Step::Script {
             help,
             palette,
             focus,
         } = step
-        {
-            self.show.select_group(1);
-            self.show.launch_scene(2, now - 2.0);
-            self.show
-                .midi_map
-                .push(("Intensité".to_owned(), "CC 21".to_owned()));
-            self.palette.help_open = help;
-            self.palette.open = palette;
-            match focus {
-                Some("surface") => self.show.focus = Focus::Surface(0),
-                Some("media") => {
-                    self.show.focus = self
-                        .show
-                        .library
-                        .iter()
-                        .position(|m| m.name == "Plasma")
-                        .map_or(Focus::Fixtures, Focus::Media)
-                }
-                Some("look") => self.show.focus = Focus::Look(0, 2),
-                _ => {}
+        else {
+            return;
+        };
+        self.show.launch_scene(1);
+        self.palette.help_open = help;
+        self.palette.open = palette;
+        match focus {
+            Some("surface") => {
+                self.show.focus = Focus::Surface(1);
+                self.show.tab = Tab::Surfaces;
+            }
+            Some("media") => {
+                self.show.focus = self
+                    .show
+                    .find_media("Plasma")
+                    .map_or(Focus::Fixtures, Focus::Media);
+                self.show.tab = Tab::Media;
+            }
+            Some("look") => {
+                self.show.focus = Focus::Output(0);
+                self.show.tab = Tab::Outputs;
+            }
+            _ => {
+                self.show.select_group(1);
+                self.show.tab = Tab::Washes;
             }
         }
     }
 
-    fn run(&mut self, action: Action, now: f64) {
+    fn run(&mut self, action: Action) {
         let show = &mut self.show;
         match action {
-            Action::LaunchScene(scene) => show.launch_scene(scene, now),
-            Action::NextScene => {
-                let current = show.tracks.iter().filter_map(|t| t.active).max();
-                let next = current.map_or(0, |s| (s + 1) % show.scenes.len().max(1));
-                show.launch_scene(next, now);
-            }
+            Action::LaunchScene(scene) => show.launch_scene(scene),
+            Action::NextScene => show.go(),
+            Action::StoreScene => show.store_scene(),
+            Action::UpdateScene => show.update_scene(),
+            Action::ToggleCue(cue) => show.toggle_cue(cue),
             Action::ToggleBlackout => show.blackout = !show.blackout,
             Action::SetMode(mode) => show.mode = mode,
             Action::SelectGroup(group) => show.select_group(group),
@@ -120,7 +130,7 @@ impl DesignApp {
                 show.selection = (0..show.elements.len()).collect();
                 show.focus = Focus::Fixtures;
             }
-            Action::Release => show.release_selection(),
+            Action::Release => show.revert_selection(),
             Action::ResetView => self.canvas.reset_view(),
             Action::Help => self.palette.help_open = true,
             Action::AddQuad => surfaces::add_surface(show, "quad"),
@@ -136,8 +146,14 @@ impl DesignApp {
             self.palette.open = true;
             return None;
         }
-        if ctx.input_mut(|i| i.consume_shortcut(&ctrl(Key::B))) {
-            return Some(Action::ToggleBlackout);
+        for (key, action) in [
+            (Key::B, Action::ToggleBlackout),
+            (Key::S, Action::StoreScene),
+            (Key::U, Action::UpdateScene),
+        ] {
+            if ctx.input_mut(|i| i.consume_shortcut(&ctrl(key))) {
+                return Some(action);
+            }
         }
         if ctx.egui_wants_keyboard_input() || self.palette.open {
             return None;
@@ -179,25 +195,12 @@ impl DesignApp {
             && let Focus::Surface(index) = self.show.focus
             && self.show.mode == Mode::Edit
         {
-            surfaces::delete_surface(&mut self.show, index);
+            self.show.delete_surface(index);
         }
-        if pressed(Key::Escape) {
-            return self.escape();
+        if pressed(Key::Escape) && self.show.midi_learn.take().is_none() {
+            self.show.focus = Focus::Fixtures;
+            self.show.selection.clear();
         }
-        None
-    }
-
-    /// Escape undoes the most recent "mode": MIDI learn, then hand-set
-    /// values, then the focus and selection.
-    fn escape(&mut self) -> Option<Action> {
-        if self.show.midi_learn.take().is_some() {
-            return None;
-        }
-        if self.show.focus == Focus::Fixtures && self.show.selection_has_manual() {
-            return Some(Action::Release);
-        }
-        self.show.focus = Focus::Fixtures;
-        self.show.selection.clear();
         None
     }
 
@@ -213,21 +216,22 @@ impl DesignApp {
                 .collect()
         });
         for path in paths {
-            let is_svg = path
+            if path
                 .extension()
-                .is_some_and(|e| e.eq_ignore_ascii_case("svg"));
-            if is_svg {
+                .is_some_and(|e| e.eq_ignore_ascii_case("svg"))
+            {
                 if let Err(e) = svg::import_file(&mut self.show, &path) {
                     eprintln!("import SVG {} : {e}", path.display());
                 }
             } else if let Some(media) = media::from_file(&path) {
                 self.show.library.push(media);
                 self.show.focus = Focus::Media(self.show.library.len() - 1);
+                self.show.tab = Tab::Media;
             }
         }
     }
 
-    fn panels(&mut self, ui: &mut egui::Ui) {
+    fn draw_panels(&mut self, ui: &mut egui::Ui) {
         let frame = |fill| {
             egui::Frame::new()
                 .fill(fill)
@@ -262,14 +266,14 @@ impl DesignApp {
             .default_size(INSPECTOR_WIDTH)
             .frame(frame(theme::BG_PANEL))
             .show(ui, |ui| {
-                inspector::inspector(ui, &mut self.show, &mut self.inspector, &self.layers);
+                inspector::inspector(ui, &mut self.show, &self.layers);
             });
-        egui::Panel::bottom("grid")
+        egui::Panel::bottom("bottom")
             .resizable(true)
-            .default_size(GRID_HEIGHT)
+            .default_size(BOTTOM_HEIGHT)
             .frame(frame(theme::BG_PANEL))
             .show(ui, |ui| {
-                grid::grid(ui, &mut self.show, &self.layers);
+                panels::bottom_panel(ui, &mut self.show, &mut self.panels);
             });
         egui::CentralPanel::default()
             .frame(egui::Frame::new().fill(theme::BG_CANVAS))
@@ -296,18 +300,19 @@ impl eframe::App for DesignApp {
         let ctx = ui.ctx().clone();
         let now = ctx.input(|i| i.time);
         self.frame_ms = self.frame_ms * 0.95 + ctx.input(|i| i.unstable_dt) * 1000.0 * 0.05;
+        self.show.now = now;
         let step = self.capture.update(&ctx, now);
-        self.apply_capture_step(step, now);
+        self.apply_capture_step(step);
         self.import_dropped(&ctx);
-        self.show.update_playback(now);
+        self.show.update(now);
         self.layers.update(&ctx, &self.show, &mut self.assets, now);
 
         let mut actions: Vec<Action> = self.shortcuts(&ctx).into_iter().collect();
         actions.extend(palette::palette(&ctx, &self.show, &mut self.palette));
         palette::help(&ctx, &self.show, &mut self.palette);
-        self.panels(ui);
+        self.draw_panels(ui);
         for action in actions {
-            self.run(action, now);
+            self.run(action);
         }
         ctx.request_repaint();
     }

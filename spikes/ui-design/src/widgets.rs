@@ -1,16 +1,22 @@
 //! Shared building blocks, so every panel looks and behaves the same:
-//! section headers, icon buttons, status chips and the parameter row.
+//! section headers, icon buttons, option buttons, chips, the "where does
+//! this value come from" chip, and the parameter row with MIDI learn.
 
 use egui::{Align2, Color32, CornerRadius, Rect, Response, Sense, Stroke, StrokeKind, Ui, Vec2};
 use egui_phosphor::regular as icon;
 
-use crate::model::{Show, Source};
+use crate::model::{Origin, Show};
+use crate::state::{Setting, Value};
 use crate::theme;
 
 /// Width of the label column in parameter rows, so values line up.
-const LABEL_WIDTH: f32 = 84.0;
+pub const LABEL_WIDTH: f32 = 84.0;
 /// Size of square icon buttons.
 const ICON_BUTTON: f32 = 26.0;
+/// Colour of the "timeline" origin chip.
+const TIMELINE_COLOR: Color32 = Color32::from_rgb(0x4C, 0xB4, 0xE6);
+/// Colour of the "cue" origin chip.
+const CUE_COLOR: Color32 = Color32::from_rgb(0x8B, 0x7C, 0xF6);
 
 /// A quiet section title with an optional count on the right.
 pub fn section_header(ui: &mut Ui, title: &str, count: Option<usize>) {
@@ -86,35 +92,53 @@ pub fn chip(ui: &mut Ui, text: &str, color: Color32) -> Response {
     response
 }
 
-/// Label and colour of a value source chip.
-#[must_use]
-pub const fn source_style(source: Source) -> (&'static str, Color32) {
-    match source {
-        Source::Manual => ("Manuel", theme::ACCENT),
-        Source::Look => ("Look", theme::TEXT_MUTED),
-        Source::Video => ("Vidéo", Color32::from_rgb(0x8B, 0x7C, 0xF6)),
-        Source::Effect => ("Effet", Color32::from_rgb(0x4C, 0xB4, 0xE6)),
-    }
+/// Chip telling where a setting's value comes from right now.
+pub fn origin_chip(ui: &mut Ui, show: &Show, setting: Setting) {
+    let (text, color, tip) = match show.origin(setting) {
+        Origin::Scene => (
+            "Scène".to_owned(),
+            theme::TEXT_MUTED,
+            "Valeur mémorisée dans la scène en cours".to_owned(),
+        ),
+        Origin::Modified => (
+            "Modifié".to_owned(),
+            theme::ACCENT,
+            "Changé depuis la scène : « Mettre à jour » pour l'enregistrer".to_owned(),
+        ),
+        Origin::Timeline => (
+            "Timeline".to_owned(),
+            TIMELINE_COLOR,
+            "Animé par la timeline de la scène".to_owned(),
+        ),
+        Origin::Cue(name) => (
+            format!("Cue {name}"),
+            CUE_COLOR,
+            "Une cue en cours passe par-dessus la scène".to_owned(),
+        ),
+    };
+    chip(ui, &text, color).on_hover_text(tip);
 }
 
-/// One parameter: label, slider, value, where the value comes from, and its
-/// MIDI assignment. Right-click opens "learn MIDI" and related actions.
-pub fn param_row(ui: &mut Ui, show: &mut Show, label: &str, value: &mut f32, source: Source) {
+/// One number setting: label, slider, value, origin chip and MIDI badge.
+/// Edits go to the live state. Right-click opens MIDI learn.
+pub fn param_row(ui: &mut Ui, show: &mut Show, label: &str, setting: Setting, default: f32) {
     let learning = show.midi_learn.as_deref() == Some(label);
+    let mut value = show.live.number(setting, default);
+    let shown = show.output.number(setting, value);
     let row = ui.horizontal(|ui| {
         ui.add_sized(
             [LABEL_WIDTH, theme::ROW_HEIGHT],
             egui::Label::new(egui::RichText::new(label).color(theme::TEXT_MUTED)).truncate(),
         );
-        let slider = egui::Slider::new(value, 0.0..=1.0).show_value(false);
-        ui.add(slider);
+        let changed = ui
+            .add(egui::Slider::new(&mut value, 0.0..=1.0).show_value(false))
+            .changed();
         ui.label(
-            egui::RichText::new(format!("{:>3.0} %", *value * 100.0))
+            egui::RichText::new(format!("{:>3.0} %", shown * 100.0))
                 .monospace()
                 .color(theme::TEXT),
         );
-        let (text, color) = source_style(source);
-        chip(ui, text, color).on_hover_text("D'où vient la valeur affichée");
+        origin_chip(ui, show, setting);
         if let Some(control) = show.midi_for(label) {
             chip(
                 ui,
@@ -123,16 +147,18 @@ pub fn param_row(ui: &mut Ui, show: &mut Show, label: &str, value: &mut f32, sou
             )
             .on_hover_text("Assigné à un contrôle MIDI. Clic droit pour changer.");
         }
+        changed
     });
+    if row.inner {
+        show.live.set(setting, Value::Number(value));
+    }
     let response = ui.interact(row.response.rect, ui.id().with(label), Sense::click());
     if learning {
         draw_learning_outline(ui, row.response.rect);
     }
     response
-        .on_hover_text("Clic droit : assigner au MIDI, revenir à la grille")
-        .context_menu(|ui| {
-            param_menu(ui, show, label);
-        });
+        .on_hover_text("Clic droit : assigner au MIDI")
+        .context_menu(|ui| param_menu(ui, show, label));
 }
 
 fn param_menu(ui: &mut Ui, show: &mut Show, label: &str) {
@@ -149,13 +175,6 @@ fn param_menu(ui: &mut Ui, show: &mut Show, label: &str) {
             .clicked()
     {
         show.midi_map.retain(|(p, _)| p != label);
-        ui.close();
-    }
-    ui.separator();
-    if ui
-        .button(format!("{}  Revenir à la grille", icon::ARROWS_CLOCKWISE))
-        .clicked()
-    {
         ui.close();
     }
 }
@@ -179,10 +198,10 @@ fn draw_learning_outline(ui: &Ui, rect: Rect) {
     );
 }
 
-/// A large, centred message for views that are not built yet.
+/// A large, centred message for views or panels that are empty.
 pub fn empty_state(ui: &mut Ui, glyph: &str, title: &str, hint: &str) {
     ui.vertical_centered(|ui| {
-        ui.add_space(ui.available_height() * 0.3);
+        ui.add_space(ui.available_height() * 0.25);
         ui.label(
             egui::RichText::new(glyph)
                 .size(40.0)

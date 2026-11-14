@@ -37,14 +37,23 @@ pub struct Assets {
 
 impl Assets {
     /// A picture of `media` at the requested size, at time `t`.
-    pub fn render(&mut self, media: &Media, t: f64, bpm: f32, w: usize, h: usize) -> Buffer {
+    /// `params` are the media's settings as they are out now (a scene or a
+    /// timeline may have changed them).
+    pub fn render(
+        &mut self,
+        media: &Media,
+        params: &Params,
+        t: f64,
+        bpm: f32,
+        (w, h): (usize, usize),
+    ) -> Buffer {
         match &media.source {
-            Source::Generator(g) => render::generate(*g, &media.params, t, bpm, w, h),
-            Source::Live(l) => render::live(*l, &media.params, t, w, h),
+            Source::Generator(g) => render::generate(*g, params, t, bpm, w, h),
+            Source::Live(l) => render::live(*l, params, t, w, h),
             Source::Effect(e) => {
                 // Effects are previewed on a rainbow so their action is visible.
                 let demo = render::generate(Generator::Rainbow, &Params::default(), t, bpm, w, h);
-                render::apply(*e, media.params.amount, &demo, t, bpm)
+                render::apply(*e, params.amount, &demo, t, bpm)
             }
             Source::File(path) => {
                 let frame = match media.category {

@@ -143,13 +143,15 @@ pub enum Param {
 }
 
 impl Params {
-    pub fn get_mut(&mut self, param: Param) -> &mut f32 {
+    /// The value of one parameter.
+    #[must_use]
+    pub const fn get(&self, param: Param) -> f32 {
         match param {
-            Param::Speed => &mut self.speed,
-            Param::Scale => &mut self.scale,
-            Param::Hue => &mut self.hue,
-            Param::Hue2 => &mut self.hue2,
-            Param::Amount => &mut self.amount,
+            Param::Speed => self.speed,
+            Param::Scale => self.scale,
+            Param::Hue => self.hue,
+            Param::Hue2 => self.hue2,
+            Param::Amount => self.amount,
         }
     }
 }
