@@ -34,7 +34,7 @@ La soirée avec de vrais projecteurs attend. Cette semaine, le logiciel est test
 
 | Étape | Contenu | État |
 |---|---|---|
-| 1. Fusion | L'interface complète de la maquette dans `apps/softlight` ; démarrage sur le dernier show (ou vide), « Ouvrir le show de démo » au menu | En cours |
+| 1. Fusion | L'interface complète de la maquette dans `apps/softlight` ; démarrage sur un show vide (le dernier show quand l'enregistrement sera branché), « Ouvrir le show de démo » au menu ☰ | Fait |
 | 2. Sorties vidéo + surfaces | Écrans et vidéoprojecteurs détectés (nom, résolution, fréquence) ; surfaces, découpes, médias et sorties enregistrés dans le show, écran retrouvé par son nom à la réouverture | À faire |
 | 3. Interfaces | Une liste claire : cartes réseau, nodes Art-Net/sACN trouvés, boîtiers DMX USB branchés, écrans, chacun avec son état | À faire |
 | 4. Patch réel | Onglets Lyres, Wash, Barres LED alimentés par le patch (types intégrés et GDTF), DMX réellement envoyé, moniteur DMX | À faire |
