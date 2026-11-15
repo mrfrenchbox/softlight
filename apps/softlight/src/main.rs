@@ -149,8 +149,11 @@ impl DesignApp {
             last_frame: 0.0,
             frame_start: std::time::Instant::now(),
         };
-        // A review picture never touches the user's shows.
-        if !review {
+        // A review picture never touches the user's shows, and closes by
+        // itself without the unsaved-changes question.
+        if review {
+            app.files.close_without_asking();
+        } else {
             app.open_at_launch();
         }
         app

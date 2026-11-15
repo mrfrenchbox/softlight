@@ -49,6 +49,12 @@ impl Files {
         Self { session: Session::new(&folders.data, canvas), folders, preferences, question: None, closing: false, modified: false, checked: None, message, title: String::new() }
     }
 
+    /// The window may close without asking anything: a review picture,
+    /// which never saves, must never leave a question on screen.
+    pub const fn close_without_asking(&mut self) {
+        self.closing = true;
+    }
+
     /// Whether a question is waiting for an answer.
     #[must_use]
     pub const fn asking(&self) -> bool {
