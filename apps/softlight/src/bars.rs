@@ -113,8 +113,8 @@ fn view_tabs(ui: &mut Ui, show: &mut Show) {
             ),
             (
                 View::Outputs,
-                "Sorties",
-                "Univers, nodes Art-Net/sACN et boîtiers USB",
+                "Interfaces",
+                "Écrans, cartes réseau, nodes Art-Net et boîtiers DMX USB branchés",
             ),
         ],
     );
@@ -225,15 +225,34 @@ fn blackout_button(ui: &mut Ui, show: &mut Show) {
 /// Frame-rate caps offered; None follows the screen.
 pub const FPS_LIMITS: [Option<u32>; 5] = [Some(30), Some(50), Some(60), Some(120), None];
 
+/// What is reachable, for the status bar.
+#[derive(Debug, Clone, Copy)]
+pub struct Links {
+    pub nodes: usize,
+    /// The node search cannot run (port taken by another program).
+    pub discovery_error: bool,
+    pub usb_boxes: usize,
+    /// FTDI adapters that may be DMX boxes.
+    pub maybe_boxes: usize,
+}
+
 /// `file`: the save state or the last message, and its colour.
-pub fn status_bar(ui: &mut Ui, show: &Show, fps: f32, limit: &mut Option<u32>, file: (&str, Color32)) {
+pub fn status_bar(ui: &mut Ui, show: &Show, fps: f32, limit: &mut Option<u32>, file: (&str, Color32), links: &Links) {
     ui.horizontal_centered(|ui| {
-        // Honest until each part is wired (docs/etape-1.md, "La maquette
-        // devient le logiciel"): nothing here pretends to send or save.
-        status(ui, theme::TEXT_FAINT, "DMX · pas encore relié")
-            .on_hover_text("La sortie Art-Net/sACN arrive à l'étape 4 de la fusion");
-        status(ui, theme::TEXT_FAINT, "USB · pas encore relié")
-            .on_hover_text("La détection des boîtiers DMX USB arrive à l'étape 3");
+        // What is seen, not what is sent: DMX output comes with the real
+        // patch (docs/etape-1.md, fusion step 4). Details: "Interfaces" view.
+        let (color, text) = match (links.discovery_error, links.nodes) {
+            (true, _) => (theme::DANGER, "Art-Net · recherche impossible".to_owned()),
+            (false, 0) => (theme::TEXT_FAINT, "Art-Net · aucun node".to_owned()),
+            (false, n) => (theme::OK, format!("Art-Net · {n} node(s)")),
+        };
+        status(ui, color, &text).on_hover_text("Nodes Art-Net trouvés sur le réseau (vue Interfaces). L'envoi DMX arrive avec le patch réel.");
+        let (color, text) = match (links.usb_boxes, links.maybe_boxes) {
+            (0, 0) => (theme::TEXT_FAINT, "USB · aucun boîtier".to_owned()),
+            (0, maybe) => (theme::TEXT_MUTED, format!("USB · {maybe} adaptateur(s) série, peut-être DMX")),
+            (n, _) => (theme::OK, format!("USB · {n} boîtier(s) DMX")),
+        };
+        status(ui, color, &text).on_hover_text("Boîtiers DMX USB branchés (vue Interfaces). L'envoi DMX par USB arrive avec leur pilote.");
         if show.midi_learn.is_some() {
             status(ui, theme::ACCENT, "MIDI · en apprentissage");
         }

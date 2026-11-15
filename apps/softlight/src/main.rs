@@ -14,6 +14,7 @@ mod canvas_grab;
 mod capture;
 mod demo;
 mod dialogs;
+mod discovery;
 mod document;
 mod files;
 mod edit_rules;
@@ -27,6 +28,8 @@ mod inspector_inputs;
 mod inspector_library;
 mod inspector_output;
 mod inspector_surface;
+mod interfaces;
+mod interfaces_view;
 mod isf;
 mod layers;
 mod media;
@@ -49,8 +52,10 @@ mod surface_fit_ui;
 mod surfaces;
 mod svg;
 mod theme;
+mod threads;
 mod timeline;
 mod timeline_ui;
+mod usb;
 mod warp;
 mod widgets;
 
@@ -97,6 +102,8 @@ struct DesignApp {
     monitors_checked: std::time::Instant,
     /// The show file: opening, saving, recovery copy.
     files: files::Files,
+    /// Network cards, Art-Net nodes and USB boxes, watched in the background.
+    interfaces: interfaces::Interfaces,
     /// Cap on frames per second, to spare the CPU and graphics card.
     fps_limit: Option<u32>,
     /// When the user's materials folder was last checked for changes.
@@ -136,6 +143,7 @@ impl DesignApp {
             monitors,
             monitors_checked: std::time::Instant::now(),
             files,
+            interfaces: interfaces::Interfaces::start(),
             fps_limit: Some(DEFAULT_FPS),
             last_reload: 0.0,
             last_frame: 0.0,
@@ -218,6 +226,7 @@ impl DesignApp {
                 self.show.focus = Focus::Surface(1);
                 self.show.tab = Tab::Surfaces;
             }
+            Some("interfaces") => self.show.view = View::Outputs,
             Some("fit") => {
                 // The central screen shows its fractal whole, with bars.
                 if let Some(screen) = self.show.surfaces.get_mut(0) {
@@ -413,6 +422,13 @@ impl DesignApp {
             .show(ui, |ui| {
                 file_action = bars::top_bar(ui, &mut self.show, &mut self.palette.open);
             });
+        let (watched, nodes, discovery_error) = (self.interfaces.watched(), self.interfaces.nodes(), self.interfaces.discovery_error());
+        let links = bars::Links {
+            nodes: nodes.len(),
+            discovery_error: discovery_error.is_some(),
+            usb_boxes: watched.usb.as_ref().map_or(0, |d| d.iter().filter(|d| matches!(d.kind, usb::Kind::Dmx { .. })).count()),
+            maybe_boxes: watched.usb.as_ref().map_or(0, |d| d.iter().filter(|d| d.kind == usb::Kind::MaybeDmx).count()),
+        };
         egui::Panel::bottom("status")
             .exact_size(28.0)
             .frame(frame(theme::BG_PANEL).inner_margin(egui::Margin::symmetric(12, 4)))
@@ -423,7 +439,7 @@ impl DesignApp {
                     0.0
                 };
                 let (text, color) = self.files.status();
-                bars::status_bar(ui, &self.show, fps, &mut self.fps_limit, (&text, color));
+                bars::status_bar(ui, &self.show, fps, &mut self.fps_limit, (&text, color), &links);
             });
         egui::Panel::left("sidebar")
             .resizable(true)
@@ -457,12 +473,10 @@ impl DesignApp {
                     "Patch",
                     "Cette vue arrive à l'étape 1 : bibliothèque, adresses, modes.",
                 ),
-                View::Outputs => widgets::empty_state(
-                    ui,
-                    egui_phosphor::regular::BROADCAST,
-                    "Sorties",
-                    "Cette vue arrive à l'étape 1 : univers, nodes Art-Net/sACN, boîtiers USB.",
-                ),
+                View::Outputs => {
+                    let seen = interfaces_view::Seen { monitors: &self.monitors, watched: &watched, nodes: &nodes, discovery_error: discovery_error.as_deref() };
+                    interfaces_view::interfaces(ui, &self.show, &seen);
+                }
             });
         if let Some(action) = file_action {
             let ctx = ui.ctx().clone();
