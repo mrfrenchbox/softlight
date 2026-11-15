@@ -24,8 +24,26 @@ pub enum FileAction {
     OpenDemo,
 }
 
-pub fn top_bar(ui: &mut Ui, show: &mut Show, palette_open: &mut bool) -> Option<FileAction> {
-    let mut action = None;
+/// What the top bar asks the application to do.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum BarAction {
+    File(FileAction),
+    /// The DMX output button.
+    ToggleDmx,
+}
+
+/// The DMX output as the top bar shows it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DmxState {
+    Off,
+    Sending,
+    /// Switched on, but the sending stopped by itself.
+    Failed,
+}
+
+pub fn top_bar(ui: &mut Ui, show: &mut Show, palette_open: &mut bool, dmx: DmxState) -> Option<BarAction> {
+    let mut file = None;
+    let mut toggle = false;
     ui.horizontal_centered(|ui| {
         ui.menu_button(icon::LIST, |ui| {
             for (label, shortcut, chosen) in [
@@ -35,13 +53,13 @@ pub fn top_bar(ui: &mut Ui, show: &mut Show, palette_open: &mut bool) -> Option<
                 ("Enregistrer sous…", "Ctrl+Maj+S", FileAction::SaveAs),
             ] {
                 if ui.add(egui::Button::new(label).shortcut_text(shortcut)).clicked() {
-                    action = Some(chosen);
+                    file = Some(chosen);
                     ui.close();
                 }
             }
             ui.separator();
             if ui.button("Ouvrir le show de démo").on_hover_text("Un kit, des surfaces, des sorties, des médias, des scènes et des cues pour tout essayer").clicked() {
-                action = Some(FileAction::OpenDemo);
+                file = Some(FileAction::OpenDemo);
                 ui.close();
             }
         });
@@ -59,6 +77,8 @@ pub fn top_bar(ui: &mut Ui, show: &mut Show, palette_open: &mut bool) -> Option<
             blackout_button(ui, show);
             ui.add_space(theme::UNIT);
             master_fader(ui, show);
+            ui.add_space(theme::UNIT);
+            toggle = dmx_button(ui, dmx);
             ui.add_space(theme::UNIT * 2.0);
             tempo(ui, show);
             ui.add_space(theme::UNIT * 2.0);
@@ -74,7 +94,18 @@ pub fn top_bar(ui: &mut Ui, show: &mut Show, palette_open: &mut bool) -> Option<
             }
         });
     });
-    action
+    if toggle { Some(BarAction::ToggleDmx) } else { file.map(BarAction::File) }
+}
+
+/// The DMX output's switch: off at launch, green while sending, red if
+/// the sending stopped by itself.
+fn dmx_button(ui: &mut Ui, state: DmxState) -> bool {
+    let (text, fill, color, hint) = match state {
+        DmxState::Off => (format!("{} DMX arrêté", icon::PAUSE), theme::BG_CARD, theme::TEXT, "Rien n'est envoyé aux projecteurs. Cliquer pour démarrer la sortie DMX (destinations : vue Interfaces)."),
+        DmxState::Sending => (format!("{} DMX envoyé", icon::BROADCAST), theme::OK, theme::BG_CANVAS, "La sortie DMX est active. Cliquer pour l'arrêter : la lumière est coupée, les lyres restent en place."),
+        DmxState::Failed => (format!("{} DMX EN PANNE", icon::WARNING), theme::DANGER, theme::BG_CANVAS, "La sortie s'est arrêtée toute seule : la lumière ne suit plus. Cliquer pour la redémarrer."),
+    };
+    ui.add(egui::Button::new(RichText::new(text).color(color)).fill(fill)).on_hover_text(hint).clicked()
 }
 
 fn mode_switch(ui: &mut Ui, show: &mut Show) {
@@ -228,6 +259,8 @@ pub const FPS_LIMITS: [Option<u32>; 5] = [Some(30), Some(50), Some(60), Some(120
 /// What is reachable, for the status bar.
 #[derive(Debug, Clone, Copy)]
 pub struct Links {
+    /// Frames per second sent, while the DMX output is on.
+    pub dmx_sending: Option<u64>,
     pub nodes: usize,
     /// The node search cannot run (port taken by another program).
     pub discovery_error: bool,
@@ -239,8 +272,12 @@ pub struct Links {
 /// `file`: the save state or the last message, and its colour.
 pub fn status_bar(ui: &mut Ui, show: &Show, fps: f32, limit: &mut Option<u32>, file: (&str, Color32), links: &Links) {
     ui.horizontal_centered(|ui| {
-        // What is seen, not what is sent: DMX output comes with the real
-        // patch (docs/etape-1.md, fusion step 4). Details: "Interfaces" view.
+        // Details of all three: "Interfaces" view.
+        match links.dmx_sending {
+            Some(fps) => status(ui, theme::OK, &format!("DMX · {fps} img/s")),
+            None => status(ui, theme::TEXT_FAINT, "DMX · arrêté"),
+        }
+        .on_hover_text("Sortie DMX vers les destinations de chaque univers (vue Interfaces)");
         let (color, text) = match (links.discovery_error, links.nodes) {
             (true, _) => (theme::DANGER, "Art-Net · recherche impossible".to_owned()),
             (false, 0) => (theme::TEXT_FAINT, "Art-Net · aucun node".to_owned()),

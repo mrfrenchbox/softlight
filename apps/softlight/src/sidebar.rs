@@ -121,6 +121,9 @@ fn tab_count(show: &Show, tab: Tab) -> usize {
 /// made from a selection), a button to make a new block, then every
 /// fixture with its live state.
 fn fixture_list(ui: &mut Ui, show: &mut Show, kind: Kind, search: &str) {
+    if ui.button(format!("{}  Ajouter des projecteurs", icon::PLUS)).on_hover_text("Dans le patch (type intégré ou fichier GDTF, adresses) et dans cet onglet").clicked() {
+        crate::add_fixtures::request(ui.ctx(), kind);
+    }
     let needle = search.to_lowercase();
     let groups: Vec<usize> = (0..show.groups.len()).filter(|g| group_of_kind(show, *g, kind)).collect();
     section_header(ui, "Groupes", Some(groups.len()));

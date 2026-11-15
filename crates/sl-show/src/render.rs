@@ -1,7 +1,8 @@
 //! Turns the show into DMX: every patched fixture's attributes, at their
 //! set value or their resting value, written at 8 or 16 bits into its
-//! universe. The master scales intensities only, and intensity channels
-//! are marked so the emergency blackout can find them.
+//! universe. The master scales the dimmer (or, on a fixture without one,
+//! its colours), and every intensity channel is marked so the emergency
+//! blackout can find them.
 
 use std::collections::BTreeMap;
 
@@ -59,13 +60,16 @@ pub fn render(patch: &Patch, values: &Values, master: f32) -> Frames {
     for fixture in &patch.fixtures {
         let (Some(address), Ok(mode)) = (fixture.address, patch.mode_of(fixture)) else { continue };
         let universe = universes.entry(address.universe).or_insert_with(|| UniverseFrame::new(address.universe));
+        // With a dimmer, the master acts on it alone: scaling the colours
+        // too would count it twice (half the master, a quarter the light).
+        let has_dimmer = mode.channel(&Attribute::Dimmer).is_some();
         for channel in &mode.channels {
             // `patch` is public, so the checks made at patch time cannot
             // be relied on here: compute without any chance of wrapping.
             let Some(first) = address.channel.checked_add(channel.offset) else { continue };
             let Some(end) = first.checked_add(channel.resolution.width()) else { continue };
             let mut value = values.get(fixture.id, &channel.attribute).unwrap_or_else(|| channel.home.unit());
-            if channel.attribute.is_intensity() {
+            if channel.attribute.is_intensity() && (!has_dimmer || channel.attribute == Attribute::Dimmer) {
                 value *= master;
             }
             write_value(universe, first, channel.resolution, value);
@@ -155,6 +159,19 @@ mod tests {
         assert_eq!(u.levels.get(10), Ok(255), "pan untouched");
         assert!(u.intensities.contains(1) && u.intensities.contains(15));
         assert!(!u.intensities.contains(10));
+    }
+
+    #[test]
+    fn with_a_dimmer_the_master_is_counted_once() {
+        let at = Fixture { id: FixtureId(5), name: String::new(), fixture_type: builtin::RGBW, mode: 1, address: Some(Address { universe: 1, channel: 1 }), position: Position::default() };
+        let p = Patch { types: builtin::types(), fixtures: vec![at] };
+        let mut values = Values::default();
+        values.set(FixtureId(5), Attribute::Dimmer, Some(1.0));
+        values.set(FixtureId(5), Attribute::Red, Some(1.0));
+        let u = render(&p, &values, 0.5).universes.remove(0);
+        assert_eq!(u.levels.get(1), Ok(128), "dimmer at half");
+        assert_eq!(u.levels.get(2), Ok(255), "red untouched: the dimmer already halves it");
+        assert!(u.intensities.contains(2), "the blackout still cuts the colours");
     }
 
     #[test]

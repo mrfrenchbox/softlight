@@ -25,7 +25,9 @@ pub struct Seen<'a> {
     pub discovery_error: Option<&'a str>,
 }
 
-pub fn interfaces(ui: &mut Ui, show: &Show, seen: &Seen<'_>) {
+/// The view. Returns whether the DMX output's button was clicked.
+pub fn interfaces(ui: &mut Ui, show: &Show, seen: &Seen<'_>, patch: &mut sl_show::Show, dmx: &crate::dmx_output::Status) -> bool {
+    let mut toggled = false;
     egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
         ui.add_space(theme::UNIT * 2.0);
         ui.horizontal(|ui| {
@@ -39,6 +41,9 @@ pub fn interfaces(ui: &mut Ui, show: &Show, seen: &Seen<'_>) {
                     }
                     Some(_) => {}
                 }
+                heading(ui, icon::LIGHTBULB, "Sortie DMX", crate::dmx_routes::universes(patch).len());
+                let cards = seen.watched.cards.as_deref().unwrap_or_default();
+                toggled = crate::dmx_routes::dmx_section(ui, patch, dmx, seen.nodes, cards);
                 screens(ui, show, seen.monitors);
                 network(ui, &seen.watched.cards);
                 nodes(ui, seen.nodes, seen.discovery_error);
@@ -46,6 +51,7 @@ pub fn interfaces(ui: &mut Ui, show: &Show, seen: &Seen<'_>) {
             });
         });
     });
+    toggled
 }
 
 fn heading(ui: &mut Ui, glyph: &str, title: &str, count: usize) {

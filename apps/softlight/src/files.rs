@@ -12,7 +12,7 @@ use crate::bars::FileAction;
 use crate::dialogs::{Answer, Intent, Question};
 use crate::model::Show;
 use crate::preferences::{Folders, Preferences};
-use crate::session::{self, Session};
+use crate::session::{self, Current, Session};
 use crate::{MATERIALS, SAMPLES, document, theme};
 
 /// How often the canvas is compared with the saved one (it is turned into
@@ -39,14 +39,15 @@ pub struct Files {
 impl Files {
     /// A new untitled session for `show`.
     #[must_use]
-    pub fn new(show: &Show, monitors: &[crate::output_window::Monitor]) -> Self {
+    pub fn new(show: &Show, patch: &sl_show::Show, monitors: &[crate::output_window::Monitor]) -> Self {
         let folders = Folders::of_this_computer();
         let preferences = Preferences::load(&folders.settings);
         let (canvas, message) = match document::to_text(show, monitors) {
             Ok(canvas) => (canvas, None),
             Err(e) => (String::new(), Some((e, true, Instant::now()))),
         };
-        Self { session: Session::new(&folders.data, canvas), folders, preferences, question: None, closing: false, modified: false, checked: None, message, title: String::new() }
+        let session = Session::new(&folders.data, Current { canvas: &canvas, patch });
+        Self { session, folders, preferences, question: None, closing: false, modified: false, checked: None, message, title: String::new() }
     }
 
     /// The window may close without asking anything: a review picture,
@@ -155,7 +156,7 @@ impl crate::DesignApp {
     }
 
     fn unless_unsaved(&mut self, ctx: &egui::Context, intent: Intent) {
-        let modified = self.canvas().map_or(true, |c| self.files.session.is_modified(&c));
+        let modified = self.canvas().map_or(true, |c| self.files.session.is_modified(Current { canvas: &c, patch: &self.patch }));
         if modified {
             self.files.question = Some(Question::Unsaved(intent));
         } else {
@@ -176,10 +177,11 @@ impl crate::DesignApp {
             }
             Intent::New | Intent::Demo => {
                 let show = if intent == Intent::Demo { Show::demo(Path::new(SAMPLES), Path::new(MATERIALS)) } else { Show::empty(Path::new(MATERIALS)) };
+                let patch = sl_show::Show::new();
                 let canvas = document::to_text(&show, &self.monitors).unwrap_or_default();
-                let closed = std::mem::replace(&mut self.files.session, Session::new(&self.files.folders.data, canvas));
+                let closed = std::mem::replace(&mut self.files.session, Session::new(&self.files.folders.data, Current { canvas: &canvas, patch: &patch }));
                 self.discard(&closed);
-                self.replace_show(show);
+                self.replace_show(show, patch);
             }
             Intent::Open(path) => {
                 if let Some(closed) = self.load(&path)
@@ -199,11 +201,16 @@ impl crate::DesignApp {
 
     /// Opens a show file in place of the current show, which is given back.
     fn load(&mut self, path: &Path) -> Option<Session> {
-        let opened = Session::open(path, &self.files.folders.data).map_err(|e| e.to_string()).and_then(|(session, canvas)| self.rebuild(canvas).map(|show| (session, show)));
+        let opened = Session::open(path, &self.files.folders.data).map_err(|e| e.to_string()).and_then(|(session, canvas, data)| self.rebuild(canvas).map(|show| (session, show, data)));
         match opened {
-            Ok((session, (show, warnings))) => {
+            Ok((mut session, (show, warnings), data)) => {
+                let patch = sl_show::Show::from_data(data);
+                // The file's own state: compared with later to spot changes.
+                if let Ok(canvas) = document::to_text(&show, &self.monitors) {
+                    session.mark_saved(Current { canvas: &canvas, patch: &patch });
+                }
                 let old = std::mem::replace(&mut self.files.session, session);
-                self.replace_show(show);
+                self.replace_show(show, patch);
                 self.remember(path);
                 match warnings.first() {
                     Some(first) => self.files.error(format!("{} ouvert, à vérifier : {first}{}", self.files.session.title(), more(warnings.len()))),
@@ -221,7 +228,9 @@ impl crate::DesignApp {
 
     /// The show described by a saved canvas (an empty one if there is none).
     fn rebuild(&self, canvas: Option<String>) -> Result<(Show, Vec<String>), String> {
-        canvas.map_or_else(|| Ok((Show::empty(Path::new(MATERIALS)), Vec::new())), |text| document::from_text(&text, Path::new(MATERIALS), &self.monitors))
+        let (mut show, mut warnings) = canvas.map_or_else(|| Ok((Show::empty(Path::new(MATERIALS)), Vec::new())), |text| document::from_text(&text, Path::new(MATERIALS), &self.monitors))?;
+        warnings.extend(crate::patch_bridge::repair_links(&mut show));
+        Ok((show, warnings))
     }
 
     fn remember(&mut self, path: &Path) {
@@ -240,7 +249,7 @@ impl crate::DesignApp {
                 return false;
             }
         };
-        match self.files.session.save(&canvas) {
+        match self.files.session.save(Current { canvas: &canvas, patch: &self.patch }) {
             Ok(true) => self.saved(),
             Ok(false) => self.save_as(),
             Err(e) => {
@@ -263,7 +272,7 @@ impl crate::DesignApp {
                 return false;
             }
         };
-        match self.files.session.save_as(&path, &canvas) {
+        match self.files.session.save_as(&path, Current { canvas: &canvas, patch: &self.patch }) {
             Ok(()) => self.saved(),
             Err(e) => {
                 self.files.error(format!("show non enregistré : {e}"));
@@ -296,11 +305,11 @@ impl crate::DesignApp {
     }
 
     fn recover(&mut self, copy: &Path, show: Option<&Path>) {
-        let recovered = Session::recover(copy, show, &self.files.folders.data).map_err(|e| e.to_string()).and_then(|(session, canvas)| self.rebuild(canvas).map(|show| (session, show)));
+        let recovered = Session::recover(copy, show, &self.files.folders.data).map_err(|e| e.to_string()).and_then(|(session, canvas, data)| self.rebuild(canvas).map(|show| (session, show, data)));
         match recovered {
-            Ok((session, (show, warnings))) => {
+            Ok((session, (show, warnings), data)) => {
                 self.files.session = session;
-                self.replace_show(show);
+                self.replace_show(show, sl_show::Show::from_data(data));
                 match warnings.first() {
                     Some(first) => self.files.error(format!("Copie de secours récupérée, à vérifier : {first}{}", more(warnings.len()))),
                     None => self.files.info("Copie de secours récupérée : enregistre (Ctrl+S) pour la garder"),
@@ -338,9 +347,11 @@ impl crate::DesignApp {
                 return;
             }
         };
-        self.files.modified = self.files.session.is_modified(&canvas);
-        if self.files.session.recovery_due(&canvas, Instant::now()) {
-            let written = document::to_saved_text(&self.show, &self.monitors).and_then(|checked| self.files.session.write_recovery_if_due(&checked, Instant::now()).map_err(|e| e.to_string()));
+        let now = Current { canvas: &canvas, patch: &self.patch };
+        self.files.modified = self.files.session.is_modified(now);
+        if self.files.session.recovery_due(now, Instant::now()) {
+            let written = document::to_saved_text(&self.show, &self.monitors)
+                .and_then(|checked| self.files.session.write_recovery_if_due(Current { canvas: &checked, patch: &self.patch }, Instant::now()).map_err(|e| e.to_string()));
             if let Err(e) = written {
                 self.files.error(format!("copie de secours impossible : {e}"));
             }

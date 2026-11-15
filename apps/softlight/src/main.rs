@@ -5,6 +5,7 @@
 //! a looping timeline; cues play a few settings or an animation on top.
 //! Starts on an empty show; the demonstration show is in the ☰ menu.
 
+mod add_fixtures;
 mod assets;
 mod bars;
 mod builtin_shaders;
@@ -15,6 +16,8 @@ mod capture;
 mod demo;
 mod dialogs;
 mod discovery;
+mod dmx_output;
+mod dmx_routes;
 mod document;
 mod files;
 mod edit_rules;
@@ -38,6 +41,8 @@ mod output_view;
 mod output_window;
 mod outputs;
 mod palette;
+mod patch_bridge;
+mod patch_view;
 mod panels;
 mod pen;
 mod picture_fit;
@@ -104,6 +109,14 @@ struct DesignApp {
     files: files::Files,
     /// Network cards, Art-Net nodes and USB boxes, watched in the background.
     interfaces: interfaces::Interfaces,
+    /// The real patch: fixture types, fixtures, addresses, destinations.
+    patch: sl_show::Show,
+    /// The DMX output: off at launch, switched on from the top bar.
+    dmx: dmx_output::DmxOutput,
+    /// What the DMX monitor shows: the frames last computed.
+    frames: sl_engine::Frames,
+    /// The patch view's state (selection, add dialog).
+    patch_view: patch_view::PatchViewState,
     /// Cap on frames per second, to spare the CPU and graphics card.
     fps_limit: Option<u32>,
     /// When the user's materials folder was last checked for changes.
@@ -128,7 +141,8 @@ impl DesignApp {
             show.aids.on_outputs = true;
         }
         let monitors = output_window::monitors();
-        let files = files::Files::new(&show, &monitors);
+        let patch = sl_show::Show::new();
+        let files = files::Files::new(&show, &patch, &monitors);
         let review = capture.active();
         let mut app = Self {
             show,
@@ -144,6 +158,10 @@ impl DesignApp {
             monitors_checked: std::time::Instant::now(),
             files,
             interfaces: interfaces::Interfaces::start(),
+            patch,
+            dmx: dmx_output::DmxOutput::default(),
+            frames: sl_engine::Frames::default(),
+            patch_view: patch_view::PatchViewState::default(),
             fps_limit: Some(DEFAULT_FPS),
             last_reload: 0.0,
             last_frame: 0.0,
@@ -161,8 +179,13 @@ impl DesignApp {
 
     /// Puts another show in place, forgetting the pictures computed for the
     /// previous one.
-    fn replace_show(&mut self, show: Show) {
+    fn replace_show(&mut self, show: Show, patch: sl_show::Show) {
+        // The output stops (light cut, heads in place): the new show is
+        // sent only once the user switches it on again.
+        self.dmx.stop();
         self.show = show;
+        self.patch = patch;
+        self.patch_view = patch_view::PatchViewState::default();
         self.canvas = CanvasState::default();
         self.sidebar = SidebarState::default();
         self.panels = PanelState::default();
@@ -230,6 +253,26 @@ impl DesignApp {
                 self.show.tab = Tab::Surfaces;
             }
             Some("interfaces") => self.show.view = View::Outputs,
+            Some("patch") => {
+                // Two real wash fixtures and a LED bar, lit by the demo's scene.
+                let fixture = |id: u32, ty: usize, channel: u16| sl_show::Fixture {
+                    id: sl_show::FixtureId(id),
+                    name: format!("Test {id}"),
+                    fixture_type: ty,
+                    mode: 0,
+                    address: Some(sl_show::Address { universe: 1, channel }),
+                    position: sl_show::Position::default(),
+                };
+                let washes = vec![fixture(301, sl_show::builtin::MOVING_HEAD, 1), fixture(302, sl_show::builtin::MOVING_HEAD, 12)];
+                if let Err(e) = patch_bridge::add(&mut self.show, &mut self.patch, washes, model::Kind::Wash) {
+                    eprintln!("aperçu : {e}");
+                }
+                if let Err(e) = patch_bridge::add(&mut self.show, &mut self.patch, vec![fixture(401, sl_show::builtin::RGBW, 30)], model::Kind::LedBar) {
+                    eprintln!("aperçu : {e}");
+                }
+                self.show.view = View::Patch;
+                self.panels.current = panels::BottomPanel::DmxMonitor;
+            }
             Some("fit") => {
                 // The central screen shows its fractal whole, with bars.
                 if let Some(screen) = self.show.surfaces.get_mut(0) {
@@ -423,10 +466,18 @@ impl DesignApp {
             .exact_size(48.0)
             .frame(frame(theme::BG_PANEL))
             .show(ui, |ui| {
-                file_action = bars::top_bar(ui, &mut self.show, &mut self.palette.open);
+                let dmx = match (self.dmx.is_on(), self.dmx.is_healthy()) {
+                    (false, _) => bars::DmxState::Off,
+                    (true, true) => bars::DmxState::Sending,
+                    (true, false) => bars::DmxState::Failed,
+                };
+                file_action = bars::top_bar(ui, &mut self.show, &mut self.palette.open, dmx);
             });
         let (watched, nodes, discovery_error) = (self.interfaces.watched(), self.interfaces.nodes(), self.interfaces.discovery_error());
+        let dmx_status = self.dmx.status();
+        let mut toggle_dmx = false;
         let links = bars::Links {
+            dmx_sending: if let dmx_output::Status::Running { frames_per_second, .. } = dmx_status { Some(frames_per_second) } else { None },
             nodes: nodes.len(),
             discovery_error: discovery_error.is_some(),
             usb_boxes: watched.usb.as_ref().map_or(0, |d| d.iter().filter(|d| matches!(d.kind, usb::Kind::Dmx { .. })).count()),
@@ -464,26 +515,54 @@ impl DesignApp {
             .default_size(BOTTOM_HEIGHT)
             .frame(frame(theme::BG_PANEL))
             .show(ui, |ui| {
-                panels::bottom_panel(ui, &mut self.show, &mut self.panels);
+                panels::bottom_panel(ui, &mut self.show, &mut self.panels, &self.frames);
             });
         egui::CentralPanel::default()
             .frame(egui::Frame::new().fill(theme::BG_CANVAS))
             .show(ui, |ui| match self.show.view {
                 View::Canvas => canvas::canvas(ui, &mut self.show, &mut self.canvas, &self.layers),
-                View::Patch => widgets::empty_state(
-                    ui,
-                    egui_phosphor::regular::PLUGS_CONNECTED,
-                    "Patch",
-                    "Cette vue arrive à l'étape 1 : bibliothèque, adresses, modes.",
-                ),
+                View::Patch => patch_view::patch_view(ui, &self.show, &mut self.patch, &mut self.patch_view),
                 View::Outputs => {
                     let seen = interfaces_view::Seen { monitors: &self.monitors, watched: &watched, nodes: &nodes, discovery_error: discovery_error.as_deref() };
-                    interfaces_view::interfaces(ui, &self.show, &seen);
+                    toggle_dmx = interfaces_view::interfaces(ui, &self.show, &seen, &mut self.patch, &dmx_status);
                 }
             });
-        if let Some(action) = file_action {
-            let ctx = ui.ctx().clone();
-            self.file_action(&ctx, action);
+        if let Some(kind) = add_fixtures::take_request(ui.ctx()) {
+            self.patch_view.add = Some(add_fixtures::AddDialog::new(&self.patch, kind));
+        }
+        if let Some(message) = add_fixtures::add_dialog(ui.ctx(), &mut self.patch_view.add, &mut self.show, &mut self.patch) {
+            self.patch_view.message = Some(message);
+        }
+        match file_action {
+            Some(bars::BarAction::File(action)) => {
+                let ctx = ui.ctx().clone();
+                self.file_action(&ctx, action);
+            }
+            Some(bars::BarAction::ToggleDmx) => self.toggle_dmx(),
+            None => {}
+        }
+        if toggle_dmx {
+            self.toggle_dmx();
+        }
+    }
+
+    /// What the canvas gives every patched fixture, as DMX, to the output
+    /// (when it is on) and to the monitor.
+    fn send_dmx(&mut self) {
+        patch_bridge::sync_addresses(&mut self.show, &self.patch);
+        self.frames = patch_bridge::frames(&self.show, &self.patch);
+        self.dmx.set_blackout(self.show.blackout);
+        if self.dmx.is_on() {
+            self.dmx.sync(self.patch.outputs(), self.frames.clone());
+        }
+    }
+
+    fn toggle_dmx(&mut self) {
+        if self.dmx.is_healthy() {
+            self.dmx.stop();
+        } else {
+            // Off, failed to open, or stopped by itself: (re)start.
+            self.dmx.start(self.patch.outputs(), self.frames.clone());
         }
     }
 
@@ -546,10 +625,16 @@ impl eframe::App for DesignApp {
             }
         }
         self.follow_files(&ctx);
+        self.send_dmx();
         match self.fps_limit {
             Some(limit) => ctx.request_repaint_after(std::time::Duration::from_secs_f64(1.0 / f64::from(limit.max(1)))),
             None => ctx.request_repaint(),
         }
+    }
+
+    fn on_exit(&mut self) {
+        // Light cut, moving heads left in place, before the window goes.
+        self.dmx.stop();
     }
 }
 

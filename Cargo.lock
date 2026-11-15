@@ -3971,6 +3971,8 @@ dependencies = [
  "serde",
  "serde_json",
  "sl-dmx",
+ "sl-engine",
+ "sl-gdtf",
  "sl-show",
  "sl-store",
  "socket2",

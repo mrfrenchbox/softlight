@@ -114,6 +114,10 @@ pub struct Element {
     pub address: String,
     /// Fixed in place on the plan.
     pub locked: bool,
+    /// The patch fixture this element drives (its number), if patched:
+    /// what it is given on the canvas is sent to that fixture in DMX.
+    #[serde(default)]
+    pub fixture: Option<u32>,
 }
 
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
@@ -1211,6 +1215,7 @@ fn row(
                 pos: Pos2::new(px, y),
                 address: format!("U{universe}.{:03}", 1 + i * 16),
                 locked: false,
+                fixture: None,
             }
         })
         .collect()

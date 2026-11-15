@@ -108,13 +108,14 @@ pub fn chooser(ui: &mut Ui, state: &mut PanelState) {
     );
 }
 
-pub fn bottom_panel(ui: &mut Ui, show: &mut Show, state: &mut PanelState) {
+/// `frames`: what is computed for the DMX output right now.
+pub fn bottom_panel(ui: &mut Ui, show: &mut Show, state: &mut PanelState, frames: &sl_engine::Frames) {
     chooser(ui, state);
     ui.separator();
     match state.current {
         BottomPanel::Scenes => crate::scenes_ui::bottom_panel(ui, show),
         BottomPanel::ControlList => control_list(ui, show),
-        BottomPanel::DmxMonitor => dmx_monitor(ui, show, state),
+        BottomPanel::DmxMonitor => dmx_monitor(ui, show, state, frames),
         BottomPanel::Notes => {
             ui.add(
                 egui::TextEdit::multiline(&mut state.notes)
@@ -185,43 +186,25 @@ fn control_list(ui: &mut Ui, show: &mut Show) {
     }
 }
 
-/// DMX values the mock-up would send: intensity then red, green, blue for
-/// each fixture, at its address.
-fn universe_values(show: &Show, universe: u16) -> Vec<u8> {
-    let mut values = vec![0u8; 512];
-    for (index, e) in show.elements.iter().enumerate() {
-        let Some((u, address)) = parse_address(&e.address) else {
-            continue;
-        };
-        if u != universe {
-            continue;
-        }
-        let color = show.fixture_color(index);
-        let level = show.fixture_level(index);
-        let channels = [crate::render::byte(level), color.r(), color.g(), color.b()];
-        for (offset, value) in channels.into_iter().enumerate() {
-            if let Some(slot) = values.get_mut(address - 1 + offset) {
-                *slot = value;
-            }
-        }
+/// The 512 levels of `universe` as they go out: the patch's frames, with
+/// the blackout applied the way the output applies it (intensities at
+/// zero, positions kept).
+fn universe_values(frames: &sl_engine::Frames, universe: u16, blackout: bool) -> Vec<u8> {
+    let Some(frame) = frames.universe(universe) else { return vec![0; 512] };
+    let mut levels = frame.levels.clone();
+    if blackout {
+        frame.blacked_out_into(&mut levels);
     }
-    values
+    (1..=sl_dmx::DMX_SLOT_COUNT).map(|c| levels.get(c).unwrap_or(0)).collect()
 }
 
-fn parse_address(text: &str) -> Option<(u16, usize)> {
-    let (u, a) = text.strip_prefix('U')?.split_once('.')?;
-    let address: usize = a.parse().ok()?;
-    (address >= 1).then_some((u.parse().ok()?, address))
-}
-
-fn dmx_monitor(ui: &mut Ui, show: &mut Show, state: &mut PanelState) {
-    let mut universes: Vec<u16> = show
-        .elements
-        .iter()
-        .filter_map(|e| parse_address(&e.address).map(|(u, _)| u))
-        .collect();
-    universes.sort_unstable();
-    universes.dedup();
+fn dmx_monitor(ui: &mut Ui, show: &mut Show, state: &mut PanelState, frames: &sl_engine::Frames) {
+    let universes: Vec<u16> = frames.universes.iter().map(|u| u.universe).collect();
+    if !universes.contains(&state.universe)
+        && let Some(first) = universes.first()
+    {
+        state.universe = *first;
+    }
     ui.horizontal(|ui| {
         ui.label(RichText::new("Univers").color(theme::TEXT_MUTED));
         for u in &universes {
@@ -229,9 +212,10 @@ fn dmx_monitor(ui: &mut Ui, show: &mut Show, state: &mut PanelState) {
                 state.universe = *u;
             }
         }
-        ui.label(RichText::new("· ce qui sort réellement, canal par canal (intensité puis rouge, vert, bleu de chaque projecteur)").small().color(theme::TEXT_FAINT));
+        let hint = if universes.is_empty() { "· aucun projecteur patché (vue Patch)" } else { "· ce qui sort réellement, canal par canal, master et noir compris" };
+        ui.label(RichText::new(hint).small().color(theme::TEXT_FAINT));
     });
-    let values = universe_values(show, state.universe);
+    let values = universe_values(frames, state.universe, show.blackout);
     egui::Grid::new("dmx")
         .spacing(Vec2::splat(2.0))
         .show(ui, |ui| {
@@ -259,16 +243,4 @@ fn dmx_monitor(ui: &mut Ui, show: &mut Show, state: &mut PanelState) {
         .small()
         .color(theme::TEXT_FAINT),
     );
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn addresses_are_read_as_universe_and_channel() {
-        assert_eq!(parse_address("U10.017"), Some((10, 17)));
-        assert_eq!(parse_address("U1.000"), None);
-        assert_eq!(parse_address("nope"), None);
-    }
 }
