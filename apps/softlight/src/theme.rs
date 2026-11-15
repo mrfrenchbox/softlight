@@ -27,6 +27,7 @@ pub const ACCENT_SOFT: Color32 = Color32::from_rgba_premultiplied(0x3C, 0x2A, 0x
 /// Danger: blackout, errors.
 pub const DANGER: Color32 = Color32::from_rgb(0xE5, 0x48, 0x4D);
 /// Healthy status.
+#[expect(dead_code, reason = "used again once the DMX and USB statuses are wired (fusion steps 3-4)")]
 pub const OK: Color32 = Color32::from_rgb(0x3F, 0xB9, 0x50);
 /// Warning status.
 pub const WARN: Color32 = Color32::from_rgb(0xD2, 0x99, 0x22);

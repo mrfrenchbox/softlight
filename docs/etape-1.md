@@ -28,6 +28,20 @@ Démarrée le 14 novembre 2026. Objectif du cahier des charges (section 5) : à 
 | Interface | Premier jet fait (`apps/softlight`) : voir [softlight.md](softlight.md). Cadre de la maquette, avec seulement ce qui marche : liste des projecteurs, ajout (types intégrés ou fichier GDTF) adressé à la suite, plan (sélection, cadre, déplacement, zoom), inspecteur par famille d'attributs sur toute la sélection, onglet Sorties (carte réseau, destinations par univers, nodes trouvés en continu), moniteur DMX, master, noir d'urgence en bascule, annuler/refaire, Ctrl+S et copie de secours chaque minute, dernier show rouvert avec la sortie arrêtée. Pas encore essayé avec le node |
 | Boîtiers USB | Après la soirée de test (le premier test se fait avec un node Art-Net) |
 
+## La maquette devient le logiciel (décidé le 15 novembre 2026)
+
+La soirée avec de vrais projecteurs attend. Cette semaine, le logiciel est testé sur des écrans et vidéoprojecteurs, un node Art-Net/sACN, un boîtier DMX USB et un Mac Apple Silicon. La maquette devient donc le vrai logiciel (`apps/softlight`), branchée sur les briques réelles. La maquette d'origine (`spikes/ui-design`) reste telle quelle comme référence.
+
+| Étape | Contenu | État |
+|---|---|---|
+| 1. Fusion | L'interface complète de la maquette dans `apps/softlight` ; démarrage sur le dernier show (ou vide), « Ouvrir le show de démo » au menu | En cours |
+| 2. Sorties vidéo + surfaces | Écrans et vidéoprojecteurs détectés (nom, résolution, fréquence) ; surfaces, découpes, médias et sorties enregistrés dans le show, écran retrouvé par son nom à la réouverture | À faire |
+| 3. Interfaces | Une liste claire : cartes réseau, nodes Art-Net/sACN trouvés, boîtiers DMX USB branchés, écrans, chacun avec son état | À faire |
+| 4. Patch réel | Onglets Lyres, Wash, Barres LED alimentés par le patch (types intégrés et GDTF), DMX réellement envoyé, moniteur DMX | À faire |
+| 5. Boîtier USB | Selon le modèle que tu auras (ENTTEC, DMXking, Eurolite…) | À faire |
+| 6. Tout enregistré | Groupes, scènes, cues, timelines, effets dans le fichier de show | À faire |
+| 7. Mac | Vérifier la compilation et le lancement sur Apple Silicon | À faire |
+
 ## Ordre de travail
 
 1. sACN et découverte Art-Net, testés sans matériel (paquets construits et relus).

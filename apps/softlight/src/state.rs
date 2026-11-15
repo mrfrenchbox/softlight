@@ -1,0 +1,330 @@
+//! The state of every show setting, as one map from setting to value.
+//! A scene stores a whole state; a cue stores a few entries; a timeline
+//! animates some entries; the output is the live state with cues and
+//! timelines applied on top. Geometry (shapes, positions, output regions)
+//! is not part of it, so corrections apply to every scene.
+
+use std::collections::BTreeMap;
+
+use egui::Color32;
+
+use crate::fixtures::{Attribute, AttributeEffect};
+
+/// One effect applied to a surface's media: which library effect, how strong.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct EffectSlot {
+    pub media: usize,
+    pub amount: f32,
+}
+
+/// A setting that scenes, cues and timelines can change.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum Setting {
+    SurfaceMedia(usize),
+    SurfaceEffects(usize),
+    SurfaceOpacity(usize),
+    SurfaceVisible(usize),
+    /// A media setting for one surface only (same media, other speed elsewhere).
+    SurfaceParam(usize, ParamKey),
+    /// A tempo-synced oscillation on one of a surface's media settings.
+    SurfaceParamFx(usize, ParamKey),
+    /// Group whose whole area one picture is spread over, if any.
+    SurfaceSpan(usize),
+    SurfaceAdjust(usize, Adjust),
+    /// Blend mode with the layers below (index in `BLEND_MODES`).
+    SurfaceBlend(usize),
+    /// Tempo-synced oscillations on a surface's opacity or colour correction.
+    SurfaceOpacityFx(usize),
+    SurfaceAdjustFx(usize, Adjust),
+    FixtureIntensity(usize),
+    FixtureColor(usize),
+    FixturePixelMap(usize),
+    /// Any other attribute of a fixture (pan, zoom, gobo…).
+    Attr(usize, Attribute),
+    /// An effect running on one attribute of a fixture.
+    AttrFx(usize, Attribute),
+    MediaParam(usize, ParamKey),
+    /// A tempo-synced oscillation on a media's default setting.
+    MediaParamFx(usize, ParamKey),
+}
+
+/// Blend modes offered for surfaces.
+pub const BLEND_MODES: [&str; 4] = ["Normal", "Addition", "Produit (version finale)", "Écran (version finale)"];
+
+/// Colour correction of a surface's picture.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum Adjust {
+    Brightness,
+    Contrast,
+    Saturation,
+    Hue,
+}
+
+impl Adjust {
+    pub const ALL: [Self; 4] = [Self::Brightness, Self::Contrast, Self::Saturation, Self::Hue];
+
+    #[must_use]
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::Brightness => "Luminosité",
+            Self::Contrast => "Contraste",
+            Self::Saturation => "Saturation",
+            Self::Hue => "Teinte",
+        }
+    }
+
+    /// Neutral value (no change).
+    #[must_use]
+    pub const fn neutral(self) -> f32 {
+        match self {
+            Self::Hue => 0.0,
+            _ => 0.5,
+        }
+    }
+}
+
+/// One setting of a media: the position of the input in its shader.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct ParamKey(pub u8);
+
+impl ParamKey {
+    /// The key of input number `index`.
+    #[must_use]
+    pub fn of(index: usize) -> Self {
+        Self(u8::try_from(index).unwrap_or(u8::MAX))
+    }
+
+    #[must_use]
+    pub const fn index(self) -> usize {
+        self.0 as usize
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub enum Value {
+    Number(f32),
+    Color(Color32),
+    Flag(bool),
+    Media(Option<usize>),
+    Effects(Vec<EffectSlot>),
+    Effect(AttributeEffect),
+    /// A choice among a list (blend mode, span group…).
+    Index(Option<usize>),
+}
+
+impl Value {
+    /// Value between `self` (t = 0) and `to` (t = 1). Numbers and colours
+    /// blend; other values switch half-way.
+    #[must_use]
+    pub fn blend(&self, to: &Self, t: f32) -> Self {
+        match (self, to) {
+            (Self::Number(a), Self::Number(b)) => Self::Number(a + (b - a) * t),
+            (Self::Color(a), Self::Color(b)) => Self::Color(lerp_color(*a, *b, t)),
+            _ if t < 0.5 => self.clone(),
+            _ => to.clone(),
+        }
+    }
+}
+
+/// Values of settings; missing settings use their element's default.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct State {
+    values: BTreeMap<Setting, Value>,
+}
+
+impl State {
+    #[must_use]
+    pub fn get(&self, setting: Setting) -> Option<&Value> {
+        self.values.get(&setting)
+    }
+
+    pub fn set(&mut self, setting: Setting, value: Value) {
+        self.values.insert(setting, value);
+    }
+
+    #[must_use]
+    pub fn number(&self, setting: Setting, default: f32) -> f32 {
+        match self.values.get(&setting) {
+            Some(Value::Number(v)) => *v,
+            _ => default,
+        }
+    }
+
+    #[must_use]
+    pub fn color(&self, setting: Setting, default: Color32) -> Color32 {
+        match self.values.get(&setting) {
+            Some(Value::Color(c)) => *c,
+            _ => default,
+        }
+    }
+
+    #[must_use]
+    pub fn flag(&self, setting: Setting) -> bool {
+        matches!(self.values.get(&setting), Some(Value::Flag(true)))
+    }
+
+    #[must_use]
+    pub fn media(&self, setting: Setting) -> Option<usize> {
+        match self.values.get(&setting) {
+            Some(Value::Media(m)) => *m,
+            _ => None,
+        }
+    }
+
+    #[must_use]
+    pub fn index(&self, setting: Setting) -> Option<usize> {
+        match self.values.get(&setting) {
+            Some(Value::Index(i)) => *i,
+            _ => None,
+        }
+    }
+
+    #[must_use]
+    pub fn effect(&self, setting: Setting) -> Option<AttributeEffect> {
+        match self.values.get(&setting) {
+            Some(Value::Effect(e)) => Some(*e),
+            _ => None,
+        }
+    }
+
+    /// Removes a setting, so its default applies again.
+    pub fn remove(&mut self, setting: Setting) {
+        self.values.remove(&setting);
+    }
+
+    #[must_use]
+    pub fn effects(&self, setting: Setting) -> &[EffectSlot] {
+        match self.values.get(&setting) {
+            Some(Value::Effects(e)) => e,
+            _ => &[],
+        }
+    }
+
+    /// Replaces an effect list with an edited copy of it.
+    pub fn edit_effects(&mut self, setting: Setting, edit: impl FnOnce(&mut Vec<EffectSlot>)) {
+        let mut list = self.effects(setting).to_vec();
+        edit(&mut list);
+        self.set(setting, Value::Effects(list));
+    }
+
+    /// Writes every entry of `other` over this state.
+    pub fn apply(&mut self, other: &Self) {
+        for (setting, value) in &other.values {
+            self.values.insert(*setting, value.clone());
+        }
+    }
+
+    /// Only the entries whose setting matches `keep`.
+    #[must_use]
+    pub fn subset(&self, keep: impl Fn(Setting) -> bool) -> Self {
+        Self {
+            values: self
+                .values
+                .iter()
+                .filter(|(s, _)| keep(**s))
+                .map(|(s, v)| (*s, v.clone()))
+                .collect(),
+        }
+    }
+
+    /// State between `self` and `to`, for fades.
+    #[must_use]
+    pub fn blend(&self, to: &Self, t: f32) -> Self {
+        let mut out = to.clone();
+        for (setting, from) in &self.values {
+            if let Some(target) = to.values.get(setting) {
+                out.values.insert(*setting, from.blend(target, t));
+            }
+        }
+        out
+    }
+
+    pub fn iter(&self) -> impl Iterator<Item = (&Setting, &Value)> {
+        self.values.iter()
+    }
+
+    #[must_use]
+    pub fn len(&self) -> usize {
+        self.values.len()
+    }
+
+    #[must_use]
+    pub fn contains(&self, setting: Setting) -> bool {
+        self.values.contains_key(&setting)
+    }
+}
+
+/// Interpolates two colours channel by channel.
+#[must_use]
+pub fn lerp_color(from: Color32, to: Color32, t: f32) -> Color32 {
+    let mix = |a: u8, b: u8| {
+        // Interpolation between two bytes stays within 0..=255.
+        #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+        let v = (f32::from(a) + (f32::from(b) - f32::from(a)) * t.clamp(0.0, 1.0)).round() as u8;
+        v
+    };
+    Color32::from_rgb(
+        mix(from.r(), to.r()),
+        mix(from.g(), to.g()),
+        mix(from.b(), to.b()),
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn numbers_and_colours_fade_others_switch_half_way() {
+        assert_eq!(
+            Value::Number(0.0).blend(&Value::Number(1.0), 0.25),
+            Value::Number(0.25)
+        );
+        assert_eq!(
+            Value::Flag(false).blend(&Value::Flag(true), 0.4),
+            Value::Flag(false)
+        );
+        assert_eq!(
+            Value::Flag(false).blend(&Value::Flag(true), 0.6),
+            Value::Flag(true)
+        );
+        let mid = Value::Color(Color32::BLACK).blend(&Value::Color(Color32::WHITE), 0.5);
+        assert_eq!(mid, Value::Color(Color32::from_rgb(128, 128, 128)));
+    }
+
+    #[test]
+    fn applying_a_cue_only_changes_its_settings() {
+        let mut scene = State::default();
+        scene.set(Setting::FixtureIntensity(1), Value::Number(1.0));
+        scene.set(Setting::FixtureColor(1), Value::Color(Color32::RED));
+        let mut cue = State::default();
+        cue.set(Setting::FixtureColor(1), Value::Color(Color32::BLUE));
+        scene.apply(&cue);
+        assert_eq!(
+            scene.color(Setting::FixtureColor(1), Color32::WHITE),
+            Color32::BLUE
+        );
+        assert!((scene.number(Setting::FixtureIntensity(1), 0.0) - 1.0).abs() < 1e-6);
+    }
+
+    #[test]
+    fn subset_keeps_only_matching_settings() {
+        let mut state = State::default();
+        state.set(Setting::FixtureIntensity(1), Value::Number(1.0));
+        state.set(Setting::SurfaceOpacity(0), Value::Number(0.5));
+        let only_fixtures = state.subset(|s| matches!(s, Setting::FixtureIntensity(_)));
+        assert_eq!(only_fixtures.len(), 1);
+    }
+
+    #[test]
+    fn effects_list_is_created_on_demand() {
+        let mut state = State::default();
+        state.edit_effects(Setting::SurfaceEffects(0), |list| {
+            list.push(EffectSlot {
+                media: 3,
+                amount: 0.5,
+            })
+        });
+        assert_eq!(state.effects(Setting::SurfaceEffects(0)).len(), 1);
+    }
+}

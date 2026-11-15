@@ -1,0 +1,282 @@
+//! Top bar (mode, views, tempo, master, blackout) and status bar (outputs,
+//! inputs, performance, save state). Live-critical controls are large and
+//! always visible; status is passive and quiet unless something is wrong.
+
+use egui::{Align, Color32, CornerRadius, Layout, RichText, Sense, Ui, Vec2};
+use egui_phosphor::regular as icon;
+
+use crate::model::{Mode, Show, View};
+use crate::theme;
+use crate::widgets::icon_button;
+
+/// Width of the master fader in the top bar.
+const MASTER_WIDTH: f32 = 120.0;
+/// Size of the blackout button: big, it is a safety control.
+const BLACKOUT_SIZE: Vec2 = Vec2::new(96.0, 30.0);
+
+/// What the file menu asks the application to do.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FileAction {
+    New,
+    OpenDemo,
+}
+
+pub fn top_bar(ui: &mut Ui, show: &mut Show, palette_open: &mut bool) -> Option<FileAction> {
+    let mut action = None;
+    ui.horizontal_centered(|ui| {
+        ui.menu_button(icon::LIST, |ui| {
+            if ui.button("Nouveau show").clicked() {
+                action = Some(FileAction::New);
+                ui.close();
+            }
+            if ui.button("Ouvrir le show de démo").on_hover_text("Un kit, des surfaces, des sorties, des médias, des scènes et des cues pour tout essayer").clicked() {
+                action = Some(FileAction::OpenDemo);
+                ui.close();
+            }
+        });
+        ui.label(
+            RichText::new("softlight")
+                .strong()
+                .size(15.0)
+                .color(theme::TEXT),
+        );
+        ui.add_space(theme::UNIT * 2.0);
+        mode_switch(ui, show);
+        ui.add_space(theme::UNIT * 2.0);
+        view_tabs(ui, show);
+        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+            blackout_button(ui, show);
+            ui.add_space(theme::UNIT);
+            master_fader(ui, show);
+            ui.add_space(theme::UNIT * 2.0);
+            tempo(ui, show);
+            ui.add_space(theme::UNIT * 2.0);
+            if icon_button(
+                ui,
+                icon::MAGNIFYING_GLASS,
+                "Rechercher une action (Ctrl+K)",
+                *palette_open,
+            )
+            .clicked()
+            {
+                *palette_open = true;
+            }
+        });
+    });
+    action
+}
+
+fn mode_switch(ui: &mut Ui, show: &mut Show) {
+    segmented(
+        ui,
+        &mut show.mode,
+        &[
+            (
+                Mode::Edit,
+                "Édition",
+                "Modifier le plan, le patch et les looks (E)",
+            ),
+            (
+                Mode::Live,
+                "Live",
+                "Plan verrouillé : seuls les contrôles de jeu réagissent (L)",
+            ),
+        ],
+    );
+}
+
+fn view_tabs(ui: &mut Ui, show: &mut Show) {
+    segmented(
+        ui,
+        &mut show.view,
+        &[
+            (
+                View::Canvas,
+                "Canevas",
+                "Plan, sélection et jeu (F1 pour l'aide)",
+            ),
+            (
+                View::Patch,
+                "Patch",
+                "Projecteurs, adresses et bibliothèque",
+            ),
+            (
+                View::Outputs,
+                "Sorties",
+                "Univers, nodes Art-Net/sACN et boîtiers USB",
+            ),
+        ],
+    );
+}
+
+/// A row of mutually exclusive options drawn as one control.
+fn segmented<T: Copy + PartialEq>(ui: &mut Ui, current: &mut T, options: &[(T, &str, &str)]) {
+    egui::Frame::new()
+        .fill(theme::BG_CANVAS)
+        .corner_radius(CornerRadius::same(theme::RADIUS + 2))
+        .inner_margin(2.0)
+        .show(ui, |ui| {
+            ui.spacing_mut().item_spacing.x = 2.0;
+            ui.horizontal(|ui| {
+                for (value, label, tooltip) in options {
+                    let selected = *current == *value;
+                    let text = RichText::new(*label).color(if selected {
+                        theme::TEXT
+                    } else {
+                        theme::TEXT_MUTED
+                    });
+                    let button = egui::Button::new(text)
+                        .fill(if selected {
+                            theme::BG_HOVER
+                        } else {
+                            Color32::TRANSPARENT
+                        })
+                        .min_size(Vec2::new(0.0, 24.0));
+                    if ui.add(button).on_hover_text(*tooltip).clicked() {
+                        *current = *value;
+                    }
+                }
+            });
+        });
+}
+
+fn tempo(ui: &mut Ui, show: &mut Show) {
+    if ui
+        .button("Tap")
+        .on_hover_text("Taper le tempo en rythme (T)")
+        .clicked()
+    {
+        show.bpm = (show.bpm + 0.5).min(200.0);
+    }
+    let beat = beat_index(ui.input(|i| i.time), show.bpm);
+    for dot in (0..4).rev() {
+        let (rect, _) = ui.allocate_exact_size(Vec2::splat(8.0), Sense::hover());
+        let color = if dot == beat {
+            theme::ACCENT
+        } else {
+            theme::BORDER
+        };
+        ui.painter().circle_filled(rect.center(), 3.5, color);
+    }
+    ui.label(
+        RichText::new(format!("{:.1} BPM", show.bpm))
+            .monospace()
+            .color(theme::TEXT),
+    )
+    .on_hover_text("Tempo de référence des effets et des lancements calés");
+}
+
+/// Which of the four beats of the bar is current.
+fn beat_index(time: f64, bpm: f32) -> usize {
+    let beats = time * f64::from(bpm) / 60.0;
+    // A non-negative beat count modulo 4, always 0..=3.
+    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+    let index = beats.max(0.0) as u64 % 4;
+    usize::try_from(index).unwrap_or(0)
+}
+
+fn master_fader(ui: &mut Ui, show: &mut Show) {
+    ui.label(
+        RichText::new(format!("{:.0} %", show.master * 100.0))
+            .monospace()
+            .color(theme::TEXT),
+    );
+    ui.spacing_mut().slider_width = MASTER_WIDTH;
+    ui.add(egui::Slider::new(&mut show.master, 0.0..=1.0).show_value(false))
+        .on_hover_text("Master général (CC 7)");
+    ui.label(RichText::new("Master").color(theme::TEXT_MUTED));
+}
+
+fn blackout_button(ui: &mut Ui, show: &mut Show) {
+    let (fill, text) = if show.blackout {
+        (
+            theme::DANGER,
+            RichText::new(format!("{}  NOIR", icon::POWER))
+                .strong()
+                .color(Color32::WHITE),
+        )
+    } else {
+        (
+            theme::BG_CARD,
+            RichText::new(format!("{}  Noir", icon::POWER)).color(theme::DANGER),
+        )
+    };
+    let button = egui::Button::new(text).fill(fill).min_size(BLACKOUT_SIZE);
+    if ui
+        .add(button)
+        .on_hover_text("Noir général, passe avant tout (Ctrl+B)")
+        .clicked()
+    {
+        show.blackout = !show.blackout;
+    }
+}
+
+/// Frame-rate caps offered; None follows the screen.
+pub const FPS_LIMITS: [Option<u32>; 5] = [Some(30), Some(50), Some(60), Some(120), None];
+
+pub fn status_bar(ui: &mut Ui, show: &Show, fps: f32, limit: &mut Option<u32>) {
+    ui.horizontal_centered(|ui| {
+        // Honest until each part is wired (docs/etape-1.md, "La maquette
+        // devient le logiciel"): nothing here pretends to send or save.
+        status(ui, theme::TEXT_FAINT, "DMX · pas encore relié")
+            .on_hover_text("La sortie Art-Net/sACN arrive à l'étape 4 de la fusion");
+        status(ui, theme::TEXT_FAINT, "USB · pas encore relié")
+            .on_hover_text("La détection des boîtiers DMX USB arrive à l'étape 3");
+        if show.midi_learn.is_some() {
+            status(ui, theme::ACCENT, "MIDI · en apprentissage");
+        }
+        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+            let text = |l: Option<u32>| l.map_or_else(|| "Max : écran".to_owned(), |n| format!("Max : {n} img/s"));
+            egui::ComboBox::from_id_salt("fps-limit")
+                .selected_text(RichText::new(text(*limit)).small())
+                .show_ui(ui, |ui| {
+                    for option in FPS_LIMITS {
+                        ui.selectable_value(limit, option, text(option));
+                    }
+                })
+                .response
+                .on_hover_text("Limite d'images par seconde : moins de calcul, carte graphique et processeur moins chargés. 60 suffit pour un projecteur ; « écran » suit la fréquence de l'écran.");
+            ui.label(
+                RichText::new(format!("{fps:.0} img/s"))
+                    .small()
+                    .color(theme::TEXT_FAINT),
+            );
+            ui.label(
+                RichText::new("Enregistrement : bientôt")
+                    .small()
+                    .color(theme::TEXT_FAINT),
+            );
+            let selected = show.selection.len();
+            if selected > 0 {
+                ui.label(
+                    RichText::new(format!("{selected} sélectionné(s)"))
+                        .small()
+                        .color(theme::TEXT_MUTED),
+                );
+            }
+        });
+    });
+}
+
+fn status(ui: &mut Ui, color: Color32, text: &str) -> egui::Response {
+    ui.horizontal(|ui| {
+        let (rect, _) = ui.allocate_exact_size(Vec2::splat(8.0), Sense::hover());
+        ui.painter().circle_filled(rect.center(), 3.5, color);
+        ui.label(RichText::new(text).small().color(theme::TEXT_MUTED));
+        ui.add_space(theme::UNIT);
+    })
+    .response
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn beat_cycles_through_four_beats() {
+        assert_eq!(beat_index(0.0, 120.0), 0);
+        assert_eq!(beat_index(0.5, 120.0), 1);
+        assert_eq!(beat_index(1.5, 120.0), 3);
+        assert_eq!(beat_index(2.0, 120.0), 0);
+    }
+}
