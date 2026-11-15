@@ -9,6 +9,7 @@ publish.workspace = true
 [dependencies]
 rusqlite = { version = "0.42.0", features = ["bundled"] }
 sl-dmx = { path = "../sl-dmx" }
+sl-engine = { path = "../sl-engine" }
 sl-show = { path = "../sl-show" }
 
 [lints]

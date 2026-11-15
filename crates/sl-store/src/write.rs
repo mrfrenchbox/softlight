@@ -5,7 +5,9 @@ use rusqlite::{Connection, Transaction, params};
 use sl_show::fixture_type::Resolution;
 
 use crate::names::attribute_name;
-use crate::{APPLICATION_ID, SCHEMA_VERSION, SavedShow, StoreError};
+use sl_show::ShowData;
+
+use crate::{APPLICATION_ID, SCHEMA_VERSION, StoreError};
 
 pub const SCHEMA: &str = "
 CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
@@ -15,13 +17,16 @@ CREATE TABLE channels (type_id INTEGER NOT NULL, mode INTEGER NOT NULL, position
     attribute TEXT NOT NULL, offset INTEGER NOT NULL, fine INTEGER NOT NULL, home INTEGER NOT NULL,
     PRIMARY KEY (type_id, mode, position));
 CREATE TABLE fixtures (id INTEGER PRIMARY KEY, position INTEGER NOT NULL UNIQUE, name TEXT NOT NULL,
-    type_id INTEGER NOT NULL, mode INTEGER NOT NULL, universe INTEGER, channel INTEGER);
+    type_id INTEGER NOT NULL, mode INTEGER NOT NULL, universe INTEGER, channel INTEGER,
+    x REAL NOT NULL, y REAL NOT NULL);
 CREATE TABLE fixture_values (fixture_id INTEGER NOT NULL, attribute TEXT NOT NULL, value REAL NOT NULL,
     PRIMARY KEY (fixture_id, attribute));
+CREATE TABLE routes (position INTEGER PRIMARY KEY, universe INTEGER NOT NULL, kind TEXT NOT NULL,
+    address TEXT, number INTEGER NOT NULL);
 ";
 
 /// Writes the whole show into an empty database.
-pub fn write(db: &mut Connection, show: &SavedShow) -> Result<(), StoreError> {
+pub fn write(db: &mut Connection, show: &ShowData) -> Result<(), StoreError> {
     let tx = db.transaction()?;
     tx.execute_batch(SCHEMA)?;
     tx.pragma_update(None, "application_id", APPLICATION_ID)?;
@@ -29,6 +34,7 @@ pub fn write(db: &mut Connection, show: &SavedShow) -> Result<(), StoreError> {
     tx.execute("INSERT INTO meta (key, value) VALUES ('master', ?1)", params![show.master.to_string()])?;
     write_types(&tx, show)?;
     write_fixtures(&tx, show)?;
+    crate::routes::write(&tx, &show.outputs)?;
     tx.commit()?;
     Ok(())
 }
@@ -38,7 +44,7 @@ fn to_sql(index: usize) -> Result<i64, StoreError> {
     i64::try_from(index).map_err(|_| StoreError::Invalid(format!("position {index} trop grande")))
 }
 
-fn write_types(tx: &Transaction<'_>, show: &SavedShow) -> Result<(), StoreError> {
+fn write_types(tx: &Transaction<'_>, show: &ShowData) -> Result<(), StoreError> {
     for (type_id, fixture_type) in show.patch.types.iter().enumerate() {
         let type_id = to_sql(type_id)?;
         tx.execute("INSERT INTO fixture_types (id, manufacturer, name) VALUES (?1, ?2, ?3)", params![type_id, fixture_type.manufacturer, fixture_type.name])?;
@@ -56,10 +62,10 @@ fn write_types(tx: &Transaction<'_>, show: &SavedShow) -> Result<(), StoreError>
     Ok(())
 }
 
-fn write_fixtures(tx: &Transaction<'_>, show: &SavedShow) -> Result<(), StoreError> {
+fn write_fixtures(tx: &Transaction<'_>, show: &ShowData) -> Result<(), StoreError> {
     for (position, fixture) in show.patch.fixtures.iter().enumerate() {
         tx.execute(
-            "INSERT INTO fixtures (id, position, name, type_id, mode, universe, channel) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+            "INSERT INTO fixtures (id, position, name, type_id, mode, universe, channel, x, y) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
             params![
                 fixture.id.0,
                 to_sql(position)?,
@@ -67,7 +73,9 @@ fn write_fixtures(tx: &Transaction<'_>, show: &SavedShow) -> Result<(), StoreErr
                 to_sql(fixture.fixture_type)?,
                 to_sql(fixture.mode)?,
                 fixture.address.map(|a| a.universe),
-                fixture.address.map(|a| a.channel)
+                fixture.address.map(|a| a.channel),
+                f64::from(fixture.position.x),
+                f64::from(fixture.position.y)
             ],
         )?;
         for (attribute, value) in show.values.of(fixture.id) {

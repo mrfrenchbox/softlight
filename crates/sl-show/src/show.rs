@@ -1,56 +1,94 @@
-//! The show, changed only through commands. Each command is checked, then
-//! applied, and its exact opposite is kept so it can be undone (and
-//! redone). Dragging a slider (a value, the master) or typing a name makes
-//! many small changes of one thing: they count as one step to undo.
+//! The show, changed only through commands (see `command.rs`), with undo
+//! and redo. One gesture (a slider drag, a fixture dragged on the plan, a
+//! typed name) makes many small changes of one thing: they count as one
+//! step to undo, until the interface says the gesture ended.
 
 use std::collections::VecDeque;
+use std::sync::atomic::{AtomicU64, Ordering};
 
-use crate::fixture_type::Attribute;
-use crate::patch::{Address, Fixture, FixtureId, Patch, PatchError};
+use crate::command::Command;
+use crate::outputs::OutputSettings;
+use crate::patch::{Patch, PatchError};
 use crate::render::{Values, render, unit};
 
 /// Most steps kept to undo.
 const HISTORY_LIMIT: usize = 500;
 
-/// A change to the show.
-#[derive(Debug, Clone, PartialEq)]
-pub enum Command {
-    AddFixture(Fixture),
-    RemoveFixture(FixtureId),
-    /// Puts back a removed fixture, at its place in the list, with its values.
-    RestoreFixture { index: usize, fixture: Fixture, values: Vec<(Attribute, f32)> },
-    SetAddress(FixtureId, Option<Address>),
-    Rename(FixtureId, String),
-    /// `None` returns the attribute to its resting value.
-    SetValue { fixture: FixtureId, attribute: Attribute, value: Option<f32> },
-    SetMaster(f32),
+/// Revisions are numbered across every show of the program, so a newly
+/// opened show never has the same revision as the one it replaces (what
+/// was sent for one would otherwise pass for the other).
+static NEXT_REVISION: AtomicU64 = AtomicU64::new(1);
+
+fn next_revision() -> u64 {
+    NEXT_REVISION.fetch_add(1, Ordering::Relaxed)
+}
+
+/// Everything a show holds, without its history: what a show file stores.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct ShowData {
+    pub patch: Patch,
+    pub values: Values,
+    pub master: f32,
+    pub outputs: OutputSettings,
 }
 
 #[derive(Debug, Clone, Default)]
 pub struct Show {
-    pub patch: Patch,
-    pub values: Values,
-    master: f32,
+    pub(crate) patch: Patch,
+    pub(crate) values: Values,
+    pub(crate) master: f32,
+    pub(crate) outputs: OutputSettings,
     undo: VecDeque<Command>,
     redo: Vec<Command>,
+    /// Whether the next command may merge into the last undo step.
+    gesture_open: bool,
+    /// Counts every change, so the interface knows when to redraw, send
+    /// new DMX frames or offer to save.
+    revision: u64,
 }
 
 impl Show {
     /// An empty show with the built-in fixture types, master at full.
     #[must_use]
     pub fn new() -> Self {
-        Self { patch: Patch { types: crate::builtin::types(), fixtures: Vec::new() }, master: 1.0, ..Self::default() }
+        Self::from_data(ShowData { patch: Patch { types: crate::builtin::types(), fixtures: Vec::new() }, master: 1.0, ..ShowData::default() })
     }
 
     /// A show as it was saved, with nothing to undo yet.
     #[must_use]
-    pub fn from_parts(patch: Patch, values: Values, master: f32) -> Self {
-        Self { patch, values, master: unit(master), ..Self::default() }
+    pub fn from_data(data: ShowData) -> Self {
+        Self { patch: data.patch, values: data.values, master: unit(data.master), outputs: data.outputs, revision: next_revision(), ..Self::default() }
+    }
+
+    /// A copy of the show's content, to save it.
+    #[must_use]
+    pub fn data(&self) -> ShowData {
+        ShowData { patch: self.patch.clone(), values: self.values.clone(), master: self.master, outputs: self.outputs.clone() }
+    }
+
+    #[must_use]
+    pub const fn patch(&self) -> &Patch {
+        &self.patch
+    }
+
+    #[must_use]
+    pub const fn values(&self) -> &Values {
+        &self.values
     }
 
     #[must_use]
     pub const fn master(&self) -> f32 {
         self.master
+    }
+
+    #[must_use]
+    pub const fn outputs(&self) -> &OutputSettings {
+        &self.outputs
+    }
+
+    #[must_use]
+    pub const fn revision(&self) -> u64 {
+        self.revision
     }
 
     /// Applies a command after checking it; it can then be undone.
@@ -64,7 +102,14 @@ impl Show {
             }
         }
         self.redo.clear();
+        self.gesture_open = true;
+        self.revision = next_revision();
         Ok(())
+    }
+
+    /// The current gesture is over: the next change is a new undo step.
+    pub const fn end_gesture(&mut self) {
+        self.gesture_open = false;
     }
 
     /// Undoes the last command. Returns whether there was one.
@@ -82,6 +127,11 @@ impl Show {
         !self.undo.is_empty()
     }
 
+    #[must_use]
+    pub fn can_redo(&self) -> bool {
+        !self.redo.is_empty()
+    }
+
     /// The DMX frames of the show as it is now.
     #[must_use]
     pub fn frames(&self) -> sl_engine::Frames {
@@ -89,6 +139,7 @@ impl Show {
     }
 
     fn step(&mut self, undoing: bool) -> bool {
+        self.gesture_open = false;
         let command = if undoing { self.undo.pop_back() } else { self.redo.pop() };
         let Some(command) = command else { return false };
         // An inverse was valid when recorded. If the show was changed behind
@@ -97,6 +148,7 @@ impl Show {
         match self.execute(command.clone()) {
             Ok(opposite) => {
                 if undoing { self.redo.push(opposite) } else { self.undo.push_back(opposite) }
+                self.revision = next_revision();
                 true
             }
             Err(_) => {
@@ -106,86 +158,10 @@ impl Show {
         }
     }
 
-    /// Changing the same thing again keeps the first undo step, so one
-    /// slider drag or one typed name is undone at once.
+    /// During one gesture, changing the same thing again keeps the first
+    /// undo step.
     fn merges_with_last(&self, command: &Command) -> bool {
-        if !self.redo.is_empty() {
-            return false;
-        }
-        match (command, self.undo.back()) {
-            (Command::SetValue { fixture, attribute, .. }, Some(Command::SetValue { fixture: last_fixture, attribute: last_attribute, .. })) => {
-                fixture == last_fixture && attribute == last_attribute
-            }
-            (Command::SetMaster(_), Some(Command::SetMaster(_))) => true,
-            (Command::Rename(id, _), Some(Command::Rename(last_id, _))) => id == last_id,
-            _ => false,
-        }
-    }
-
-    /// Applies a command and returns its opposite.
-    fn execute(&mut self, command: Command) -> Result<Command, PatchError> {
-        match command {
-            Command::AddFixture(fixture) => {
-                if self.patch.fixture(fixture.id).is_some() {
-                    return Err(PatchError::IdTaken(fixture.id));
-                }
-                self.patch.check(&fixture)?;
-                let id = fixture.id;
-                self.patch.fixtures.push(fixture);
-                Ok(Command::RemoveFixture(id))
-            }
-            Command::RemoveFixture(id) => {
-                let index = self.patch.fixtures.iter().position(|f| f.id == id).ok_or(PatchError::UnknownFixture(id))?;
-                let fixture = self.patch.fixtures.remove(index);
-                let values = self.values.of(id);
-                self.values.clear(id);
-                Ok(Command::RestoreFixture { index, fixture, values })
-            }
-            Command::RestoreFixture { index, fixture, values } => {
-                if self.patch.fixture(fixture.id).is_some() {
-                    return Err(PatchError::IdTaken(fixture.id));
-                }
-                self.patch.check(&fixture)?;
-                let id = fixture.id;
-                self.patch.fixtures.insert(index.min(self.patch.fixtures.len()), fixture);
-                for (attribute, value) in values {
-                    self.values.set(id, attribute, Some(value));
-                }
-                Ok(Command::RemoveFixture(id))
-            }
-            Command::SetAddress(id, address) => {
-                let current = self.patch.fixture(id).ok_or(PatchError::UnknownFixture(id))?;
-                let moved = Fixture { address, ..current.clone() };
-                self.patch.check(&moved)?;
-                let previous = current.address;
-                self.replace(moved);
-                Ok(Command::SetAddress(id, previous))
-            }
-            Command::Rename(id, name) => {
-                let current = self.patch.fixture(id).ok_or(PatchError::UnknownFixture(id))?;
-                let previous = current.name.clone();
-                self.replace(Fixture { name, ..current.clone() });
-                Ok(Command::Rename(id, previous))
-            }
-            Command::SetValue { fixture, attribute, value } => {
-                if self.patch.fixture(fixture).is_none() {
-                    return Err(PatchError::UnknownFixture(fixture));
-                }
-                let previous = self.values.set(fixture, attribute.clone(), value);
-                Ok(Command::SetValue { fixture, attribute, value: previous })
-            }
-            Command::SetMaster(level) => {
-                let previous = self.master;
-                self.master = unit(level);
-                Ok(Command::SetMaster(previous))
-            }
-        }
-    }
-
-    fn replace(&mut self, fixture: Fixture) {
-        if let Some(slot) = self.patch.fixtures.iter_mut().find(|f| f.id == fixture.id) {
-            *slot = fixture;
-        }
+        self.gesture_open && self.redo.is_empty() && command.target().is_some_and(|t| self.undo.back().and_then(Command::target) == Some(t))
     }
 }
 
@@ -193,13 +169,19 @@ impl Show {
 mod tests {
     use super::*;
     use crate::builtin;
+    use crate::fixture_type::Attribute;
+    use crate::patch::{Address, Fixture, FixtureId, Position};
 
     fn rgb(id: u32, channel: u16) -> Fixture {
-        Fixture { id: FixtureId(id), name: format!("LED {id}"), fixture_type: builtin::RGB, mode: 0, address: Some(Address { universe: 1, channel }) }
+        Fixture { id: FixtureId(id), name: format!("LED {id}"), fixture_type: builtin::RGB, mode: 0, address: Some(Address { universe: 1, channel }), position: Position::default() }
     }
 
     fn red(show: &Show, id: u32) -> Option<f32> {
         show.values.get(FixtureId(id), &Attribute::Red)
+    }
+
+    fn set_red(id: u32, value: f32) -> Command {
+        Command::SetValue { fixture: FixtureId(id), attribute: Attribute::Red, value: Some(value) }
     }
 
     #[test]
@@ -216,6 +198,7 @@ mod tests {
         let mut show = Show::new();
         show.apply(Command::AddFixture(rgb(1, 1))).unwrap();
         show.apply(Command::SetAddress(FixtureId(1), Some(Address { universe: 2, channel: 5 }))).unwrap();
+        show.end_gesture();
         show.apply(Command::Rename(FixtureId(1), "Face".to_owned())).unwrap();
         assert!(show.undo());
         assert_eq!(show.patch.fixtures[0].name, "LED 1");
@@ -233,7 +216,7 @@ mod tests {
         let mut show = Show::new();
         show.apply(Command::AddFixture(rgb(1, 1))).unwrap();
         show.apply(Command::AddFixture(rgb(2, 4))).unwrap();
-        show.apply(Command::SetValue { fixture: FixtureId(1), attribute: Attribute::Red, value: Some(0.7) }).unwrap();
+        show.apply(set_red(1, 0.7)).unwrap();
         show.apply(Command::RemoveFixture(FixtureId(1))).unwrap();
         assert_eq!(red(&show, 1), None);
         assert!(show.undo());
@@ -242,24 +225,62 @@ mod tests {
     }
 
     #[test]
-    fn a_slider_drag_is_one_step_to_undo() {
+    fn a_gesture_is_one_step_and_the_next_gesture_another() {
         let mut show = Show::new();
         show.apply(Command::AddFixture(rgb(1, 1))).unwrap();
-        for v in [0.1, 0.2, 0.3, 0.9] {
-            show.apply(Command::SetValue { fixture: FixtureId(1), attribute: Attribute::Red, value: Some(v) }).unwrap();
+        show.end_gesture();
+        for v in [0.1, 0.2, 0.3] {
+            show.apply(set_red(1, v)).unwrap();
+        }
+        show.end_gesture();
+        for v in [0.5, 0.9] {
+            show.apply(set_red(1, v)).unwrap();
         }
         assert!(show.undo());
-        assert_eq!(red(&show, 1), None, "back to before the drag");
+        assert_eq!(red(&show, 1), Some(0.3), "back to the end of the first drag");
+        assert!(show.undo());
+        assert_eq!(red(&show, 1), None, "back to before it");
         assert_eq!(show.patch.fixtures.len(), 1);
+    }
+
+    #[test]
+    fn a_drag_on_several_fixtures_is_one_step() {
+        let mut show = Show::new();
+        show.apply(Command::Batch(vec![Command::AddFixture(rgb(1, 1)), Command::AddFixture(rgb(2, 4))])).unwrap();
+        show.end_gesture();
+        for v in [0.2, 0.6] {
+            show.apply(Command::Batch(vec![set_red(1, v), set_red(2, v)])).unwrap();
+            show.apply(Command::Batch(vec![Command::Move(FixtureId(1), Position { x: v, y: 0.0 }), Command::Move(FixtureId(2), Position { x: v, y: 1.0 })])).unwrap();
+            show.end_gesture();
+        }
+        assert!(show.undo() && show.undo());
+        assert_eq!((red(&show, 1), red(&show, 2)), (Some(0.2), Some(0.2)));
+        assert!(show.undo() && show.undo());
+        assert_eq!((red(&show, 1), red(&show, 2)), (None, None));
+        assert_eq!(show.patch.fixtures[1].position, Position::default());
+        assert!(show.undo(), "adding both is one step too");
+        assert!(show.patch.fixtures.is_empty());
+    }
+
+    #[test]
+    fn a_batch_applies_everything_or_nothing() {
+        let mut show = Show::new();
+        let clash = Command::Batch(vec![Command::AddFixture(rgb(1, 1)), set_red(1, 0.5), Command::AddFixture(rgb(2, 2))]);
+        assert!(show.apply(clash).is_err());
+        assert!(show.patch.fixtures.is_empty());
+        assert_eq!(red(&show, 1), None);
+        assert!(!show.can_undo());
     }
 
     #[test]
     fn a_master_drag_and_a_typed_name_are_one_step_each() {
         let mut show = Show::new();
         show.apply(Command::AddFixture(rgb(1, 1))).unwrap();
+        show.end_gesture();
         for v in [0.9, 0.5, 0.1] {
             show.apply(Command::SetMaster(v)).unwrap();
         }
+        show.end_gesture();
         for name in ["F", "Fa", "Face"] {
             show.apply(Command::Rename(FixtureId(1), name.to_owned())).unwrap();
         }
@@ -291,6 +312,50 @@ mod tests {
         show.apply(Command::AddFixture(rgb(1, 1))).unwrap();
         let again = Command::RestoreFixture { index: 0, fixture: rgb(1, 100), values: Vec::new() };
         assert_eq!(show.apply(again), Err(PatchError::IdTaken(FixtureId(1))));
+    }
+
+    #[test]
+    fn an_imported_type_is_removed_only_when_unused() {
+        let mut show = Show::new();
+        let imported = builtin::types().remove(builtin::RGB);
+        show.apply(Command::AddType(imported)).unwrap();
+        let index = show.patch.types.len() - 1;
+        show.apply(Command::AddFixture(Fixture { fixture_type: index, ..rgb(1, 1) })).unwrap();
+        assert_eq!(show.apply(Command::RemoveLastType), Err(PatchError::TypeInUse(index)));
+        assert!(show.undo() && show.undo());
+        assert_eq!(show.patch.types.len(), builtin::types().len());
+    }
+
+    #[test]
+    fn output_settings_are_undoable() {
+        let mut show = Show::new();
+        let target = sl_engine::Target::ArtNet { node: std::net::Ipv4Addr::new(2, 0, 0, 10), port: sl_dmx::artnet::PortAddress::new(0).unwrap() };
+        let settings = OutputSettings { interface: None, routes: vec![sl_engine::Route { universe: 1, target }] };
+        show.apply(Command::SetOutputs(settings.clone())).unwrap();
+        assert_eq!(show.outputs(), &settings);
+        assert!(show.undo());
+        assert!(show.outputs().routes.is_empty());
+    }
+
+    #[test]
+    fn every_change_moves_the_revision() {
+        let mut show = Show::new();
+        let start = show.revision();
+        show.apply(Command::SetMaster(0.5)).unwrap();
+        let changed = show.revision();
+        assert_ne!(changed, start);
+        assert!(show.apply(Command::RemoveFixture(FixtureId(9))).is_err());
+        assert_eq!(show.revision(), changed, "a refused command changes nothing");
+        assert!(show.undo());
+        assert_ne!(show.revision(), changed);
+        assert_ne!(Show::new().revision(), Show::new().revision(), "two shows never share a revision");
+    }
+
+    #[test]
+    fn positions_that_are_not_numbers_become_zero() {
+        let mut show = Show::new();
+        show.apply(Command::AddFixture(Fixture { position: Position { x: f32::NAN, y: 2.0 }, ..rgb(1, 1) })).unwrap();
+        assert_eq!(show.patch.fixtures[0].position, Position { x: 0.0, y: 2.0 });
     }
 
     #[test]

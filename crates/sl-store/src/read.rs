@@ -7,13 +7,13 @@ use std::path::Path;
 
 use rusqlite::{Connection, Error, ErrorCode, OpenFlags, OptionalExtension};
 use sl_show::fixture_type::{Channel, Home, Mode, Resolution};
-use sl_show::{Address, Fixture, FixtureId, FixtureType, Patch, Values};
+use sl_show::{Address, Fixture, FixtureId, FixtureType, Patch, Position, ShowData, Values};
 
 use crate::names::parse_attribute;
-use crate::{APPLICATION_ID, SCHEMA_VERSION, SavedShow, StoreError};
+use crate::{APPLICATION_ID, SCHEMA_VERSION, StoreError};
 
 /// Opens a show file.
-pub fn load(path: &Path) -> Result<SavedShow, StoreError> {
+pub fn load(path: &Path) -> Result<ShowData, StoreError> {
     let db = Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_ONLY).map_err(not_a_show)?;
     let application: i32 = db.pragma_query_value(None, "application_id", |row| row.get(0)).map_err(not_a_show)?;
     if application != APPLICATION_ID {
@@ -62,11 +62,12 @@ fn invalid(message: impl Into<String>) -> StoreError {
     StoreError::Invalid(message.into())
 }
 
-fn read_show(db: &Connection) -> Result<SavedShow, StoreError> {
+fn read_show(db: &Connection) -> Result<ShowData, StoreError> {
     let master = read_master(db)?;
     let patch = read_fixtures(db, read_types(db)?)?;
     let values = read_values(db, &patch)?;
-    Ok(SavedShow { patch, values, master })
+    let outputs = crate::routes::read(db)?;
+    Ok(ShowData { patch, values, master, outputs })
 }
 
 fn read_master(db: &Connection) -> Result<f32, StoreError> {
@@ -141,18 +142,24 @@ fn check_mode(mode: &Mode) -> Result<(), StoreError> {
 fn read_fixtures(db: &Connection, types: Vec<FixtureType>) -> Result<Patch, StoreError> {
     let mut patch = Patch { types, fixtures: Vec::new() };
     let mut ids = HashSet::new();
-    let mut statement = db.prepare("SELECT id, name, type_id, mode, universe, channel FROM fixtures ORDER BY position")?;
+    let mut statement = db.prepare("SELECT id, name, type_id, mode, universe, channel, x, y FROM fixtures ORDER BY position")?;
     let rows = statement.query_map([], |row| {
-        Ok((row.get::<_, u32>(0)?, row.get::<_, String>(1)?, row.get::<_, i64>(2)?, row.get::<_, i64>(3)?, row.get::<_, Option<u16>>(4)?, row.get::<_, Option<u16>>(5)?))
+        let address = (row.get::<_, Option<u16>>(4)?, row.get::<_, Option<u16>>(5)?);
+        let place = (row.get::<_, f64>(6)?, row.get::<_, f64>(7)?);
+        Ok((row.get::<_, u32>(0)?, row.get::<_, String>(1)?, row.get::<_, i64>(2)?, row.get::<_, i64>(3)?, address, place))
     })?;
     for row in rows {
-        let (id, name, fixture_type, mode, universe, channel) = row?;
-        let address = match (universe, channel) {
+        let (id, name, fixture_type, mode, address, (x, y)) = row?;
+        let address = match address {
             (Some(universe), Some(channel)) => Some(Address { universe, channel }),
             (None, None) => None,
             _ => return Err(invalid(format!("adresse incomplète pour le projecteur {id}"))),
         };
-        let fixture = Fixture { id: FixtureId(id), name, fixture_type: from_sql(fixture_type)?, mode: from_sql(mode)?, address };
+        let position = Position { x: to_f32(x), y: to_f32(y) };
+        if position.finite() != position {
+            return Err(invalid(format!("position illisible pour le projecteur {id}")));
+        }
+        let fixture = Fixture { id: FixtureId(id), name, fixture_type: from_sql(fixture_type)?, mode: from_sql(mode)?, address, position };
         if !ids.insert(fixture.id) {
             return Err(invalid(format!("le numéro {id} apparaît deux fois")));
         }

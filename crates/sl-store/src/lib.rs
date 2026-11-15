@@ -8,25 +8,18 @@
 mod file;
 pub mod names;
 mod read;
+mod routes;
 mod write;
 
 use std::path::Path;
 
-use sl_show::{Patch, Values};
+use sl_show::ShowData;
 
 /// Version of the file format this softlight writes and reads.
 pub const SCHEMA_VERSION: i64 = 1;
 
 /// Marks a SQLite file as a softlight show ("SLSH").
 pub const APPLICATION_ID: i32 = 0x534C_5348;
-
-/// Everything a show file holds (more will come: groups, scenes…).
-#[derive(Debug, Clone, PartialEq)]
-pub struct SavedShow {
-    pub patch: Patch,
-    pub values: Values,
-    pub master: f32,
-}
 
 /// Why a show cannot be saved or opened.
 #[derive(Debug)]
@@ -70,29 +63,41 @@ impl From<std::io::Error> for StoreError {
 }
 
 /// Saves a show to `path`, replacing it only once the new file is complete.
-pub fn save(path: &Path, show: &SavedShow) -> Result<(), StoreError> {
+pub fn save(path: &Path, show: &ShowData) -> Result<(), StoreError> {
     file::replace_with(path, |db| write::write(db, show))
 }
 
 /// Opens a show file.
-pub fn load(path: &Path) -> Result<SavedShow, StoreError> {
+pub fn load(path: &Path) -> Result<ShowData, StoreError> {
     read::load(path)
 }
 
 #[cfg(test)]
 mod tests {
+    use std::net::Ipv4Addr;
+
     use super::*;
     use rusqlite::Connection;
-    use sl_show::{Address, Attribute, Fixture, FixtureId};
+    use sl_dmx::artnet::PortAddress;
+    use sl_dmx::sacn::SacnUniverse;
+    use sl_engine::{Route, Target};
+    use sl_show::{Address, Attribute, Fixture, FixtureId, OutputSettings, Patch, Position, Values};
 
-    fn show() -> SavedShow {
+    fn show() -> ShowData {
         let mut patch = Patch { types: sl_show::builtin::types(), fixtures: Vec::new() };
-        patch.fixtures.push(Fixture { id: FixtureId(101), name: "Lyre jardin".to_owned(), fixture_type: sl_show::builtin::MOVING_HEAD, mode: 0, address: Some(Address { universe: 1, channel: 1 }) });
-        patch.fixtures.push(Fixture { id: FixtureId(201), name: "Barre".to_owned(), fixture_type: sl_show::builtin::RGB, mode: 0, address: None });
+        let position = Position { x: -2.5, y: 1.25 };
+        patch.fixtures.push(Fixture { id: FixtureId(101), name: "Lyre jardin".to_owned(), fixture_type: sl_show::builtin::MOVING_HEAD, mode: 0, address: Some(Address { universe: 1, channel: 1 }), position });
+        patch.fixtures.push(Fixture { id: FixtureId(201), name: "Barre".to_owned(), fixture_type: sl_show::builtin::RGB, mode: 0, address: None, position: Position::default() });
         let mut values = Values::default();
         values.set(FixtureId(101), Attribute::Pan, Some(0.25));
         values.set(FixtureId(201), Attribute::Other("Blade1A".to_owned()), Some(1.0));
-        SavedShow { patch, values, master: 0.8 }
+        let routes = vec![
+            Route { universe: 1, target: Target::ArtNet { node: Ipv4Addr::new(2, 0, 0, 10), port: PortAddress::new(3).unwrap() } },
+            Route { universe: 1, target: Target::Sacn { universe: SacnUniverse::new(1).unwrap(), unicast: None } },
+            Route { universe: 2, target: Target::Sacn { universe: SacnUniverse::new(7).unwrap(), unicast: Some(Ipv4Addr::new(192, 168, 1, 50)) } },
+        ];
+        let outputs = OutputSettings { interface: Some(Ipv4Addr::new(2, 0, 0, 1)), routes };
+        ShowData { patch, values, master: 0.8, outputs }
     }
 
     /// A saved show, then `edit` run on it as a hand edit would.
@@ -167,6 +172,12 @@ mod tests {
             "INSERT INTO fixture_values VALUES (999, 'dimmer', 1.0)",
             "DROP TABLE fixture_values",
             "PRAGMA user_version = -1",
+            "UPDATE fixtures SET x = 1e300 WHERE id = 101",
+            "UPDATE routes SET kind = 'dmx-par-pigeon' WHERE position = 0",
+            "UPDATE routes SET number = 40000 WHERE position = 0",
+            "UPDATE routes SET address = '2.0.0.999' WHERE position = 0",
+            "UPDATE routes SET universe = 0 WHERE position = 1",
+            "UPDATE meta SET value = 'carte' WHERE key = 'interface'",
         ] {
             let (_dir, path) = saved_then(edit);
             assert!(matches!(load(&path), Err(StoreError::Invalid(_))), "{edit}: {:?}", load(&path));

@@ -113,10 +113,10 @@ fn to_u16(v: f32) -> u16 {
 mod tests {
     use super::*;
     use crate::builtin;
-    use crate::patch::{Address, Fixture};
+    use crate::patch::{Address, Fixture, Position};
 
     fn patch() -> Patch {
-        let at = |id: u32, ty: usize, channel: u16| Fixture { id: FixtureId(id), name: String::new(), fixture_type: ty, mode: 0, address: Some(Address { universe: 1, channel }) };
+        let at = |id: u32, ty: usize, channel: u16| Fixture { id: FixtureId(id), name: String::new(), fixture_type: ty, mode: 0, address: Some(Address { universe: 1, channel }), position: Position::default() };
         Patch { types: builtin::types(), fixtures: vec![at(1, builtin::RGB, 1), at(2, builtin::MOVING_HEAD, 10)] }
     }
 
@@ -171,7 +171,7 @@ mod tests {
         use crate::fixture_type::{Channel, FixtureType, Home, Mode};
         let broken = Channel { attribute: Attribute::Pan, offset: u16::MAX - 1, resolution: Resolution::Fine, home: Home::ZERO };
         let ty = FixtureType { manufacturer: String::new(), name: String::new(), modes: vec![Mode { name: String::new(), channels: vec![broken] }] };
-        let p = Patch { types: vec![ty], fixtures: vec![Fixture { id: FixtureId(1), name: String::new(), fixture_type: 0, mode: 0, address: Some(Address { universe: 1, channel: 1 }) }] };
+        let p = Patch { types: vec![ty], fixtures: vec![Fixture { id: FixtureId(1), name: String::new(), fixture_type: 0, mode: 0, address: Some(Address { universe: 1, channel: 1 }), position: Position::default() }] };
         let frames = render(&p, &Values::default(), 1.0);
         assert!(frames.universe(1).is_some_and(|u| u.levels.get(1) == Ok(0)));
     }

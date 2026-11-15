@@ -1,0 +1,28 @@
+[package]
+name = "softlight"
+description = "softlight: patch, plan, inspector and DMX output (stage 1)"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+directories = "6.0.0"
+eframe = "0.36"
+egui = "0.36"
+egui-phosphor = "0.14.0"
+if-addrs = "0.15.0"
+image = { version = "0.25.10", default-features = false, features = ["png"] }
+rfd = "0.18.0"
+serde_json = "1.0.154"
+sl-dmx = { path = "../../crates/sl-dmx" }
+sl-engine = { path = "../../crates/sl-engine" }
+sl-gdtf = { path = "../../crates/sl-gdtf" }
+sl-show = { path = "../../crates/sl-show" }
+sl-store = { path = "../../crates/sl-store" }
+
+[dev-dependencies]
+tempfile = "3.27.0"
+
+[lints]
+workspace = true

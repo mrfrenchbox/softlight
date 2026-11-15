@@ -16,6 +16,24 @@ pub struct Address {
     pub channel: u16,
 }
 
+/// Where a fixture stands on the plan, in metres from the stage's centre:
+/// `x` towards stage left as seen from the audience, `y` upstage.
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct Position {
+    pub x: f32,
+    pub y: f32,
+}
+
+impl Position {
+    /// The same position with anything that is not a number set to 0, so
+    /// a bad value never reaches the show or its file.
+    #[must_use]
+    pub fn finite(self) -> Self {
+        let keep = |v: f32| if v.is_finite() { v } else { 0.0 };
+        Self { x: keep(self.x), y: keep(self.y) }
+    }
+}
+
 /// A fixture in the show.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Fixture {
@@ -27,6 +45,7 @@ pub struct Fixture {
     pub mode: usize,
     /// `None`: in the show but not sent anywhere yet.
     pub address: Option<Address>,
+    pub position: Position,
 }
 
 /// Why a patch change is refused.
@@ -40,6 +59,11 @@ pub enum PatchError {
     OutOfUniverse { id: FixtureId, address: Address, footprint: u16 },
     /// Two fixtures would share channels.
     Overlap { id: FixtureId, with: FixtureId },
+    /// A fixture type cannot be removed while fixtures use it (or while
+    /// types added after it remain).
+    TypeInUse(usize),
+    /// More output routes than the engine sends.
+    TooManyRoutes(usize),
 }
 
 impl std::fmt::Display for PatchError {
@@ -55,6 +79,8 @@ impl std::fmt::Display for PatchError {
                 id.0, address.universe, address.channel
             ),
             Self::Overlap { id, with } => write!(f, "le projecteur {} chevaucherait le projecteur {}", id.0, with.0),
+            Self::TypeInUse(t) => write!(f, "le type de projecteur {t} est encore utilisé"),
+            Self::TooManyRoutes(n) => write!(f, "{n} destinations de sortie, c'est plus que le moteur n'en envoie"),
         }
     }
 }
@@ -141,7 +167,7 @@ mod tests {
     }
 
     fn fixture(id: u32, ty: usize, universe: u16, channel: u16) -> Fixture {
-        Fixture { id: FixtureId(id), name: format!("F{id}"), fixture_type: ty, mode: 0, address: Some(Address { universe, channel }) }
+        Fixture { id: FixtureId(id), name: format!("F{id}"), fixture_type: ty, mode: 0, address: Some(Address { universe, channel }), position: Position::default() }
     }
 
     #[test]
