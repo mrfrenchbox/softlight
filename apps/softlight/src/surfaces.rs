@@ -16,7 +16,7 @@ use crate::theme;
 use crate::widgets::{icon_button, section_header};
 
 /// Geometry of a surface, in stage metres.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub enum Shape {
     /// Corners in order: top-left, top-right, bottom-right, bottom-left.
     Quad([Pos2; 4]),
@@ -29,7 +29,7 @@ pub enum Shape {
     Polygon(Vec<Pos2>),
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct Surface {
     pub name: String,
     pub shape: Shape,
@@ -51,7 +51,7 @@ pub use crate::picture_fit::{Fit, PictureFrame};
 /// A hole in one surface, drawn like a quad or point by point. Its points
 /// are in the surface's own coordinates (0..1 across it), so the hole
 /// follows when the surface is moved or warped.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Cutout {
     pub points: Vec<Pos2>,
 }

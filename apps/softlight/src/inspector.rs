@@ -14,7 +14,7 @@ use crate::state::{EffectSlot, Setting, Value};
 use crate::theme;
 use crate::widgets::{chip, origin_chip, section_header, setting_row};
 
-pub fn inspector(ui: &mut Ui, show: &mut Show, layers: &Layers, monitors: &mut Vec<Monitor>) {
+pub fn inspector(ui: &mut Ui, show: &mut Show, layers: &Layers, monitors: &[Monitor]) {
     egui::ScrollArea::vertical()
         .auto_shrink(false)
         .show(ui, |ui| match show.focus {

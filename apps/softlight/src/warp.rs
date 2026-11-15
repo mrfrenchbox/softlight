@@ -121,7 +121,7 @@ pub fn solve(f: impl Fn(Pos2) -> Pos2, p: Pos2, start: Pos2) -> Pos2 {
 /// curved or uneven support. Points are stored as offsets in stage metres
 /// from where the plain surface would put them, so moving the surface's
 /// corners keeps the fine adjustments.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct WarpGrid {
     /// Cells across and down (points are one more).
     pub cols: usize,

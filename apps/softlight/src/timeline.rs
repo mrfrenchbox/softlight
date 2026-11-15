@@ -7,20 +7,20 @@ use crate::state::{Setting, State, Value};
 /// Lengths offered for a timeline, in beats (1, 2, 4 and 8 bars).
 pub const LENGTHS: [f32; 4] = [4.0, 8.0, 16.0, 32.0];
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Key {
     pub beat: f32,
     pub value: Value,
 }
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Lane {
     pub setting: Setting,
     /// Kept sorted by beat.
     pub keys: Vec<Key>,
 }
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Timeline {
     pub length_beats: f32,
     pub looped: bool,

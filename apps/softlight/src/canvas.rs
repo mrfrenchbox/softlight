@@ -554,7 +554,7 @@ fn hover_tooltip(response: &egui::Response, show: &Show, hit: Hit) {
             response.show_tooltip_ui(|ui| {
                 ui.label(RichText::new(&e.name).strong());
                 ui.label(
-                    RichText::new(format!("{} · {}", show.groups[e.group].name, e.address))
+                    RichText::new(format!("{} · {}", show.groups.get(e.group).map_or("sans groupe", |g| g.name.as_str()), e.address))
                         .small()
                         .color(theme::TEXT_MUTED),
                 );

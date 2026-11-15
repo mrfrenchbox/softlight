@@ -68,7 +68,7 @@ fn scenes(ui: &mut Ui, show: &mut Show) {
             }
             if ui
                 .button(format!("{}  Enregistrer", icon::PLUS))
-                .on_hover_text("Mémoriser tout ce qui joue comme nouvelle scène (Ctrl+S)")
+                .on_hover_text("Mémoriser tout ce qui joue comme nouvelle scène (Ctrl+Alt+S)")
                 .clicked()
             {
                 show.store_scene();

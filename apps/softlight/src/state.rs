@@ -11,14 +11,14 @@ use egui::Color32;
 use crate::fixtures::{Attribute, AttributeEffect};
 
 /// One effect applied to a surface's media: which library effect, how strong.
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, Copy, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct EffectSlot {
     pub media: usize,
     pub amount: f32,
 }
 
 /// A setting that scenes, cues and timelines can change.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, serde::Serialize, serde::Deserialize)]
 pub enum Setting {
     SurfaceMedia(usize),
     SurfaceEffects(usize),
@@ -52,7 +52,7 @@ pub enum Setting {
 pub const BLEND_MODES: [&str; 4] = ["Normal", "Addition", "Produit (version finale)", "Écran (version finale)"];
 
 /// Colour correction of a surface's picture.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, serde::Serialize, serde::Deserialize)]
 pub enum Adjust {
     Brightness,
     Contrast,
@@ -84,7 +84,7 @@ impl Adjust {
 }
 
 /// One setting of a media: the position of the input in its shader.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, serde::Serialize, serde::Deserialize)]
 pub struct ParamKey(pub u8);
 
 impl ParamKey {
@@ -100,7 +100,7 @@ impl ParamKey {
     }
 }
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub enum Value {
     Number(f32),
     Color(Color32),
@@ -127,9 +127,24 @@ impl Value {
 }
 
 /// Values of settings; missing settings use their element's default.
-#[derive(Debug, Clone, Default, PartialEq)]
+/// Saved as a list of (setting, value) pairs: a show file's text format
+/// only takes text as table keys.
+#[derive(Debug, Clone, Default, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(from = "Vec<(Setting, Value)>", into = "Vec<(Setting, Value)>")]
 pub struct State {
     values: BTreeMap<Setting, Value>,
+}
+
+impl From<Vec<(Setting, Value)>> for State {
+    fn from(pairs: Vec<(Setting, Value)>) -> Self {
+        Self { values: pairs.into_iter().collect() }
+    }
+}
+
+impl From<State> for Vec<(Setting, Value)> {
+    fn from(state: State) -> Self {
+        state.values.into_iter().collect()
+    }
 }
 
 impl State {

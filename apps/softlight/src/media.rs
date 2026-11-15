@@ -99,7 +99,7 @@ pub enum Source {
 /// The values of a media's settings, one per input of its shader, in the
 /// shader's order. Numbers are stored between 0 and 1 (mapped to the
 /// input's own range when sent to the graphics card); colours as RGBA.
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, Copy, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Params {
     pub values: [[f32; 4]; isf::MAX_INPUTS],
 }

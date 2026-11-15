@@ -35,11 +35,10 @@ La soirée avec de vrais projecteurs attend. Cette semaine, le logiciel est test
 | Étape | Contenu | État |
 |---|---|---|
 | 1. Fusion | L'interface complète de la maquette dans `apps/softlight` ; démarrage sur un show vide (le dernier show quand l'enregistrement sera branché), « Ouvrir le show de démo » au menu ☰ | Fait |
-| 2. Sorties vidéo + surfaces | Écrans et vidéoprojecteurs détectés (nom, résolution, fréquence) ; surfaces, découpes, médias et sorties enregistrés dans le show, écran retrouvé par son nom à la réouverture | À faire |
-| 3. Interfaces | Une liste claire : cartes réseau, nodes Art-Net/sACN trouvés, boîtiers DMX USB branchés, écrans, chacun avec son état | À faire |
+| 2. Sorties vidéo + surfaces | Écrans et vidéoprojecteurs détectés (nom, résolution, fréquence), relistés toutes les 3 s : une sortie suit son écran par son nom quand on branche ou débranche. Tout le canevas est enregistré (surfaces, découpes, déformations, médias, sorties, scènes, cues, timelines, groupes, tempo, MIDI) : Ctrl+S, copie de secours chaque minute, dernier show rouvert au lancement, écran retrouvé par son nom à la réouverture (aperçu et avertissement s'il manque). Enregistrer une scène passe à Ctrl+Alt+S | Fait || 3. Interfaces | Une liste claire : cartes réseau, nodes Art-Net/sACN trouvés, boîtiers DMX USB branchés, écrans, chacun avec son état | À faire |
 | 4. Patch réel | Onglets Lyres, Wash, Barres LED alimentés par le patch (types intégrés et GDTF), DMX réellement envoyé, moniteur DMX | À faire |
 | 5. Boîtier USB | Selon le modèle que tu auras (ENTTEC, DMXking, Eurolite…) | À faire |
-| 6. Tout enregistré | Groupes, scènes, cues, timelines, effets dans le fichier de show | À faire |
+| 6. Tout enregistré | Groupes, scènes, cues, timelines, effets dans le fichier de show | En partie : tout le canevas l'est déjà (étape 2) ; reste le patch réel avec l'étape 4 |
 | 7. Mac | Vérifier la compilation et le lancement sur Apple Silicon | À faire |
 
 ## Ordre de travail

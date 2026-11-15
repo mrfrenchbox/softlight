@@ -8,7 +8,7 @@
 use egui::Vec2;
 
 /// How the picture meets the surface's shape.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum Fit {
     /// Distorted to the surface's exact shape.
     Stretch,
@@ -42,7 +42,7 @@ impl Fit {
 
 /// Which part of the picture a surface shows, shared by every scene like
 /// the shape.
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, Copy, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct PictureFrame {
     pub fit: Fit,
     /// 1 shows the fitted picture; 2 shows half of it, twice as big.

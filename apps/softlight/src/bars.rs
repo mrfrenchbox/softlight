@@ -18,6 +18,9 @@ const BLACKOUT_SIZE: Vec2 = Vec2::new(96.0, 30.0);
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum FileAction {
     New,
+    Open,
+    Save,
+    SaveAs,
     OpenDemo,
 }
 
@@ -25,10 +28,18 @@ pub fn top_bar(ui: &mut Ui, show: &mut Show, palette_open: &mut bool) -> Option<
     let mut action = None;
     ui.horizontal_centered(|ui| {
         ui.menu_button(icon::LIST, |ui| {
-            if ui.button("Nouveau show").clicked() {
-                action = Some(FileAction::New);
-                ui.close();
+            for (label, shortcut, chosen) in [
+                ("Nouveau show", "Ctrl+N", FileAction::New),
+                ("Ouvrir…", "Ctrl+O", FileAction::Open),
+                ("Enregistrer", "Ctrl+S", FileAction::Save),
+                ("Enregistrer sous…", "Ctrl+Maj+S", FileAction::SaveAs),
+            ] {
+                if ui.add(egui::Button::new(label).shortcut_text(shortcut)).clicked() {
+                    action = Some(chosen);
+                    ui.close();
+                }
             }
+            ui.separator();
             if ui.button("Ouvrir le show de démo").on_hover_text("Un kit, des surfaces, des sorties, des médias, des scènes et des cues pour tout essayer").clicked() {
                 action = Some(FileAction::OpenDemo);
                 ui.close();
@@ -214,7 +225,8 @@ fn blackout_button(ui: &mut Ui, show: &mut Show) {
 /// Frame-rate caps offered; None follows the screen.
 pub const FPS_LIMITS: [Option<u32>; 5] = [Some(30), Some(50), Some(60), Some(120), None];
 
-pub fn status_bar(ui: &mut Ui, show: &Show, fps: f32, limit: &mut Option<u32>) {
+/// `file`: the save state or the last message, and its colour.
+pub fn status_bar(ui: &mut Ui, show: &Show, fps: f32, limit: &mut Option<u32>, file: (&str, Color32)) {
     ui.horizontal_centered(|ui| {
         // Honest until each part is wired (docs/etape-1.md, "La maquette
         // devient le logiciel"): nothing here pretends to send or save.
@@ -241,11 +253,7 @@ pub fn status_bar(ui: &mut Ui, show: &Show, fps: f32, limit: &mut Option<u32>) {
                     .small()
                     .color(theme::TEXT_FAINT),
             );
-            ui.label(
-                RichText::new("Enregistrement : bientôt")
-                    .small()
-                    .color(theme::TEXT_FAINT),
-            );
+            ui.label(RichText::new(file.0).small().color(file.1));
             let selected = show.selection.len();
             if selected > 0 {
                 ui.label(

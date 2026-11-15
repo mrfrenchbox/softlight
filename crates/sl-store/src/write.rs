@@ -7,7 +7,7 @@ use sl_show::fixture_type::Resolution;
 use crate::names::attribute_name;
 use sl_show::ShowData;
 
-use crate::{APPLICATION_ID, SCHEMA_VERSION, StoreError};
+use crate::{APPLICATION_ID, SCHEMA_VERSION, ShowFile, StoreError};
 
 pub const SCHEMA: &str = "
 CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
@@ -23,10 +23,12 @@ CREATE TABLE fixture_values (fixture_id INTEGER NOT NULL, attribute TEXT NOT NUL
     PRIMARY KEY (fixture_id, attribute));
 CREATE TABLE routes (position INTEGER PRIMARY KEY, universe INTEGER NOT NULL, kind TEXT NOT NULL,
     address TEXT, number INTEGER NOT NULL);
+CREATE TABLE parts (name TEXT PRIMARY KEY, content TEXT NOT NULL);
 ";
 
 /// Writes the whole show into an empty database.
-pub fn write(db: &mut Connection, show: &ShowData) -> Result<(), StoreError> {
+pub fn write(db: &mut Connection, file: &ShowFile) -> Result<(), StoreError> {
+    let show = &file.data;
     let tx = db.transaction()?;
     tx.execute_batch(SCHEMA)?;
     tx.pragma_update(None, "application_id", APPLICATION_ID)?;
@@ -35,6 +37,9 @@ pub fn write(db: &mut Connection, show: &ShowData) -> Result<(), StoreError> {
     write_types(&tx, show)?;
     write_fixtures(&tx, show)?;
     crate::routes::write(&tx, &show.outputs)?;
+    for (name, content) in &file.parts {
+        tx.execute("INSERT INTO parts (name, content) VALUES (?1, ?2)", params![name, content])?;
+    }
     tx.commit()?;
     Ok(())
 }

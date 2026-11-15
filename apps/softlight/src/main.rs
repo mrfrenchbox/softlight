@@ -13,6 +13,9 @@ mod canvas_draw;
 mod canvas_grab;
 mod capture;
 mod demo;
+mod dialogs;
+mod document;
+mod files;
 mod edit_rules;
 mod fine_mesh;
 mod fixtures;
@@ -35,8 +38,10 @@ mod palette;
 mod panels;
 mod pen;
 mod picture_fit;
+mod preferences;
 mod render;
 mod scenes_ui;
+mod session;
 mod sidebar;
 mod state;
 mod surface_draw;
@@ -67,6 +72,8 @@ const INSPECTOR_WIDTH: f32 = 340.0;
 const BOTTOM_HEIGHT: f32 = 300.0;
 /// Default cap on frames per second: smooth for a projector, light on the machine.
 const DEFAULT_FPS: u32 = 60;
+/// Time between two listings of the screens.
+const SCREENS_EVERY: std::time::Duration = std::time::Duration::from_secs(3);
 /// Seconds between two checks of the user's materials folder.
 const RELOAD_EVERY: f64 = 1.0;
 /// Sample media of the demonstration show (videos and images).
@@ -86,6 +93,10 @@ struct DesignApp {
     capture: capture::Capture,
     /// Displays connected, to send outputs to.
     monitors: Vec<output_window::Monitor>,
+    /// When the displays were last listed (screens come and go).
+    monitors_checked: std::time::Instant,
+    /// The show file: opening, saving, recovery copy.
+    files: files::Files,
     /// Cap on frames per second, to spare the CPU and graphics card.
     fps_limit: Option<u32>,
     /// When the user's materials folder was last checked for changes.
@@ -109,7 +120,10 @@ impl DesignApp {
             output.destination = outputs::Destination::Window;
             show.aids.on_outputs = true;
         }
-        Self {
+        let monitors = output_window::monitors();
+        let files = files::Files::new(&show, &monitors);
+        let review = capture.active();
+        let mut app = Self {
             show,
             canvas: CanvasState::default(),
             palette: PaletteState::default(),
@@ -119,12 +133,19 @@ impl DesignApp {
             layers: Layers::default(),
             frame_ms: 16.0,
             capture,
-            monitors: output_window::monitors(),
+            monitors,
+            monitors_checked: std::time::Instant::now(),
+            files,
             fps_limit: Some(DEFAULT_FPS),
             last_reload: 0.0,
             last_frame: 0.0,
             frame_start: std::time::Instant::now(),
+        };
+        // A review picture never touches the user's shows.
+        if !review {
+            app.open_at_launch();
         }
+        app
     }
 
     /// Puts another show in place, forgetting the pictures computed for the
@@ -136,15 +157,6 @@ impl DesignApp {
         self.panels = PanelState::default();
         self.assets = Assets::default();
         self.layers = Layers::default();
-    }
-
-    fn file_action(&mut self, action: bars::FileAction) {
-        match action {
-            // Saving arrives with step 6; until then a new show simply
-            // replaces the current one.
-            bars::FileAction::New => self.replace_show(Show::empty(Path::new(MATERIALS))),
-            bars::FileAction::OpenDemo => self.replace_show(Show::demo(Path::new(SAMPLES), Path::new(MATERIALS))),
-        }
     }
 
     /// Holds the frame back so frames are at least 1/limit apart: the
@@ -287,11 +299,11 @@ impl DesignApp {
             self.palette.open = true;
             return None;
         }
-        for (key, action) in [
-            (Key::B, Action::ToggleBlackout),
-            (Key::S, Action::StoreScene),
-            (Key::U, Action::UpdateScene),
-        ] {
+        // Ctrl+S saves the show (see `files.rs`); a scene is Ctrl+Alt+S.
+        if ctx.input_mut(|i| i.consume_shortcut(&KeyboardShortcut::new(Modifiers::COMMAND | Modifiers::ALT, Key::S))) {
+            return Some(Action::StoreScene);
+        }
+        for (key, action) in [(Key::B, Action::ToggleBlackout), (Key::U, Action::UpdateScene)] {
             if ctx.input_mut(|i| i.consume_shortcut(&ctrl(key))) {
                 return Some(action);
             }
@@ -366,6 +378,10 @@ impl DesignApp {
                 .collect()
         });
         for path in paths {
+            if path.extension().is_some_and(|e| e.eq_ignore_ascii_case(session::EXTENSION)) {
+                self.open_dropped(ctx, path);
+                return;
+            }
             if path
                 .extension()
                 .is_some_and(|e| e.eq_ignore_ascii_case("svg"))
@@ -406,7 +422,8 @@ impl DesignApp {
                 } else {
                     0.0
                 };
-                bars::status_bar(ui, &self.show, fps, &mut self.fps_limit);
+                let (text, color) = self.files.status();
+                bars::status_bar(ui, &self.show, fps, &mut self.fps_limit, (&text, color));
             });
         egui::Panel::left("sidebar")
             .resizable(true)
@@ -421,7 +438,7 @@ impl DesignApp {
             .size_range(INSPECTOR_WIDTH..=INSPECTOR_WIDTH * 1.6)
             .frame(frame(theme::BG_PANEL))
             .show(ui, |ui| {
-                inspector::inspector(ui, &mut self.show, &self.layers, &mut self.monitors);
+                inspector::inspector(ui, &mut self.show, &self.layers, &self.monitors);
             });
         egui::Panel::bottom("bottom")
             .resizable(true)
@@ -448,7 +465,24 @@ impl DesignApp {
                 ),
             });
         if let Some(action) = file_action {
-            self.file_action(action);
+            let ctx = ui.ctx().clone();
+            self.file_action(&ctx, action);
+        }
+    }
+
+    /// Lists the screens again every few seconds: a projector plugged in
+    /// or out keeps each output on its own screen, found by name.
+    fn follow_screens(&mut self, ctx: &egui::Context) {
+        let asked = ctx.data_mut(|d| d.remove_temp::<bool>(output_window::relist_now())).unwrap_or(false);
+        if !asked && self.monitors_checked.elapsed() < SCREENS_EVERY {
+            return;
+        }
+        self.monitors_checked = std::time::Instant::now();
+        let now = output_window::monitors();
+        // An empty list means the system could not answer: keep the last one.
+        if !now.is_empty() && now.iter().map(|m| (&m.name, m.width, m.height)).ne(self.monitors.iter().map(|m| (&m.name, m.width, m.height))) {
+            output_window::follow_screens(&self.monitors, &now, &mut self.show.outputs);
+            self.monitors = now;
         }
     }
 }
@@ -468,7 +502,11 @@ impl eframe::App for DesignApp {
         if !self.capture.wants_empty() {
             self.apply_capture_step(step);
         }
-        self.import_dropped(&ctx);
+        self.file_shortcuts(&ctx);
+        if !self.files.asking() {
+            self.import_dropped(&ctx);
+        }
+        self.follow_screens(&ctx);
         self.show.update(now);
         if now - self.last_reload > RELOAD_EVERY {
             self.last_reload = now;
@@ -478,14 +516,19 @@ impl eframe::App for DesignApp {
             self.layers.update(render_state, &self.show, &mut self.assets, now);
         }
 
-        let mut actions: Vec<Action> = self.shortcuts(&ctx).into_iter().collect();
+        // While a question is on screen, only its answer acts.
+        let asking = self.files.asking();
+        let mut actions: Vec<Action> = if asking { Vec::new() } else { self.shortcuts(&ctx).into_iter().collect() };
         actions.extend(palette::palette(&ctx, &self.show, &mut self.palette));
         palette::help(&ctx, &self.show, &mut self.palette);
         self.draw_panels(ui);
         output_window::show_windows(&ctx, &mut self.show, &self.layers);
-        for action in actions {
-            self.run(action);
+        if !asking {
+            for action in actions {
+                self.run(action);
+            }
         }
+        self.follow_files(&ctx);
         match self.fps_limit {
             Some(limit) => ctx.request_repaint_after(std::time::Duration::from_secs_f64(1.0 / f64::from(limit.max(1)))),
             None => ctx.request_repaint(),

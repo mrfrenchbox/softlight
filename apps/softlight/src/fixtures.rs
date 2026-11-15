@@ -6,7 +6,7 @@
 use std::f32::consts::TAU;
 
 /// One controllable attribute (names follow GDTF families).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, serde::Serialize, serde::Deserialize)]
 pub enum Attribute {
     Dimmer,
     Strobe,
@@ -140,8 +140,24 @@ pub const BAR: Profile = Profile {
     color: "RGB par pixel",
 };
 
+/// The profiles above, as saved in a show file: by name. They stand in for
+/// fixture types until the real patch takes over (fusion step 4); an
+/// unknown name comes back as the spot, which has every attribute.
+pub mod profile_by_name {
+    use super::{BAR, Profile, SPOT, WASH};
+
+    pub fn serialize<S: serde::Serializer>(profile: &Profile, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.serialize_str(profile.name)
+    }
+
+    pub fn deserialize<'de, D: serde::Deserializer<'de>>(deserializer: D) -> Result<Profile, D::Error> {
+        let name: String = serde::Deserialize::deserialize(deserializer)?;
+        Ok([SPOT, WASH, BAR].into_iter().find(|p| p.name == name).unwrap_or(SPOT))
+    }
+}
+
 /// Shape of an attribute effect.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum Wave {
     Sine,
     Ramp,
@@ -183,7 +199,7 @@ impl Wave {
 }
 
 /// An effect running on one attribute of one fixture.
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, Copy, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct AttributeEffect {
     pub wave: Wave,
     /// Length of one cycle, in bars.

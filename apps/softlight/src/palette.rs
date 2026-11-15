@@ -48,7 +48,7 @@ pub fn actions(show: &Show) -> Vec<(Action, String, &'static str)> {
         (
             Action::StoreScene,
             "Enregistrer une nouvelle scène".to_owned(),
-            "Ctrl+S",
+            "Ctrl+Alt+S",
         ),
         (
             Action::UpdateScene,
@@ -282,7 +282,7 @@ const IDEAS: [(&str, &str, &str); 5] = [
     (
         icon::FILM_SLATE,
         "Régler, puis enregistrer une scène.",
-        "Tout ce qui joue devient une scène (Ctrl+S) ; « Mettre à jour » la réécrit.",
+        "Tout ce qui joue devient une scène (Ctrl+Alt+S) ; « Mettre à jour » la réécrit.",
     ),
     (
         icon::LIGHTNING,

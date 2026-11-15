@@ -10,10 +10,10 @@ use sl_show::fixture_type::{Channel, Home, Mode, Resolution};
 use sl_show::{Address, Fixture, FixtureId, FixtureType, Patch, Position, ShowData, Values};
 
 use crate::names::parse_attribute;
-use crate::{APPLICATION_ID, SCHEMA_VERSION, StoreError};
+use crate::{APPLICATION_ID, SCHEMA_VERSION, ShowFile, StoreError};
 
 /// Opens a show file.
-pub fn load(path: &Path) -> Result<ShowData, StoreError> {
+pub fn load(path: &Path) -> Result<ShowFile, StoreError> {
     let db = Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_ONLY).map_err(not_a_show)?;
     let application: i32 = db.pragma_query_value(None, "application_id", |row| row.get(0)).map_err(not_a_show)?;
     if application != APPLICATION_ID {
@@ -62,12 +62,14 @@ fn invalid(message: impl Into<String>) -> StoreError {
     StoreError::Invalid(message.into())
 }
 
-fn read_show(db: &Connection) -> Result<ShowData, StoreError> {
+fn read_show(db: &Connection) -> Result<ShowFile, StoreError> {
     let master = read_master(db)?;
     let patch = read_fixtures(db, read_types(db)?)?;
     let values = read_values(db, &patch)?;
     let outputs = crate::routes::read(db)?;
-    Ok(ShowData { patch, values, master, outputs })
+    let mut statement = db.prepare("SELECT name, content FROM parts")?;
+    let parts = statement.query_map([], |row| Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?)))?.collect::<Result<_, _>>()?;
+    Ok(ShowFile { data: ShowData { patch, values, master, outputs }, parts })
 }
 
 fn read_master(db: &Connection) -> Result<f32, StoreError> {

@@ -23,9 +23,10 @@ const CORNER_HIT: f32 = 8.0;
 pub const RESOLUTIONS: [(u32, u32); 6] = [(1920, 1080), (3840, 2160), (1280, 720), (1920, 1200), (1400, 1050), (1024, 768)];
 
 /// Where an output is sent.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
 pub enum Destination {
     /// Only shown in the inspector.
+    #[default]
     Preview,
     /// A normal window on this screen, to test without a second display.
     Window,
@@ -45,7 +46,7 @@ impl Destination {
 }
 
 /// Test pattern shown instead of the content, to align projectors.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum Pattern {
     Off,
     Grid,
@@ -68,7 +69,7 @@ impl Pattern {
 }
 
 /// Calibration of one output, shared by every scene like the geometry.
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, Copy, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct OutputSettings {
     /// Overall level (0..1), to match projectors of different power.
     pub brightness: f32,
@@ -103,7 +104,7 @@ impl Default for OutputSettings {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum OutputKind {
     LedScreen,
     Projector,
@@ -127,7 +128,7 @@ impl OutputKind {
     }
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct Output {
     pub name: String,
     pub kind: OutputKind,
@@ -138,7 +139,15 @@ pub struct Output {
     /// Picture size in pixels: the screen's own size when sent to a
     /// display, or the pixel size of an LED wall.
     pub resolution: (u32, u32),
+    /// Saved apart, by the screen's name (see `document.rs`): the system's
+    /// numbering of screens changes from one computer to another.
+    #[serde(skip)]
     pub destination: Destination,
+    /// The screen this output was sent to while that screen is unplugged:
+    /// the output waits in preview and goes back to it when it returns.
+    /// Cleared when the user chooses another destination.
+    #[serde(skip)]
+    pub awaited_screen: Option<crate::output_window::ScreenId>,
     pub enabled: bool,
     /// Fixed in place on the plan.
     pub locked: bool,
@@ -156,6 +165,7 @@ impl Output {
             region,
             resolution,
             destination: Destination::Preview,
+            awaited_screen: None,
             enabled: true,
             locked: false,
             settings: OutputSettings::default(),

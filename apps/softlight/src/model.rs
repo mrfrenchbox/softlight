@@ -21,7 +21,7 @@ pub const STAGE_SIZE: Vec2 = Vec2::new(20.0, 12.0);
 /// Default fade time when a scene is launched, in seconds.
 pub const DEFAULT_FADE: f32 = 1.5;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum Kind {
     Spot,
     Wash,
@@ -68,7 +68,7 @@ pub enum Focus {
 }
 
 /// One object of a mixed group.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum Member {
     Fixture(usize),
     Surface(usize),
@@ -92,7 +92,7 @@ pub enum Origin {
 }
 
 /// A group of any objects, in a chosen order (the order effects follow).
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct Group {
     pub name: String,
     /// Set for the patch groups of one fixture kind; `None` for mixed groups.
@@ -102,10 +102,11 @@ pub struct Group {
     pub locked: bool,
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct Element {
     pub name: String,
     pub kind: Kind,
+    #[serde(with = "crate::fixtures::profile_by_name")]
     pub profile: crate::fixtures::Profile,
     pub group: usize,
     /// Position on stage, in metres (shared by every scene).
@@ -115,7 +116,7 @@ pub struct Element {
     pub locked: bool,
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct Scene {
     pub name: String,
     pub state: State,
@@ -123,7 +124,7 @@ pub struct Scene {
     pub fade: f32,
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct Cue {
     pub name: String,
     pub state: State,
@@ -230,7 +231,7 @@ impl Show {
         show
     }
 
-    fn with(groups: Vec<Group>, elements: Vec<Element>, surfaces: Vec<Surface>, outputs: Vec<Output>, library: Vec<Media>, materials: &Path) -> Self {
+    pub(crate) fn with(groups: Vec<Group>, elements: Vec<Element>, surfaces: Vec<Surface>, outputs: Vec<Output>, library: Vec<Media>, materials: &Path) -> Self {
         Self {
             groups,
             elements,
@@ -1084,7 +1085,7 @@ impl Show {
 
 /// What a MIDI control drives. The key stays the same when things are
 /// renamed, so an assignment never gets lost.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct MidiTarget {
     pub key: String,
     /// Name at the time of assignment, for targets that are not one setting.

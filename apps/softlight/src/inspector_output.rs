@@ -17,7 +17,7 @@ use crate::widgets::{choice_button, section_header};
 /// Width of the display menu: fixed, so the panel does not grow.
 const DESTINATION_WIDTH: f32 = 250.0;
 
-pub fn output_panel(ui: &mut Ui, show: &mut Show, index: usize, layers: &Layers, monitors: &mut Vec<Monitor>) {
+pub fn output_panel(ui: &mut Ui, show: &mut Show, index: usize, layers: &Layers, monitors: &[Monitor]) {
     let Some(output) = show.outputs.get(index).cloned() else { return };
     ui.label(RichText::new(format!("{}  {}", output.kind.icon(), output.kind.label())).heading());
     hint(ui, "Une sortie diffuse la zone du plan encadrée en bleu, avec toutes les surfaces qui s'y trouvent. Déplace ou redimensionne le cadre sur le plan.");
@@ -61,7 +61,7 @@ fn preview(ui: &mut Ui, show: &Show, layers: &Layers, output: &Output) {
     crate::outputs::preview_frame(ui.painter(), rect);
 }
 
-fn destination(ui: &mut Ui, o: &mut Output, monitors: &mut Vec<Monitor>) {
+fn destination(ui: &mut Ui, o: &mut Output, monitors: &[Monitor]) {
     section_header(ui, "Diffusion", None);
     let label = |d: Destination| match d {
         Destination::Monitor(i) => monitors.get(i).map_or_else(|| d.label(), |m| m.label(i)),
@@ -83,10 +83,16 @@ fn destination(ui: &mut Ui, o: &mut Output, monitors: &mut Vec<Monitor>) {
         refresh = crate::widgets::icon_button(ui, icon::ARROWS_CLOCKWISE, "Relire la liste des écrans (après avoir branché le projecteur)", false).clicked();
     });
     if refresh {
-        *monitors = crate::output_window::monitors();
+        // Listed again by the main loop on the next frame, for every
+        // output at once, so none of them ends up on another screen.
+        ui.ctx().data_mut(|d| d.insert_temp(crate::output_window::relist_now(), true));
+    }
+    if let (Destination::Preview, Some(awaited)) = (o.destination, &o.awaited_screen) {
+        ui.label(egui::RichText::new(format!("En attente de l'écran « {} » : elle y retourne dès qu'il est branché.", awaited.name)).color(theme::WARN));
     }
     if chosen != o.destination {
         o.destination = chosen;
+        o.awaited_screen = None;
         o.enabled = true;
         // A screen shows its own number of pixels: the output takes it.
         if let Destination::Monitor(i) = chosen

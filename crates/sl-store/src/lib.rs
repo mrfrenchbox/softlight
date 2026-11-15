@@ -11,9 +11,19 @@ mod read;
 mod routes;
 mod write;
 
+use std::collections::BTreeMap;
 use std::path::Path;
 
 use sl_show::ShowData;
+
+/// Everything a show file holds: the patch and its values, plus named
+/// parts kept as text by the application (the canvas with its surfaces,
+/// media and outputs…), each part versioned by whoever writes it.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct ShowFile {
+    pub data: ShowData,
+    pub parts: BTreeMap<String, String>,
+}
 
 /// Version of the file format this softlight writes and reads.
 pub const SCHEMA_VERSION: i64 = 1;
@@ -63,12 +73,12 @@ impl From<std::io::Error> for StoreError {
 }
 
 /// Saves a show to `path`, replacing it only once the new file is complete.
-pub fn save(path: &Path, show: &ShowData) -> Result<(), StoreError> {
+pub fn save(path: &Path, show: &ShowFile) -> Result<(), StoreError> {
     file::replace_with(path, |db| write::write(db, show))
 }
 
 /// Opens a show file.
-pub fn load(path: &Path) -> Result<ShowData, StoreError> {
+pub fn load(path: &Path) -> Result<ShowFile, StoreError> {
     read::load(path)
 }
 
@@ -83,7 +93,12 @@ mod tests {
     use sl_engine::{Route, Target};
     use sl_show::{Address, Attribute, Fixture, FixtureId, OutputSettings, Patch, Position, Values};
 
-    fn show() -> ShowData {
+    fn show() -> ShowFile {
+        let parts = BTreeMap::from([("canevas".to_owned(), r#"{"format":1,"surfaces":["Mur « jardin »"]}"#.to_owned())]);
+        ShowFile { data: data(), parts }
+    }
+
+    fn data() -> ShowData {
         let mut patch = Patch { types: sl_show::builtin::types(), fixtures: Vec::new() };
         let position = Position { x: -2.5, y: 1.25 };
         patch.fixtures.push(Fixture { id: FixtureId(101), name: "Lyre jardin".to_owned(), fixture_type: sl_show::builtin::MOVING_HEAD, mode: 0, address: Some(Address { universe: 1, channel: 1 }), position });
@@ -125,9 +140,12 @@ mod tests {
     fn saving_again_replaces_the_file_and_leaves_nothing_else() {
         let (dir, path) = saved_then("");
         let mut changed = show();
-        changed.master = 0.3;
+        changed.data.master = 0.3;
+        changed.parts.clear();
         save(&path, &changed).unwrap();
-        assert!((load(&path).unwrap().master - 0.3).abs() < f32::EPSILON);
+        let loaded = load(&path).unwrap();
+        assert!((loaded.data.master - 0.3).abs() < f32::EPSILON);
+        assert!(loaded.parts.is_empty(), "a part no longer written is gone");
         assert_eq!(files_in(dir.path()), 1);
     }
 
@@ -135,7 +153,7 @@ mod tests {
     fn a_failed_save_leaves_the_old_show_and_no_temporary() {
         let (dir, path) = saved_then("");
         let mut broken = show();
-        broken.patch.fixtures.push(broken.patch.fixtures[0].clone()); // same number twice
+        broken.data.patch.fixtures.push(broken.data.patch.fixtures[0].clone()); // same number twice
         assert!(save(&path, &broken).is_err());
         assert_eq!(load(&path).unwrap(), show());
         assert_eq!(files_in(dir.path()), 1);
