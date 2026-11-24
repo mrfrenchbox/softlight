@@ -208,6 +208,10 @@ pub fn place_outputs(wanted: &[Option<ScreenId>], monitors: &[Monitor], outputs:
             Some(index) => {
                 output.destination = Destination::Monitor(index);
                 output.awaited_screen = None;
+                // An LED processor's picture is its screen's size.
+                if let Some(m) = monitors.get(index) {
+                    output.screen_is((m.width, m.height));
+                }
             }
             None => {
                 output.destination = Destination::Preview;

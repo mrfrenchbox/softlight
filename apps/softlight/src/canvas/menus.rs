@@ -1,6 +1,7 @@
 //! The plan's right-click menus: on a fixture (its group, every fixture of
 //! its model, locate it, back to the scene, a new cue), on a surface (fit
-//! actions first, as in MadMapper) and on empty space (add surfaces,
+//! actions first, as in MadMapper), on an output's frame (`outputs::ops`:
+//! duplicate, change type, delete) and on empty space (add surfaces,
 //! « Tout voir », « Taille du plateau… », select every fixture). Also `group_of`, the group a
 //! fixture on the plan stands for (double-click, tooltip).
 //!
@@ -34,6 +35,11 @@ pub(super) fn context_menu(response: &egui::Response, show: &mut Show, state: &m
         Some(Hit::Fixture(index)) => fixture_menu(ui, show, state, index, time),
         Some(Hit::Surface(index) | Hit::Handle(index, _) | Hit::CutoutHandle(index, ..) | Hit::WarpHandle(index, _)) => {
             surface_menu(ui, show, state, layers, index);
+        }
+        Some(Hit::Output(index) | Hit::OutputCorner(index, _)) => {
+            if let Some(action) = crate::outputs::ops::output_menu(ui, index) {
+                crate::outputs::ops::run(ui.ctx(), show, action);
+            }
         }
         _ => canvas_menu(ui, show, state),
     });

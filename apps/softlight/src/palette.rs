@@ -70,6 +70,9 @@ pub enum Action {
     UpdateScene,
     /// Starts or stops a cue: index in `show.cues`.
     ToggleCue(usize),
+    /// Duplicates, deletes or changes an output (`outputs::ops`); offered
+    /// for the output open in the inspector.
+    Output(crate::outputs::ops::OutputAction),
 }
 
 /// Whether the palette and the help sheet are open, and what the palette
@@ -150,6 +153,7 @@ fn show_actions(show: &Show, list: &mut Vec<(Action, String, &'static str)>) {
             }
         }
     }
+    list.extend(crate::outputs::ops::palette_entries(show).into_iter().map(|(action, label)| (Action::Output(action), label, "")));
 }
 
 /// Shortcut labels for scenes 1 to 9.
