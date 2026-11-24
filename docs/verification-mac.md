@@ -52,6 +52,7 @@ Le code a déjà été relu pour macOS et corrigé là où c'était possible san
 - [ ] Menu ☰ > show de démonstration : les vidéos doivent bouger, sans « Vidéo illisible » dans l'inspecteur d'une vidéo. Si ce message apparaît, copier sa raison et le résultat de `ffmpeg -version`.
 - [ ] Cliquer chaque matériau de la bibliothèque : ni image noire ni « erreur dans le code » ; copier les lignes « shader … » ou « carte graphique : … » du Terminal s'il y en a. Comparer les couleurs avec le PC.
 - [ ] « Nouveau matériau » ouvre TextEdit : avant d'écrire, désactiver Édition > Substitutions > Guillemets intelligents et Correction automatique, sinon l'en-tête du matériau casse.
+- [ ] Lecture des vidéos HAP, le décodeur seul : dans Terminal, `cargo test -p sl-hap` doit finir sans échec. Puis `cargo test --release -p sl-hap --test bench -- --ignored --nocapture` et copier les lignes affichées : c'est le temps que le Mac met à lire une image HAP.
 
 ## 6. Réseau et DMX
 

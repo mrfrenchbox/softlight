@@ -61,7 +61,7 @@ Ordre de lecture conseillé : la section 0 (repères), la 1 (qui tourne où), la
 
 | Dossier | Contenu |
 |---|---|
-| `crates/` | Le moteur, sans interface : `sl-dmx`, `sl-usbdmx`, `sl-engine`, `sl-show`, `sl-gdtf`, `sl-store`. |
+| `crates/` | Le moteur, sans interface : `sl-dmx`, `sl-usbdmx`, `sl-engine`, `sl-show`, `sl-gdtf`, `sl-store` ; et `sl-hap`, la lecture des vidéos HAP. |
 | `apps/softlight/` | Le logiciel : fenêtre egui/eframe 0.36 sur wgpu 30. `src/` (97 fichiers, dont sept fichiers de tests à part), `materials/` (34 ISF livrés, inclus dans le programme), `demo/` (vidéos et images du show de démo). |
 | `apps/sl-test/` | Outil en ligne de commande pour essayer du vrai matériel (nodes Art-Net, sACN, boîtiers USB) avec le vrai moteur. |
 | `materiaux/` | Les matériaux ISF de l'utilisateur, relus chaque seconde. |
@@ -85,6 +85,7 @@ sl-dmx            aucune dépendance : construit et relit des paquets, sans rés
    └─ sl-show     le modèle du patch, les commandes, le calcul des trames
       ├─ sl-gdtf  + roxmltree, zip : lecture des fichiers GDTF
       └─ sl-store + rusqlite (SQLite inclus) : le fichier de show
+sl-hap            + snap, bcdec_rs : lecture des vidéos HAP, sans lien avec les autres (pas encore utilisée)
 apps/sl-test    → sl-dmx, sl-engine, sl-gdtf, sl-show, sl-usbdmx (+ clap, ctrlc, if-addrs)
 apps/softlight  → les six crates + eframe/egui 0.36, egui-phosphor, wgpu 30, naga, pollster,
                   display-info, if-addrs, socket2, rfd, usvg, geo, earcutr, image, serde,
@@ -126,7 +127,7 @@ Dans `DesignApp` (`main.rs`), le premier s'appelle `show`, le second `patch`. Le
 | `Scene` | `model::Scene` (scène du show) et `canvas_draw::Scene` (contexte de dessin) | — |
 | Plateau | `model::stage::Stage` (taille du plateau, `Show.stage`) et `StageEdit` (valeurs tapées, pas encore appliquées). À ne pas confondre avec `Scene` | — |
 | `Origin` | `model::Origin` (puce d'origine d'un réglage), `media::Origin` (provenance d'un shader), `document::SavedOrigin` (provenance enregistrée) | — |
-| `Frame(s)` | `assets::Frame` (image d'une vidéo), `layers::Frame` (contexte d'une image GPU) | `sl_dmx::DmxFrame` (512 valeurs), `sl_engine::UniverseFrame` (un univers et son masque d'intensités), `sl_engine::Frames` (tous les univers) |
+| `Frame(s)` | `assets::Frame` (image d'une vidéo), `layers::Frame` (contexte d'une image GPU) | `sl_dmx::DmxFrame` (512 valeurs), `sl_engine::UniverseFrame` (un univers et son masque d'intensités), `sl_engine::Frames` (tous les univers), `sl_hap::Frame` (une image d'une vidéo HAP, en textures) |
 | `Around` | `main.rs::Around` (ce que les fils de fond ont trouvé, lu une fois par image) et `dmx_routes::Around` (ce que la section DMX affiche) | — |
 | `OpenBox` / `Opener` | `dmx_output::OpenBox` : la fonction qui ouvre un boîtier (`sl_usbdmx::open`, ou un faux dans les tests) | `sl_engine::Opener` : la fermeture qu'un fil de boîtier appelle pour ouvrir et rouvrir son boîtier |
 | `blackout` | `model::Show.blackout` : le NOIR de la barre du haut ; `DmxOutput::set_blackout` | `Output::set_blackout`, `UsbOutput::set_blackout` : intensités à 0, positions gardées. Mais `DmxFrame::blackout()` est une trame **entièrement** à 0, positions comprises |
@@ -429,6 +430,29 @@ Crate en cours de modification dans une copie au moment de la lecture : ce table
 | `read.rs` | Ouverture en lecture seule ; vérifie l'identité et la version ; relit et valide tout (numérotation sans trou, modes par `Mode::check`, règles du patch). | `load`. |
 | `routes.rs` | Tables `routes` et `usb_routes` ⇄ `OutputSettings` ; la carte réseau est dans `meta`. `usb_routes` n'est lue qu'à partir du format 2. Tout est revérifié par `OutputSettings::check`. | `write.rs`, `read.rs`. |
 | `names.rs` | Noms texte stables des attributs (`"dimmer"`, …, `"autre:<nom GDTF>"`), dans les deux sens. | `write.rs`, `read.rs`. |
+
+### 3.6 bis `crates/sl-hap` : lecture des vidéos HAP
+
+Lit une vidéo HAP (le format des logiciels de live) sans ffmpeg : le fichier `.mov` (ou `.mp4`), l'index de ses images, puis chaque image, rendue sous la forme que la carte graphique prend telle quelle (textures BC1, BC3, BC4, BC7), ou en pixels RGBA pour une carte qui ne les connaît pas. Rust pur, sans `unsafe`, sans lien avec la carte graphique. **Personne ne s'en sert encore** : le lecteur vidéo (lot D) l'appellera depuis son propre fil, jamais sous le verrou (ouvrir et lire attendent le disque). L'en-tête de `lib.rs` donne l'exemple d'emploi, les formats wgpu, le calcul que le shader doit faire pour le HAP Q et les limites.
+
+- Formats lus : HAP (`Hap1`), HAP Alpha (`Hap5`), HAP Q (`HapY`), HAP Q Alpha (`HapM`), HAP Alpha seule (`HapA`), HAP R (`Hap7`). HAP HDR (`HapH`) est refusé par son nom. Tout autre fichier donne une erreur dont `HapError::wants_ffmpeg` est vrai : le lecteur le donne à ffmpeg.
+- Le calcul du processeur, mesuré en release sur le PC avec des images fabriquées (`tests/bench.rs`), disque et envoi à la carte non compris : pour les textures, moins de 1 ms par image Full HD et 1 à 2 ms par image 4K ; pour les pixels RGBA (voie de secours), 2 à 10 ms en Full HD et 12 à 35 ms en 4K, le HAP Q étant le plus long.
+- Un fichier abîmé ou piégé donne une erreur en français, jamais une panique ni une grosse réservation de mémoire : tailles et nombres sont bornés (constantes de `lib.rs` : 8192 pixels de côté, 1 048 576 images, 128 Mo par image, 64 Mo d'index…). Un index compressé (`cmov`), un fichier en fragments (`moof`), les listes de montage (`elst`) et la rotation de la piste ne sont pas suivis.
+
+| Fichier | Rôle | Appelé par / quand |
+|---|---|---|
+| `lib.rs` | Mode d'emploi (exemple vérifié par les tests), limites (`MAX_DIMENSION`, `MAX_FRAMES`, `MAX_FRAME_BYTES`, `MAX_INDEX_BYTES`, `MAX_ATOMS`, `MAX_CHUNKS`), réexports. | — |
+| `reader.rs` | `HapReader` : `open` (ou `new` sur tout ce qui se lit et se déplace), `info` (`VideoInfo` : format, taille, nombre d'images, durée), `index`, `read_frame`, `read_frame_into` (réutilise les tampons), `read_packet` (octets d'une image, à décoder ailleurs). Un accès = un déplacement et une lecture. | Le futur lecteur vidéo, une fois par vidéo ouverte et une fois par image montrée. |
+| `atoms.rs` | Les éléments (« atoms ») d'un fichier QuickTime : parcours du fichier sans lire les images jusqu'à l'index (`moov`), lu en entier ; parcours en mémoire, chaque taille vérifiée contre celle du parent, nombre total borné. | `reader.rs`, `container.rs`, à l'ouverture. |
+| `container.rs` | Trouve la première piste HAP : format, taille de l'image, échelle de temps, tables. Une autre piste (son, H.264) est seulement regardée. | `reader.rs`, à l'ouverture. |
+| `index.rs` | `FrameIndex` : où est chaque image dans le fichier et quand elle commence (tables `stsz`, `stts`, `stsc`, `stco` ou `co64`). Image par numéro ou par instant (`frame_at`), sans relire le fichier ; un instant après la fin donne la dernière image (la boucle est l'affaire du lecteur). Une image au-delà de la fin du fichier : fichier incomplet. | `reader.rs` ; le futur lecteur, à chaque image choisie. |
+| `codec.rs` | `Codec` (les formats HAP : code, nom affiché, textures, transparence) et `TextureFormat` (taille d'un bloc et d'une texture). | Partout dans la crate ; le futur lecteur. |
+| `section.rs` | Les sections d'une image HAP (taille courte ou longue, type). | `frame.rs`, `second_stage.rs`, à chaque image. |
+| `second_stage.rs` | La deuxième compression : aucune, Snappy, ou morceaux avec leurs tables. La taille de la texture est vérifiée avant toute réservation de mémoire. | `frame.rs`, à chaque image. |
+| `frame.rs` | `decode_frame`, `decode_frame_into` : octets d'une image → `Frame` et ses `Texture` (une, ou deux en HAP Q Alpha : couleur puis alpha), avec ce que demande l'envoi à la carte (`bytes_per_row`, `block_rows`, `padded_width`). Fonction pure : plusieurs fils peuvent décoder des images différentes. | `reader.rs` ; le futur lecteur. |
+| `rgba.rs` | `Frame::to_rgba`, `to_rgba_into` : la voie de secours sur le processeur (blocs décodés par `bcdec_rs`, YCoCg du HAP Q converti en RGB comme ffmpeg). | Le futur lecteur, si la carte ne connaît pas les textures BC. |
+| `error.rs` | `HapError`, textes en français montrés tels quels ; `wants_ffmpeg`. | Partout dans la crate. |
+| `tests/` | `real_files.rs` : clips faits par ffmpeg (`tests/data/`, refaits par `make-clips.ps1`), pixels comparés à ceux de ffmpeg (écart d'un ou deux pas sur 255). `built_movies.rs` : formats que ffmpeg n'écrit pas. `robustness.rs` : fichiers coupés, abîmés, au hasard. `bench.rs` : coût d'une image (à lancer en release, ignoré sinon). Aucun n'a besoin de ffmpeg. | `cargo test`. |
 
 ### 3.7 `apps/sl-test` : outil de la soirée de test
 
@@ -818,7 +842,7 @@ Seulement ce que le code ou `docs/etape-1.md` disent.
 | Soirée de test avec un node et de vrais projecteurs | `etape-1.md` |
 | Annuler : seulement le patch, dans la vue Patch ; rien pour le canevas, pas de Ctrl+Z. Un changement de taille du plateau se défait en retapant l'ancienne taille avec le même point fixe | `patch_view.rs` ; aucun raccourci dans `main.rs` ; `model/stage.rs` |
 | MIDI : apprentissage simulé (touche M), pas de MIDI réel | `main.rs`, `model/settings.rs` ; `spikes/midi-io` |
-| Vidéo décodée par `ffmpeg` (4.3 ou plus), à sa forme dans 1280×720 au plus, toujours en boucle à son propre rythme ; un décodeur natif (HAP, H.264) est prévu, avec la vitesse et les modes de lecture | En-tête de `assets.rs` ; cahier des charges, 4.7 |
+| Vidéo décodée par `ffmpeg` (4.3 ou plus), à sa forme dans 1280×720 au plus, toujours en boucle à son propre rythme ; un décodeur natif (HAP, H.264) est prévu, avec la vitesse et les modes de lecture. La lecture HAP est écrite et testée (`crates/sl-hap`, section 3.6 bis), mais aucun lecteur ne s'en sert encore | En-tête de `assets.rs` ; cahier des charges, 4.7 ; `fiche-suite-a-e.md`, lot D |
 | Vignettes des vidéos : réglé le 16 novembre 2026, une seule image par vidéo, plus de décodage continu (section 2.3). Reste : à l'ouverture de l'onglet Médias, chaque vidéo de la bibliothèque est lancée le temps de donner sa première image ; une vidéo remplacée sur le disque garde son ancienne vignette jusqu'à la réouverture du show ; avec plus de 3,3 s entre deux images (pause d'arrêt alors supérieure à 10 s), le lecteur d'une vidéo illisible n'est pas oublié entre deux essais, donc pas relancé | `layers.rs`, `layers/still.rs`, `assets.rs` ; `fiche-lyres-et-plateau.md` (constat 3) |
 | Sorties vidéo : deux types (`OutputKind`) qui ne diffèrent que par le nom et l'icône ; réglages propres à chacun plus tard | `outputs.rs` ; `fiche-lyres-et-plateau.md`, section 3 |
 | Flux live (caméra NDI, caméra USB, Spout, silhouette) simulés | `materials/live-*.fs` |
