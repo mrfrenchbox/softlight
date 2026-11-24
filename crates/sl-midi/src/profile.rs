@@ -29,7 +29,7 @@ const MAX_GROUPS: usize = 64;
 /// The most controls in a group.
 const MAX_GROUP_SIZE: u16 = 128;
 /// The most messages sent when a device is plugged in.
-const MAX_CONNECT_MESSAGES: usize = 16;
+const MAX_CONNECT_MESSAGES: usize = 32;
 /// The longest message a profile may hold, in bytes.
 const MAX_MESSAGE: usize = 512;
 /// The most port names a profile is proposed for (and avoids).
@@ -113,7 +113,8 @@ pub struct Leds {
     pub fading: Option<LedCode>,
 }
 
-/// Where a group's values go back, when not on its own messages.
+/// Where a group's values or LEDs go back, when not on its own messages
+/// (a Mackie V-Pot's ring, the X-Touch Mini's button lights).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Feedback {
     /// The message kind (a control change or a note).
@@ -470,7 +471,7 @@ fn group(file: GroupFile, leds: &[(String, Leds)], lcd: Option<&Lcd>) -> Result<
     }
     let roles_ok = match file.role {
         Role::Encoder => file.kind == ControlKind::Cc,
-        Role::Touch => file.kind == ControlKind::Note && file.touches.is_some(),
+        Role::Touch => matches!(file.kind, ControlKind::Note | ControlKind::Cc) && file.touches.is_some(),
         Role::Button | Role::Pad => matches!(file.kind, ControlKind::Note | ControlKind::Cc | ControlKind::Program),
         Role::Fader | Role::MotorFader | Role::Knob | Role::KnobRing => matches!(file.kind, ControlKind::Cc | ControlKind::Cc14 | ControlKind::Nrpn | ControlKind::PitchBend),
     };

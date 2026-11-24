@@ -1,21 +1,23 @@
 {
   "name": "Behringer X-Touch Mini",
   "ports": ["x-touch mini", "x-touch-mini"],
+  "on_connect": ["B0 01 02", "B0 02 02", "B0 03 02", "B0 04 02", "B0 05 02", "B0 06 02", "B0 07 02", "B0 08 02"],
   "controls": [
     { "label": "Encodeurs (couche A)", "kind": "cc", "channel": 11, "first": 1, "count": 8, "role": "knob_ring" },
-    { "label": "Appui des encodeurs (couche A)", "kind": "note", "channel": 11, "first": 0, "count": 8, "role": "button", "led": "mono" },
-    { "label": "Boutons (couche A)", "kind": "note", "channel": 11, "first": 8, "count": 16, "role": "button", "led": "mono" },
+    { "label": "Appui des encodeurs (couche A)", "kind": "note", "channel": 11, "first": 0, "count": 8, "role": "button" },
+    { "label": "Boutons (couche A)", "kind": "note", "channel": 11, "first": 8, "count": 16, "role": "button", "led": "mono", "feedback": { "kind": "note", "channel": 1, "first": 0 } },
     { "label": "Fader (couche A)", "kind": "cc", "channel": 11, "first": 9, "count": 1, "role": "fader" },
     { "label": "Fader (couche B)", "kind": "cc", "channel": 11, "first": 10, "count": 1, "role": "fader" },
     { "label": "Encodeurs (couche B)", "kind": "cc", "channel": 11, "first": 11, "count": 8, "role": "knob_ring" },
-    { "label": "Appui des encodeurs (couche B)", "kind": "note", "channel": 11, "first": 24, "count": 8, "role": "button", "led": "mono" },
-    { "label": "Boutons (couche B)", "kind": "note", "channel": 11, "first": 32, "count": 16, "role": "button", "led": "mono" }
+    { "label": "Appui des encodeurs (couche B)", "kind": "note", "channel": 11, "first": 24, "count": 8, "role": "button" },
+    { "label": "Boutons (couche B)", "kind": "note", "channel": 11, "first": 32, "count": 16, "role": "button" }
   ],
   "leds": {
-    "mono": { "off": { "value": 0 }, "on": { "value": 127 }, "available": { "value": 0 }, "running": { "value": 127 } }
+    "mono": { "off": { "value": 0 }, "on": { "value": 1 }, "available": { "value": 0 }, "running": { "value": 1 }, "fading": { "value": 2 } }
   },
   "uncertain": [
-    "Mode standard, canal global 11 (réglage d'usine), encodeurs en mode absolu : messages d'après le manuel Behringer. Un autre canal choisi dans X-Touch Editor demande le profil Générique.",
-    "L'anneau d'un encodeur suit la valeur envoyée sur son propre CC ; les LED des boutons s'allument par une note de vélocité 127. Pas de clignotement propre : softlight fait clignoter lui-même."
+    "Mode standard, réglage d'usine : les contrôles envoient sur le canal 11 (confirmé par le guide Behringer). Les LED des 16 boutons sont commandées sur le canal global (1 supposé) par les notes 0 à 15 : 0 éteint, 1 allumé, 2 clignote. Un autre canal choisi dans X-Touch Editor demande le profil Générique.",
+    "L'anneau d'un encodeur suit la valeur renvoyée sur son propre CC ; son style « éventail » est choisi au branchement (CC 1 à 8 du canal global, valeur 2).",
+    "Les LED sont communes aux couches A et B : seules celles des boutons de la couche A sont suivies. Les appuis d'encodeur n'ont pas de LED à eux."
   ]
 }

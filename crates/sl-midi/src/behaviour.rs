@@ -225,11 +225,15 @@ pub struct Button {
 
 impl Button {
     /// The button sent `pressed`; its edge, if it changed. A control that
-    /// sends positions counts as pressed above half its range.
-    pub fn edge(&mut self, pressed: bool) -> Option<Edge> {
+    /// sends positions counts as pressed above half its range. `again`: a
+    /// press while held is a new one (a note, a program change, the same
+    /// value sent twice), for the buttons that never say they are
+    /// released; a fader moving on above its middle is not.
+    pub fn edge(&mut self, pressed: bool, again: bool) -> Option<Edge> {
         let before = std::mem::replace(&mut self.held, pressed);
         match (before, pressed) {
             (false, true) => Some(Edge::Press),
+            (true, true) if again => Some(Edge::Press),
             (true, false) => Some(Edge::Release),
             _ => None,
         }
@@ -298,10 +302,18 @@ mod tests {
     #[test]
     fn buttons_have_edges() {
         let mut button = Button::default();
-        assert_eq!(button.edge(true), Some(Edge::Press));
-        assert_eq!(button.edge(true), None, "a pad held, its aftertouch repeated");
-        assert_eq!(button.edge(false), Some(Edge::Release));
-        assert_eq!(button.edge(false), None);
+        assert_eq!(button.edge(true, false), Some(Edge::Press));
+        assert_eq!(button.edge(true, false), None, "a fader used as a button, moved on above its middle");
+        assert_eq!(button.edge(false, false), Some(Edge::Release));
+        assert_eq!(button.edge(false, true), None);
+    }
+
+    #[test]
+    fn a_button_that_never_says_it_is_released_fires_at_each_press() {
+        let mut button = Button::default();
+        for _ in 0..3 {
+            assert_eq!(button.edge(true, true), Some(Edge::Press));
+        }
     }
 
     #[test]

@@ -3,13 +3,18 @@
 //! changes; and the clock, start and stop of a sender's transport.
 //!
 //! A pair of controls is taken as one 14-bit control only once its LSB
-//! has twice followed its MSB within `PAIR_WINDOW_US`: a real 14-bit
-//! fader sends both in the same instant, while a button on CC n + 32
-//! pressed just after fader n moved (the nanoKONTROL2's S buttons sit on
-//! CC 32 to 39, right above its faders on CC 0 to 7) must stay a button.
-//! Until then, and for every other control, CC n is a 7-bit control. As
-//! the MIDI specification asks, an MSB alone sets the low part to 0 and
-//! the LSB that follows completes the value.
+//! has followed its MSB at once (`PAIR_WINDOW_US`), with nothing else on
+//! either between, `PAIRS_NEEDED` times in a row: a real 14-bit fader
+//! always sends both in the same instant, while two knobs on CC n and
+//! n + 32 turned with two hands (an APC40's 16 and 48) only do so now and
+//! then, and a button on CC n + 32 (a nanoKONTROL2's S buttons, right
+//! above its faders) sends 0 and 127 alone, which never count. Until
+//! then, and for every other control, CC n is a 7-bit control; so it is
+//! for good on a device with a known profile (`without_pairs`), none of
+//! which has 14-bit controls. As the MIDI specification asks, an MSB
+//! alone sets the low part to 0 and the LSB that follows completes the
+//! value. An assignment made on CC n while it was 7-bit still matches
+//! (`ControlKey::same_control`).
 //!
 //! One `Assembler` per input port, next to its `Parser`, on the port's
 //! callback thread (`hub.rs`). Fixed-size state, no allocation.
@@ -18,10 +23,11 @@ use crate::control::{ControlKey, ControlKind, MAX_7BIT, MAX_14BIT, Raw};
 use crate::message::Message;
 
 /// How close an LSB must follow its MSB to count as its pair, in
-/// microseconds (the port's own timestamps).
-pub const PAIR_WINDOW_US: u64 = 3_000;
-/// How many close pairs make a 14-bit control.
-const PAIRS_NEEDED: u8 = 2;
+/// microseconds (the port's own timestamps, whole milliseconds on
+/// Windows).
+pub const PAIR_WINDOW_US: u64 = 1_500;
+/// How many pairs in a row make a 14-bit control.
+const PAIRS_NEEDED: u8 = 8;
 /// The NRPN parameter number, MSB and LSB.
 const NRPN_MSB: u8 = 99;
 const NRPN_LSB: u8 = 98;
@@ -79,10 +85,11 @@ enum Parameter {
 struct Channel {
     /// The last MSB value of each CC 0 to 31.
     msb: [u8; 32],
-    /// The last MSB control number and when it came, for pairing.
+    /// The MSB control number just received and when, for pairing: the
+    /// channel's very last control change.
     last_msb: Option<(u8, u64)>,
-    /// Close pairs seen so far, per CC 0 to 31 (`PAIRS_NEEDED` makes it
-    /// a 14-bit control).
+    /// Pairs in a row seen so far, per CC 0 to 31 (`PAIRS_NEEDED` makes
+    /// it a 14-bit control, for good).
     pairs: [u8; 32],
     /// The parameter data entry goes to.
     parameter: Parameter,
@@ -96,6 +103,8 @@ struct Channel {
 #[derive(Debug, Default)]
 pub struct Assembler {
     channels: [Channel; 16],
+    /// Every control stays 7-bit.
+    no_pairs: bool,
 }
 
 impl Assembler {
@@ -103,6 +112,12 @@ impl Assembler {
     #[must_use]
     pub fn new() -> Self {
         Self::default()
+    }
+
+    /// One that never makes a 14-bit control of two control changes.
+    #[must_use]
+    pub fn without_pairs() -> Self {
+        Self { no_pairs: true, ..Self::default() }
     }
 
     /// What `message`, received at `at_us` (the port's timestamp, in
@@ -124,6 +139,7 @@ impl Assembler {
     }
 
     fn control_change(&mut self, channel: u8, number: u8, value: u8, at_us: u64) -> Option<Input> {
+        let no_pairs = self.no_pairs;
         let state = self.channels.get_mut(usize::from(channel.checked_sub(1)?))?;
         match number {
             NRPN_MSB | NRPN_LSB | RPN_MSB | RPN_LSB => {
@@ -132,17 +148,21 @@ impl Assembler {
                 None
             }
             DATA_MSB | DATA_LSB | DATA_INCREMENT | DATA_DECREMENT if state.parameter != Parameter::None => data_entry(state, channel, number, value),
-            0..=31 => {
+            0..=31 if !no_pairs => {
                 let index = usize::from(number);
+                let alone = state.last_msb.take().is_some_and(|(msb, _)| msb == number);
                 state.msb[index] = value;
                 state.last_msb = Some((number, at_us));
                 if state.pairs[index] >= PAIRS_NEEDED {
-                    control(channel, ControlKind::Cc14, number.into(), Raw::fourteen(u16::from(value) << 7))
-                } else {
-                    control(channel, ControlKind::Cc, number.into(), Raw::seven(value))
+                    return control(channel, ControlKind::Cc14, number.into(), Raw::fourteen(u16::from(value) << 7));
                 }
+                if alone {
+                    // The MSB before this one had no LSB of its own.
+                    state.pairs[index] = 0;
+                }
+                control(channel, ControlKind::Cc, number.into(), Raw::seven(value))
             }
-            32..=63 => lsb(state, channel, number, value, at_us),
+            32..=63 if !no_pairs => lsb(state, channel, number, value, at_us),
             _ => {
                 state.last_msb = None;
                 control(channel, ControlKind::Cc, number.into(), Raw::seven(value))
@@ -199,8 +219,14 @@ fn lsb(state: &mut Channel, channel: u8, number: u8, value: u8, at_us: u64) -> O
     let index = usize::from(base);
     let close = matches!(state.last_msb, Some((msb, at)) if msb == base && at_us.saturating_sub(at) <= PAIR_WINDOW_US);
     state.last_msb = None;
-    if close && state.pairs[index] < PAIRS_NEEDED {
-        state.pairs[index] += 1;
+    if state.pairs[index] < PAIRS_NEEDED {
+        // A button's 0 and 127 say nothing; any other value that does not
+        // follow its MSB at once is a control of its own.
+        state.pairs[index] = match value {
+            0 | 127 => state.pairs[index],
+            _ if close => state.pairs[index] + 1,
+            _ => 0,
+        };
     }
     if state.pairs[index] >= PAIRS_NEEDED {
         let full = (u16::from(state.msb[index]) << 7) | u16::from(value);
@@ -236,15 +262,20 @@ mod tests {
     #[test]
     fn a_14_bit_fader_is_found_by_its_pairs() {
         let mut a = Assembler::new();
-        // First pair: still 7-bit, the pair is noted.
+        // The first pairs are two 7-bit controls, until it is sure.
         assert_eq!(a.take(cc(1, 1, 0x40), 1_000), Some(Input::Control { key: key(1, ControlKind::Cc, 1), raw: Raw::seven(0x40) }));
         assert_eq!(a.take(cc(1, 33, 0x10), 1_200), Some(Input::Control { key: key(1, ControlKind::Cc, 33), raw: Raw::seven(0x10) }));
-        // Second close pair: from now on one 14-bit control.
-        a.take(cc(1, 1, 0x41), 50_000);
-        assert_eq!(a.take(cc(1, 33, 0x20), 50_100), Some(Input::Control { key: key(1, ControlKind::Cc14, 1), raw: Raw::fourteen((0x41 << 7) | 0x20) }));
+        for pair in 2..PAIRS_NEEDED {
+            let at = u64::from(pair) * 10_000;
+            a.take(cc(1, 1, 0x40), at);
+            let last = a.take(cc(1, 33, 0x11), at + 1_000);
+            assert_eq!(last, Some(Input::Control { key: key(1, ControlKind::Cc, 33), raw: Raw::seven(0x11) }), "pair {pair}");
+        }
+        a.take(cc(1, 1, 0x41), 500_000);
+        assert_eq!(a.take(cc(1, 33, 0x20), 500_100), Some(Input::Control { key: key(1, ControlKind::Cc14, 1), raw: Raw::fourteen((0x41 << 7) | 0x20) }));
         // An MSB alone sets the low part to 0, the LSB then completes it.
-        assert_eq!(a.take(cc(1, 1, 0x42), 90_000), Some(Input::Control { key: key(1, ControlKind::Cc14, 1), raw: Raw::fourteen(0x42 << 7) }));
-        assert_eq!(a.take(cc(1, 33, 0x01), 200_000), Some(Input::Control { key: key(1, ControlKind::Cc14, 1), raw: Raw::fourteen((0x42 << 7) | 1) }), "a fine adjustment sends the LSB alone");
+        assert_eq!(a.take(cc(1, 1, 0x42), 600_000), Some(Input::Control { key: key(1, ControlKind::Cc14, 1), raw: Raw::fourteen(0x42 << 7) }));
+        assert_eq!(a.take(cc(1, 33, 0x01), 900_000), Some(Input::Control { key: key(1, ControlKind::Cc14, 1), raw: Raw::fourteen((0x42 << 7) | 1) }), "a fine adjustment sends the LSB alone");
         // Another channel knows nothing of it.
         assert_eq!(a.take(cc(2, 1, 3), 0), Some(Input::Control { key: key(2, ControlKind::Cc, 1), raw: Raw::seven(3) }));
     }
@@ -260,6 +291,39 @@ mod tests {
             assert_eq!(pressed, Some(Input::Control { key: key(1, ControlKind::Cc, 32), raw: Raw::seven(127) }));
         }
         assert_eq!(a.take(cc(1, 0, 61), 9_000_000), Some(Input::Control { key: key(1, ControlKind::Cc, 0), raw: Raw::seven(61) }));
+    }
+
+    #[test]
+    fn two_knobs_turned_with_two_hands_are_never_one_control() {
+        // APC40: device knob 1 on CC 16, track knob 1 on CC 48, each
+        // sending every few milliseconds, sometimes in the same one.
+        let mut a = Assembler::new();
+        let mut at = 0;
+        for step in 0..2_000u32 {
+            at += 1_000 * u64::from(1 + step % 4);
+            assert!(!fourteen(a.take(cc(1, 16, value(step)), at)), "step {step}");
+            if step % 3 != 0 {
+                let gap = if step % 2 == 0 { 500 } else { 2_500 };
+                assert!(!fourteen(a.take(cc(1, 48, value(step)), at + gap)), "step {step}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_known_device_never_pairs_its_controls() {
+        let mut a = Assembler::without_pairs();
+        for pair in 0..100u64 {
+            assert!(!fourteen(a.take(cc(1, 1, 64), pair * 5_000)));
+            assert!(!fourteen(a.take(cc(1, 33, 12), pair * 5_000 + 100)));
+        }
+    }
+
+    fn value(step: u32) -> u8 {
+        u8::try_from(step % 128).unwrap()
+    }
+
+    fn fourteen(input: Option<Input>) -> bool {
+        matches!(input, Some(Input::Control { key, .. }) if key.kind == ControlKind::Cc14)
     }
 
     #[test]

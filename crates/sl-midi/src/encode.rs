@@ -10,7 +10,7 @@
 
 use crate::control::{self, ControlKey, ControlKind, MAX_7BIT, low7, scaled};
 use crate::feedback::Led;
-use crate::profile::{Feedback, Lcd, LedCode, Profile, RingStyle};
+use crate::profile::{Control, Feedback, Lcd, LedCode, Profile, RingStyle};
 
 /// The Mackie ring mode that fills the ring from the left ("wrap").
 const MACKIE_RING_FILL: u8 = 2;
@@ -45,8 +45,7 @@ fn feedback_value(feedback: Feedback, index: u16, unit: f32) -> Vec<u8> {
 /// not blink by itself.
 #[must_use]
 pub fn led_bytes(profile: Option<&Profile>, key: ControlKey, led: Led, blink_on: bool) -> Vec<u8> {
-    let known = profile.and_then(|p| p.control(key).and_then(|c| p.leds_of(c.group)).map(|leds| (p, leds)));
-    let Some((profile, leds)) = known else {
+    let Some((profile, control)) = profile.and_then(|p| Some((p, p.control(key)?))) else {
         let lit = match led {
             Led::On | Led::Running => true,
             Led::Fading => blink_on,
@@ -55,6 +54,8 @@ pub fn led_bytes(profile: Option<&Profile>, key: ControlKey, led: Led, blink_on:
         let max = key.kind.max_value();
         return control::encode(key, if lit { max } else { 0 }, max);
     };
+    // A control the profile knows to have no light: nothing to send.
+    let Some(leds) = profile.leds_of(control.group) else { return Vec::new() };
     let code = match led {
         Led::Off => leds.off,
         Led::On => leds.on,
@@ -62,7 +63,16 @@ pub fn led_bytes(profile: Option<&Profile>, key: ControlKey, led: Led, blink_on:
         Led::Running => leds.running,
         Led::Fading => leds.fading.unwrap_or(if blink_on { leds.running } else { leds.off }),
     };
-    code_bytes(profile, key, code)
+    code_bytes(profile, led_address(control).unwrap_or(key), code)
+}
+
+/// Where a control's LED is addressed: its own message, or its group's
+/// feedback address.
+fn led_address(control: Control<'_>) -> Option<ControlKey> {
+    match control.group.feedback {
+        Some(feedback) => ControlKey::new(feedback.channel, feedback.kind, feedback.first + control.index),
+        None => Some(control.key),
+    }
 }
 
 /// One LED code on `key`: a colour message, or the control's message

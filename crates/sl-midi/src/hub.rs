@@ -212,11 +212,6 @@ impl Hub {
         }
     }
 
-    /// Looks at the ports again now.
-    pub fn rescan(&self) {
-        let _ = self.wake.try_send(());
-    }
-
     /// Inputs and messages dropped so far because a queue was full.
     #[must_use]
     pub fn dropped(&self) -> (u64, u64) {
@@ -384,7 +379,10 @@ impl Scanner {
 
     /// Opens an input; its callback parses, assembles and queues.
     fn open_input(&mut self, index: usize, raw: &str, device: &Arc<str>) -> Result<Box<dyn InputPort>, String> {
-        let mut reader = Reader { parser: Parser::new(), assembler: Assembler::new(), device: Arc::clone(device), incoming: self.incoming.clone(), shared: Arc::clone(&self.shared) };
+        // No known profile has 14-bit controls: only an unknown device's
+        // control changes may turn out to be pairs.
+        let assembler = if (self.fits)(raw).is_some() { Assembler::without_pairs() } else { Assembler::new() };
+        let mut reader = Reader { parser: Parser::new(), assembler, device: Arc::clone(device), incoming: self.incoming.clone(), shared: Arc::clone(&self.shared) };
         self.backend.open_input(index, raw, Box::new(move |at_us, bytes| reader.read(at_us, bytes)))
     }
 

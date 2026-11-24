@@ -1,7 +1,7 @@
 {
   "name": "Novation Launchpad Pro mk3",
   "ports": ["lppromk3", "launchpad pro mk3", "launchpad pro mk iii"],
-  "on_connect": ["F0 00 20 29 02 0E 0E 01 F7"],
+  "on_connect": ["F0 00 20 29 02 0E 0E 01 F7", "F0 00 20 29 02 0E 00 11 00 00 F7"],
   "rgb": { "prefix": "F0 00 20 29 02 0E 03 03", "suffix": "F7" },
   "controls": [
     { "label": "Pads, rangée 1", "kind": "note", "channel": 1, "first": 11, "count": 8, "role": "pad", "led": "rgb" },
@@ -36,7 +36,7 @@
     "rgb": { "off": { "value": 0 }, "on": { "rgb": [127, 127, 127] }, "available": { "rgb": [40, 16, 0] }, "running": { "rgb": [0, 127, 0] }, "fading": { "value": 21, "channel": 2 } }
   },
   "uncertain": [
-    "Mode programmeur (F0 00 20 29 02 0E 0E 01 F7) et couleurs RVB par système exclusif (type 03) : d'après le Programmer's Reference Guide du Launchpad Pro mk3.",
+    "Mode programmeur demandé de deux façons (bascule 0E 01, puis choix de la disposition 11) : l'en-tête F0 00 20 29 02 0E est confirmé, la forme exacte reste à voir sur l'appareil ; un message inconnu est ignoré. Couleurs RVB par système exclusif (type 03).",
     "Numéros des boutons du bas et des côtés en mode programmeur : d'après le même guide, à voir sur l'appareil."
   ]
 }

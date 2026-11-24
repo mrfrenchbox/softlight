@@ -152,7 +152,9 @@ mod tests {
     #[test]
     fn apc40_mk2_greets_lights_pads_by_velocity_and_has_track_faders() {
         let apc = named("Akai APC40 mkII");
-        assert_eq!(apc.on_connect, [vec![0xF0, 0x47, 0x7F, 0x29, 0x60, 0x00, 0x04, 0x41, 0x08, 0x02, 0x01, 0xF7]]);
+        assert_eq!(apc.on_connect[0], [0xF0, 0x47, 0x7F, 0x29, 0x60, 0x00, 0x04, 0x42, 0x08, 0x02, 0x01, 0xF7]);
+        assert_eq!(apc.on_connect[1], [0xB0, 0x18, 2], "device knob 1's ring in volume style");
+        assert_eq!(apc.on_connect.last().unwrap(), &[0xB0, 0x3F, 2], "track knob 8's");
         let pad = key(1, ControlKind::Note, 0);
         assert_eq!(role(&apc, pad), Role::Pad);
         assert_eq!(led_bytes(Some(&apc), pad, Led::Running, false), [0x90, 0, 21]);
@@ -163,7 +165,10 @@ mod tests {
         assert_eq!(role(&apc, key(3, ControlKind::Cc, 7)), Role::Fader, "track 3's fader");
         assert_eq!(role(&apc, key(1, ControlKind::Cc, 14)), Role::Fader, "master");
         let stop = key(5, ControlKind::Note, 52);
-        assert_eq!(led_bytes(Some(&apc), stop, Led::Fading, false), [0x94, 52, 2]);
+        assert_eq!(led_bytes(Some(&apc), stop, Led::Fading, false), [0x94, 52, 2], "clip stop blinks by itself");
+        let arm = key(5, ControlKind::Note, 48);
+        assert_eq!(led_bytes(Some(&apc), arm, Led::Fading, true), [0x94, 48, 1], "the others are blinked by softlight");
+        assert_eq!(led_bytes(Some(&apc), arm, Led::Fading, false), [0x94, 48, 0]);
         assert_eq!(role(&apc, key(1, ControlKind::Cc, 48)), Role::KnobRing);
         assert_eq!(value_bytes(Some(&apc), key(1, ControlKind::Cc, 48), 1.0, MAX_7BIT), [0xB0, 48, 127]);
     }
@@ -185,7 +190,7 @@ mod tests {
     fn launchpads_enter_programmer_mode_and_take_rgb_colours() {
         for (name, device) in [("Novation Launchpad Mini mk3", 0x0D), ("Novation Launchpad X", 0x0C), ("Novation Launchpad Pro mk3", 0x0E)] {
             let launchpad = named(name);
-            assert_eq!(launchpad.on_connect, [vec![0xF0, 0x00, 0x20, 0x29, 0x02, device, 0x0E, 0x01, 0xF7]], "{name}");
+            assert_eq!(launchpad.on_connect[0], [0xF0, 0x00, 0x20, 0x29, 0x02, device, 0x0E, 0x01, 0xF7], "{name}");
             let pad = key(1, ControlKind::Note, 11);
             assert_eq!(role(&launchpad, pad), Role::Pad);
             assert_eq!(led_bytes(Some(&launchpad), pad, Led::Running, false), [0xF0, 0x00, 0x20, 0x29, 0x02, device, 0x03, 0x03, 11, 0, 127, 0, 0xF7], "{name}");
@@ -206,9 +211,13 @@ mod tests {
         let encoder = key(11, ControlKind::Cc, 1);
         assert_eq!(role(&mini, encoder), Role::KnobRing);
         assert_eq!(value_bytes(Some(&mini), encoder, 1.0, MAX_7BIT), [0xBA, 1, 127]);
-        assert_eq!(led_bytes(Some(&mini), key(11, ControlKind::Note, 8), Led::On, false), [0x9A, 8, 127]);
-        assert_eq!(led_bytes(Some(&mini), key(11, ControlKind::Note, 8), Led::Fading, true), [0x9A, 8, 127], "no blink of its own: softlight blinks");
-        assert_eq!(led_bytes(Some(&mini), key(11, ControlKind::Note, 8), Led::Fading, false), [0x9A, 8, 0]);
+        // The button LEDs are notes 0 to 15 of the global channel: 0 off,
+        // 1 on, 2 blinks.
+        assert_eq!(led_bytes(Some(&mini), key(11, ControlKind::Note, 8), Led::On, false), [0x90, 0, 1]);
+        assert_eq!(led_bytes(Some(&mini), key(11, ControlKind::Note, 23), Led::Fading, false), [0x90, 15, 2]);
+        assert_eq!(led_bytes(Some(&mini), key(11, ControlKind::Note, 9), Led::Off, false), [0x90, 1, 0]);
+        assert!(led_bytes(Some(&mini), key(11, ControlKind::Note, 40), Led::On, false).is_empty(), "layer B's LEDs are layer A's");
+        assert_eq!(mini.on_connect[0], [0xB0, 1, 2], "rings in fan style");
         assert_eq!(role(&mini, key(11, ControlKind::Cc, 9)), Role::Fader);
         assert_eq!(role(&mini, key(11, ControlKind::Cc, 18)), Role::KnobRing, "layer B");
     }
@@ -219,10 +228,12 @@ mod tests {
         let fader = key(1, ControlKind::Cc, 1);
         assert_eq!(role(&compact, fader), Role::MotorFader);
         assert_eq!(value_bytes(Some(&compact), fader, 0.5, MAX_7BIT), [0xB0, 1, 64]);
-        assert_eq!(compact.touched_by(key(1, ControlKind::Note, 101)), Some(fader));
-        assert_eq!(compact.touched_by(key(1, ControlKind::Note, 109)), Some(key(1, ControlKind::Cc, 9)));
+        assert_eq!(compact.touched_by(key(1, ControlKind::Cc, 101)), Some(fader), "touch is a control change");
+        assert_eq!(compact.touched_by(key(1, ControlKind::Cc, 109)), Some(key(1, ControlKind::Cc, 9)));
+        assert_eq!(compact.touched_by(key(1, ControlKind::Cc, 111)), Some(key(1, ControlKind::Cc, 28)), "layer B");
         assert_eq!(role(&compact, key(1, ControlKind::Cc, 25)), Role::KnobRing);
-        assert_eq!(led_bytes(Some(&compact), key(1, ControlKind::Note, 54), Led::On, false), [0x90, 54, 127]);
+        assert_eq!(led_bytes(Some(&compact), key(1, ControlKind::Note, 54), Led::On, false), [0x90, 38, 1], "LEDs on notes 0 to 38");
+        assert_eq!(led_bytes(Some(&compact), key(1, ControlKind::Note, 16), Led::Fading, false), [0x90, 0, 2]);
     }
 
     #[test]

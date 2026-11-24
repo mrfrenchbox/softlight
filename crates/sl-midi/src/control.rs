@@ -76,6 +76,23 @@ impl ControlKey {
         ((1..=16).contains(&channel) && number <= kind.max_number()).then_some(Self { channel, kind, number })
     }
 
+    /// The same control, whatever its resolution: a 14-bit control counts
+    /// as its CC n. A 14-bit fader is found after a few messages
+    /// (`assemble.rs`): what was assigned or remembered before still is.
+    #[must_use]
+    pub const fn same_at_any_resolution(self) -> Self {
+        match self.kind {
+            ControlKind::Cc14 => Self { kind: ControlKind::Cc, ..self },
+            _ => self,
+        }
+    }
+
+    /// Whether the two are one control, whatever their resolution.
+    #[must_use]
+    pub fn same_control(self, other: Self) -> bool {
+        self.same_at_any_resolution() == other.same_at_any_resolution()
+    }
+
     /// The message, in French, as the control list shows it: « CC 7 »,
     /// « Note 36 », « Pitch bend »…, then « · canal 2 ».
     #[must_use]
@@ -214,6 +231,13 @@ mod tests {
         assert_eq!(key(10, ControlKind::Note, 36).label(), "Note 36 · canal 10");
         assert_eq!(key(9, ControlKind::PitchBend, 0).label(), "Pitch bend · canal 9");
         assert_eq!(key(1, ControlKind::Cc14, 1).label(), "CC 1 (14 bits) · canal 1");
+    }
+
+    #[test]
+    fn a_control_is_the_same_in_7_and_14_bits() {
+        assert!(key(1, ControlKind::Cc, 1).same_control(key(1, ControlKind::Cc14, 1)));
+        assert!(!key(1, ControlKind::Cc, 1).same_control(key(2, ControlKind::Cc14, 1)), "another channel");
+        assert!(!key(1, ControlKind::Note, 1).same_control(key(1, ControlKind::Cc, 1)));
     }
 
     #[test]
