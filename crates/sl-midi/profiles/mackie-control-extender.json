@@ -1,0 +1,19 @@
+{
+  "name": "Mackie Control Extender",
+  "ports": ["x-touch-ext", "x-touch ext", "mcu xt", "mcu ext", "mackie control ext", "platform x"],
+  "controls": [
+    { "label": "Faders des tranches", "kind": "pitch_bend", "channel": 1, "count": 8, "per_channel": true, "role": "motor_fader", "strip": 0 },
+    { "label": "Toucher des faders", "kind": "note", "channel": 1, "first": 104, "count": 8, "role": "touch", "touches": 0 },
+    { "label": "V-Pots", "kind": "cc", "channel": 1, "first": 16, "count": 8, "role": "encoder", "encoding": "sign_bit", "feedback": { "kind": "cc", "first": 48, "style": "mackie_ring" } },
+    { "label": "Boutons REC, SOLO, MUTE, SELECT", "kind": "note", "channel": 1, "first": 0, "count": 32, "role": "button", "led": "mono" },
+    { "label": "Appui des V-Pots", "kind": "note", "channel": 1, "first": 32, "count": 8, "role": "button", "led": "mono" }
+  ],
+  "leds": {
+    "mono": { "off": { "value": 0 }, "on": { "value": 127 }, "available": { "value": 0 }, "running": { "value": 127 }, "fading": { "value": 1 } }
+  },
+  "lcd": { "header": "F0 00 00 66 15 12", "strips": 8, "width": 7, "rows": 2, "row_length": 56 },
+  "uncertain": [
+    "Les écrans de l'extension répondent à l'identifiant 15 (14 pour l'unité principale), d'après la documentation Mackie Control.",
+    "Nom de port supposé « X-Touch-Ext » pour la Behringer : à confirmer."
+  ]
+}

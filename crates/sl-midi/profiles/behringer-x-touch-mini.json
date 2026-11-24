@@ -1,0 +1,21 @@
+{
+  "name": "Behringer X-Touch Mini",
+  "ports": ["x-touch mini", "x-touch-mini"],
+  "controls": [
+    { "label": "Encodeurs (couche A)", "kind": "cc", "channel": 11, "first": 1, "count": 8, "role": "knob_ring" },
+    { "label": "Appui des encodeurs (couche A)", "kind": "note", "channel": 11, "first": 0, "count": 8, "role": "button", "led": "mono" },
+    { "label": "Boutons (couche A)", "kind": "note", "channel": 11, "first": 8, "count": 16, "role": "button", "led": "mono" },
+    { "label": "Fader (couche A)", "kind": "cc", "channel": 11, "first": 9, "count": 1, "role": "fader" },
+    { "label": "Fader (couche B)", "kind": "cc", "channel": 11, "first": 10, "count": 1, "role": "fader" },
+    { "label": "Encodeurs (couche B)", "kind": "cc", "channel": 11, "first": 11, "count": 8, "role": "knob_ring" },
+    { "label": "Appui des encodeurs (couche B)", "kind": "note", "channel": 11, "first": 24, "count": 8, "role": "button", "led": "mono" },
+    { "label": "Boutons (couche B)", "kind": "note", "channel": 11, "first": 32, "count": 16, "role": "button", "led": "mono" }
+  ],
+  "leds": {
+    "mono": { "off": { "value": 0 }, "on": { "value": 127 }, "available": { "value": 0 }, "running": { "value": 127 } }
+  },
+  "uncertain": [
+    "Mode standard, canal global 11 (réglage d'usine), encodeurs en mode absolu : messages d'après le manuel Behringer. Un autre canal choisi dans X-Touch Editor demande le profil Générique.",
+    "L'anneau d'un encodeur suit la valeur envoyée sur son propre CC ; les LED des boutons s'allument par une note de vélocité 127. Pas de clignotement propre : softlight fait clignoter lui-même."
+  ]
+}

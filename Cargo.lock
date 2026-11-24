@@ -3877,6 +3877,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "sl-midi"
+version = "0.1.0"
+dependencies = [
+ "midir",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "sl-show"
 version = "0.1.0"
 dependencies = [

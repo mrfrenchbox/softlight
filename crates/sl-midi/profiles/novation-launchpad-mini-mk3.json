@@ -1,0 +1,32 @@
+{
+  "name": "Novation Launchpad Mini mk3",
+  "ports": ["lpminimk3", "launchpad mini mk3", "launchpad mini mk iii"],
+  "on_connect": ["F0 00 20 29 02 0D 0E 01 F7"],
+  "rgb": { "prefix": "F0 00 20 29 02 0D 03 03", "suffix": "F7" },
+  "controls": [
+    { "label": "Pads, rangée 1", "kind": "note", "channel": 1, "first": 11, "count": 8, "role": "pad", "led": "rgb" },
+    { "label": "Pads, rangée 2", "kind": "note", "channel": 1, "first": 21, "count": 8, "role": "pad", "led": "rgb" },
+    { "label": "Pads, rangée 3", "kind": "note", "channel": 1, "first": 31, "count": 8, "role": "pad", "led": "rgb" },
+    { "label": "Pads, rangée 4", "kind": "note", "channel": 1, "first": 41, "count": 8, "role": "pad", "led": "rgb" },
+    { "label": "Pads, rangée 5", "kind": "note", "channel": 1, "first": 51, "count": 8, "role": "pad", "led": "rgb" },
+    { "label": "Pads, rangée 6", "kind": "note", "channel": 1, "first": 61, "count": 8, "role": "pad", "led": "rgb" },
+    { "label": "Pads, rangée 7", "kind": "note", "channel": 1, "first": 71, "count": 8, "role": "pad", "led": "rgb" },
+    { "label": "Pads, rangée 8", "kind": "note", "channel": 1, "first": 81, "count": 8, "role": "pad", "led": "rgb" },
+    { "label": "Boutons du haut", "kind": "cc", "channel": 1, "first": 91, "count": 8, "role": "button", "led": "rgb" },
+    { "label": "Bouton de droite 1", "kind": "cc", "channel": 1, "first": 19, "role": "button", "led": "rgb" },
+    { "label": "Bouton de droite 2", "kind": "cc", "channel": 1, "first": 29, "role": "button", "led": "rgb" },
+    { "label": "Bouton de droite 3", "kind": "cc", "channel": 1, "first": 39, "role": "button", "led": "rgb" },
+    { "label": "Bouton de droite 4", "kind": "cc", "channel": 1, "first": 49, "role": "button", "led": "rgb" },
+    { "label": "Bouton de droite 5", "kind": "cc", "channel": 1, "first": 59, "role": "button", "led": "rgb" },
+    { "label": "Bouton de droite 6", "kind": "cc", "channel": 1, "first": 69, "role": "button", "led": "rgb" },
+    { "label": "Bouton de droite 7", "kind": "cc", "channel": 1, "first": 79, "role": "button", "led": "rgb" },
+    { "label": "Bouton de droite 8", "kind": "cc", "channel": 1, "first": 89, "role": "button", "led": "rgb" }
+  ],
+  "leds": {
+    "rgb": { "off": { "value": 0 }, "on": { "rgb": [127, 127, 127] }, "available": { "rgb": [40, 16, 0] }, "running": { "rgb": [0, 127, 0] }, "fading": { "value": 21, "channel": 2 } }
+  },
+  "uncertain": [
+    "Mode programmeur (F0 00 20 29 02 0D 0E 01 F7), couleurs RVB par système exclusif (type 03) et clignotement sur le canal 2 : d'après le Programmer's Reference Guide de Novation.",
+    "Le Launchpad a deux ports (« DAW » et « MIDI ») : softlight propose le profil pour les deux ; éteins celui qui ne répond pas."
+  ]
+}

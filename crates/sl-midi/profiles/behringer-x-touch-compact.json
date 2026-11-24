@@ -1,0 +1,18 @@
+{
+  "name": "Behringer X-Touch Compact",
+  "ports": ["x-touch compact", "x-touch-compact"],
+  "controls": [
+    { "label": "Faders motorisés", "kind": "cc", "channel": 1, "first": 1, "count": 9, "role": "motor_fader" },
+    { "label": "Toucher des faders", "kind": "note", "channel": 1, "first": 101, "count": 9, "role": "touch", "touches": 0 },
+    { "label": "Encodeurs", "kind": "cc", "channel": 1, "first": 10, "count": 16, "role": "knob_ring" },
+    { "label": "Appui des encodeurs", "kind": "note", "channel": 1, "first": 0, "count": 16, "role": "button", "led": "mono" },
+    { "label": "Boutons", "kind": "note", "channel": 1, "first": 16, "count": 39, "role": "button", "led": "mono" }
+  ],
+  "leds": {
+    "mono": { "off": { "value": 0 }, "on": { "value": 127 }, "available": { "value": 0 }, "running": { "value": 127 } }
+  },
+  "uncertain": [
+    "Mode standard, couche A, canal 1 : faders CC 1 à 9, toucher des faders notes 101 à 109, encodeurs CC 10 à 25, appuis notes 0 à 15, boutons notes 16 à 54, d'après le manuel Behringer : à vérifier de près sur l'appareil.",
+    "Les faders motorisés et les anneaux suivent la valeur envoyée sur leur propre CC."
+  ]
+}

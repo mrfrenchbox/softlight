@@ -1,0 +1,15 @@
+{
+  "name": "MIDI Fighter Twister",
+  "ports": ["midi fighter twister"],
+  "controls": [
+    { "label": "Encodeurs (4 banques)", "kind": "cc", "channel": 1, "first": 0, "count": 64, "role": "knob_ring" },
+    { "label": "Appui des encodeurs (4 banques)", "kind": "cc", "channel": 2, "first": 0, "count": 64, "role": "button", "led": "color" }
+  ],
+  "leds": {
+    "color": { "off": { "value": 0 }, "on": { "value": 127 }, "available": { "value": 45 }, "running": { "value": 127 } }
+  },
+  "uncertain": [
+    "Réglage d'usine : encodeurs en mode « Encoder » absolu sur le canal 1 (CC 0 à 63), anneau fixé par la valeur envoyée sur le même CC ; appuis sur le canal 2. D'après la documentation DJ TechTools.",
+    "Couleur de l'anneau par le canal 2 : 0 = couleur inactive, 127 = couleur active, 1 à 126 = teinte ; la teinte 45 pour « disponible » est un choix à revoir sur l'appareil."
+  ]
+}
