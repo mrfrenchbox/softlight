@@ -99,6 +99,7 @@ mod pen;
 mod perf;
 mod perf_window;
 mod picture_fit;
+mod pixel_map;
 mod playback_thread;
 mod preferences;
 mod real_types;

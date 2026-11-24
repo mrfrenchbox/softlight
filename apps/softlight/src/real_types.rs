@@ -17,7 +17,7 @@
 //! `sync` runs at the start of every frame, on the window's thread
 //! (`DesignApp::frame`), in every tick of the playback thread, and again
 //! before the DMX is computed (`tick.rs`, which reads each
-//! type's attributes and emitters: `patch_bridge::live_values`). It does
+//! type's attributes and light: `patch_bridge::live_values`). It does
 //! nothing while the patch's revision and the number of canvas elements
 //! are unchanged; otherwise it rebuilds the per-element table in O(n),
 //! with one map from fixture numbers to patch fixtures. Elements added
@@ -68,8 +68,9 @@ pub struct RealType {
     homes: [u16; 16],
     /// How it makes colour.
     pub color: ColorSystem,
-    /// Where the DMX sends its intensity and colour (`live_values`).
-    pub emitters: crate::patch_bridge::Emitters,
+    /// Where the DMX sends its intensity and colour, cell by cell, and how
+    /// many pixels it has (`live_values`).
+    pub light: crate::patch_bridge::light::Layout,
     /// The channels softlight cannot set yet, by name (« Autres canaux »).
     pub others: Vec<String>,
 }
@@ -94,7 +95,7 @@ impl RealType {
             attributes,
             homes,
             color: channels::color_system(mode),
-            emitters: crate::patch_bridge::Emitters::of(mode),
+            light: crate::patch_bridge::light::Layout::of(mode),
             others: channels::other_channels(mode),
         }
     }
@@ -110,10 +111,12 @@ impl RealType {
         self.homes.get(attribute.index()).map(|raw| Home::exact(*raw).unit())
     }
 
-    /// « Générique · Lyre basique · Standard · 11 canaux ».
+    /// « Générique · Lyre basique · Standard · 11 canaux », and its pixels
+    /// when it has some: « … · 24 canaux · 8 pixels ».
     #[must_use]
     pub fn describe(&self) -> String {
-        format!("{} · {} · {} · {} canaux", self.maker, self.model, self.mode, self.channels)
+        let pixels = if self.light.pixels > 0 { format!(" · {} pixels", self.light.pixels) } else { String::new() };
+        format!("{} · {} · {} · {} canaux{pixels}", self.maker, self.model, self.mode, self.channels)
     }
 }
 

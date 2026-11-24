@@ -12,21 +12,28 @@
 //! windows (`output_window`, `output_view`) and the output preview of the
 //! inspector (`inspector_output`).
 
-use egui::{Align2, Color32, CornerRadius, Painter, Pos2, Rect, Shape, Stroke, StrokeKind, Vec2};
+use egui::{Align2, Color32, CornerRadius, Mesh, Painter, Pos2, Rect, Shape, Stroke, StrokeKind, Vec2};
 
 use crate::canvas::view;
 use crate::fixtures::Attribute;
 use crate::layers::Layers;
 use crate::model::{Element, Kind, Show};
+use crate::pixel_map;
 use crate::real_types::Look;
 use crate::state::Setting;
 use crate::theme;
 
-/// Pixels per LED bar.
-const BAR_PIXELS: usize = 10;
+/// Pixels drawn for a LED bar « hors patch » (the demo's): a patched bar
+/// is drawn with its type's pixels.
+const UNPATCHED_BAR_PIXELS: u16 = 10;
+/// Half the dark gap between two pixels of a bar, in screen points.
+const BAR_GAP: f32 = 0.5;
+/// Below this width of one bar pixel, in screen points, the pixels are
+/// drawn touching each other, without the gap between them.
+const MIN_GAP_POINTS: f32 = 3.0;
 /// Below this width of one bar pixel, in screen points, a bar is drawn as
 /// one stroke of a single colour.
-const MIN_CELL_POINTS: f32 = 3.0;
+const MIN_PIXEL_POINTS: f32 = 1.0;
 /// The smallest side of a fixture on screen, in points: far out, every
 /// fixture stays a dot that can be seen, clicked and lassoed.
 const MIN_FIXTURE_POINTS: f32 = 4.0;
@@ -93,21 +100,10 @@ pub struct Scene<'a> {
 impl Scene<'_> {
     /// Colour of a fixture at a stage position: the canvas picture there if
     /// its pixel mapping is on (black where no surface plays), otherwise
-    /// its own colour.
+    /// its own colour. The very function its DMX is made with
+    /// (`patch_bridge/light.rs`): what is drawn is what is sent.
     fn color_at(&self, index: usize, pos: Pos2) -> Color32 {
-        let pixel_map = self.show.output.flag(Setting::FixturePixelMap(index));
-        let mapped = if pixel_map {
-            self.layers.canvas_color(self.show, pos)
-        } else {
-            None
-        };
-        mapped.unwrap_or_else(|| {
-            if pixel_map {
-                Color32::BLACK
-            } else {
-                self.show.fixture_color(index)
-            }
-        })
+        pixel_map::fixture_color(self.show, self.layers.sampled(), index, pos)
     }
 }
 
@@ -205,14 +201,22 @@ pub fn fixture_rect(show: &Show, index: usize, t: Transform) -> Rect {
     show.elements.get(index).map_or(Rect::NOTHING, |e| element_rect(e, show.fixture_look(index), t))
 }
 
-/// How many cells a LED bar `width` points long is drawn in: its ten
-/// pixels, or one single stroke when a pixel would be thinner than
-/// `MIN_CELL_POINTS` (zoomed far out).
+/// The pixels of the fixture `index` drawn as a bar: its type's, 0 for a
+/// patched bar of one colour (an RGB par, a bar in « une couleur »), the
+/// demo's ten « hors patch ».
 #[must_use]
-fn bar_cells(width: f32) -> usize {
-    #[allow(clippy::cast_precision_loss)] // ten pixels
-    let cell = width / BAR_PIXELS as f32;
-    if cell < MIN_CELL_POINTS { 1 } else { BAR_PIXELS }
+fn bar_pixels(show: &Show, index: usize) -> u16 {
+    show.real_types.of(index).map_or(UNPATCHED_BAR_PIXELS, |real| real.light.pixels)
+}
+
+/// How a bar `width` points long with `pixels` pixels is drawn: in how
+/// many cells, and whether a thin gap separates them. One stroke for a bar
+/// of one colour, and, zoomed far out, when a pixel would be thinner than
+/// `MIN_PIXEL_POINTS`.
+#[must_use]
+fn bar_cells(width: f32, pixels: u16) -> (u16, bool) {
+    let cell = width / f32::from(pixels.max(1));
+    if pixels <= 1 || cell < MIN_PIXEL_POINTS { (1, false) } else { (pixels, cell >= MIN_GAP_POINTS) }
 }
 
 /// One fixture (`index` in `show.elements`) as it is out now: body,
@@ -223,7 +227,7 @@ pub fn draw_element(painter: &Painter, scene: &Scene<'_>, index: usize, hl: High
     let look = scene.show.fixture_look(index);
     let rect = element_rect(element, look, scene.t);
     match (element.kind, look) {
-        (Kind::LedBar, _) => draw_bar(painter, scene, (index, rect), level * strobe_gate(scene, index)),
+        (Kind::LedBar, _) => draw_bar(painter, scene, (index, element), rect, level * strobe_gate(scene, index)),
         (Kind::MovingHead, Look::Spot) => draw_spot(painter, scene, (index, element), rect, level),
         (Kind::MovingHead, Look::Wash) => draw_wash(painter, scene, (index, element), rect, level),
     }
@@ -240,29 +244,37 @@ pub fn draw_element(painter: &Painter, scene: &Scene<'_>, index: usize, hl: High
     }
 }
 
-/// A LED bar in ten pixels; with pixel mapping on, each pixel takes the
-/// picture under it (`Scene::color_at`). Zoomed far out, one stroke of the
-/// colour at its centre (`bar_cells`).
-fn draw_bar(painter: &Painter, scene: &Scene<'_>, (index, rect): (usize, Rect), level: f32) {
+/// A LED bar in its pixels (`bar_pixels`), each in its own colour; with
+/// pixel mapping on, each takes the picture under it, where its DMX looks
+/// too (`pixel_map::cell_point`). Zoomed far out, one stroke of the colour
+/// at its centre (`bar_cells`).
+fn draw_bar(painter: &Painter, scene: &Scene<'_>, (index, element): (usize, &Element), rect: Rect, level: f32) {
     painter.rect_filled(
         rect.expand(1.5),
         CornerRadius::same(2),
         Color32::from_rgb(0x0B, 0x0B, 0x0D),
     );
-    let cells = bar_cells(rect.width());
-    // A gap between pixels, none in a single stroke.
-    let gap = if cells == 1 { 0.0 } else { 0.5 };
-    #[allow(clippy::cast_precision_loss)] // ten pixels at most
-    let width = rect.width() / cells as f32;
-    for pixel in 0..cells {
-        #[allow(clippy::cast_precision_loss)] // ten pixels at most
-        let x = rect.left() + width * pixel as f32;
-        let cell = Rect::from_min_size(
-            Pos2::new(x + gap, rect.top()),
-            Vec2::new(width - gap * 2.0, rect.height()),
-        );
-        let color = scene.color_at(index, scene.t.to_stage(cell.center()));
-        painter.rect_filled(cell, CornerRadius::same(1), theme::dim(color, level));
+    let pixels = bar_pixels(scene.show, index);
+    let (cells, gap) = bar_cells(rect.width(), pixels);
+    let body = element_body(element, scene.show.fixture_look(index));
+    let width = rect.width() / f32::from(cells);
+    // Touching pixels go in one mesh: drawn as rectangles side by side,
+    // each would blend its own edges, leaving dark stripes between them.
+    let mut touching = Mesh::default();
+    for cell in 1..=cells {
+        let x = rect.left() + width * f32::from(cell - 1);
+        // In a single stroke, the whole bar's colour: cell 0.
+        let point = pixel_map::cell_point(body, true, cells, if cells == 1 { 0 } else { cell });
+        let color = theme::dim(scene.color_at(index, point), level);
+        let drawn = Rect::from_min_size(Pos2::new(x, rect.top()), Vec2::new(width, rect.height()));
+        if gap {
+            painter.rect_filled(drawn.shrink2(Vec2::new(BAR_GAP, 0.0)), CornerRadius::same(1), color);
+        } else {
+            touching.add_colored_rect(drawn, color);
+        }
+    }
+    if !gap {
+        painter.add(Shape::mesh(touching));
     }
 }
 
@@ -434,15 +446,21 @@ mod tests {
     }
 
     #[test]
-    fn a_bar_far_out_is_one_stroke() {
-        // 1.1 m: ten pixels at today's 42 points per metre, one stroke once
-        // a pixel would be under 3 points (about 27 points per metre).
+    fn a_bar_is_drawn_in_its_pixels_and_far_out_in_one_stroke() {
+        // 1.1 m: its pixels are drawn with a gap while they are wide
+        // enough, touching each other once thin, as one stroke once a
+        // pixel would be under a point.
         let bar = fixture(Kind::LedBar, BAR);
-        let at = |zoom: f32| bar_cells(element_rect(&bar, Look::Wash, Transform { origin: Pos2::ZERO, zoom }).width());
-        assert_eq!(at(42.0), BAR_PIXELS);
-        assert_eq!(at(28.0), BAR_PIXELS);
-        assert_eq!(at(12.7), 1);
-        assert_eq!(at(0.5), 1);
+        let at = |zoom: f32, pixels: u16| bar_cells(element_rect(&bar, Look::Wash, Transform { origin: Pos2::ZERO, zoom }).width(), pixels);
+        assert_eq!(at(42.0, 10), (10, true), "today's view");
+        assert_eq!(at(28.0, 10), (10, true));
+        assert_eq!(at(12.7, 10), (10, false));
+        assert_eq!(at(0.5, 10), (1, false), "a thin line");
+        assert_eq!(at(42.0, 32), (32, false), "a 32-pixel bar shows its gradient at the usual view");
+        assert_eq!(at(100.0, 32), (32, true));
+        assert_eq!(at(25.0, 32), (1, false), "far out, a thin line");
+        assert_eq!(at(42.0, 0), (1, false), "one colour: one stroke");
+        assert_eq!(at(42.0, 1), (1, false));
     }
 
     #[test]

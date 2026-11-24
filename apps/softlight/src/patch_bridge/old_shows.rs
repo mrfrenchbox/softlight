@@ -100,5 +100,5 @@ fn an_old_show_sends_the_same_frames_as_before() {
     let opened = sl_show::Show::from_data(sl_store::load(&path).unwrap().data);
     play(&mut show);
     crate::real_types::sync(&mut show, &opened);
-    assert_eq!(picture(&frames(&show, &opened)), BEFORE);
+    assert_eq!(picture(&frames(&show, &opened, &crate::pixel_map::Sampled::default())), BEFORE);
 }

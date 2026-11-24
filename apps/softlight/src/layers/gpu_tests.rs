@@ -15,6 +15,7 @@ use std::sync::Arc;
 
 use eframe::egui_wgpu::{RendererOptions, SurfaceConfig};
 use egui::mutex::RwLock;
+use egui::{Color32, Pos2};
 
 use super::*;
 use crate::gpu_programs::FORMAT;
@@ -118,11 +119,16 @@ impl Bench {
         let near = |c: Color32| c.to_array().iter().zip(wanted).all(|(got, want)| got.abs_diff(want) <= 3);
         for _ in 0..PATIENCE {
             assert_eq!(self.frame(), KEPT, "the still picture stays kept while its copy comes back");
-            if self.layers.canvas_color(&self.show, MIDDLE).is_some_and(near) {
+            if self.middle().is_some_and(near) {
                 return;
             }
         }
-        panic!("colour {wanted:?} never read back, last: {:?}", self.layers.canvas_color(&self.show, MIDDLE));
+        panic!("colour {wanted:?} never read back, last: {:?}", self.middle());
+    }
+
+    /// The colour read back under the surface's middle.
+    fn middle(&self) -> Option<Color32> {
+        pixel_map::color_at(&self.show, self.layers.sampled(), MIDDLE)
     }
 
     /// Sets `setting` in the live state.

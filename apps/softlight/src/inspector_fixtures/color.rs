@@ -4,9 +4,10 @@
 //! « CMY + roue », « Roue de couleurs »…; the profile's text « hors
 //! patch »). The swatches colour every selected fixture on the plan, but
 //! reach the DMX only through red, green, blue and white emitters: a note
-//! says when some fixtures cannot follow them (wheel only, CMY, no colour),
-//! and another that pixel mapping only colours the plan. Amber stays at its
-//! resting value and is listed with the other channels.
+//! says when some fixtures cannot follow them (wheel only, CMY, no colour).
+//! With pixel mapping on, others say which fixtures do not take the picture
+//! in DMX (wheel, CMY) or only its brightness (a dimmer alone, white).
+//! Amber stays at its resting value and is listed with the other channels.
 //!
 //! « Autres canaux », folded at first, lists by name the channels
 //! softlight cannot set yet (shutter, amber, CMY, blades…): read only.
@@ -67,9 +68,27 @@ pub fn color_section(ui: &mut Ui, show: &mut Show, selected: &[usize]) {
             show.live.set(Setting::FixturePixelMap(*i), Value::Flag(mapped));
         }
     }
-    if mapped && selected.iter().any(|i| show.real_types.of(*i).is_some()) {
-        faint(ui, "Seul le plan prend l'image : en DMX, le projecteur reçoit la couleur choisie.");
+    if mapped {
+        for note in picture_notes(show, selected) {
+            faint(ui, &note);
+        }
     }
+}
+
+/// With pixel mapping on, the notes for the selected fixtures of the patch
+/// whose DMX does not take the picture's colour.
+fn picture_notes(show: &Show, selected: &[usize]) -> Vec<String> {
+    let total = selected.len();
+    let beyond = rules::beyond_picture(show, selected);
+    let brightness = rules::brightness_only(show, selected);
+    let mut notes = Vec::new();
+    if beyond > 0 {
+        notes.push(format!("L'image ne part pas en DMX vers {} (roue ou CMY) : seul le plan la prend.", rules::fixtures_text(beyond, total)));
+    }
+    if brightness > 0 {
+        notes.push(format!("Vers {}, seule la luminosité de l'image part en DMX (pas de couleur).", rules::fixtures_text(brightness, total)));
+    }
+    notes
 }
 
 /// The note for `beyond` of the `total` selected fixtures that the
@@ -113,6 +132,25 @@ fn swatch(ui: &mut Ui, color: Color32, name: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_picture_notes_say_who_does_not_take_its_colour() {
+        use crate::model::Kind;
+        use crate::patch_bridge::{GroupChoice, add};
+        use sl_show::{Fixture, FixtureId, Position, builtin};
+        let mut show = Show::empty(std::path::Path::new("pas-de-materiaux"));
+        let mut patch = sl_show::Show::new();
+        let types = [builtin::MOVING_HEAD, builtin::DIMMER, builtin::RGB, builtin::LED_BAR_RGB_8];
+        let fixtures = (1u32..).zip(types).map(|(id, ty)| Fixture { id: FixtureId(id), name: "P".to_owned(), fixture_type: ty, mode: 0, address: None, position: Position::default() }).collect();
+        add(&mut show, &mut patch, fixtures, Kind::LedBar, &GroupChoice::Without).unwrap();
+        crate::real_types::sync(&mut show, &patch);
+        assert!(picture_notes(&show, &[2, 3]).is_empty(), "colours follow");
+        let notes = picture_notes(&show, &[0, 1, 2, 3]);
+        assert_eq!(notes.len(), 2, "{notes:?}");
+        assert!(notes[0].contains("1 des 4 projecteurs") && notes[0].contains("roue ou CMY"), "{notes:?}");
+        assert!(notes[1].contains("luminosité"), "{notes:?}");
+        assert!(picture_notes(&show, &[1])[0].contains("ce projecteur"));
+    }
 
     #[test]
     fn the_swatch_note_says_how_many_cannot_follow() {
