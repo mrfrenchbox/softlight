@@ -65,6 +65,14 @@ Le code a déjà été relu pour macOS et corrigé là où c'était possible san
 - [ ] Puis « Art-Net en diffusion », puis « sACN (multicast) », avec le Wi-Fi connecté puis coupé : noter quand le node ne reçoit plus.
 - [ ] Bouton DMX : un clic éteint (lumière coupée, lyres en place), un clic rallume.
 
+### Pixel mapping et barres LED
+
+- [ ] Dans Terminal : `SOFTLIGHT_REQUIRE_GPU=1 cargo test -q -p softlight sample_tests -- --nocapture --test-threads=1`. Les 5 tests passent ; copier les lignes « relecture … » (sur le PC : 3 à 5 µs pour 256 × 144). Ces tests n'ouvrent aucune fenêtre.
+- [ ] Une surface qui joue « Dégradé », vitesse à 0. Ajouter une « Barre LED RGB 32 pixels », la poser au milieu de la surface, cocher **Pixel mapping**, intensité à 100 % : la barre montre le dégradé sur le plan, dans le même sens que la surface (pas retourné, pas à l'envers), et le moniteur DMX montre le même sens, canaux 1, 4, 7…
+- [ ] Même chose avec une vidéo, sur une vraie barre : les pixels suivent l'image, sans à-coup.
+- [ ] Réduire softlight dans le Dock : la barre garde les couleurs de la dernière image, et un fondu d'intensité continue. Le rouvrir : la barre suit de nouveau.
+- [ ] Avec 6 à 8 surfaces qui bougent et quelques barres : le compteur d'images/s ne descend pas.
+
 ## 7. Boîtier DMX USB
 
 - [ ] Fermer tout autre logiciel DMX (QLC+, logiciels Enttec…). Boîtier branché, taper `ls /dev/cu.*` dans Terminal et noter le résultat (`cu.usbserial-…` pour ENTTEC et câbles FTDI, `cu.usbmodem…` pour les boîtiers série USB).

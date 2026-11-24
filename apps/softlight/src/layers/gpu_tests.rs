@@ -15,6 +15,7 @@ use std::sync::Arc;
 
 use eframe::egui_wgpu::{RendererOptions, SurfaceConfig};
 use egui::mutex::RwLock;
+use egui::{Color32, Pos2};
 
 use super::*;
 use crate::gpu_programs::FORMAT;
@@ -25,14 +26,14 @@ use crate::surfaces::{Shape, Surface};
 /// The middle of the test surface, on the stage.
 const MIDDLE: Pos2 = Pos2::new(2.0, 1.5);
 /// Frames waited for a read-back copy before giving up.
-const PATIENCE: usize = 20;
+pub(super) const PATIENCE: usize = 20;
 
 /// A show, its pictures and a graphics card reached without a window.
-struct Bench {
-    rs: RenderState,
-    layers: Layers,
+pub(super) struct Bench {
+    pub(super) rs: RenderState,
+    pub(super) layers: Layers,
     assets: Assets,
-    show: Show,
+    pub(super) show: Show,
     now: f64,
     /// Seconds of the show's clock between two frames.
     step: f64,
@@ -58,7 +59,7 @@ fn skip(why: &str) {
 
 /// A graphics card reached without a window; `None` when there is none
 /// (`skip`). Says which one.
-fn off_screen() -> Option<RenderState> {
+pub(super) fn off_screen() -> Option<RenderState> {
     let instance = wgpu::Instance::default();
     let found = pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions::default())).ok().and_then(|adapter| {
         let device = pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor::default())).ok()?;
@@ -85,7 +86,7 @@ fn off_screen() -> Option<RenderState> {
 impl Bench {
     /// An empty show with one 4 × 3 m surface that plays library entry
     /// `media` (found by `pick`), or `None` without a graphics card.
-    fn playing(pick: impl FnOnce(&mut Show) -> usize) -> Option<Self> {
+    pub(super) fn playing(pick: impl FnOnce(&mut Show) -> usize) -> Option<Self> {
         let rs = off_screen()?;
         let mut show = Show::empty(Path::new("pas-de-materiaux"));
         let quad = Shape::Quad([Pos2::new(0.0, 0.0), Pos2::new(4.0, 0.0), Pos2::new(4.0, 3.0), Pos2::new(0.0, 3.0)]);
@@ -100,7 +101,7 @@ impl Bench {
     /// The graphics card first finishes the frame before (the program never
     /// waits for it; here it makes the tests say the same at every run): a
     /// read-back copy is then taken by the frame after the one that made it.
-    fn frame(&mut self) -> Work {
+    pub(super) fn frame(&mut self) -> Work {
         let _ = self.rs.device.poll(wgpu::PollType::wait_indefinitely());
         self.now += self.step;
         self.show.update(self.now);
@@ -118,15 +119,20 @@ impl Bench {
         let near = |c: Color32| c.to_array().iter().zip(wanted).all(|(got, want)| got.abs_diff(want) <= 3);
         for _ in 0..PATIENCE {
             assert_eq!(self.frame(), KEPT, "the still picture stays kept while its copy comes back");
-            if self.layers.canvas_color(&self.show, MIDDLE).is_some_and(near) {
+            if self.middle().is_some_and(near) {
                 return;
             }
         }
-        panic!("colour {wanted:?} never read back, last: {:?}", self.layers.canvas_color(&self.show, MIDDLE));
+        panic!("colour {wanted:?} never read back, last: {:?}", self.middle());
+    }
+
+    /// The colour read back under the surface's middle.
+    pub(super) fn middle(&self) -> Option<Color32> {
+        pixel_map::color_at(&self.show, self.layers.sampled(), MIDDLE)
     }
 
     /// Sets `setting` in the live state.
-    fn set(&mut self, setting: Setting, value: Value) {
+    pub(super) fn set(&mut self, setting: Setting, value: Value) {
         self.show.live.set(setting, value);
     }
 }
@@ -136,7 +142,7 @@ const KEPT: Work = Work { drawn: 0, kept: 1 };
 const NOTHING: Work = Work { drawn: 0, kept: 0 };
 
 /// The library index of the built-in `name`.
-fn built_in(name: &'static str) -> impl FnOnce(&mut Show) -> usize {
+pub(super) fn built_in(name: &'static str) -> impl FnOnce(&mut Show) -> usize {
     move |show| show.find_media(name).unwrap()
 }
 

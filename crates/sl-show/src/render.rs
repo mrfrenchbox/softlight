@@ -1,8 +1,9 @@
 //! Turns the show into DMX: every patched fixture's attributes, at their
 //! set value or their resting value, written at 8 or 16 bits into its
-//! universe. The master scales the dimmer (or, on a fixture without one,
-//! its colours), and every intensity channel is marked so the emergency
-//! blackout can find them.
+//! universe. A pixel (a channel's cell, 1 and up) takes its own value, or
+//! else the whole fixture's. The master scales the dimmer (or, on a
+//! fixture without one, its colours), and every intensity channel is
+//! marked so the emergency blackout can find them.
 //!
 //! `render` runs on the window's thread on each of its frames
 //! (`apps/softlight/src/patch_bridge.rs`, `frames`), with the values the
@@ -17,39 +18,55 @@ use sl_engine::{Frames, UniverseFrame};
 use crate::fixture_type::{Attribute, Resolution};
 use crate::patch::{FixtureId, Patch};
 
-/// Values set by the user, 0.0..=1.0, per fixture and attribute.
+/// Values set by the user, 0.0..=1.0, per fixture, cell and attribute.
+/// Cell 0 is the whole fixture (`get`, `set`); a pixel's attribute with no
+/// value of its own takes the whole fixture's (`render`).
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Values {
     /// Only the values set: an attribute missing here rests at its home
-    /// value. Every value is within 0..=1 (`set` makes sure).
-    map: BTreeMap<(FixtureId, Attribute), f32>,
+    /// value. Every value is within 0..=1 (`set_cell` makes sure).
+    map: BTreeMap<(FixtureId, u16, Attribute), f32>,
 }
 
 impl Values {
-    /// The value set on one attribute of one fixture; `None` when it rests
-    /// at its home value.
+    /// The value set on one attribute of a whole fixture; `None` when it
+    /// rests at its home value.
     #[must_use]
     pub fn get(&self, fixture: FixtureId, attribute: &Attribute) -> Option<f32> {
-        self.map.get(&(fixture, attribute.clone())).copied()
+        self.get_cell(fixture, 0, attribute)
     }
 
-    /// Sets (clamped to 0..=1) or clears a value; returns the previous one.
+    /// Sets (clamped to 0..=1) or clears a value of a whole fixture;
+    /// returns the previous one.
     pub fn set(&mut self, fixture: FixtureId, attribute: Attribute, value: Option<f32>) -> Option<f32> {
+        self.set_cell(fixture, 0, attribute, value)
+    }
+
+    /// The value set on one attribute of one cell (0: the whole fixture),
+    /// that cell's own only.
+    #[must_use]
+    pub fn get_cell(&self, fixture: FixtureId, cell: u16, attribute: &Attribute) -> Option<f32> {
+        self.map.get(&(fixture, cell, attribute.clone())).copied()
+    }
+
+    /// Sets (clamped to 0..=1) or clears a value of one cell (0: the whole
+    /// fixture); returns the previous one.
+    pub fn set_cell(&mut self, fixture: FixtureId, cell: u16, attribute: Attribute, value: Option<f32>) -> Option<f32> {
         match value {
-            Some(v) => self.map.insert((fixture, attribute), unit(v)),
-            None => self.map.remove(&(fixture, attribute)),
+            Some(v) => self.map.insert((fixture, cell, attribute), unit(v)),
+            None => self.map.remove(&(fixture, cell, attribute)),
         }
     }
 
-    /// Every value of one fixture.
+    /// Every value of one fixture, with its cell, whole fixture first.
     #[must_use]
-    pub fn of(&self, fixture: FixtureId) -> Vec<(Attribute, f32)> {
-        self.map.iter().filter(|((f, _), _)| *f == fixture).map(|((_, a), v)| (a.clone(), *v)).collect()
+    pub fn of(&self, fixture: FixtureId) -> Vec<(u16, Attribute, f32)> {
+        self.map.iter().filter(|((f, _, _), _)| *f == fixture).map(|((_, cell, a), v)| (*cell, a.clone(), *v)).collect()
     }
 
     /// Removes every value of one fixture.
     pub fn clear(&mut self, fixture: FixtureId) {
-        self.map.retain(|(f, _), _| *f != fixture);
+        self.map.retain(|(f, _, _), _| *f != fixture);
     }
 }
 
@@ -78,7 +95,9 @@ pub fn render(patch: &Patch, values: &Values, master: f32) -> Frames {
             // be relied on here: compute without any chance of wrapping.
             let Some(first) = address.channel.checked_add(channel.offset) else { continue };
             let Some(end) = first.checked_add(channel.resolution.width()) else { continue };
-            let mut value = values.get(fixture.id, &channel.attribute).unwrap_or_else(|| channel.home.unit());
+            let own = values.get_cell(fixture.id, channel.cell, &channel.attribute);
+            let whole = || if channel.cell == 0 { None } else { values.get(fixture.id, &channel.attribute) };
+            let mut value = own.or_else(whole).unwrap_or_else(|| channel.home.unit());
             if channel.attribute.is_intensity() && (!has_dimmer || channel.attribute == Attribute::Dimmer) {
                 value *= master;
             }
@@ -186,6 +205,44 @@ mod tests {
         assert!(u.intensities.contains(2), "the blackout still cuts the colours");
     }
 
+    /// A bar of 4 RGB pixels behind a master dimmer, at channel 1.
+    fn bar() -> Patch {
+        use crate::fixture_type::{FixtureType, Home, Resolution::Coarse, pixel_mode};
+        let rgb = [(Attribute::Red, Coarse, Home::ZERO), (Attribute::Green, Coarse, Home::ZERO), (Attribute::Blue, Coarse, Home::ZERO)];
+        let mode = pixel_mode("Pixels", &[(Attribute::Dimmer, Coarse, Home::ZERO)], &rgb, 4);
+        let ty = FixtureType { manufacturer: String::new(), name: "Barre".to_owned(), modes: vec![mode] };
+        Patch { types: vec![ty], fixtures: vec![Fixture { id: FixtureId(7), name: String::new(), fixture_type: 0, mode: 0, address: Some(Address { universe: 1, channel: 1 }), position: Position::default() }] }
+    }
+
+    #[test]
+    fn a_pixel_takes_its_own_value_or_else_the_whole_fixture_s() {
+        let mut values = Values::default();
+        values.set(FixtureId(7), Attribute::Dimmer, Some(1.0));
+        values.set(FixtureId(7), Attribute::Red, Some(1.0));
+        values.set_cell(FixtureId(7), 2, Attribute::Red, Some(0.0));
+        values.set_cell(FixtureId(7), 3, Attribute::Blue, Some(0.5));
+        let u = render(&bar(), &values, 0.5).universes.remove(0);
+        assert_eq!(u.levels.get(1), Ok(128), "the master dimmer, the master on it");
+        let pixel = |p: u16| [0, 1, 2].map(|c| u.levels.get(2 + (p - 1) * 3 + c).unwrap());
+        assert_eq!(pixel(1), [255, 0, 0], "the whole bar's red");
+        assert_eq!(pixel(2), [0, 0, 0], "its own red");
+        assert_eq!(pixel(3), [255, 0, 128]);
+        assert!((2..=13).all(|c| u.intensities.contains(c)), "the blackout cuts every pixel");
+        assert_eq!(values.get_cell(FixtureId(7), 0, &Attribute::Red), values.get(FixtureId(7), &Attribute::Red), "cell 0 is the whole fixture");
+    }
+
+    #[test]
+    fn a_fixture_s_values_are_listed_and_cleared_with_their_cells() {
+        let mut values = Values::default();
+        values.set(FixtureId(7), Attribute::Red, Some(1.0));
+        values.set_cell(FixtureId(7), 4, Attribute::Green, Some(0.25));
+        values.set(FixtureId(8), Attribute::Red, Some(1.0));
+        assert_eq!(values.of(FixtureId(7)), vec![(0, Attribute::Red, 1.0), (4, Attribute::Green, 0.25)]);
+        values.clear(FixtureId(7));
+        assert!(values.of(FixtureId(7)).is_empty());
+        assert_eq!(values.of(FixtureId(8)).len(), 1);
+    }
+
     #[test]
     fn values_that_are_not_numbers_are_stored_as_zero() {
         let mut values = Values::default();
@@ -198,7 +255,7 @@ mod tests {
     #[test]
     fn a_broken_type_near_the_top_of_the_range_does_not_panic() {
         use crate::fixture_type::{Channel, FixtureType, Home, Mode};
-        let broken = Channel { attribute: Attribute::Pan, offset: u16::MAX - 1, resolution: Resolution::Fine, home: Home::ZERO };
+        let broken = Channel { attribute: Attribute::Pan, offset: u16::MAX - 1, resolution: Resolution::Fine, home: Home::ZERO, cell: 0 };
         let ty = FixtureType { manufacturer: String::new(), name: String::new(), modes: vec![Mode { name: String::new(), channels: vec![broken] }] };
         let p = Patch { types: vec![ty], fixtures: vec![Fixture { id: FixtureId(1), name: String::new(), fixture_type: 0, mode: 0, address: Some(Address { universe: 1, channel: 1 }), position: Position::default() }] };
         let frames = render(&p, &Values::default(), 1.0);

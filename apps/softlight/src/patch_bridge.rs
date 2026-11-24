@@ -1,17 +1,17 @@
 //! Between the canvas and the real patch: each fixture of the canvas can
 //! drive a fixture of the patch (its type from a GDTF file or built in, its
 //! mode, its DMX address). What the canvas gives it every frame (intensity,
-//! colour, pan/tilt, beam…) becomes DMX values; master and blackout apply
-//! on the way out.
+//! colour or the picture under it, pan/tilt, beam…) becomes DMX values;
+//! master and blackout apply on the way out.
 //!
 //! Not sent yet, on purpose: strobe (the meaning of a shutter channel's
-//! values depends on the fixture; sending the canvas' 0 would close it),
-//! and the pixels of LED bars (one colour for the whole bar for now).
+//! values depends on the fixture; sending the canvas' 0 would close it).
 //!
 //! What a mode can be given is decided once, by `ATTRIBUTES` and
-//! `offered` (and where its light goes, by `Emitters`), and kept per type
-//! in the mirror of the patch (`real_types`): `live_values` sends exactly
-//! that, and the inspector, the plan and the timeline show exactly that.
+//! `offered` (and where its light goes, cell by cell, by `light::Layout`),
+//! and kept per type in the mirror of the patch (`real_types`):
+//! `live_values` sends exactly that, and the inspector, the plan and the
+//! timeline show exactly that.
 //!
 //! The link is the patch fixture's number, kept in `Element::fixture`.
 //! Everything here runs under the application's lock. At every tick
@@ -33,7 +33,7 @@ use sl_show::{Address, Attribute as Real, Command, Fixture, FixtureId, Values};
 
 use crate::fixtures::{self, Attribute as Canvas};
 use crate::model::{Element, Group, Kind, Member, Show};
-use crate::state::Setting;
+use crate::pixel_map::Sampled;
 
 /// Canvas attributes and the patch attributes they drive (strobe aside):
 /// the one table both the DMX (`live_values`) and the inspector (through
@@ -56,8 +56,15 @@ pub const ATTRIBUTES: [(Canvas, Real); 14] = [
     (Canvas::Focus, Real::Focus),
 ];
 
+/// Where a fixture's light goes, cell by cell.
+pub mod light;
+
 /// Where added fixtures land: rows across the stage (`rows::place`).
 mod rows;
+
+/// A show made before pixel cells sends the same DMX as before.
+#[cfg(test)]
+mod old_shows;
 
 /// The patch attribute a canvas attribute drives (`ATTRIBUTES`); `None`
 /// for the dimmer (the intensity, handled with the colour) and the strobe
@@ -77,9 +84,9 @@ pub fn offered(mode: &sl_show::Mode) -> fixtures::AttrSet {
     ATTRIBUTES.iter().filter(|(_, real)| mode.channel(real).is_some()).fold(base, |set, (canvas, _)| set.with(*canvas))
 }
 
-/// Which of a mode's channels carry its light: where `live_values` sends
-/// the intensity and the colour. Kept per type in the mirror of the patch
-/// (`real_types::RealType::emitters`).
+/// Which of a mode's channels (or of some of its cells') carry its light:
+/// where `live_values` sends the intensity and the colour. Kept per type in
+/// the mirror of the patch, split by cell (`light::Layout`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct Emitters {
     /// A dimmer channel: the intensity goes there.
@@ -91,10 +98,17 @@ pub struct Emitters {
 }
 
 impl Emitters {
-    /// The emitters a mode's channels give.
+    /// The emitters a mode's channels give, in any cell.
     #[must_use]
     pub fn of(mode: &sl_show::Mode) -> Self {
-        let has = |a: Real| mode.channel(&a).is_some();
+        Self::of_cells(mode, |_| true)
+    }
+
+    /// The emitters a mode's channels give, among those of the cells
+    /// `keep` tells.
+    #[must_use]
+    pub fn of_cells(mode: &sl_show::Mode, keep: impl Fn(u16) -> bool) -> Self {
+        let has = |a: Real| mode.channels.iter().any(|c| keep(c.cell) && c.attribute == a);
         Self { dimmer: has(Real::Dimmer), white: has(Real::White), rgb: has(Real::Red) && has(Real::Green) && has(Real::Blue) }
     }
 }
@@ -102,14 +116,15 @@ impl Emitters {
 /// The values every patched fixture is given right now. Reads the mirror
 /// of the patch (`Show::real_types`, brought up to date by
 /// `real_types::sync` first): each fixture's type there says what it is
-/// offered (`offered`) and where its light goes (`Emitters`), worked out
-/// once per type, so nothing is searched or rebuilt per fixture here.
+/// offered (`offered`) and where its light goes (`light::Layout`), worked
+/// out once per type, so nothing is searched or rebuilt per fixture here.
+/// `sampled`: the canvas pictures, for pixel-mapped fixtures.
 #[must_use]
-pub fn live_values(show: &Show) -> Values {
+pub fn live_values(show: &Show, sampled: &Sampled) -> Values {
     let mut values = Values::default();
     for (index, element) in show.elements.iter().enumerate() {
         let (Some(id), Some(real)) = (element.fixture.map(FixtureId), show.real_types.of(index)) else { continue };
-        light_values(show, index, (id, real.emitters), &mut values);
+        light::light_values(show, sampled, (index, element), (id, &real.light), &mut values);
         for (canvas, attribute) in ATTRIBUTES {
             // Only what the canvas actually sets: the rest stays at the
             // fixture's own resting value (from its GDTF file), so patching
@@ -122,39 +137,13 @@ pub fn live_values(show: &Show) -> Values {
     values
 }
 
-/// A fixture's intensity and colour, on the emitters it has.
-fn light_values(show: &Show, index: usize, (id, emitters): (FixtureId, Emitters), values: &mut Values) {
-    let mut set = |a: Real, v: f32| values.set(id, a, Some(v));
-    let level = show.output.number(Setting::FixtureIntensity(index), 0.0);
-    if emitters.dimmer {
-        set(Real::Dimmer, level);
-    }
-    // Without a dimmer channel, the colour carries the intensity.
-    let scale = if emitters.dimmer { 1.0 } else { level };
-    let color = show.fixture_color(index);
-    let [mut r, mut g, mut b] = [color.r(), color.g(), color.b()].map(|c| f32::from(c) / 255.0 * scale);
-    if emitters.white {
-        // The white the three colours share goes to the white LED (all of
-        // it on a fixture that only has white).
-        let white = r.min(g).min(b);
-        if emitters.rgb {
-            [r, g, b] = [r - white, g - white, b - white];
-        }
-        set(Real::White, white);
-    }
-    if emitters.rgb {
-        set(Real::Red, r);
-        set(Real::Green, g);
-        set(Real::Blue, b);
-    }
-}
-
 /// The DMX frames of the canvas as it is now, master included (the
 /// blackout is applied by the output itself, so it acts at once). The
-/// mirror of the patch must be up to date (`real_types::sync`).
+/// mirror of the patch must be up to date (`real_types::sync`); pixel-mapped
+/// fixtures take the canvas pictures of `sampled`.
 #[must_use]
-pub fn frames(show: &Show, patch: &sl_show::Show) -> Frames {
-    sl_show::render::render(patch.patch(), &live_values(show), show.master)
+pub fn frames(show: &Show, patch: &sl_show::Show, sampled: &Sampled) -> Frames {
+    sl_show::render::render(patch.patch(), &live_values(show, sampled), show.master)
 }
 
 /// Whether softlight can set how much light a mode gives: through a
@@ -347,6 +336,7 @@ const fn fallback_of_kind(kind: Kind) -> fixtures::Profile {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::state::Setting;
     use sl_show::{Position, builtin};
     use std::path::Path;
 
@@ -522,7 +512,7 @@ mod tests {
     /// the patch brought up to date first.
     fn dmx(show: &mut Show, patch: &sl_show::Show) -> Frames {
         crate::real_types::sync(show, patch);
-        frames(show, patch)
+        frames(show, patch, &Sampled::default())
     }
 
     #[test]

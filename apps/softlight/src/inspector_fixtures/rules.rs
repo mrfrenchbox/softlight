@@ -12,6 +12,7 @@ use std::collections::BTreeSet;
 
 use crate::fixtures::{Attribute, AttributeEffect};
 use crate::model::{MidiTarget, Show, attr_setting};
+use crate::patch_bridge::light::Follows;
 use crate::state::{Setting, Value};
 
 /// One row of the inspector: an attribute and the selected fixtures that
@@ -137,6 +138,20 @@ pub fn color_labels(show: &Show, selected: &[usize]) -> Vec<String> {
 #[must_use]
 pub fn beyond_swatches(show: &Show, selected: &[usize]) -> usize {
     selected.iter().filter_map(|i| show.real_types.of(*i)).filter(|real| !real.color.takes_swatches()).count()
+}
+
+/// How many selected fixtures of the patch cannot follow the picture under
+/// them in DMX yet (colour wheel, CMY): they keep their own colour.
+#[must_use]
+pub fn beyond_picture(show: &Show, selected: &[usize]) -> usize {
+    selected.iter().filter_map(|i| show.real_types.of(*i)).filter(|real| real.light.follows == Follows::Nothing).count()
+}
+
+/// How many selected fixtures of the patch take only the brightness of the
+/// picture under them (a dimmer alone, a white emitter).
+#[must_use]
+pub fn brightness_only(show: &Show, selected: &[usize]) -> usize {
+    selected.iter().filter_map(|i| show.real_types.of(*i)).filter(|real| real.light.follows == Follows::Luminance).count()
 }
 
 /// How many selected fixtures of the patch softlight cannot set the light

@@ -9,11 +9,11 @@ use std::collections::HashSet;
 use std::path::Path;
 
 use rusqlite::{Connection, Error, ErrorCode, OpenFlags, OptionalExtension};
-use sl_show::fixture_type::{Channel, Home, Mode, Resolution};
+use sl_show::fixture_type::{Channel, Home, MAX_CELLS, Mode, Resolution};
 use sl_show::{Address, Fixture, FixtureId, FixtureType, Patch, Position, ShowData, Values};
 
 use crate::names::parse_attribute;
-use crate::{APPLICATION_ID, SCHEMA_VERSION, ShowFile, StoreError};
+use crate::{APPLICATION_ID, CELLS_SINCE, SCHEMA_VERSION, ShowFile, StoreError};
 
 /// Opens a show file.
 pub fn load(path: &Path) -> Result<ShowFile, StoreError> {
@@ -69,8 +69,10 @@ fn invalid(message: impl Into<String>) -> StoreError {
 /// this softlight knows).
 fn read_show(db: &Connection, version: i64) -> Result<ShowFile, StoreError> {
     let master = read_master(db)?;
-    let patch = read_fixtures(db, read_types(db)?)?;
-    let values = read_values(db, &patch)?;
+    // Before format 3, every channel and value is the whole fixture's.
+    let cells = version >= CELLS_SINCE;
+    let patch = read_fixtures(db, read_types(db, cells)?)?;
+    let values = read_values(db, &patch, cells)?;
     let outputs = crate::routes::read(db, version)?;
     let mut statement = db.prepare("SELECT name, content FROM parts")?;
     let parts = statement.query_map([], |row| Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?)))?.collect::<Result<_, _>>()?;
@@ -87,9 +89,9 @@ fn read_master(db: &Connection) -> Result<f32, StoreError> {
     }
 }
 
-/// Fixture types with their modes and channels, each mode checked by the
-/// rule `Mode::check`.
-fn read_types(db: &Connection) -> Result<Vec<FixtureType>, StoreError> {
+/// Fixture types with their modes and channels (with their cells when the
+/// format has them), each mode checked by the rule `Mode::check`.
+fn read_types(db: &Connection, cells: bool) -> Result<Vec<FixtureType>, StoreError> {
     let mut types = Vec::new();
     let mut statement = db.prepare("SELECT id, manufacturer, name FROM fixture_types ORDER BY id")?;
     for row in statement.query_map([], |row| Ok((row.get::<_, i64>(0)?, row.get::<_, String>(1)?, row.get::<_, String>(2)?)))? {
@@ -109,29 +111,37 @@ fn read_types(db: &Connection) -> Result<Vec<FixtureType>, StoreError> {
         }
         fixture_type.modes.push(Mode { name, channels: Vec::new() });
     }
-    read_channels(db, &mut types)?;
+    read_channels(db, &mut types, cells)?;
     for mode in types.iter().flat_map(|t| &t.modes) {
         check_mode(mode)?;
     }
     Ok(types)
 }
 
+/// The `cell` column where the format has one (`cells`), else 0 for every
+/// row: the whole fixture.
+const fn cell_column(cells: bool) -> &'static str {
+    if cells { "cell" } else { "0" }
+}
+
 /// Fills the modes of `types` with their channels, in stored order; a
 /// channel of an unknown mode, or a gap in the numbering, is refused.
-fn read_channels(db: &Connection, types: &mut [FixtureType]) -> Result<(), StoreError> {
-    let mut statement = db.prepare("SELECT type_id, mode, position, attribute, offset, fine, home FROM channels ORDER BY type_id, mode, position")?;
+fn read_channels(db: &Connection, types: &mut [FixtureType], cells: bool) -> Result<(), StoreError> {
+    let query = format!("SELECT type_id, mode, position, attribute, offset, fine, home, {} FROM channels ORDER BY type_id, mode, position", cell_column(cells));
+    let mut statement = db.prepare(&query)?;
     let rows = statement.query_map([], |row| {
-        Ok((row.get::<_, i64>(0)?, row.get::<_, i64>(1)?, row.get::<_, i64>(2)?, row.get::<_, String>(3)?, row.get::<_, u16>(4)?, row.get::<_, bool>(5)?, row.get::<_, u16>(6)?))
+        let stored = (row.get::<_, u16>(4)?, row.get::<_, bool>(5)?, row.get::<_, u16>(6)?, row.get::<_, u16>(7)?);
+        Ok((row.get::<_, i64>(0)?, row.get::<_, i64>(1)?, row.get::<_, i64>(2)?, row.get::<_, String>(3)?, stored))
     })?;
     for row in rows {
-        let (type_id, mode, position, attribute, offset, fine, home) = row?;
+        let (type_id, mode, position, attribute, (offset, fine, home, cell)) = row?;
         let (type_id, mode) = (from_sql(type_id)?, from_sql(mode)?);
         let mode = types.get_mut(type_id).and_then(|t| t.modes.get_mut(mode)).ok_or_else(|| invalid("canal d'un mode inconnu"))?;
         if from_sql(position)? != mode.channels.len() {
             return Err(invalid(format!("canaux mal numérotés dans le mode « {} »", mode.name)));
         }
         let resolution = if fine { Resolution::Fine } else { Resolution::Coarse };
-        mode.channels.push(Channel { attribute: parse_attribute(&attribute), offset, resolution, home: Home::exact(home) });
+        mode.channels.push(Channel { attribute: parse_attribute(&attribute), offset, resolution, home: Home::exact(home), cell });
     }
     Ok(())
 }
@@ -175,17 +185,22 @@ fn read_fixtures(db: &Connection, types: Vec<FixtureType>) -> Result<Patch, Stor
     Ok(patch)
 }
 
-/// The values set on fixtures; a value of a fixture not in the patch is
-/// refused.
-fn read_values(db: &Connection, patch: &Patch) -> Result<Values, StoreError> {
+/// The values set on fixtures (with their cells when the format has
+/// them); a value of a fixture not in the patch, or of a cell no mode can
+/// have, is refused.
+fn read_values(db: &Connection, patch: &Patch, cells: bool) -> Result<Values, StoreError> {
     let mut values = Values::default();
-    let mut statement = db.prepare("SELECT fixture_id, attribute, value FROM fixture_values")?;
-    for row in statement.query_map([], |row| Ok((FixtureId(row.get(0)?), row.get::<_, String>(1)?, row.get::<_, f64>(2)?)))? {
-        let (fixture, attribute, value) = row?;
+    let query = format!("SELECT fixture_id, {}, attribute, value FROM fixture_values", cell_column(cells));
+    let mut statement = db.prepare(&query)?;
+    for row in statement.query_map([], |row| Ok((FixtureId(row.get(0)?), row.get::<_, u16>(1)?, row.get::<_, String>(2)?, row.get::<_, f64>(3)?)))? {
+        let (fixture, cell, attribute, value) = row?;
         if patch.fixture(fixture).is_none() {
             return Err(invalid(format!("valeur d'un projecteur absent ({})", fixture.0)));
         }
-        values.set(fixture, parse_attribute(&attribute), Some(to_f32(value)));
+        if cell > MAX_CELLS {
+            return Err(invalid(format!("valeur du pixel {cell} du projecteur {} ({MAX_CELLS} au plus)", fixture.0)));
+        }
+        values.set_cell(fixture, cell, parse_attribute(&attribute), Some(to_f32(value)));
     }
     Ok(values)
 }

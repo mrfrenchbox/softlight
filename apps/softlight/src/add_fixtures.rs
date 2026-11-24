@@ -21,7 +21,7 @@ use std::path::Path;
 
 use egui::{Context, RichText, Ui};
 use egui_phosphor::regular as icon;
-use sl_show::{Address, Command, Fixture, FixtureId, Position};
+use sl_show::{Address, Command, Fixture, FixtureId, FixtureType, Position};
 
 use crate::model::{Kind, Show};
 use crate::patch_bridge::{GroupChoice, default_group, groups_in_tab, new_group_name, unique_group_name};
@@ -219,8 +219,7 @@ pub fn add_dialog(ctx: &Context, dialog: &mut Option<AddDialog>, show: &mut Show
 /// The dialog's contents. Returns a message, and whether fixtures were
 /// added (the dialog then closes).
 fn contents(ui: &mut Ui, dialog: &mut AddDialog, show: &mut Show, patch: &mut sl_show::Show) -> (Option<(String, bool)>, bool) {
-    choose_type(ui, dialog, patch);
-    let (mut message, mut added) = (None, false);
+    let (mut message, mut added) = (choose_type(ui, dialog, patch), false);
     settings(ui, dialog, show, patch);
     let group = dialog.group_choice(show);
     let joined = group_text(show, dialog.kind, &group);
@@ -347,23 +346,52 @@ fn group_row(ui: &mut Ui, dialog: &mut AddDialog, show: &Show) {
 /// The type menu and the GDTF button. The button only asks: the file
 /// dialog opens once the frame is drawn, and the file is read, without
 /// the application's lock (`deferred.rs`); `gdtf_read` then adds the type.
-fn choose_type(ui: &mut Ui, dialog: &mut AddDialog, patch: &sl_show::Show) {
+///
+/// The menu lists the patch's types, then the built-in ones it lacks (a
+/// show saved before they existed), which join it when picked. Returns why
+/// one could not, for the user.
+fn choose_type(ui: &mut Ui, dialog: &mut AddDialog, patch: &mut sl_show::Show) -> Option<(String, bool)> {
+    let mut refused = None;
     ui.horizontal(|ui| {
+        let label = |t: &FixtureType| format!("{} — {}", t.manufacturer, t.name);
         let types = &patch.patch().types;
-        let label = |i: usize| types.get(i).map_or_else(String::new, |t| format!("{} — {}", t.manufacturer, t.name));
         let mut chosen = dialog.fixture_type;
-        egui::ComboBox::from_id_salt("type").selected_text(label(chosen)).width(320.0).show_ui(ui, |ui| {
-            for index in 0..types.len() {
-                ui.selectable_value(&mut chosen, index, label(index));
+        let mut joining = None;
+        egui::ComboBox::from_id_salt("type").selected_text(types.get(chosen).map(label).unwrap_or_default()).width(320.0).show_ui(ui, |ui| {
+            for (index, fixture_type) in types.iter().enumerate() {
+                ui.selectable_value(&mut chosen, index, label(fixture_type));
+            }
+            for fixture_type in missing_built_ins(patch) {
+                if ui.selectable_label(false, label(&fixture_type)).clicked() {
+                    joining = Some(fixture_type);
+                }
             }
         });
-        if chosen != dialog.fixture_type {
+        if let Some(fixture_type) = joining {
+            refused = take_type(dialog, patch, fixture_type).err().map(|why| (why, true));
+        } else if chosen != dialog.fixture_type {
             dialog.choose_type(patch, chosen);
         }
         if ui.button(format!("{} Fichier GDTF…", icon::FILE_ARROW_DOWN)).on_hover_text("Lire le fichier .gdtf du fabricant (gdtf-share.com)").clicked() {
             crate::deferred::ask(ui.ctx(), crate::deferred::Ask::Gdtf);
         }
     });
+    refused
+}
+
+/// The built-in types a patch does not have, by maker and name: those that
+/// came to softlight after its show was saved. Worked out only while the
+/// type menu is open.
+fn missing_built_ins(patch: &sl_show::Show) -> Vec<FixtureType> {
+    let has = |t: &FixtureType| patch.patch().types.iter().any(|p| p.manufacturer == t.manufacturer && p.name == t.name);
+    sl_show::builtin::types().into_iter().filter(|t| !has(t)).collect()
+}
+
+/// Adds a type to the patch and picks it in the dialog.
+fn take_type(dialog: &mut AddDialog, patch: &mut sl_show::Show, fixture_type: FixtureType) -> Result<(), String> {
+    patch.apply(Command::AddType(fixture_type)).map_err(|e| e.to_string())?;
+    dialog.choose_type(patch, patch.patch().types.len().saturating_sub(1));
+    Ok(())
 }
 
 /// A GDTF file picked from the dialog was read (`read`, or why it could
@@ -420,6 +448,25 @@ mod tests {
         let made = show.groups.last().map(|g| g.name.clone()).unwrap_or_default();
         assert_eq!(made, "Lyres 2", "« Lyres » is taken");
         assert_eq!(announced, format!("nouveau groupe « {made} »"));
+    }
+
+    #[test]
+    fn a_show_saved_before_the_led_bars_can_still_get_them() {
+        use sl_show::{Patch, ShowData, builtin};
+        let older: Vec<sl_show::FixtureType> = builtin::types().into_iter().take(4).collect();
+        let mut patch = sl_show::Show::from_data(ShowData { patch: Patch { types: older, fixtures: Vec::new() }, master: 1.0, ..ShowData::default() });
+        let missing = missing_built_ins(&patch);
+        assert_eq!(missing.len(), builtin::types().len() - 4);
+        assert!(missing_built_ins(&sl_show::Show::new()).is_empty(), "a new show has them all");
+        // Picked: it joins the patch, after the types fixtures refer to.
+        let mut dialog = AddDialog::new(&patch, Kind::LedBar);
+        take_type(&mut dialog, &mut patch, builtin::types()[builtin::LED_BAR_RGB_16].clone()).unwrap();
+        assert_eq!((dialog.fixture_type, dialog.mode), (4, 0));
+        assert_eq!((dialog.name.as_str(), dialog.footprint(&patch)), ("Barre LED RGB 16 pixels", 48));
+        assert_eq!(dialog.kind, Kind::LedBar, "Fixes");
+        assert_eq!(missing_built_ins(&patch).len(), missing.len() - 1, "not offered twice");
+        assert!(patch.undo(), "as a type read from a GDTF file");
+        assert_eq!(patch.patch().types.len(), 4);
     }
 
     #[test]

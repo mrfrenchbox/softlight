@@ -45,7 +45,7 @@ D'abord, **le plateau à la taille du lieu** : clique dans le plan vide, l'inspe
 
 ## 3. Faire suivre l'image aux projecteurs (pixel mapping)
 
-- Sélectionne des barres LED ou des wash, coche « Pixel mapping » : chaque projecteur prend la couleur de l'image qui passe sous lui.
+- Sélectionne des barres LED ou des wash, coche « Pixel mapping » : chaque projecteur prend la couleur de l'image qui passe sous lui, sur le plan et en DMX. Une barre LED pixel par pixel prend la couleur sous chacun de ses pixels. Une lyre à roue ou CMY ne suit pas encore.
 - Une surface peut servir uniquement à ça : dans la démo, « Contenu LED (pixel mapping) » n'est dans aucune sortie ; seules les barres LED et les wash la lisent.
 
 ## Régler les lyres comme sur une console

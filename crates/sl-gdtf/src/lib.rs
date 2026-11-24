@@ -12,7 +12,9 @@
 //! bound the worst case.
 
 pub mod attributes;
+pub mod cells;
 pub mod description;
+pub mod geometry;
 
 use std::io::{Cursor, Read};
 use std::path::Path;

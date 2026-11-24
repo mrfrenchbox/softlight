@@ -23,8 +23,9 @@ pub enum Command {
     /// Removes the fixture with this number, and its values.
     RemoveFixture(FixtureId),
     /// Puts back a removed fixture, at its place in the list (`index`),
-    /// with its values: the opposite of `RemoveFixture`.
-    RestoreFixture { index: usize, fixture: Fixture, values: Vec<(Attribute, f32)> },
+    /// with its values (each with its cell): the opposite of
+    /// `RemoveFixture`.
+    RestoreFixture { index: usize, fixture: Fixture, values: Vec<(u16, Attribute, f32)> },
     /// Patches a fixture at an address (checked as for `AddFixture`), or
     /// unpatches it (`None`).
     SetAddress(FixtureId, Option<Address>),
@@ -96,8 +97,8 @@ impl Show {
                 self.patch.check(&fixture)?;
                 let id = fixture.id;
                 self.patch.fixtures.insert(index.min(self.patch.fixtures.len()), fixture);
-                for (attribute, value) in values {
-                    self.values.set(id, attribute, Some(value));
+                for (cell, attribute, value) in values {
+                    self.values.set_cell(id, cell, attribute, Some(value));
                 }
                 Ok(Command::RemoveFixture(id))
             }

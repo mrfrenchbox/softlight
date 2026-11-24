@@ -3,7 +3,8 @@
 //! inspector offers is what reaches the DMX.
 
 use super::*;
-use crate::patch_bridge::{GroupChoice, add, frames};
+use crate::patch_bridge::{GroupChoice, add};
+use crate::pixel_map::Sampled;
 use crate::state::{Setting, Value};
 use sl_show::fixture_type::{Resolution, mode};
 use sl_show::{Address, Command, Fixture, FixtureId, FixtureType, Position, builtin};
@@ -89,11 +90,25 @@ fn a_patched_lyre_basique_offers_what_its_mode_has() {
 
 #[test]
 fn an_rgbw_head_shows_rgbw_and_lists_its_other_channels() {
-    let (show, _) = rig_of(vec![rgbw_head()], &[builtin::MOVING_HEAD + 1]);
+    let (show, _) = rig_of(vec![rgbw_head()], &[builtin::types().len()]);
     let head = show.real_types.of(0).unwrap();
     assert_eq!(head.color.label(), "RGBW");
     assert_eq!(head.others, ["Blade1A"]);
     assert_eq!(show.fixture_attributes(0).iter().collect::<Vec<_>>(), [Attribute::Dimmer, Attribute::Pan, Attribute::Tilt, Attribute::Zoom]);
+}
+
+/// The DMX of the show now, with no picture on the canvas.
+fn frames(show: &Show, patch: &sl_show::Show) -> sl_engine::Frames {
+    crate::patch_bridge::frames(show, patch, &Sampled::default())
+}
+
+#[test]
+fn a_bar_s_type_names_its_pixels() {
+    let (show, _) = rig_of(Vec::new(), &[builtin::RGB, builtin::LED_BAR_RGB_16]);
+    assert_eq!(show.real_types.of(1).map(|t| t.light.pixels), Some(16));
+    assert_eq!(show.type_line(1), "Générique · Barre LED RGB 16 pixels · Pixels · 48 canaux · 16 pixels");
+    assert_eq!(show.type_line(0), "Générique · LED RGB · 3 canaux · 3 canaux", "no pixels: as before");
+    assert_eq!(show.color_label(1), "RGB");
 }
 
 /// The frame with fixture 0 given `attribute` at a value away from its
@@ -111,7 +126,7 @@ fn changes_the_frame(show: &mut Show, patch: &sl_show::Show, attribute: Attribut
 fn what_the_inspector_offers_is_what_reaches_dmx() {
     let shutter_only = synthetic("Test", "Shutter seul", &[(Real::Shutter, Home::FULL), (Real::Pan, Home::HALF)]);
     let types = vec![aura(), rgbw_head(), full_spot(), shutter_only];
-    let first_extra = builtin::MOVING_HEAD + 1;
+    let first_extra = builtin::types().len();
     let all = [builtin::DIMMER, builtin::RGB, builtin::RGBW, builtin::MOVING_HEAD, first_extra, first_extra + 1, first_extra + 2, first_extra + 3];
     for ty in all {
         let (mut show, patch) = rig_of(types.clone(), &[ty]);

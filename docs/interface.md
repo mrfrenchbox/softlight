@@ -60,7 +60,7 @@ Modes d'emploi : [creer-des-effets.md](creer-des-effets.md) et [materiaux-isf.md
 
 - Aucune sortie DMX réelle ; le moniteur DMX montre ce qui serait envoyé.
 - Les images sont calculées par la carte graphique ; leur taille se choisit dans l'inspecteur d'une sortie : Légère 640 × 360, Nette 1280 × 720 (par défaut), Full HD 1920 × 1080.
-- Le pixel mapping lit l'image de la surface du dessus seulement : il ne tient pas encore compte des bords adoucis, de la fusion Addition ni du mélange d'opacité avec la surface du dessous. Le moniteur DMX montre la couleur réglée, pas encore la couleur prise à l'image.
+- Le pixel mapping lit l'image de la surface du dessus seulement : il ne tient pas encore compte des bords adoucis, de la fusion Addition ni du mélange d'opacité avec la surface du dessous. Le moniteur DMX montre ce qui part : la couleur prise à l'image, pixel par pixel pour une barre LED.
 - Le retard de sortie se règle mais n'est pas encore appliqué ; les fusions Produit et Écran ne sont pas encore appliquées (Normal et Addition marchent).
 - Dans les timelines, raccourcir la durée laisse les clés au-delà de la fin, et glisser une clé par-dessus une autre peut les intervertir.
 - Vidéos décodées par le programme `ffmpeg` ; flux live simulés ; pas encore de sortie NDI.

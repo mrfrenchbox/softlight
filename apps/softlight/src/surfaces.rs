@@ -5,7 +5,8 @@
 //!
 //! Everything that draws or hits a surface reads it here, on the window's
 //! thread: the plan (`canvas`, `surface_draw`), the meshes (`fine_mesh`),
-//! the output views and pixel mapping (`Layers::canvas_color`).
+//! the output views and pixel mapping (`pixel_map::color_at`, whose DMX is
+//! also made by the playback thread, under the application's lock).
 //! `local_to_stage` runs for every mesh vertex, so for every surface once
 //! per view per frame (plan, inspector preview, each output window). With
 //! a fine warp, `stage_to_local` and `covers` search for the point (Newton
@@ -20,6 +21,12 @@ use crate::warp::{self, WarpGrid};
 
 /// How close, in metres, a found surface position must land on the point.
 const SOLVE_TOLERANCE: f32 = 1e-3;
+
+/// The furthest a fine warp moves any point along an axis, in metres (it
+/// interpolates its offsets, so never further than the greatest one).
+fn reach(grid: &WarpGrid) -> f32 {
+    grid.offsets.iter().fold(0.0, |most: f32, offset| most.max(offset.x.abs()).max(offset.y.abs()))
+}
 use crate::state::{Setting, Value};
 use crate::theme;
 use crate::widgets::{icon_button, section_header};
@@ -370,14 +377,24 @@ impl Surface {
     /// inside the shape and outside every cut-out.
     #[must_use]
     pub fn covers(&self, p: Pos2) -> bool {
-        if self.active_warp().is_none() && !self.shape.contains(p) {
-            return false;
+        self.covered_at(p).is_some()
+    }
+
+    /// The surface's own coordinates (0..1) of a stage point on its
+    /// projected part (`covers`), `None` elsewhere: for those who need both,
+    /// without searching for the point twice (a fine warp searches).
+    #[must_use]
+    pub fn covered_at(&self, p: Pos2) -> Option<Pos2> {
+        // Too far for even the most moved point of a fine warp: no search.
+        let near = |grid: &WarpGrid| self.shape.bounds().expand(reach(grid) + SOLVE_TOLERANCE).contains(p);
+        if !self.active_warp().map_or_else(|| self.shape.contains(p), near) {
+            return None;
         }
         let uv = self.stage_to_local(p);
         if self.active_warp().is_some() && !self.shape.contains_local(uv) {
-            return false;
+            return None;
         }
-        !self.cutouts.iter().any(|c| c.contains(uv))
+        (!self.cutouts.iter().any(|c| c.contains(uv))).then_some(uv)
     }
 
     /// Stage outline of each cut-out, following the warp of the surface.
@@ -673,6 +690,22 @@ mod tests {
         surface.cutouts.push(Cutout::centered());
         assert!(!surface.covers(Pos2::new(1.0, 0.5)));
         assert!(surface.covers(Pos2::new(0.2, 0.2)));
+    }
+
+    #[test]
+    fn points_far_from_a_fine_warp_are_refused_as_the_search_would() {
+        let mut surface = Surface::new("Mur", Shape::Quad([Pos2::new(1.0, 0.0), Pos2::new(3.0, 0.2), Pos2::new(4.0, 2.0), Pos2::new(0.0, 2.3)]));
+        let mut grid = WarpGrid::new(4, 3);
+        for (offset, (x, y)) in grid.offsets.iter_mut().zip([(-0.2, 0.1), (0.3, -0.1), (0.0, 0.25), (0.15, 0.0)].into_iter().cycle()) {
+            *offset = Vec2::new(x, y);
+        }
+        surface.warp = Some(grid);
+        for (col, row) in (0..60u8).flat_map(|col| (0..40u8).map(move |row| (col, row))) {
+            let p = Pos2::new(f32::from(col) * 0.1 - 1.0, f32::from(row) * 0.1 - 1.0);
+            let uv = surface.stage_to_local(p);
+            let searched = surface.shape.contains_local(uv).then_some(uv);
+            assert_eq!(surface.covered_at(p), searched, "{p:?}");
+        }
     }
 
     #[test]

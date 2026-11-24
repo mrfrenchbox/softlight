@@ -4,9 +4,8 @@
 //! open), and the large preview of the media shown in the inspector (both
 //! 16:9; an image or a video shows whole inside, with its own shape). A
 //! small copy of each surface's picture is read back (one frame late,
-//! without waiting) so pixel-mapped fixtures know the colour under them.
-//! Only the plan shows that colour (`canvas_draw`); the DMX still sends
-//! each fixture's own colour (`patch_bridge`).
+//! without waiting) and published (`pixel_map::Sampled`) so pixel-mapped
+//! fixtures take the colour under them, on the plan and in the DMX.
 //!
 //! A picture that cannot change by itself is computed once and kept: a
 //! surface whose media is an image file or a shader that never reads the
@@ -43,6 +42,8 @@
 #[cfg(test)]
 mod gpu_tests;
 mod passes;
+#[cfg(test)]
+mod sample_tests;
 mod still;
 
 use std::collections::HashMap;
@@ -52,22 +53,21 @@ use std::sync::atomic::{AtomicU8, Ordering};
 
 use eframe::egui_wgpu::{RenderState, Renderer};
 use eframe::wgpu;
-use egui::{Color32, Pos2, TextureId};
+use egui::TextureId;
 
 use crate::assets::Assets;
 use crate::gpu_programs::{Clock, Pass, Programs, Target};
 use crate::media::{Category, Media, Params, Source};
 use crate::model::{Focus, Show, Tab};
+use crate::pixel_map::{self, SAMPLE_H, SAMPLE_W, Sampled};
 use crate::state::{Setting, Value};
 use passes::{Internal, aspect_of, correction_params, draw_media, draw_whole};
 use still::{Done, Fingerprint, ImageState, asks_video, is_newer, keeps, kept_after_draw, surface_fingerprint, thumbnail_fingerprint, video_file, whole_fingerprint};
 
 pub use still::Work;
 
-/// Size of the copy read back for pixel mapping (64 × 4 bytes = 256, the
-/// row alignment copies need).
-const SAMPLE_W: u32 = 64;
-const SAMPLE_H: u32 = 36;
+/// Bytes of a row of the copy read back for pixel mapping (its size is
+/// chosen in `pixel_map`).
 const SAMPLE_ROW_BYTES: u32 = SAMPLE_W * 4;
 /// Library thumbnails and the inspector preview, in pixels.
 const THUMB: (u32, u32) = (96, 54);
@@ -196,6 +196,9 @@ pub struct Layers {
     video_error: Option<(PathBuf, String)>,
     /// What the last `update` did with the surfaces: drawn, or kept.
     work: Work,
+    /// The latest small copy of each surface's picture: what pixel-mapped
+    /// fixtures read (the plan, the DMX).
+    sampled: Sampled,
 }
 
 /// What a pass needs from the frame, borrowed once.
@@ -250,7 +253,16 @@ impl Layers {
         gpu.programs.finish_frame(&rs.queue);
         rs.queue.submit([encoder.finish()]);
         gpu.after_submit(&rs.device, self.frame);
+        let size = (SAMPLE_W, SAMPLE_H);
+        self.sampled.publish(gpu.chains.iter().map(|chain| pixel_map::ReadBack { shown: chain.drawn, serial: chain.sampled, size, colors: &chain.samples }));
         self.note_video_error(show, assets);
+    }
+
+    /// The latest small copies of the surfaces' pictures, for pixel
+    /// mapping (none once the show is forgotten).
+    #[must_use]
+    pub const fn sampled(&self) -> &Sampled {
+        &self.sampled
     }
 
     /// What the last `update` did with the surfaces: how many pictures it
@@ -293,6 +305,7 @@ impl Layers {
     /// opening a show does not recompile them.
     pub fn forget_show(&mut self) {
         self.forget = true;
+        self.sampled.clear();
     }
 
     /// The pictures computed for the show on screen: none once it is
@@ -340,30 +353,6 @@ impl Layers {
         self.gpu.as_ref()?.programs.error_of(&source.origin)
     }
 
-    /// Colour of the canvas at a stage point: the topmost visible surface
-    /// there, black under a mask, `None` where no surface plays. Read from
-    /// the small copies; the plan asks it for every pixel-mapped fixture
-    /// (each pixel of a LED bar), every frame.
-    #[must_use]
-    pub fn canvas_color(&self, show: &Show, pos: Pos2) -> Option<Color32> {
-        let (index, surface) = show.surfaces.iter().enumerate().rev().find(|(i, s)| surface_visible(show, *i) && s.covers(pos))?;
-        if surface.mask {
-            return Some(Color32::BLACK);
-        }
-        let chain = self.pictures()?.chains.get(index).filter(|c| c.drawn)?;
-        // Same order as the drawn mesh: spread over the group, then the frame.
-        let uv = if show.output.index(Setting::SurfaceSpan(index)).is_some() {
-            let bounds = show.picture_bounds(index);
-            let size = bounds.size().max(egui::Vec2::splat(1e-3));
-            Pos2::new((pos.x - bounds.left()) / size.x, (pos.y - bounds.top()) / size.y)
-        } else {
-            surface.stage_to_local(pos)
-        };
-        let [r, g, b, _] = sample(&chain.samples, uv)?;
-        let opacity = show.output.number(Setting::SurfaceOpacity(index), 1.0).clamp(0.0, 1.0);
-        let dim = |c: u8| crate::render::byte(f32::from(c) / 255.0 * opacity);
-        Some(Color32::from_rgb(dim(r), dim(g), dim(b)))
-    }
 }
 
 /// Whether the library thumbnails are drawn this frame: only while the
@@ -371,16 +360,6 @@ impl Layers {
 /// shader runs and no video decodes for a thumbnail nobody sees.
 fn thumbnails_due(show: &Show, frame: u64) -> bool {
     show.tab == Tab::Media && frame % THUMB_EVERY == 1
-}
-
-/// The read-back colour nearest to `uv` (0..1, top row first).
-fn sample(samples: &[[u8; 4]], uv: Pos2) -> Option<[u8; 4]> {
-    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss, clippy::cast_precision_loss)] // clamped to the grid
-    let (x, y) = (
-        ((uv.x.clamp(0.0, 1.0) * SAMPLE_W as f32) as u32).min(SAMPLE_W - 1),
-        ((uv.y.clamp(0.0, 1.0) * SAMPLE_H as f32) as u32).min(SAMPLE_H - 1),
-    );
-    samples.get((y * SAMPLE_W + x) as usize).copied()
 }
 
 impl Gpu {
@@ -712,16 +691,5 @@ mod tests {
         assert!(!(1..=THUMB_EVERY).any(|frame| thumbnails_due(&show, frame)));
         show.tab = Tab::Media;
         assert!((1..=THUMB_EVERY).any(|frame| thumbnails_due(&show, frame)));
-    }
-
-    #[test]
-    fn sampling_picks_the_nearest_read_back_colour() {
-        let mut samples = vec![[0u8; 4]; (SAMPLE_W * SAMPLE_H) as usize];
-        samples[0] = [255, 0, 0, 255];
-        let last = samples.len() - 1;
-        samples[last] = [0, 0, 255, 255];
-        assert_eq!(sample(&samples, Pos2::new(0.0, 0.0)), Some([255, 0, 0, 255]));
-        assert_eq!(sample(&samples, Pos2::new(1.0, 1.0)), Some([0, 0, 255, 255]));
-        assert_eq!(sample(&[], Pos2::new(0.5, 0.5)), None);
     }
 }

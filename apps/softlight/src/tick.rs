@@ -9,8 +9,11 @@
 //!
 //! Methods of `DesignApp`, always under the application's lock, on the
 //! window's thread or the playback thread. A tick touches the show, the
-//! patch and the DMX output only: never the window, the graphics card or
-//! files. It is short and waits for nothing, with one exception: when the
+//! patch and the DMX output only, and reads the colours pixel mapping last
+//! got back from the pictures (`pixel_map`, plain memory): never the
+//! window, the graphics card or files. While the window is not drawn, no
+//! new picture comes: pixel-mapped fixtures keep the last one's colours.
+//! It is short and waits for nothing, with one exception: when the
 //! output is on and its network card was changed, the tick that sees it
 //! opens the network part again (`DmxOutput::sync` → `open_network`),
 //! which gives the old sending thread 120 ms for its dark frames, asks the
@@ -29,6 +32,7 @@ use std::time::Instant;
 use crate::dmx_output::DmxOutput;
 use crate::model::Show;
 use crate::perf::{TickLog, Ticker};
+use crate::pixel_map::Sampled;
 use crate::playback_thread::{Played, continued_clock};
 use crate::{patch_bridge, real_types};
 
@@ -37,6 +41,8 @@ use crate::{patch_bridge, real_types};
 pub(crate) struct Ticking<'a> {
     /// The real patch: types, addresses, destinations.
     pub patch: &'a sl_show::Show,
+    /// The canvas pictures as last read back, for pixel mapping.
+    pub sampled: &'a Sampled,
     /// The DMX output.
     pub dmx: &'a mut DmxOutput,
     /// The frames last computed, for the DMX monitor.
@@ -77,7 +83,7 @@ impl Ticking<'_> {
         // nothing changed).
         real_types::sync(show, self.patch);
         patch_bridge::sync_addresses(show, self.patch);
-        *self.frames = patch_bridge::frames(show, self.patch);
+        *self.frames = patch_bridge::frames(show, self.patch, self.sampled);
         self.dmx.set_blackout(show.blackout);
         if self.dmx.is_on() {
             self.dmx.sync(self.patch.outputs(), self.frames.clone());
@@ -112,7 +118,7 @@ impl crate::DesignApp {
     /// The show, and the other parts a tick uses.
     fn ticking(&mut self) -> (&mut Show, Ticking<'_>) {
         let frame = self.frame_start.map(|read_at| (self.last_frame, read_at));
-        let ticking = Ticking { patch: &self.patch, dmx: &mut self.dmx, frames: &mut self.frames, ticks: &mut self.ticks, frame };
+        let ticking = Ticking { patch: &self.patch, sampled: self.layers.sampled(), dmx: &mut self.dmx, frames: &mut self.frames, ticks: &mut self.ticks, frame };
         (&mut self.show, ticking)
     }
 
@@ -181,12 +187,44 @@ mod tests {
     use super::*;
 
     #[test]
+    fn a_tick_of_the_playback_thread_sends_the_last_colours_read() {
+        use crate::model::Kind;
+        use crate::patch_bridge::{GroupChoice, add};
+        use crate::pixel_map::ReadBack;
+        use crate::state::{Setting, Value};
+        use crate::surfaces::{Shape, Surface};
+        use egui::Pos2;
+        use sl_show::{Address, Fixture, FixtureId, Position, builtin};
+        let mut show = Show::empty(Path::new("pas-de-materiaux"));
+        show.add_surface(Surface::new("Mur", Shape::Quad([Pos2::new(0.0, 0.0), Pos2::new(8.0, 0.0), Pos2::new(8.0, 8.0), Pos2::new(0.0, 8.0)])));
+        let mut patch = sl_show::Show::new();
+        let address = Some(Address { universe: 1, channel: 1 });
+        let led = Fixture { id: FixtureId(1), name: "LED".to_owned(), fixture_type: builtin::RGB, mode: 0, address, position: Position::default() };
+        add(&mut show, &mut patch, vec![led], Kind::LedBar, &GroupChoice::Without).unwrap();
+        show.elements[0].pos = Pos2::new(4.0, 4.0);
+        show.live.set(Setting::FixturePixelMap(0), Value::Flag(true));
+        show.live.set(Setting::FixtureIntensity(0), Value::Number(1.0));
+        let mut sampled = Sampled::default();
+        sampled.publish([ReadBack { shown: true, serial: 1, size: (1, 1), colors: &[[0, 200, 100, 255]] }].into_iter());
+        let (mut dmx, mut frames, mut ticks) = (DmxOutput::default(), sl_engine::Frames::default(), TickLog::default());
+        let launched = Instant::now();
+        // Two ticks far apart, no picture in between: the window is hidden.
+        for seconds in [0, 600] {
+            let mut ticking = Ticking { patch: &patch, sampled: &sampled, dmx: &mut dmx, frames: &mut frames, ticks: &mut ticks, frame: Some((1.5, launched)) };
+            ticking.tick(&mut show, launched + Duration::from_secs(seconds), Ticker::Thread);
+            let universe = frames.universe(1).unwrap();
+            assert_eq!([1, 2, 3].map(|c| universe.levels.get(c).unwrap()), [0, 200, 100], "{seconds} s");
+        }
+    }
+
+    #[test]
     fn the_show_is_not_played_before_the_window_s_first_frame() {
         let mut show = Show::empty(Path::new("pas-de-materiaux"));
         show.bpm = 120.0;
         let patch = sl_show::Show::new();
         let (mut dmx, mut frames, mut ticks) = (DmxOutput::default(), sl_engine::Frames::default(), TickLog::default());
-        let mut ticking = Ticking { patch: &patch, dmx: &mut dmx, frames: &mut frames, ticks: &mut ticks, frame: None };
+        let sampled = Sampled::default();
+        let mut ticking = Ticking { patch: &patch, sampled: &sampled, dmx: &mut dmx, frames: &mut frames, ticks: &mut ticks, frame: None };
         let launched = Instant::now();
         let after = |ms: u64| launched + Duration::from_millis(ms);
         // The playback thread wakes while the window is still being made:
