@@ -3,6 +3,11 @@
 //! animates some entries; the output is the live state with cues and
 //! timelines applied on top. Geometry (shapes, positions, output regions)
 //! is not part of it, so corrections apply to every scene.
+//!
+//! `model::Show` holds several states (`live`, `output`, each scene's and
+//! cue's) and rebuilds its output from them every frame (`Show::update`),
+//! on the window's thread, copying a few states each time. A show file
+//! keeps them as lists of pairs (`document.rs`).
 
 use std::collections::BTreeMap;
 
@@ -13,16 +18,24 @@ use crate::fixtures::{Attribute, AttributeEffect};
 /// One effect applied to a surface's media: which library effect, how strong.
 #[derive(Debug, Clone, Copy, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct EffectSlot {
+    /// The effect, by index into `Show::library`.
     pub media: usize,
+    /// How strongly it mixes over the picture below, 0..1.
     pub amount: f32,
 }
 
-/// A setting that scenes, cues and timelines can change.
+/// A setting that scenes, cues and timelines can change. The first number
+/// names what it belongs to: a surface (index into `Show::surfaces`), a
+/// canvas fixture (`Show::elements`) or a media (`Show::library`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, serde::Serialize, serde::Deserialize)]
 pub enum Setting {
+    /// What a surface plays (`Value::Media`).
     SurfaceMedia(usize),
+    /// Effects stacked on a surface's media, in order (`Value::Effects`).
     SurfaceEffects(usize),
+    /// 0..1; fully opaque when unset.
     SurfaceOpacity(usize),
+    /// Shown unless set to `Flag(false)`.
     SurfaceVisible(usize),
     /// A media setting for one surface only (same media, other speed elsewhere).
     SurfaceParam(usize, ParamKey),
@@ -30,19 +43,27 @@ pub enum Setting {
     SurfaceParamFx(usize, ParamKey),
     /// Group whose whole area one picture is spread over, if any.
     SurfaceSpan(usize),
+    /// One colour correction of a surface, 0..1 (`Adjust::neutral` when
+    /// unset).
     SurfaceAdjust(usize, Adjust),
     /// Blend mode with the layers below (index in `BLEND_MODES`).
     SurfaceBlend(usize),
     /// Tempo-synced oscillations on a surface's opacity or colour correction.
     SurfaceOpacityFx(usize),
+    /// A tempo-synced oscillation on one colour correction of a surface.
     SurfaceAdjustFx(usize, Adjust),
+    /// 0..1; dark when unset. It is also the `Attribute::Dimmer` value.
     FixtureIntensity(usize),
+    /// White when unset.
     FixtureColor(usize),
+    /// Whether the fixture takes its colour from the picture under it.
     FixturePixelMap(usize),
     /// Any other attribute of a fixture (pan, zoom, gobo…).
     Attr(usize, Attribute),
     /// An effect running on one attribute of a fixture.
     AttrFx(usize, Attribute),
+    /// A media's own setting, for every surface that plays it (a surface
+    /// may still override it: `SurfaceParam`).
     MediaParam(usize, ParamKey),
     /// A tempo-synced oscillation on a media's default setting.
     MediaParamFx(usize, ParamKey),
@@ -54,15 +75,22 @@ pub const BLEND_MODES: [&str; 4] = ["Normal", "Addition", "Produit (version fina
 /// Colour correction of a surface's picture.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, serde::Serialize, serde::Deserialize)]
 pub enum Adjust {
+    /// 0 is black.
     Brightness,
+    /// 0 is flat grey.
     Contrast,
+    /// 0 is grey.
     Saturation,
+    /// A turn of the colour wheel, 0..1.
     Hue,
 }
 
 impl Adjust {
+    /// Every correction, in the inspector's order (also the order of the
+    /// correction shader's inputs, `layers.rs`).
     pub const ALL: [Self; 4] = [Self::Brightness, Self::Contrast, Self::Saturation, Self::Hue];
 
+    /// The name the inspector shows.
     #[must_use]
     pub const fn label(self) -> &'static str {
         match self {
@@ -94,19 +122,27 @@ impl ParamKey {
         Self(u8::try_from(index).unwrap_or(u8::MAX))
     }
 
+    /// The input's position in its shader.
     #[must_use]
     pub const fn index(self) -> usize {
         self.0 as usize
     }
 }
 
+/// The value of one setting.
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub enum Value {
+    /// Most settings: 0..1.
     Number(f32),
+    /// A fixture's colour, or a media's colour input.
     Color(Color32),
+    /// On or off (visibility, pixel mapping).
     Flag(bool),
+    /// What a surface plays, by index into `Show::library`; `None`: nothing.
     Media(Option<usize>),
+    /// A surface's effects, applied in order.
     Effects(Vec<EffectSlot>),
+    /// A tempo effect, held by the `…Fx` settings.
     Effect(AttributeEffect),
     /// A choice among a list (blend mode, span group…).
     Index(Option<usize>),
@@ -114,12 +150,17 @@ pub enum Value {
 
 impl Value {
     /// Value between `self` (t = 0) and `to` (t = 1). Numbers and colours
-    /// blend; other values switch half-way.
+    /// blend, and so does a tempo effect's swing (its wave, speed and phase
+    /// switch half-way); other values switch half-way.
     #[must_use]
     pub fn blend(&self, to: &Self, t: f32) -> Self {
         match (self, to) {
             (Self::Number(a), Self::Number(b)) => Self::Number(a + (b - a) * t),
             (Self::Color(a), Self::Color(b)) => Self::Color(lerp_color(*a, *b, t)),
+            (Self::Effect(a), Self::Effect(b)) => {
+                let shape = if t < 0.5 { *a } else { *b };
+                Self::Effect(AttributeEffect { size: a.size + (b.size - a.size) * t, ..shape })
+            }
             _ if t < 0.5 => self.clone(),
             _ => to.clone(),
         }
@@ -148,15 +189,18 @@ impl From<State> for Vec<(Setting, Value)> {
 }
 
 impl State {
+    /// The value set for `setting`, if any.
     #[must_use]
     pub fn get(&self, setting: Setting) -> Option<&Value> {
         self.values.get(&setting)
     }
 
+    /// Sets `setting`, replacing its value.
     pub fn set(&mut self, setting: Setting, value: Value) {
         self.values.insert(setting, value);
     }
 
+    /// The number set for `setting`; `default` when unset or not a number.
     #[must_use]
     pub fn number(&self, setting: Setting, default: f32) -> f32 {
         match self.values.get(&setting) {
@@ -165,6 +209,7 @@ impl State {
         }
     }
 
+    /// The colour set for `setting`; `default` when unset or not a colour.
     #[must_use]
     pub fn color(&self, setting: Setting, default: Color32) -> Color32 {
         match self.values.get(&setting) {
@@ -173,11 +218,13 @@ impl State {
         }
     }
 
+    /// Whether `setting` is set to `Flag(true)` (unset: false).
     #[must_use]
     pub fn flag(&self, setting: Setting) -> bool {
         matches!(self.values.get(&setting), Some(Value::Flag(true)))
     }
 
+    /// The library entry set for `setting`, if any.
     #[must_use]
     pub fn media(&self, setting: Setting) -> Option<usize> {
         match self.values.get(&setting) {
@@ -186,6 +233,7 @@ impl State {
         }
     }
 
+    /// The choice set for `setting` (`Value::Index`), if any.
     #[must_use]
     pub fn index(&self, setting: Setting) -> Option<usize> {
         match self.values.get(&setting) {
@@ -194,6 +242,7 @@ impl State {
         }
     }
 
+    /// The tempo effect set for `setting`, if any.
     #[must_use]
     pub fn effect(&self, setting: Setting) -> Option<AttributeEffect> {
         match self.values.get(&setting) {
@@ -207,6 +256,7 @@ impl State {
         self.values.remove(&setting);
     }
 
+    /// The effect list set for `setting` (empty when unset).
     #[must_use]
     pub fn effects(&self, setting: Setting) -> &[EffectSlot] {
         match self.values.get(&setting) {
@@ -254,15 +304,18 @@ impl State {
         out
     }
 
+    /// Every setting set, with its value, in a fixed order.
     pub fn iter(&self) -> impl Iterator<Item = (&Setting, &Value)> {
         self.values.iter()
     }
 
+    /// How many settings are set.
     #[must_use]
     pub fn len(&self) -> usize {
         self.values.len()
     }
 
+    /// Whether `setting` is set.
     #[must_use]
     pub fn contains(&self, setting: Setting) -> bool {
         self.values.contains_key(&setting)

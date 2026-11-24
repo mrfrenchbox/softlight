@@ -21,7 +21,7 @@ Affiche chaque node qui répond : son adresse IP, son nom, ses univers de sortie
 cargo run --release -p sl-test -- canal --vers 2.0.0.10 --canal 1 --valeur 255
 ```
 
-- `--vers` : l'adresse IP du node, ou `diffusion` pour tout le réseau.
+- `--vers` : l'adresse IP du node, ou `diffusion` pour tout le réseau. Avec `--interface`, la diffusion part vers l'adresse de diffusion de cette carte (par exemple 2.255.255.255) : sur Mac c'est le seul moyen d'être sûr qu'elle ne part pas par le Wi-Fi.
 - `--univers` : le numéro d'univers Art-Net (Port-Address, 0 par défaut).
 - `--secondes` : durée (10 par défaut). **Ctrl+C** arrête avant. À la fin, même sur une erreur ou un Ctrl+C, tout revient à zéro.
 - `--interface` : l'adresse IP de la carte réseau reliée au node. À donner si l'ordinateur a aussi le Wi-Fi, un VPN ou des cartes virtuelles : sinon Windows peut envoyer par la mauvaise carte. Elle s'affiche avec `ipconfig` (ligne « Adresse IPv4 » de la carte Ethernet).
@@ -54,6 +54,24 @@ cargo run --release -p sl-test -- canal --sacn --univers 1 --canal 1 --valeur 25
 ```
 
 Les paquets partent en multicast sur le groupe de l'univers (239.255.0.1 pour l'univers 1) : le node doit être réglé en sACN sur le même univers.
+
+## Un boîtier DMX USB
+
+Lister les boîtiers branchés, numérotés, avec ce qu'il faut faire pour chacun (pilote, réglage) :
+
+```bash
+cargo run --release -p sl-test -- usb
+```
+
+Puis un chenillard sur la première sortie du boîtier n° 1 (canaux 1 à 8) :
+
+```bash
+cargo run --release -p sl-test -- usb-chenillard --boitier 1 --debut 1 --nombre 8
+```
+
+L'outil passe par les mêmes pilotes et le même fil d'envoi que softlight, et dit en direct où il en est : ouverture, envoi, ou en attente avec la raison. Si la liste dit « ne dit pas ce qu'il est » (adaptateur FTDI générique), essaie `--protocole open-dmx`, puis `--protocole pro` (Eurolite USB-DMX512 PRO MK2). À la fin, la lumière est coupée avant de lâcher le boîtier, et l'outil attend que le boîtier ait vraiment reçu la lumière coupée (même s'il a raté une écriture juste avant).
+
+Note pour moi : le modèle exact, ce qu'affiche `sl-test usb` et ce qui s'allume.
 
 ## Ce qu'affiche la fin
 

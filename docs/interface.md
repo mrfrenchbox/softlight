@@ -2,6 +2,8 @@
 
 Maquette : `spikes/ui-design`, version 4 (14 novembre 2026), sur le modèle MadMapper du cahier des charges v0.5. Elle n'est reliée à aucun matériel DMX : un kit de démonstration tourne en mémoire. Il comprend 3 surfaces vidéo (dont un mur avec une porte découpée), une surface de contenu LED, un masque, 3 sorties, 8 lyres spot, 6 wash motorisés, 12 barres LED, 5 groupes, 5 scènes et 4 cues. Les sorties vidéo, elles, peuvent maintenant s'afficher en vrai sur un écran ou un projecteur. Le style est volontairement sobre ; les thèmes viendront plus tard.
 
+**Note du 15 novembre 2026.** Ce document décrit la maquette figée, gardée telle quelle comme référence. Le vrai logiciel (`apps/softlight`) en diffère maintenant : un seul onglet Lyres pour toutes les lyres (spot, beam, wash, hybride), filtré par modèle ; l'onglet « Barres LED » devenu « Fixes » ; un plateau à la taille du lieu et « Tout voir » ; un inspecteur qui montre les réglages du vrai type de chaque projecteur, et tout ce qu'a une sélection mixte, avec un compte. En Live, Échap ne fait rien sur une sortie. Ce que fait le logiciel : [softlight.md](softlight.md).
+
 ![Écran de régie](images/maquette-regie.png)
 
 ## Organisation

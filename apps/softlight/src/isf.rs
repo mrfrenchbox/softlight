@@ -10,13 +10,20 @@
 //! RENDERSIZE, FRAMEINDEX, DATE; the macros IMG_PIXEL, IMG_NORM_PIXEL,
 //! IMG_THIS_PIXEL, IMG_THIS_NORM_PIXEL, IMG_SIZE. softlight adds BEAT
 //! (beats elapsed at the show's tempo) and BPM, to sync with the music.
+//!
+//! `Shader::parse` runs when a library entry is made
+//! (`media::ShaderSource::new`): when a show's library is built, and when a
+//! user's file changes (`DesignApp::frame` looks every second).
+//! `Shader::compile` runs when the graphics card builds the program
+//! (`gpu_programs`), on the window's thread, once per version of a shader;
+//! naga parses and checks the whole text, so it is not free.
 
 use std::fmt::Write as _;
 
 /// Most inputs a shader may declare.
 pub const MAX_INPUTS: usize = 24;
-/// Uniform slots before the inputs: TIME, TIMEDELTA, RENDERSIZE, FRAMEINDEX,
-/// BEAT, BPM, DATE, and the effect mix.
+/// Uniform slots (one vec4 each) before the inputs: TIME, TIMEDELTA,
+/// RENDERSIZE, FRAMEINDEX, BEAT, BPM, DATE, and the effect mix.
 pub const HEADER_SLOTS: usize = 3;
 /// Most image inputs a shader may declare.
 pub const MAX_IMAGES: usize = 4;
@@ -28,17 +35,25 @@ pub struct Input {
     pub name: String,
     /// Name shown to the user ("LABEL", or the name).
     pub label: String,
+    /// Its type, with the range and default the header gives.
     pub kind: InputKind,
 }
 
+/// The type of a setting, with what its header gives for it.
 #[derive(Debug, Clone, PartialEq)]
 pub enum InputKind {
+    /// A number between `min` and `max`.
     Float { min: f32, max: f32, default: f32 },
+    /// An RGBA colour, each part 0..1.
     Color { default: [f32; 4] },
+    /// On or off.
     Bool { default: bool },
     /// A choice in a list.
     Long { values: Vec<i32>, labels: Vec<String>, default: i32 },
+    /// A position (x, y), each between its `min` and `max`.
     Point { min: [f32; 2], max: [f32; 2], default: [f32; 2] },
+    /// A picture the shader reads; `inputImage` is the picture below an
+    /// effect.
     Image,
     /// A momentary button.
     Event,
@@ -77,20 +92,58 @@ fn unit_of(v: f32, min: f32, max: f32) -> f32 {
 /// A parsed shader: what the header says, and its code.
 #[derive(Debug, Clone)]
 pub struct Shader {
+    /// "DESCRIPTION": what it does, shown to the user.
     pub description: String,
+    /// "CATEGORIES" ("Live" puts it among the live inputs).
     pub categories: Vec<String>,
+    /// "INPUTS", in the header's order (the order of `media::Params`).
     pub inputs: Vec<Input>,
     /// GLSL code after the header.
     pub code: String,
     /// Something to tell the user (unsupported parts), if any.
     pub warning: Option<String>,
+    /// Whether its picture may change with time alone (`reads_clock`,
+    /// decided once here): `layers` computes a picture that does not only
+    /// when one of its settings changes.
+    pub reads_clock: bool,
 }
 
+/// The names a shader's code reads the time by, as `to_glsl` defines them:
+/// TIME, TIMEDELTA, FRAMEINDEX, DATE (its last part is the time), BEAT and
+/// BPM; and `sl`, the block of values all of them are read from.
+const CLOCK_NAMES: [&str; 7] = ["TIME", "TIMEDELTA", "FRAMEINDEX", "DATE", "BEAT", "BPM", "sl"];
+
+/// Whether `code` (a shader's GLSL, after its header) may read the clock:
+/// one of `CLOCK_NAMES` is written in it as a whole word, anywhere, even in
+/// a comment. A backslash (it can glue two lines into one word) or `##`
+/// (it glues two words) counts too, since the words are not followed
+/// through the preprocessor. Deliberately careful: a shader wrongly said
+/// to read the clock is only drawn more often than needed, one wrongly
+/// said not to would freeze.
+#[must_use]
+pub fn reads_clock(code: &str) -> bool {
+    code.contains('\\') || code.contains("##") || code.split(|c: char| !is_word_char(c)).any(|word| CLOCK_NAMES.contains(&word))
+}
+
+/// Whether an input's name is one plain word that is not a clock name: any
+/// other name could bring the clock in through the `#define` made of it.
+fn is_plain_name(name: &str) -> bool {
+    !name.is_empty() && name.chars().all(is_word_char) && !CLOCK_NAMES.contains(&name)
+}
+
+/// A character GLSL names are made of.
+const fn is_word_char(c: char) -> bool {
+    c.is_ascii_alphanumeric() || c == '_'
+}
+
+/// Why an ISF file cannot be used; its text is shown to the user.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum IsfError {
     /// No `/*{ … }*/` header at the top.
     NoHeader,
+    /// The header is not valid JSON: the parser's message.
     Json(String),
+    /// More than `MAX_INPUTS` inputs, or more than `MAX_IMAGES` images.
     TooManyInputs,
     /// The GLSL does not compile; the message comes from the compiler.
     Glsl(String),
@@ -109,12 +162,28 @@ impl std::fmt::Display for IsfError {
 
 impl std::error::Error for IsfError {}
 
+/// The JSON header. A text editor that types curly quotes (“ ” and « », as
+/// TextEdit on a Mac does by default) would break it: when the header does
+/// not read as it is, it is read again with those quotes made straight, and
+/// that reading is used only if it works.
+fn read_header(text: &str) -> Result<serde_json::Value, IsfError> {
+    serde_json::from_str(text).or_else(|first| {
+        let straight: String = text
+            .replace(['\u{201C}', '\u{201D}'], "\"")
+            .replace("\u{AB}\u{A0}", "\"")
+            .replace("\u{A0}\u{BB}", "\"")
+            .replace(['\u{AB}', '\u{BB}'], "\"");
+        serde_json::from_str(&straight).map_err(|_| IsfError::Json(first.to_string()))
+    })
+}
+
 impl Shader {
-    /// Reads an ISF file's text.
+    /// Reads an ISF file's text. Only the header is read here; the code is
+    /// checked by `compile`.
     pub fn parse(source: &str) -> Result<Self, IsfError> {
         let start = source.find("/*").ok_or(IsfError::NoHeader)?;
         let end = source[start..].find("*/").map(|e| start + e).ok_or(IsfError::NoHeader)?;
-        let header: serde_json::Value = serde_json::from_str(source[start + 2..end].trim()).map_err(|e| IsfError::Json(e.to_string()))?;
+        let header = read_header(source[start + 2..end].trim())?;
         let text = |key: &str| header.get(key).and_then(serde_json::Value::as_str).unwrap_or_default().to_owned();
         let categories = header
             .get("CATEGORIES")
@@ -131,8 +200,11 @@ impl Shader {
             return Err(IsfError::TooManyInputs);
         }
         let passes = header.get("PASSES").and_then(serde_json::Value::as_array).map_or(0, Vec::len);
-        let warning = (passes > 1).then(|| "plusieurs passes (PASSES) : seule la dernière est jouée pour l'instant".to_owned());
-        Ok(Self { description: text("DESCRIPTION"), categories, inputs, code: source[end + 2..].to_owned(), warning })
+        // PASSINDEX is always 0 (`to_glsl`): the code of the first pass runs.
+        let warning = (passes > 1).then(|| "plusieurs passes (PASSES) : seule la première est jouée pour l'instant".to_owned());
+        let code = source[end + 2..].to_owned();
+        let reads_clock = reads_clock(&code) || !inputs.iter().all(|input| is_plain_name(&input.name));
+        Ok(Self { description: text("DESCRIPTION"), categories, inputs, code, warning, reads_clock })
     }
 
     /// Whether it is an effect (it reads the picture below it).
@@ -227,6 +299,8 @@ fn first_line(message: &str) -> String {
     message.lines().find(|l| !l.trim().is_empty()).unwrap_or("erreur inconnue").trim().to_owned()
 }
 
+/// One entry of "INPUTS"; `None` (the entry is skipped) without a name or
+/// with an unknown type.
 fn read_input(value: &serde_json::Value) -> Option<Input> {
     let name = value.get("NAME")?.as_str()?.to_owned();
     let label = value.get("LABEL").and_then(serde_json::Value::as_str).map_or_else(|| name.clone(), str::to_owned);
@@ -424,8 +498,75 @@ mod tests {
     }
 
     #[test]
+    fn a_header_typed_with_curly_quotes_still_reads() {
+        let curly = "/*{ \u{201C}DESCRIPTION\u{201D}: \u{201C}vague\u{201D}, \u{AB}\u{A0}CATEGORIES\u{A0}\u{BB}: [] }*/\nvoid main() {}";
+        let shader = Shader::parse(curly).unwrap();
+        assert_eq!(shader.description, "vague");
+        assert!(matches!(Shader::parse("/*{ DESCRIPTION: }*/"), Err(IsfError::Json(_))), "a header broken otherwise is still refused");
+    }
+
+    #[test]
     fn a_file_without_header_is_refused() {
         assert_eq!(Shader::parse("void main() {}").err(), Some(IsfError::NoHeader));
+    }
+
+    #[test]
+    fn a_shader_reads_the_clock_when_its_code_names_it() {
+        for name in ["TIME", "TIMEDELTA", "FRAMEINDEX", "DATE", "BEAT", "BPM"] {
+            assert!(reads_clock(&format!("void main() {{ gl_FragColor = vec4(fract(float({name}))); }}")), "{name}");
+        }
+        assert!(reads_clock("float t=TIME*2.0;"), "no space around it");
+        assert!(reads_clock("#define T BEAT\nvoid main() {}"), "through a macro");
+        assert!(reads_clock("void main() { gl_FragColor = vec4(sl[0].x); }"), "the block itself");
+        assert!(reads_clock("// suit TIME\nvoid main() {}"), "in a comment: when in doubt, it moves");
+    }
+
+    #[test]
+    fn a_longer_word_that_holds_a_clock_name_is_not_the_clock() {
+        for code in ["float TIMER = 1.0;", "float myTIME;", "float BEATS, TIME_SCALE, _BPM, DATE2, FRAMEINDEXES;", "vec2 sl_flip2; float slow, sl0;", "void main() { gl_FragColor = vec4(RENDERSIZE.x, PASSINDEX, 0.0, 1.0); }", ""] {
+            assert!(!reads_clock(code), "{code}");
+        }
+    }
+
+    #[test]
+    fn words_glued_by_the_preprocessor_count_as_the_clock() {
+        assert!(reads_clock("float t = TI\\\nME;"), "a backslash joins two lines");
+        assert!(reads_clock("#define GLUE(a, b) a ## b\nfloat t = GLUE(TI, ME);"), "## joins two words");
+    }
+
+    #[test]
+    fn parsing_says_whether_a_shader_reads_the_clock() {
+        assert!(Shader::parse(GENERATOR).unwrap().reads_clock, "TIME and BEAT");
+        assert!(!Shader::parse(FILTER).unwrap().reads_clock, "only the picture below and a setting");
+        // A name in the header's text does not count: only the code does.
+        let described = "/*{ \"DESCRIPTION\": \"ne lit ni TIME ni BEAT\" }*/\nvoid main() { gl_FragColor = vec4(1.0); }";
+        assert!(!Shader::parse(described).unwrap().reads_clock);
+    }
+
+    #[test]
+    fn an_input_with_a_strange_name_counts_as_the_clock() {
+        let with_input = |name: &str| format!("/*{{ \"INPUTS\": [{{\"NAME\": \"{name}\", \"TYPE\": \"float\"}}] }}*/\nvoid main() {{ gl_FragColor = vec4(1.0); }}");
+        assert!(!Shader::parse(&with_input("vitesse_2")).unwrap().reads_clock);
+        assert!(Shader::parse(&with_input("x sl[0].x +")).unwrap().reads_clock, "its #define would read the time");
+        assert!(Shader::parse(&with_input("TIME")).unwrap().reads_clock);
+        assert!(Shader::parse(&with_input("")).unwrap().reads_clock);
+    }
+
+    #[test]
+    fn every_time_value_given_to_shaders_is_a_clock_name() {
+        // What `to_glsl` defines from the slots before the inputs: all of
+        // it is the clock, but the picture's size and an effect's mix.
+        let glsl = Shader::parse("/*{}*/\nvoid main() {}").unwrap().to_glsl();
+        let mut defined = 0;
+        for line in glsl.lines() {
+            let Some(rest) = line.trim().strip_prefix("#define ") else { continue };
+            let Some((name, value)) = rest.split_once(' ') else { continue };
+            if value.contains("sl[") {
+                defined += 1;
+                assert!(CLOCK_NAMES.contains(&name) || ["RENDERSIZE", "SL_MIX"].contains(&name), "{name} is not known as a clock name");
+            }
+        }
+        assert_eq!(defined, 8, "TIME, TIMEDELTA, RENDERSIZE, FRAMEINDEX, BEAT, BPM, SL_MIX, DATE");
     }
 
     #[test]

@@ -1,4 +1,4 @@
-# softlight — premier logiciel (étape 1)
+# softlight — mode d'emploi (étape 1)
 
 Lancer depuis le dossier du projet :
 
@@ -6,55 +6,227 @@ Lancer depuis le dossier du projet :
 cargo run -p softlight --release
 ```
 
-Au lancement, softlight rouvre le dernier show **avec la sortie DMX arrêtée** : rien ne s'allume par surprise. Le bouton « DMX arrêté / DMX envoyé » de la barre du haut la démarre et l'arrête.
+Au lancement, softlight rouvre le dernier show. **Rien ne part tant que tu ne le demandes pas** : la sortie DMX et la vidéo sont arrêtées. Les boutons « DMX » et « Vidéo » de la barre du haut les lancent et les arrêtent.
 
 ## L'écran
 
-![Onglet Projecteurs](apercu-softlight.png)
+- **Barre du haut** : menu ☰ (nouveau, ouvrir, enregistrer, show de démo), Édition / Live, les vues (Canevas, Patch, Interfaces), le tempo, puis à droite **Vidéo**, **DMX**, le master (il n'agit que sur les intensités) et le **Noir** d'urgence.
+- **À gauche**, un onglet par sorte de chose : Surfaces, Lyres, Fixes, Groupes, Sorties, Médias. Lyres réunit toutes les lyres (spot, beam, wash, hybride). Fixes réunit les projecteurs fixes : barres LED, PAR, gradateurs, blinders, strobes.
+- **Au centre**, le canevas : le plateau vu de dessus (public en bas), les surfaces de projection, les cadres bleus des sorties vidéo, les projecteurs. On peut aussi poser des choses à côté du plateau (un pont de face, un écran latéral).
+- **À droite**, l'inspecteur de ce qui est sélectionné.
+- **En bas**, scènes, cues et timelines, ou le moniteur DMX (ce qui part réellement, canal par canal).
 
-![Onglet Sorties](apercu-sorties.png)
+## Lyres et Fixes
 
-- **Barre du haut** : menu Fichier (☰), nom du show (un • s'il y a des changements non enregistrés), annuler/refaire, puis à droite la sortie DMX, le master (n'agit que sur les intensités) et le **NOIR** d'urgence.
-- **À gauche**, deux onglets : **Projecteurs** (le patch) et **Sorties** (où partent les univers).
-- **Au centre**, le plan vu de dessus, le public en bas. Chaque projecteur est un rond de la couleur et de l'intensité qu'il reçoit.
-- **À droite**, l'inspecteur : ce qui est sélectionné.
-- **En bas**, le moniteur DMX : les 512 canaux de l'univers choisi, tels qu'ils partent (noir compris). Survoler un canal dit à quel projecteur et quel attribut il appartient.
+- L'onglet **Lyres** liste toutes les lyres, rangées par modèle. Sous « Ajouter des projecteurs », une rangée de pastilles filtre la liste : « Tout 48 » · « MegaPointe 16 » · « MAC Aura XB 24 »… Elle n'apparaît que s'il y a au moins deux pastilles. Le fabricant et le mode sont dans l'infobulle.
+- Un même modèle patché dans deux modes a une pastille par mode, car ses réglages diffèrent. Si deux fabricants ont un modèle du même nom, le fabricant s'ajoute au nom.
+- Une pastille ne change que l'affichage, jamais la sélection : tu peux filtrer pendant qu'un look tourne. La recherche par nom s'ajoute au filtre.
+- Sous « Tout », chaque modèle a son titre avec **Sélectionner les N**, qui sélectionne exactement ce qui est listé. Ranger la liste ne change pas l'ordre des projecteurs dans le show, qui compte pour les groupes et les vagues d'effets.
+- Un projecteur **hors patch** est sur le plan sans être dans le patch (tout le show de démo, ou un projecteur retiré du patch). Il est rangé d'après son profil type : « Spot (hors patch) », « Wash (hors patch) », ou « Barre (hors patch) » dans Fixes.
+- **Nouveau groupe avec la sélection** prend le nom du modèle quand la sélection n'en contient qu'un (« MAC Aura XB 2 » si le groupe « MAC Aura XB » existe déjà). Sinon « Lyres N » ou « Fixes N ».
+- L'onglet **Fixes** marche pareil (infobulle de l'onglet : barres LED, PAR, gradateurs, blinders, strobes).
+- Sur le plan, dans l'onglet Lyres, les spots et les wash se déplacent ensemble. Une lyre a le dessin spot (petit corps) si son vrai type a un gobo, un prisme ou un iris ; sinon le dessin wash (corps plus large, avec un halo).
+- Clic droit sur un projecteur : « Sélectionner les MAC Aura XB (24) », sous « Sélectionner tout le groupe ». La palette (Ctrl+K) propose le même texte.
+- Dans le show de démo, les spots sont dans le groupe « Lyres face » et les wash dans « Lyres contre ».
 
-## Patcher
+## Ajouter des projecteurs
 
-1. Onglet **Projecteurs** → **Ajouter**.
-2. Choisir le type : un type intégré (gradateur, LED RGB, RGBW, lyre basique) ou **Fichier GDTF…** pour lire le fichier du fabricant (gdtf-share.com). Les avertissements de lecture s'affichent sous le formulaire.
-3. Mode, nombre, premier numéro, nom, adresse de départ (« Première libre » trouve la place). Ils sont adressés à la suite, et passent à l'univers suivant quand l'un est plein.
-4. **Ajouter au patch** : ils apparaissent en ligne sur le plan, déjà sélectionnés.
+1. Dans l'onglet Lyres ou Fixes : **Ajouter des projecteurs** (ou vue Patch → Ajouter).
+2. Le type : intégré (gradateur, LED RGB, RGBW, lyre basique) ou **Fichier GDTF…** (le fichier du fabricant, sur gdtf-share.com).
+3. Mode, onglet du canevas, nombre, premier numéro, nom, adresse de départ (« Première libre » trouve la place). Ils sont adressés à la suite et passent à l'univers suivant quand l'un est plein.
+4. **Onglet du canevas** (« Lyres » ou « Fixes ») suit le type choisi : un type avec pan ou tilt va dans Lyres ; sans pan ni tilt (PAR LED, gradateur, blinder, strobe), dans Fixes. Un clic sur l'autre bouton le fixe. Depuis la vue Patch aussi.
+5. **Groupe** : par défaut un nouveau groupe portant le nom des projecteurs. Si l'onglet a déjà un groupe de ce nom, ils le rejoignent. Tu peux aussi choisir un autre groupe de l'onglet, ou « Aucun groupe ». La ligne sous le formulaire dit où ils iront avant que tu cliques.
+6. Sur le plan, ils se rangent en rangées sur 80 % de la largeur du plateau : les lyres aux quatre cinquièmes de la profondeur, les fixes aux trois cinquièmes, les rangées suivantes vers le public. Les barres ne se touchent pas (une tous les 1,25 m). Un nouveau lot se range à la suite des projecteurs déjà posés, dans le patch ou non. Un très gros lot peut dépasser le bord du plateau.
 
-Pour changer l'adresse d'un projecteur : le sélectionner, puis l'inspecteur. Pour plusieurs : « Adresser à la suite depuis », dans l'ordre de sélection.
+En Live, le patch est verrouillé comme le plan : ni ajout, ni retrait, ni changement d'adresse, ni Patcher / Dépatcher, ni annuler / refaire du patch. La fenêtre « Ajouter des projecteurs » est grisée. Repasse en Édition (touche E) pour changer le patch. Les destinations DMX de la vue Interfaces restent réglables. En Live, softlight n'ouvre pas non plus de fenêtre de fichier (ouvrir, enregistrer sous, GDTF, SVG) : voir « Enregistrer ».
 
-## Régler
+## Le plan
 
-- Sélection : clic dans la liste ou sur le plan ; Ctrl+clic ajoute ou retire ; Maj+clic ajoute ; un cadre tiré sur le plan sélectionne ce qu'il contient ; Ctrl+A tout ; Échap rien.
-- Déplacer sur le plan : glisser un projecteur sélectionné (toute la sélection suit). Molette : zoom. Bouton du milieu ou droit : faire glisser la vue. Origine : recentrer.
-- L'inspecteur montre tous les attributs de la sélection par famille (intensité, couleur, position, faisceau, focus…). Un curseur agit sur tous les projecteurs sélectionnés qui ont cet attribut. Le nom passe en orange quand une valeur est réglée ; ↺ la rend à sa valeur de repos ; « Tout relâcher » pour toute la sélection.
-- Annuler : Ctrl+Z ; refaire : Ctrl+Maj+Z ou Ctrl+Y. Un glissé de curseur ou de projecteur s'annule en une fois.
+- **Tout voir** cadre le plateau et tout ce qui est posé, même à côté. Il est la première icône de la barre du plan, dans le clic droit sur le plan vide, dans la palette (Ctrl+K) et dans l'aide (F1). Sa touche est **Origine** (fn + ← sur un MacBook) ; elle marche aussi pendant un dessin point par point.
+- Un show s'ouvre ainsi cadré. La vue se recadre tant que la fenêtre prend sa taille, jusqu'à ton premier zoom ou déplacement.
+- Le zoom : **100 % = le plateau remplit la vue**. La molette dézoome jusqu'à ce que tout le plan ne fasse plus qu'un quart de la vue, en largeur comme en hauteur. Elle zoome aussi près que « Zoomer sur la surface ». Pas de saut après « Tout voir ».
+- La grille s'adapte au zoom, de 10 cm à 100 m et plus. Son pas est écrit dans la barre du plan, à côté du pourcentage (« 100 % · grille 1 m »), et dans la légende sous le plan : « Plateau 20 × 12 m · grille 1 m · public en bas · cadres bleus pointillés : zones diffusées par les sorties ». Quand des éléments dépassent du plateau, la légende ajoute « · 3 éléments hors plateau ».
+- De loin, une barre LED devient un trait d'une seule couleur, et chaque projecteur reste un point visible et cliquable.
+- **Sur Windows** : la molette zoome (souris comme pavé tactile) ; Espace + glisser ou la molette enfoncée déplacent la vue.
+- **Sur Mac** : deux doigts sur le trackpad déplacent le plan, pincer zoome. Une molette de souris zoome, Espace + glisser déplace. Une Magic Mouse, et certains pilotes de souris à défilement doux, déplacent le plan au lieu de zoomer. Ctrl (ou ⌘) + molette zoome toujours.
 
-## Envoyer vers le node
+### La taille du plateau
 
-1. Onglet **Sorties** : choisir la **carte réseau** reliée au node (ou laisser le choix au système).
-2. Les nodes Art-Net trouvés s'affichent tout seuls (recherche toutes les 3 s).
-3. Cliquer un univers, puis dans l'inspecteur ajouter une destination : le node trouvé (un clic), Art-Net en diffusion, une IP tapée à la main, ou sACN. Le bouton « Envoyer les univers sans destination en Art-Net diffusion » fait tout d'un coup pour un premier essai (univers 1 → univers Art-Net 0).
-4. Barre du haut : **DMX arrêté** → **DMX envoyé**. La barre d'état donne les images par seconde, les erreurs d'envoi et les images en retard.
+1. Clique dans le plan vide : l'inspecteur montre **Plateau**. Le clic droit sur le plan vide propose aussi « Taille du plateau… ».
+2. « Largeur » et « Profondeur », en mètres, de 1 à 1000 m. Un nouveau show démarre à 20 × 12 m.
+3. **Point fixe** : ce qui reste en place, choisi sur une grille 3 × 3. « Axe + nez de scène » est choisi d'avance.
+4. Le nouveau contour s'affiche en pointillés. **Appliquer** change la taille ; **Annuler** oublie les valeurs tapées. Les champs sont grisés en Live.
 
-Arrêter la sortie (ou quitter) coupe d'abord la lumière en gardant les lyres en place, pour que le node ne reste pas bloqué sur le dernier état.
+Tout ce qui est posé suit le point fixe, même verrouillé : projecteurs, surfaces, cadres des sorties, tracé en cours au stylo. C'est la seule exception au cadenas : les sorties montrent ainsi exactement la même image. Les coordonnées en mètres de l'inspecteur changent toutes. La vue suit : le point fixe reste au même endroit de l'écran.
+
+Le plan n'a pas d'annulation : pour revenir, retape l'ancienne taille avec le même point fixe. Réduire le plateau ne coupe rien : ce qui dépasse reste où il est, compté dans la légende et compris dans « Tout voir ».
+
+### Les nouveaux éléments
+
+- Une nouvelle surface, une nouvelle sortie ou un SVG importé arrive au milieu de ce que tu regardes.
+- Un SVG importé est ramené à 8 m de large au plus, et à 80 % du plateau au plus. Un import crée au plus 64 surfaces, et chaque contour est simplifié à 2000 points au plus ; la barre d'état dit ce qui a été ignoré ou simplifié. L'export SVG prend le plateau comme page : ce qui dépasse du plateau sort de la page. La réussite ou l'échec d'un import, d'un export, ou d'un changement de taille du plateau refusé, s'affiche dans la barre d'état.
+
+## L'inspecteur des projecteurs
+
+Avec un seul projecteur :
+
+- Un projecteur du patch : l'en-tête donne son vrai type, « fabricant · modèle · mode · N canaux », par exemple « Générique · Lyre basique · Standard · 11 canaux ». Hors patch : « Profil type Spot hybride · hors patch ».
+- Les réglages sont ceux que son mode a vraiment, parmi ceux que softlight pilote : Intensité, Pan, Tilt, Vitesse P/T, Roue couleur, CTO, Gobo 1 et sa rotation, Gobo 2, Prisme et sa rotation, Iris, Frost, Zoom, Focus. Une « Lyre basique » ne montre ni CTO, ni Gobo 2, ni prisme, ni iris, ni frost.
+- Le curseur **Strobe** n'existe que hors patch : il fait clignoter le plan, mais n'arrive pas en DMX. Pour les projecteurs du patch, il reviendra avec la lecture complète des fichiers GDTF.
+
+Avec des projecteurs de modèles différents :
+
+- L'en-tête montre une pastille par modèle : « MegaPointe × 16 · MAC Aura XB × 24 ». Un clic sur une pastille ne garde que ce modèle dans la sélection ; Maj + clic le retire.
+- L'inspecteur montre tout ce qu'a la sélection. Un compte discret après la valeur, par exemple « 16/40 », dit que la ligne ne touche que ces projecteurs. C'est vrai pour sa valeur, son effet au tempo, les presets de position et son assignation MIDI.
+- La valeur affichée est celle du premier projecteur de la sélection qui a ce réglage.
+- Un même pourcentage de zoom n'ouvre pas pareil sur deux modèles : softlight ne lit pas encore les degrés.
+
+Pour tous :
+
+- Les familles (Dimmer, Position, Couleur, Gobo, Faisceau, Focus) se replient, et gardent leur état.
+- La ligne **Couleur** nomme le vrai système : RGB, RGBW, RGBA, RGBWA, CMY, CMY + roue, Roue de couleurs, Blanc, Pas de couleur. Les pastilles de couleur ne partent en DMX que vers le rouge, le vert, le bleu et le blanc. Une note le dit quand un projecteur ne peut pas les suivre (roue seule, CMY, pas de couleur), quand l'ambre reste à sa valeur de repos, et qu'avec le pixel mapping le projecteur reçoit la couleur choisie, pas l'image.
+- **Autres canaux**, replié au départ, liste par leur nom GDTF les canaux que softlight ne sait pas encore régler (shutter, CMY, ambre, couteaux…).
+- Un réglage jamais touché part de la valeur de repos du projecteur : le zoom d'une « Lyre basique » affiche 50 %, sa vitesse P/T 0 %. L'intensité repose toujours à 0. Un réglage que plus aucune scène ni cue ne pilote revient à sa valeur de repos.
+- Sur le plan, un projecteur du patch ne clignote pas et ne montre ni prisme, ni frost, ni iris, ni gobo qu'il n'a pas. Les valeurs réglées avant restent dans le fichier. Un iris que rien ne règle est dessiné ouvert.
+- Dans une timeline, **Animer un réglage** propose les vrais réglages de chaque projecteur, pour les 8 premiers de la sélection seulement : le menu le dit. Une nouvelle cue ne garde aucun réglage qu'un projecteur ne peut pas utiliser.
+
+## Envoyer le DMX
+
+1. Vue **Interfaces** (barre du haut), section **Sortie DMX** : pour chaque univers, **+ Destination**.
+   - un **boîtier USB** reconnu (en haut du menu) ;
+   - un **node Art-Net** trouvé sur le réseau (un clic) ;
+   - Art-Net en diffusion, une IP tapée à la main, ou sACN.
+2. Le réseau : choisir la carte reliée au node (« Par »). **Sur Mac, c'est indispensable pour la diffusion Art-Net** : sans carte choisie, macOS peut l'envoyer par le Wi-Fi.
+3. Barre du haut : **DMX arrêté** → **DMX envoyé**.
+
+Le bouton DMX est un **interrupteur** : un clic allume, un clic éteint, toujours. Si une partie tombe en panne (la carte réseau a disparu, par exemple), il devient rouge « DMX EN PANNE » mais le reste continue d'envoyer, et un clic éteint quand même tout. Dans la vue Interfaces, **Relancer le réseau** rouvre la partie réseau sans toucher aux boîtiers USB. La partie réseau ne s'ouvre que si le show a au moins une destination réseau.
+
+Arrêter la sortie, retirer une destination ou quitter coupe d'abord la lumière en gardant les lyres en place. Ainsi un node ou un boîtier ne reste jamais bloqué sur le dernier état allumé. C'est vrai aussi pour une seule sortie d'un boîtier à deux sorties.
+
+### Boîtiers USB
+
+La section **Boîtiers DMX USB** de la vue Interfaces liste ce qui est branché, avec son état : prêt, envoi en cours, ou ce qu'il faut faire d'abord. Un boîtier débranché puis rebranché repart tout seul.
+
+| Boîtier | Ce qu'il faut |
+|---|---|
+| ENTTEC DMX USB Pro et Pro Mk2 (1er univers), DMXIS, DMXking ultraDMX, Eurolite USB-DMX512 PRO et PRO MK2 | Rien en général. Si Windows ne leur donne pas de port COM, softlight dit comment l'activer (« Charger VCP »). |
+| ENTTEC Open DMX USB et câbles DMX génériques à puce FTDI | Rien. Un adaptateur FTDI ne dit pas ce qu'il est : choisis « comme câble Open DMX » ou « comme Eurolite PRO MK2 » en lui donnant un univers. |
+| uDMX (et copies), AVLdiy D512, DMXCreator, ShowJockey | Sur Windows, une fois : le pilote WinUSB avec l'outil Zadig. Rien sur Mac. |
+| Velleman K8062 / VM116, Nodle U1 / R4S, FX5, Digital Enlightenment | Rien. |
+| DMX4ALL NanoDMX, STAGE-PROFI | Rien en général. |
+| Sunlite, Daslight, ADJ myDMX (Nicolaudie) | Non pris en charge : leur logiciel les déverrouille par une licence, que softlight ne contourne jamais. |
+
+Changer le protocole d'un boîtier (par exemple d'Open DMX à PRO MK2) coupe d'abord sa lumière, puis le rouvre avec le nouveau protocole dès que l'ancien l'a lâché, en une seconde environ. Un boîtier qui attend (débranché, pilote manquant) est réessayé chaque seconde, puis moins souvent au bout de dix essais ; la raison reste affichée pendant ce temps.
+
+Ces pilotes sont écrits d'après le code libre d'OLA et de QLC+ et les documents des fabricants. **Aucun n'a encore été essayé sur un vrai boîtier** : note ce que fait le tien.
+
+## Vidéo
+
+1. Onglet **Sorties** : une sortie diffuse la zone du canevas encadrée en bleu. Son écran se choisit dans son inspecteur, section Diffusion.
+2. Barre du haut : **Vidéo arrêtée** → **Vidéo envoyée** : chaque sortie s'affiche en plein écran sur son écran. Le bouton passe à l'orange si aucune sortie n'a d'écran.
+3. En mode Édition, Échap sur une sortie la retire de son écran. **En Live, Échap ne fait rien sur une sortie**, pour qu'une touche ratée ne coupe pas une projection pendant le show : on l'arrête depuis son inspecteur ou avec le bouton Vidéo, qui les retire toutes.
+4. Une sortie qui s'ouvre ne prend pas le clavier : les raccourcis de la fenêtre principale continuent de marcher.
+5. Une surface qui ne joue rien est noire sur les sorties : le projecteur n'envoie pas de lumière à cet endroit.
+6. Dans le calage d'une sortie, « Miroir vertical » retourne l'image de haut en bas. Un vidéoprojecteur accroché à l'envers demande « Rotation » 180°, pas un miroir ; 90° et 270° servent pour un vidéoprojecteur posé sur le côté. Les infobulles le rappellent.
+7. Une sortie est un « Écran LED » ou un « Vidéoprojecteur ». Aujourd'hui les deux ont le même calage ; chacun aura ses réglages propres plus tard.
+
+Sur Mac, un écran « inaccessible » (en recopie, ou derrière certains docks) reste dans la liste mais ne reçoit jamais de sortie : passe-le en écran étendu.
+
+## Médias
+
+Onglet **Médias** : un clic sur un média l'ouvre dans l'inspecteur (réglages par défaut des matériaux, variante, surfaces qui le jouent). Glisser un média sur une surface du canevas le joue dessus. Une image ou une vidéo se règle sur la surface qui la joue (cadrage, couleur, fusion, effets).
+
+Tes propres matériaux et effets (fichiers `.fs` du dossier `materiaux`) sont retrouvés par leur nom de fichier. Un show passe ainsi du PC au Mac, ou survit au déplacement du dossier du projet, tant que ce dossier contient les mêmes fichiers. Quand tu enregistres un fichier `.fs`, softlight le recharge, variantes comprises (« Dupliquer (variante) »).
+
+Les vidéos ont besoin du programme **ffmpeg**, version 4.3 ou plus récente (celui de Homebrew sur Mac convient). softlight le cherche une fois : d'abord celui qu'impose la variable `SOFTLIGHT_FFMPEG`, puis un `ffmpeg.exe` (`ffmpeg` sur Mac) posé à côté du programme softlight (pratique pour une copie portable), puis le PATH, puis sur Mac les dossiers de Homebrew (`/opt/homebrew/bin`, `/usr/local/bin`) et de MacPorts (`/opt/local/bin`). S'il manque, l'inspecteur d'une vidéo le dit.
+
+- Chaque vidéo est décodée à sa propre forme, dans 1280 × 720 au plus. Une vidéo 4:3, verticale, anamorphique ou filmée au téléphone garde ses proportions avec « Remplir », « Entière » et « Au format du média ».
+- L'aperçu et les vignettes de l'onglet Médias montrent une image ou une vidéo entière, à sa forme, avec des bandes noires.
+- Une vidéo que softlight ne peut pas lire : l'inspecteur du média affiche « Vidéo illisible » et la raison (fichier introuvable, fichier incomplet ou abîmé, fichier abîmé ou format inconnu, pas d'image dans ce fichier, accès refusé, ou le message de ffmpeg). Elle est réessayée quand elle réapparaît après quelques secondes sans être montrée. Dans l'onglet Médias, sa vignette reste noire et softlight la réessaie tout seul toutes les 10 secondes : une vidéo encore en cours de copie finit par avoir sa vignette sans quitter l'onglet.
+- Seuls les fichiers de l'ordinateur sont lus : une adresse (http://…) dans un show donne « Vidéo illisible : pas un fichier de cet ordinateur ». Fenêtre réduite ou cachée, les vidéos s'arrêtent au bout de 2 s et reprennent quand la fenêtre revient.
+- Une vidéo que personne ne montre depuis 2 secondes s'arrête de décoder ; quand elle réapparaît, elle repart de son début. Dans l'onglet Médias, la vignette d'une vidéo est une image fixe : softlight lit la vidéo le temps d'en prendre une image, puis l'arrête (elle continue de jouer si une surface ou le grand aperçu la montre). La vignette reste cette image tant que le show est ouvert : si tu remplaces le fichier sur le disque, elle ne change qu'à la réouverture du show (depuis le 16 novembre 2026 ; softlight ne relit plus le disque pour les vignettes, ce qui pouvait figer les projections avec un disque lent). Sur un ordinateur très lent (plus de 2 secondes par image), une vidéo jouée n'est plus arrêtée et relancée à chaque image.
+- Une vidéo tourne toujours en boucle, à son propre rythme. La vitesse et les modes de lecture (une fois, aller-retour, points d'entrée et de sortie) viendront avec le lecteur vidéo définitif.
+
+Les couleurs des images, vidéos et matériaux sont maintenant affichées telles que les shaders les calculent : elles étaient trop sombres jusqu'ici.
 
 ## Noir d'urgence
 
-**NOIR** (ou Ctrl+B) coupe toutes les intensités immédiatement, lyres en place ; un deuxième appui rallume.
+**Noir** (ou Ctrl+B, ⌘B sur Mac) coupe toutes les intensités immédiatement, lyres en place ; un deuxième appui rallume. Le raccourci marche pendant la saisie d'un nom, quand une question est ouverte, et depuis une fenêtre de sortie. Une seule exception : tant qu'une fenêtre de fichier du système est ouverte (« Ouvrir… », « Enregistrer sous… », fichier GDTF, import ou export SVG), softlight ne lit plus le clavier. C'est pourquoi ces fenêtres ne s'ouvrent pas en Live (voir « Enregistrer »).
+
+## Clavier
+
+- Les touches 1 à 9 lancent les scènes d'après la **place** de la touche : elles marchent aussi sur un clavier AZERTY, sans Maj.
+- Suppr (et ⌫ sur Mac) supprime la surface choisie.
+- Origine (fn + ← sur un MacBook) : « Tout voir », aussi pendant un dessin point par point.
 
 ## Enregistrer
 
 - Ctrl+S enregistre, Ctrl+Maj+S « enregistrer sous », Ctrl+O ouvre, Ctrl+N nouveau show. Un fichier `.softlight` déposé sur la fenêtre s'ouvre.
-- Toutes les minutes, s'il y a des changements, une **copie de secours** est écrite à côté du show (`concert.softlight.secours`). Si softlight se ferme sans enregistrer, il la propose au lancement suivant. Elle disparaît dès que le show est enregistré.
+- **En Live, aucune fenêtre de fichier ne s'ouvre** (depuis le 16 novembre 2026). Tant qu'une telle fenêtre est ouverte, les sorties vidéo restent figées sur leur dernière image et Ctrl+B (noir) ne répond pas ; la lumière, elle, continue. softlight refuse donc en Live : « Ouvrir… », « Enregistrer sous… », « Enregistrer » pour un show qui n'a pas encore de fichier, le fichier GDTF, l'import et l'export SVG. La barre d'état dit : « Mode Live : repasse en Édition (touche E) pour ouvrir, enregistrer sous, importer ou exporter un fichier. » Dans le menu ☰, « Ouvrir… » et « Enregistrer sous… » sont grisés. **Ctrl+S sur un show déjà enregistré marche en Live**, et la copie de secours continue. Enregistre donc ton show une première fois avant de passer en Live.
+- Les fenêtres de fichier s'ouvrent maintenant au-dessus de la fenêtre de softlight et lui restent attachées (pas encore vérifié à l'écran).
+- Toutes les minutes, s'il y a des changements, une **copie de secours** est écrite à côté du show (`concert.softlight.secours`). Si softlight se ferme sans enregistrer, il la propose au lancement suivant.
 - Fermer, ouvrir un autre show ou en commencer un nouveau avec des changements non enregistrés pose la question avant.
+- Quitter sans passer par la question (⌘Q sur Mac, fermeture de session, arrêt de l'ordinateur) écrit tout de suite la copie de secours : rien n'est perdu, elle est proposée au lancement suivant.
+- Fenêtre réduite ou cachée, le show continue : fondus, effets, DMX et copie de secours.
+- **La lumière ne dépend plus de la vitesse de l'écran.** Les fondus, les effets et le DMX sont calculés par un fil à part, toutes les 20 ms, quand la fenêtre ne le fait pas elle-même : fenêtre lente (carte graphique faible), réduite ou cachée, ou retenue par un dialogue de fichier (« Ouvrir… », « Enregistrer sous… », fichier GDTF, import et export SVG). Pendant qu'un tel dialogue est ouvert (en Édition seulement : en Live il ne s'ouvre pas), la fenêtre et les sorties vidéo restent figées comme avant, mais la lumière continue de jouer. La fenêtre « Performances » le montre (ligne « Lecture »).
+- softlight ne laisse plus de copie de secours inutile derrière un show que tu viens d'enregistrer (elle pouvait être écrite juste après l'enregistrement, et donner une question « récupérer ? » pour rien au lancement suivant).
+- Enregistrer n'arrête plus la lumière pendant que le disque écrit (ni la copie de secours de chaque minute).
+- Tout est dans le fichier : canevas, taille du plateau, scènes, cues, groupes, **notes** (panneau du bas), patch, destinations réseau et USB.
+- Depuis le 15 novembre 2026, le canevas est au **format 3** (un seul onglet Lyres, taille du plateau). Un softlight plus ancien refuse un show enregistré par cette version, avec le message « canevas d'une version plus récente de softlight (format 3) : mets softlight à jour ». Il ne relit pas non plus sa copie de secours, et l'efface dès que tu enregistres ou fermes ce show. **Mets donc à jour le PC et le Mac ensemble.**
+- Les shows plus anciens s'ouvrent normalement : spots et wash arrivent dans Lyres, avec leur profil, et le plateau fait 20 × 12 m.
+- Un show abîmé ou modifié à la main est remis d'aplomb à l'ouverture (timeline trop longue, clé de timeline impossible, groupe absent, taille de plateau impossible, projecteur à une position impossible ramené à 0, profil inconnu lu comme spot hybride), et un message dit ce qui a été corrigé.
+
+## Performances
+
+Un clic sur le compteur **« N img/s »** de la barre d'état (ou « Performances » dans la palette, Ctrl+K) ouvre la fenêtre **Performances** :
+
+- la **carte graphique** utilisée : son nom, son type (« dédiée », « intégrée », « virtuelle » ou « logicielle »), son langage (DirectX 12, Vulkan, Metal ou OpenGL) et son pilote, puis la liste des cartes trouvées. softlight prend toujours une vraie carte s'il y en a une : la plus rapide, et DirectX 12 (Metal sur Mac) avant Vulkan, puis OpenGL ;
+- en **rouge**, « logicielle (le processeur dessine : très lent) » : aucune carte n'est utilisée, le processeur dessine tout et softlight tombe à quelques images par seconde, même avec un show vide. Il faut installer le pilote graphique du fabricant (Intel, AMD ou NVIDIA, depuis son site), redémarrer, puis relancer softlight. En **orange**, OpenGL : le pilote DirectX 12 ou Vulkan manque ou est trop ancien, le mettre à jour peut aider ;
+- la taille de la fenêtre en pixels, le plafond d'images/s et la synchro verticale (sans déchirure) ;
+- **« Premier plan : non »** quand une autre application a le clavier, et en orange un conseil si softlight a été ralenti à ce moment-là (voir « Garder softlight au premier plan » ci-dessous) ;
+- le temps de chaque partie d'une image sur la dernière seconde (moyenne et maximum) : préparation, images des surfaces, panneaux, fichiers et DMX, fenêtres de sortie, total du programme, « dont verrou tenu » (le temps pendant lequel le fil de lecture doit attendre la fenêtre : quelques millisecondes), et **l'intervalle réel entre deux images**. Si le programme ne prend que quelques millisecondes et que l'intervalle est bien plus long, c'est la carte graphique qui ne suit pas, ou softlight qui n'est pas au premier plan ;
+- la ligne **« Lecture »** : combien de fois par seconde la lumière a été calculée par la fenêtre et combien par le fil de lecture, et le **plus long écart** entre deux calculs. C'est là qu'on vérifie que la lumière reste fluide : un écart proche de 20 ms, même quand la fenêtre n'affiche que quelques images par seconde. Avec une fenêtre à 60 img/s, c'est elle qui calcule tout et le fil ne fait rien (« 0 par le fil de lecture ») : c'est normal. La ligne passe en orange à partir de 60 ms d'écart ;
+- la ligne **« DMX »** : le nombre réel de calculs du DMX par seconde (fenêtre et fil ensemble), et l'état de la sortie (arrêtée, active, images par seconde envoyées sur le réseau) ;
+- la ligne **« Surfaces : N dessinée(s), M gardée(s) »** : à la dernière image, combien de surfaces ont été recalculées par la carte graphique et combien ont gardé leur image. Une surface qui ne bouge pas (une image fixe, un matériau ou un effet sans mouvement comme « Couleur unie » ou « Inverser ») n'est calculée qu'une fois ; elle est recalculée dès que tu changes un de ses réglages. Une vidéo ou un matériau qui suit le tempo est dessiné à chaque image ;
+- ce que le show contient : surfaces, projecteurs, sorties affichées, lecteurs vidéo.
+
+**« Copier le rapport »** met tout cela en texte dans le presse-papiers, à coller dans un message.
+
+### Plusieurs sorties : 60 img/s pour toutes
+
+La fenêtre principale et les sorties vidéo tournent ensemble au plafond (60 img/s), avec 1, 2, 3 sorties ou plus, en synchro verticale : jamais d'image déchirée, et chaque image est montrée une fois. Mesuré sur un PC à carte NVIDIA RTX 3070 : 60 img/s avec 1, 2 et 3 sorties en fenêtres de test (0,4, 0,7 et 1,1 ms pour les afficher), et avec deux sorties en plein écran sur deux écrans 60 Hz. Les écrans n'ajoutent pas leurs attentes : softlight suit l'écran le plus lent. Avec un projecteur à 50 Hz dans l'installation, mets le plafond sur 50.
+
+La lumière ne dépend plus des sorties vidéo : pendant qu'une sortie attend son écran, le fil de lecture continue de calculer le DMX. Même quand l'image se fige (carte graphique débordée, softlight en arrière-plan), la ligne « Lecture » garde un écart d'environ 20 ms.
+
+### Garder softlight au premier plan
+
+Certains pilotes graphiques ralentissent les programmes qui ne sont pas au premier plan, **toutes leurs fenêtres ensemble**. Avec une carte NVIDIA réglée sur 60 images par seconde en arrière-plan, dès que tu cliques dans une autre application, softlight tombe à 30 img/s avec 1 sortie, 20 avec 2, 15 avec 3 : sur les projecteurs, l'image saccade. C'est le pilote qui retient les images, softlight ne peut pas l'en empêcher. Il te le dit : le compteur d'images/s de la barre d'état passe en **orange**, avec « arrière-plan », et la fenêtre Performances garde l'explication.
+
+Deux remèdes :
+
+- pendant un spectacle, garde softlight au premier plan : un clic dans sa fenêtre suffit, tout repart à 60 img/s ;
+- ou coupe cette limite, une fois pour toutes : Panneau de configuration NVIDIA > Gérer les paramètres 3D > « Fréquence d'images max. en arrière-plan » (Background Application Max Frame Rate) sur **Désactivé**. On peut le faire pour softlight seulement, dans l'onglet « Paramètres de programme ».
+
+La lumière n'est pas touchée : elle garde son rythme, premier plan ou non.
+
+Avant le 16 novembre 2026, la version release ouvrait une fenêtre de terminal pour chaque vidéo jouée (le lecteur `ffmpeg`). Ce terminal passait devant softlight, qui se retrouvait en arrière-plan sans que tu aies rien fait : c'est ce qui donnait 30, 20 et 15 img/s avec 1, 2 et 3 sorties. Ces terminaux ne s'ouvrent plus.
+
+### Sans carte graphique
+
+Quand le processeur dessine seul (carte « logicielle »), softlight démarre allégé : qualité d'image « Légère » pour chaque show (inspecteur d'une sortie, « Qualité de l'image ») et plafond à 30 img/s. La barre d'état affiche en orange **« Carte graphique logicielle : affichage allégé. Installe le pilote de ta carte. »** ; un clic dessus ouvre la fenêtre Performances. Tu peux remettre une autre qualité ou un autre plafond : c'est seulement le réglage de départ.
+
+Le plafond d'images/s (« Max : 60 img/s ») suit maintenant un horaire fixe : sur un écran à 60 Hz, 60 img/s restent 60 img/s, et 60 sur un écran à 144 Hz donne bien 60.
+
+Pour comparer sur un ordinateur lent : `SOFTLIGHT_GPU=dx12`, `vulkan`, `gl`, `cpu` (le processeur dessine) ou un morceau du nom de la carte (`intel`, `radeon`…) force le choix ; s'il ne correspond à rien, le choix normal est gardé, et la fenêtre « Performances » le dit : « SOFTLIGHT_GPU = … : sans effet, aucune carte ne correspond ». `SOFTLIGHT_PERF_LOG=rapport.txt` lance softlight sur le show de démo (ou un show vide avec `SOFTLIGHT_APERCU_VUE=vide`), écrit le rapport dans le fichier au bout de 6 secondes et se ferme tout seul ; si le fichier ne peut pas être écrit, softlight réessaie deux fois puis se ferme, et note l'erreur. `SOFTLIGHT_TEST_SORTIE=2` (avec l'une des deux variables précédentes) ouvre les 2 premières sorties du show de démo dans des fenêtres de test, pour mesurer ce que coûtent les sorties. Regarde la ligne « Premier plan » du rapport : si softlight n'était pas au premier plan pendant la mesure, les images/s peuvent être celles que le pilote laisse à un programme en arrière-plan, pas celles de softlight. Si toutes les fenêtres de softlight sont réduites pendant une telle mesure, rien n'est dessiné : softlight se ferme quand même au bout de 20 secondes, sans rapport.
+
+## Si softlight ne démarre pas
+
+Quand softlight ne peut pas démarrer (aucune carte graphique trouvée, fenêtre refusée par le système), une boîte de message le dit, avec la raison. La même chose est écrite dans le fichier **`softlight-erreur.txt`** du dossier temporaire (sur Windows : taper `%TEMP%` dans la barre d'adresse de l'Explorateur) ; la boîte donne son chemin. Ce fichier reçoit aussi les erreurs que personne ne peut voir à l'écran : une erreur de la carte graphique pendant le show, la copie de secours impossible à écrire à la fermeture, un arrêt inattendu. À joindre quand tu signales un problème.
+
+## Où sont tes matériaux
+
+Le dossier `materiaux` (tes fichiers `.fs`) et le dossier `demo` (médias du show de démo) sont cherchés **à côté du programme**. Si softlight est posé dans un dossier où il n'a pas le droit d'écrire et qu'il n'y a pas de dossier `materiaux` à côté de lui, tes matériaux vont dans ton dossier personnel de softlight (sur Windows `%APPDATA%\softlight\data\materiaux`, sur Mac `~/Library/Application Support/softlight/materiaux`) ; le bouton « Dossier » de l'onglet Médias l'ouvre. Sans dossier `demo` à côté du programme, le show de démo s'ouvre sans ses images et vidéos. Un softlight lancé depuis le projet (`cargo run`, avec ou sans `--release`) utilise les dossiers du projet : il les trouve autour de lui, dans le dossier où il a été compilé. Le programme ne garde plus en mémoire le chemin de l'ordinateur où il a été compilé.
 
 ## Revoir l'écran sans personne devant
 
-`SOFTLIGHT_APERCU=apercu.png` (et `SOFTLIGHT_APERCU_VUE=sorties` pour l'onglet Sorties) : softlight monte un petit kit de test dans un show sans titre, enregistre une image de la fenêtre et se ferme, sans rien enregistrer d'autre.
+`SOFTLIGHT_APERCU=apercu.png` (et `SOFTLIGHT_APERCU_VUE=vide`, `surface`, `look`, `output`, `interfaces`, `patch`, `lyres`, `plateau`, `inspecteur`, `performances`…) : softlight joue un petit scénario sur le show de démo, enregistre une image de la fenêtre et se ferme tout seul, sans question et sans rien enregistrer d'autre.

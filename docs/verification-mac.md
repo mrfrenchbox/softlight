@@ -1,0 +1,76 @@
+# Vérification sur le Mac (étape 7)
+
+À suivre dans l'ordre, sur le Mac Apple Silicon. À chaque étape, note ce qui ne se passe pas comme écrit. À la fin, renvoie les textes copiés du Terminal, des captures (⌘⇧4) de la vue Interfaces et ta liste de remarques.
+
+Le code a déjà été relu pour macOS et corrigé là où c'était possible sans Mac (voir [etape-1.md](etape-1.md)). Ce qui reste ne peut se vérifier que sur la machine.
+
+## 1. Préparer le Mac
+
+- [ ] **Copier le projet** : tout le dossier `softlight` **sauf le dossier `target`** (31 Go, inutile sur Mac), par disque, clé USB ou AirDrop (un zip suffit). Le ranger dans un dossier local, par exemple `~/softlight` : pas sur la clé, pas dans iCloud Drive, ni dans un Bureau ou des Documents synchronisés.
+- [ ] **Outils d'Apple** : ouvrir l'app Terminal, taper `xcode-select --install` et valider la fenêtre. Vérifier avec `clang --version`. Si Xcode complet est installé : `sudo xcodebuild -license accept`. Sans ces outils rien ne compile (softlight compile du code C pour SQLite et pour les boîtiers HID).
+- [ ] **Rust** : l'installer avec rustup, **pas** avec `brew install rust` : `curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh`, installation par défaut. Fermer et rouvrir Terminal, puis `cd ~/softlight` et `rustup show` : la version 1.100.0 demandée par le projet s'installe toute seule. `rustc --version` doit afficher 1.100.0.
+- [ ] **ffmpeg** (pour les vidéos) : si `brew --version` ne répond pas, installer Homebrew depuis brew.sh et exécuter les deux commandes « Next steps » affichées à la fin. Puis `brew install ffmpeg`. Il faut ffmpeg 4.3 ou plus récent : vérifier avec `ffmpeg -version` (celui de Homebrew convient). softlight le trouve dans `/opt/homebrew/bin` même si le PATH ne le contient pas ; s'il manque, l'inspecteur d'une vidéo le dit.
+- [ ] **Réglages macOS** :
+  - Réglages Système > Bureau et Dock > Mission Control > « Les écrans disposent de Spaces distincts » **activé**. Sinon, une sortie plein écran noircit tous les autres écrans. Le changer demande de fermer la session.
+  - Réglages Système > Écrans : chaque projecteur en **écran étendu**, jamais en recopie.
+  - Brancher le secteur, couper le mode Économie d'énergie, activer « Ne pas déranger » pendant les essais vidéo.
+- [ ] **Réseau lumière** : brancher l'adaptateur Ethernet et répondre « Autoriser » à « Autoriser l'accessoire à se connecter ? » (pareil plus tard pour le boîtier DMX USB). Réglages Système > Réseau > l'adaptateur > Détails > TCP/IP : Manuellement, une adresse dans le réseau du node (par exemple 2.0.0.50, masque 255.0.0.0), sans routeur. Noter si le Wi-Fi reste connecté pendant les essais.
+
+## 2. Compiler et lancer
+
+- [ ] Depuis **l'app Terminal** (pas le terminal intégré d'un éditeur, sinon macOS peut bloquer le réseau local pour cet éditeur) : `cd ~/softlight` puis `cargo run -p softlight --release`. Le premier build demande Internet et dure 5 à 15 minutes ; seules les lignes « error » bloquent (copier alors les 30 dernières lignes).
+- [ ] Premier lancement : accepter les questions de macOS (accès de Terminal aux dossiers, « Surveillance de l'entrée » si elle apparaît, et « Autoriser » softlight à recevoir des connexions si le coupe-feu est actif ; cette question revient après chaque recompilation).
+- [ ] La fenêtre doit tenir dans l'écran du Mac (barre d'état du bas visible).
+- [ ] softlight empêche lui-même la veille des écrans tant qu'il tourne : laisser le Mac 15 minutes sans y toucher, écran et projecteurs doivent rester allumés.
+
+## 3. Fichiers et clavier
+
+- [ ] ⌘S enregistrer, ⌘O ouvrir, ⌘N nouveau, ⌘K palette. Enregistrer un show dans un dossier local (`~/softlight-shows`), le rouvrir.
+- [ ] Modifier le show puis fermer avec le **bouton rouge** : la question « enregistrer ? » doit apparaître.
+- [ ] Modifier le show puis quitter avec **⌘Q** : pas de question (macOS), mais au lancement suivant softlight doit proposer la **copie de secours** avec la modification.
+- [ ] Un show fait sur Windows : les matériaux du dossier `materiaux` doivent être retrouvés ; les vidéos et images, pas encore (attendu, à noter). Le PC et le Mac doivent avoir la même version de softlight : depuis le 15 novembre 2026, le canevas est au format 3, et un softlight plus ancien refuse le show (« mets softlight à jour »).
+- [ ] Touches **1 à 9** (scènes) sur le clavier AZERTY du Mac, sans Maj : toutes doivent lancer leur scène, 4 et 8 comprises. Puis ⌘B (noir), ⌘A, G, L, E, Échap. ⌫ doit supprimer la surface choisie. L'aide demande fn+F1.
+- [ ] Trackpad : deux doigts doivent déplacer le plan, le pincement zoomer ; une molette de souris zoome, Espace + glisser déplace le plan, Ctrl (ou ⌘) + molette zoome. Noter ce qui gêne. Attendu : une Magic Mouse (et certains pilotes de souris à défilement doux) déplace le plan au lieu de zoomer. L'aide (fn+F1) liste ces gestes.
+- [ ] « Tout voir » : la touche Origine, **fn + ←** sur un MacBook, doit cadrer le plateau et tout ce qui est posé, aussi pendant un dessin point par point (P).
+- [ ] Cadrage à l'ouverture : ouvrir le show de démo puis un show enregistré, sur l'écran du MacBook. Le plateau doit être cadré en entier, sans morceau caché sous la barre du plan, pendant que la fenêtre prend sa taille.
+
+## 4. Écrans et sorties vidéo
+
+- [ ] Vue Interfaces > « Écrans et vidéoprojecteurs » : l'écran du Mac est l'écran 1 (principal), le projecteur apparaît avec son nom. Les tailles sont maintenant en **pixels** (par exemple 3024 × 1964 pour un MacBook Pro 14 pouces). Un écran marqué « inaccessible » ne doit jamais recevoir de sortie.
+- [ ] Dans l'inspecteur d'une sortie, choisir l'écran du projecteur, puis le bouton **Vidéo** : la sortie passe en plein écran sur le projecteur (animation d'environ 1 s) et l'écran du Mac reste utilisable, raccourcis compris.
+- [ ] En mode Édition, Échap sur la sortie la retire. En mode Live, Échap ne doit rien faire.
+- [ ] Mire « Grille » nette, cercle rond, coins rouge, vert, bleu, jaune aux bons coins. Souris tout en haut de l'écran du projecteur : noter si une barre de titre ou de menu passe sur l'image.
+- [ ] Compteur d'images par seconde de la barre d'état avec une, deux puis trois sorties (fenêtres de test ou projecteurs), softlight au premier plan : il doit rester au plafond (60). S'il tombe à 30 puis 20, noter le nombre de sorties et copier le rapport de la fenêtre Performances : sur Mac les fenêtres additionneraient alors leurs attentes de l'écran, ce qui n'arrive pas sur Windows.
+- [ ] **Déchirure** : sur chaque projecteur, faire défiler vite une image de gauche à droite (une vidéo avec un travelling, ou une surface déplacée à la souris). L'image ne doit jamais être coupée en deux par une ligne horizontale. Le Mac affiche en synchro verticale (« Fifo »), le seul mode sans déchirure qu'il propose.
+- [ ] **Fond des sorties** : une sortie dont la zone n'a pas la forme de l'écran doit avoir des bandes **noires** autour de l'image (pas grises, pas transparentes, pas d'image fantôme). softlight ne peint plus ce fond : il compte sur l'effacement de la fenêtre.
+- [ ] **Arrière-plan** : sorties affichées, cliquer dans une autre application, puis mettre une autre application en plein écran sur l'écran du Mac. Noter les images par seconde (le compteur passe en orange avec « arrière-plan » si softlight est ralenti) et si l'image des projecteurs saccade. La lumière doit garder son rythme (fenêtre Performances, ligne « Lecture » : écart proche de 20 ms).
+- [ ] Fenêtre Performances, ligne « dont verrou tenu » avec trois sorties : quelques millisecondes.
+- [ ] Débrancher le projecteur pendant la diffusion (la sortie ne doit pas rester plus de 3 s sur l'écran du Mac), puis le rebrancher (elle doit revenir seule). Avec deux projecteurs, débrancher l'un et regarder si l'autre refait l'animation plein écran.
+
+## 5. Vidéos et matériaux
+
+- [ ] Menu ☰ > show de démonstration : les vidéos doivent bouger, sans « Vidéo illisible » dans l'inspecteur d'une vidéo. Si ce message apparaît, copier sa raison et le résultat de `ffmpeg -version`.
+- [ ] Cliquer chaque matériau de la bibliothèque : ni image noire ni « erreur dans le code » ; copier les lignes « shader … » ou « carte graphique : … » du Terminal s'il y en a. Comparer les couleurs avec le PC.
+- [ ] « Nouveau matériau » ouvre TextEdit : avant d'écrire, désactiver Édition > Substitutions > Guillemets intelligents et Correction automatique, sinon l'en-tête du matériau casse.
+
+## 6. Réseau et DMX
+
+- [ ] Vue Interfaces > Cartes réseau : la carte Ethernet apparaît sous un nom du type `en5` (normal sur Mac) avec son adresse 2.x ou 10.x.
+- [ ] « Nodes Art-Net trouvés » : le node doit apparaître en moins de 5 s. Sinon : Réglages Système > Confidentialité et sécurité > Réseau local (Terminal) et Réseau > Coupe-feu. Si MadMapper est ouvert en même temps, noter si « port 6454 pris » s'affiche.
+- [ ] Sortie DMX : choisir **la carte Ethernet** dans « Par », destination = le node trouvé, puis Démarrer : la lumière suit, « 0 erreur(s) d'envoi », « 0 en retard ».
+- [ ] Puis « Art-Net en diffusion », puis « sACN (multicast) », avec le Wi-Fi connecté puis coupé : noter quand le node ne reçoit plus.
+- [ ] Bouton DMX : un clic éteint (lumière coupée, lyres en place), un clic rallume.
+
+## 7. Boîtier DMX USB
+
+- [ ] Fermer tout autre logiciel DMX (QLC+, logiciels Enttec…). Boîtier branché, taper `ls /dev/cu.*` dans Terminal et noter le résultat (`cu.usbserial-…` pour ENTTEC et câbles FTDI, `cu.usbmodem…` pour les boîtiers série USB).
+- [ ] Vue Interfaces > Boîtiers DMX USB : il doit être « prêt ». S'il dit autre chose alors qu'un `/dev/cu.…` existe, le noter avec le résultat de `ls`.
+- [ ] Lui donner un univers (« + Destination »), démarrer le DMX : « envoi en cours · N img/s », environ 40 pour un ENTTEC Pro, environ 33 pour un câble Open DMX. 3 ou 4 img/s sur un Open DMX : macOS tient la coupure trop longtemps, à signaler.
+- [ ] Débrancher puis rebrancher le boîtier : l'envoi doit reprendre seul en 1 à 2 s.
+- [ ] Boîtier HID (Velleman, Nodle) : accepter « Surveillance de l'entrée » pour Terminal si macOS la demande.
+
+## 8. Arrière-plan et fin
+
+- [ ] Lancer une scène animée ou une timeline **sans** sortie vidéo affichée, puis réduire softlight dans le Dock ou mettre une autre app en plein écran : la lumière doit continuer de bouger. Noter si le compteur « en retard » augmente.
+- [ ] Facultatif : relancer avec `MTL_DEBUG_LAYER=1 cargo run -p softlight --release`, ouvrir la démo et une sortie ; si le programme s'arrête, copier le message du Terminal.
+- [ ] Fermer avec le bouton rouge : la lumière se coupe, lyres en place.

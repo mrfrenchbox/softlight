@@ -1,7 +1,14 @@
 //! Grabbing and placing corners precisely on the plan: large grab areas,
 //! corners of any surface reachable without selecting it first, a hint of
-//! what is under the pointer, a magnet to other corners and output edges
-//! (with alignment guides), a fine mode, and arrow keys to nudge.
+//! what is under the pointer, a magnet to other corners and to the corners
+//! and centres of output zones (with alignment guides), a fine mode, and
+//! arrow keys to nudge.
+//!
+//! Called by `canvas::canvas` every frame while the Canvas view is shown,
+//! on the window's thread: `corner_at` in its hit test, `nudge`, the two
+//! drawings, and `snap` on each frame of a drag (it lists every snap point
+//! of the show again: cheap for a show's few hundred points).
+//! `GRAB_RADIUS` also sizes the grab areas of `surface_draw`.
 
 use egui::{Align2, Color32, Key, Painter, Pos2, Stroke, Ui, Vec2};
 
@@ -27,12 +34,19 @@ const GUIDE: Color32 = Color32::from_rgb(0x4C, 0xFF, 0xB4);
 /// A point being placed: a corner, a cut-out point or a warp point.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Grab {
+    /// A handle of a surface's shape: surface (index in `show.surfaces`),
+    /// handle (index in `shape.handles()`).
     Corner(usize, usize),
+    /// A point of a cut-out: surface, cut-out (index in `cutouts`), point
+    /// (index in its `points`, kept in the surface's own 0..1 frame).
     Cutout(usize, usize, usize),
+    /// A point of the fine warp grid: surface, point (index in
+    /// `warp_points()`).
     Warp(usize, usize),
 }
 
 impl Grab {
+    /// The surface the point belongs to: index in `show.surfaces`.
     #[must_use]
     pub const fn surface(self) -> usize {
         match self {
@@ -51,7 +65,8 @@ impl Grab {
         }
     }
 
-    /// Moves the point to a plan position.
+    /// Moves the point to a plan position; a locked surface (or one in a
+    /// locked group) stays as it is.
     pub fn place(self, show: &mut Show, to: Pos2) {
         if show.is_locked(crate::edit_rules::PlanItem::Surface(self.surface())) {
             return;
@@ -72,7 +87,8 @@ impl Grab {
 
 /// The corner of any visible, unlocked surface nearest the pointer,
 /// topmost surfaces first, so a corner can be grabbed without selecting
-/// its surface first.
+/// its surface first. Only surfaces the open tab lets move (Edit mode).
+/// Returns (surface, handle), as in `Grab::Corner`.
 #[must_use]
 pub fn corner_at(show: &Show, t: Transform, pointer: Pos2) -> Option<(usize, usize)> {
     (0..show.surfaces.len())
@@ -88,13 +104,16 @@ pub fn corner_at(show: &Show, t: Transform, pointer: Pos2) -> Option<(usize, usi
 /// Where a dragged point lands, and the guides to show.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Snap {
+    /// Where the point lands, on the plan (stage metres).
     pub point: Pos2,
     /// Lines (on the plan) the point snapped to.
     pub guides: Vec<[Pos2; 2]>,
 }
 
-/// Snaps `target` to the nearest corner of another surface or output, or
-/// else aligns it with one horizontally or vertically.
+/// Snaps `target` to the nearest other snap point (`snap_points`: of any
+/// surface, its own too, or of an output zone), or else aligns it with
+/// one horizontally or vertically. Distances are measured on screen, so
+/// the magnet feels the same at every zoom.
 #[must_use]
 pub fn snap(show: &Show, moving: Grab, target: Pos2, t: Transform) -> Snap {
     let own = moving.position(show);
@@ -119,7 +138,7 @@ pub fn snap(show: &Show, moving: Grab, target: Pos2, t: Transform) -> Snap {
 }
 
 /// Every point a corner can snap to: corners of surfaces (and of their
-/// fine warp) and corners of output zones.
+/// fine warp), and the corners and centre of output zones.
 fn snap_points(show: &Show) -> Vec<Pos2> {
     let mut points = Vec::new();
     for surface in &show.surfaces {

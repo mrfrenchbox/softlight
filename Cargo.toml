@@ -8,6 +8,19 @@ edition = "2024"
 rust-version = "1.100"
 publish = false
 
+# Debug builds: softlight's own crates stay quick to build and easy to step
+# through, while every dependency (egui tessellation, wgpu, naga, image
+# decoding, SQLite's C code…) is optimised, so a debug run feels real.
+[profile.dev.package."*"]
+opt-level = 2
+
+# Release builds (`--release`, what the user runs): one codegen unit and
+# link-time optimisation across crates. panic stays "unwind": the program
+# catches panics of system listings (interfaces.rs) and of the USB threads.
+[profile.release]
+codegen-units = 1
+lto = "thin"
+
 [workspace.lints.rust]
 unsafe_code = "forbid"
 missing_debug_implementations = "warn"

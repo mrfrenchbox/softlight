@@ -1,91 +1,127 @@
 //! Command palette (Ctrl+K) and help sheet (F1). The palette lists every
 //! action with its shortcut, so nothing has to be memorised: type a few
 //! letters, Enter runs it.
+//!
+//! `palette` and `help` are called by `DesignApp::frame` (`main.rs`) every
+//! frame, before the panels, on the window's thread; each returns at once
+//! while closed. While open, the palette lists every action again each
+//! frame (one more per scene, cue, group and fixture model): cheap. The
+//! action chosen is run by `DesignApp::run`, with those of the keyboard
+//! shortcuts.
 
 use egui::{Key, RichText, Ui};
 use egui_phosphor::regular as icon;
 
-use crate::model::{Mode, Show};
+use crate::model::{Kind, Mode, Show};
 use crate::theme;
 
 /// Something the user can do from the palette or a shortcut.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Action {
+    /// Launches a scene: index in `show.scenes` (keys 1 to 9 for the
+    /// first nine).
     LaunchScene(usize),
+    /// Go: the scene after the current one (G).
     NextScene,
+    /// Blackout on or off. Its key, Ctrl+B, never comes here: it is
+    /// answered first, in every state (`safety_shortcuts`, `main.rs`).
     ToggleBlackout,
+    /// The "Vidéo" button: outputs on their screens, or not.
+    ToggleVideo,
+    /// Edit (E) or Live (L) mode.
     SetMode(Mode),
+    /// Selects a group's fixtures: index in `show.groups`.
     SelectGroup(usize),
+    /// Selects every fixture of one model (`fixture_models::same_model`),
+    /// named by one of them: index in `show.elements`.
+    SelectModel(usize),
+    /// Every fixture (Ctrl+A).
     SelectAll,
+    /// The selected fixtures (or the focused surface) back to what the
+    /// current scene says (`Show::revert_selection`).
     Release,
+    /// Nothing selected any more (Escape).
     Deselect,
-    ResetView,
+    /// « Tout voir »: the stage and everything placed, even beside it,
+    /// framed in the canvas (Home, also while drawing point by point).
+    ShowAll,
+    /// Opens the help sheet (F1).
     Help,
+    /// Opens the Performances window (`perf_window.rs`), also opened by a
+    /// click on the status bar's « N img/s ».
+    Performances,
+    /// A new quad surface (Q); Edit mode only.
     AddQuad,
+    /// The drawing tool, for a quad clicked corner by corner (Shift+Q);
+    /// Edit mode only.
     DrawQuad,
+    /// The drawing tool, for a free shape (P); Edit mode only.
     DrawShape,
+    /// The pointer, the selection and the outline being drawn, shown on
+    /// the outputs too (C).
     ToggleOutputCursor,
+    /// Surfaces from an SVG file picked in a dialog; Edit mode only.
     ImportSvg,
+    /// Every surface to an SVG file picked in a dialog.
     ExportSvg,
+    /// What is live, kept as a new scene (Ctrl+Alt+S).
     StoreScene,
+    /// What is live, written into the current scene (Ctrl+U).
     UpdateScene,
+    /// Starts or stops a cue: index in `show.cues`.
     ToggleCue(usize),
 }
 
+/// Whether the palette and the help sheet are open, and what the palette
+/// was asked. Kept by the window (`DesignApp::palette`).
 #[derive(Debug, Default)]
 pub struct PaletteState {
+    /// The palette is shown (Ctrl+K, or the search button of the top bar).
     pub open: bool,
+    /// The help sheet is shown (F1).
     pub help_open: bool,
+    /// What was typed in the palette's field; cleared once an action is
+    /// chosen, kept when the palette is only closed.
     query: String,
+    /// The highlighted row among the matches: arrow keys move it, Enter
+    /// runs it.
     cursor: usize,
 }
 
-/// Every action with its label and shortcut, for the current show.
+/// The actions every show has: action, label, shortcut.
+const GENERAL: [(Action, &str, &str); 19] = [
+    (Action::NextScene, "Go : scène suivante", "G"),
+    (Action::StoreScene, "Enregistrer une nouvelle scène", "Ctrl+Alt+S"),
+    (Action::UpdateScene, "Mettre à jour la scène en cours", "Ctrl+U"),
+    (Action::ToggleBlackout, "Noir général", "Ctrl+B"),
+    (Action::ToggleVideo, "Envoyer ou arrêter la vidéo sur les écrans", ""),
+    (Action::SetMode(Mode::Live), "Passer en mode Live", "L"),
+    (Action::SetMode(Mode::Edit), "Passer en mode Édition", "E"),
+    (Action::SelectAll, "Tout sélectionner", "Ctrl+A"),
+    (Action::Release, "Revenir à la scène (sélection)", ""),
+    (Action::Deselect, "Tout désélectionner", "Échap"),
+    (Action::ShowAll, "Tout voir", "Origine"),
+    (Action::Help, "Aide et raccourcis", "F1"),
+    (Action::Performances, "Performances (carte graphique, temps par image)", ""),
+    (Action::AddQuad, "Ajouter une surface (quad)", "Q"),
+    (Action::DrawQuad, "Dessiner un quad point par point (4 clics)", "Maj+Q"),
+    (Action::DrawShape, "Dessiner une forme libre point par point", "P"),
+    (Action::ToggleOutputCursor, "Curseur et sélection visibles sur les sorties", "C"),
+    (Action::ImportSvg, "Importer des formes SVG", ""),
+    (Action::ExportSvg, "Exporter les surfaces en SVG", ""),
+];
+
+/// Every action with its label and shortcut, for the current show: the
+/// general ones, then one per scene, cue, group and fixture model.
 #[must_use]
 pub fn actions(show: &Show) -> Vec<(Action, String, &'static str)> {
-    let mut list: Vec<(Action, String, &'static str)> = vec![
-        (Action::NextScene, "Go : scène suivante".to_owned(), "G"),
-        (
-            Action::StoreScene,
-            "Enregistrer une nouvelle scène".to_owned(),
-            "Ctrl+Alt+S",
-        ),
-        (
-            Action::UpdateScene,
-            "Mettre à jour la scène en cours".to_owned(),
-            "Ctrl+U",
-        ),
-        (Action::ToggleBlackout, "Noir général".to_owned(), "Ctrl+B"),
-        (
-            Action::SetMode(Mode::Live),
-            "Passer en mode Live".to_owned(),
-            "L",
-        ),
-        (
-            Action::SetMode(Mode::Edit),
-            "Passer en mode Édition".to_owned(),
-            "E",
-        ),
-        (Action::SelectAll, "Tout sélectionner".to_owned(), "Ctrl+A"),
-        (Action::Release, "Revenir à la scène (sélection)".to_owned(), ""),
-        (Action::Deselect, "Tout désélectionner".to_owned(), "Échap"),
-        (Action::ResetView, "Recadrer la scène".to_owned(), "Origine"),
-        (Action::Help, "Aide et raccourcis".to_owned(), "F1"),
-        (
-            Action::AddQuad,
-            "Ajouter une surface (quad)".to_owned(),
-            "Q",
-        ),
-        (Action::DrawQuad, "Dessiner un quad point par point (4 clics)".to_owned(), "Maj+Q"),
-        (Action::DrawShape, "Dessiner une forme libre point par point".to_owned(), "P"),
-        (Action::ToggleOutputCursor, "Curseur et sélection visibles sur les sorties".to_owned(), "C"),
-        (Action::ImportSvg, "Importer des formes SVG".to_owned(), ""),
-        (
-            Action::ExportSvg,
-            "Exporter les surfaces en SVG".to_owned(),
-            "",
-        ),
-    ];
+    let mut list: Vec<(Action, String, &'static str)> = GENERAL.iter().map(|(action, label, keys)| (*action, (*label).to_owned(), *keys)).collect();
+    show_actions(show, &mut list);
+    list
+}
+
+/// The actions of this show's own scenes, cues, groups and models.
+fn show_actions(show: &Show, list: &mut Vec<(Action, String, &'static str)>) {
     for (index, scene) in show.scenes.iter().enumerate() {
         list.push((
             Action::LaunchScene(index),
@@ -107,7 +143,13 @@ pub fn actions(show: &Show) -> Vec<(Action, String, &'static str)> {
             "",
         ));
     }
-    list
+    for kind in [Kind::MovingHead, Kind::LedBar] {
+        for model in crate::fixture_models::models_in(show, kind) {
+            if let Some(&first) = model.members.first() {
+                list.push((Action::SelectModel(first), format!("Sélectionner les {} ({})", model.label, model.members.len()), ""));
+            }
+        }
+    }
 }
 
 /// Shortcut labels for scenes 1 to 9.
@@ -146,6 +188,8 @@ pub fn palette(ctx: &egui::Context, show: &Show, state: &mut PaletteState) -> Op
     chosen
 }
 
+/// The matching actions; arrow keys move the highlight, Enter or a click
+/// chooses.
 fn palette_list(
     ui: &mut Ui,
     matches: &[(Action, String, &str)],
@@ -209,7 +253,7 @@ pub fn help(ctx: &egui::Context, show: &Show, state: &mut PaletteState) {
                 "Lancer une scène".to_owned(),
             )))
             .collect();
-        let canvas: Vec<(String, String)> = CANVAS_KEYS
+        let canvas: Vec<(String, String)> = canvas_keys()
             .iter()
             .map(|(k, l)| ((*k).to_owned(), (*l).to_owned()))
             .collect();
@@ -255,6 +299,7 @@ fn palette_row(ui: &mut Ui, label: &str, keys: &str, selected: bool) -> egui::Re
     response
 }
 
+/// Keys on the left, what they do on the right.
 fn shortcut_list(ui: &mut Ui, id: &str, rows: &[(String, String)]) {
     egui::Grid::new(id)
         .num_columns(2)
@@ -268,6 +313,7 @@ fn shortcut_list(ui: &mut Ui, id: &str, rows: &[(String, String)]) {
         });
 }
 
+/// The help sheet's first part: icon, idea, one sentence about it.
 const IDEAS: [(&str, &str, &str); 5] = [
     (
         icon::CURSOR,
@@ -296,8 +342,29 @@ const IDEAS: [(&str, &str, &str); 5] = [
     ),
 ];
 
-const CANVAS_KEYS: [(&str, &str); 5] = [
+/// Mouse and trackpad gestures of the canvas, for the help sheet's second
+/// column: on a Mac, two fingers move the plan and a pinch zooms; a mouse
+/// wheel zooms everywhere (`canvas::view::sort_scrolls`).
+fn canvas_keys() -> &'static [(&'static str, &'static str)] {
+    if cfg!(target_os = "macos") { &MAC_CANVAS_KEYS } else { &CANVAS_KEYS }
+}
+
+/// The canvas gestures on Windows (and Linux).
+const CANVAS_KEYS: [(&str, &str); 6] = [
     ("Molette", "Zoomer sur le plan"),
+    ("Espace + glisser", "Déplacer la vue"),
+    ("Molette enfoncée", "Déplacer la vue"),
+    ("Glisser dans le vide", "Sélection au lasso"),
+    ("Maj + clic", "Ajouter à la sélection"),
+    ("Double-clic", "Sélectionner tout le groupe"),
+];
+
+/// The canvas gestures on a Mac, trackpad first. A Magic Mouse scrolls
+/// like a trackpad: it moves the plan too.
+const MAC_CANVAS_KEYS: [(&str, &str); 7] = [
+    ("Deux doigts", "Déplacer la vue (trackpad)"),
+    ("Pincer", "Zoomer sur le plan (trackpad)"),
+    ("Molette", "Zoomer sur le plan (souris)"),
     ("Espace + glisser", "Déplacer la vue"),
     ("Glisser dans le vide", "Sélection au lasso"),
     ("Maj + clic", "Ajouter à la sélection"),

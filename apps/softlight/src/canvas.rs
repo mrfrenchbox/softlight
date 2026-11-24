@@ -1,9 +1,26 @@
 //! The canvas: one plan for placing, selecting and watching everything.
-//! Wheel zooms around the cursor, middle button (or Space + drag) pans.
-//! Click selects a fixture, a surface or an output frame; Shift adds; drag
-//! on empty space draws a lasso. In Edit mode, drag to move, drag the round
-//! handles of a surface to warp it, drag the square corners of an output
-//! to resize its zone. Drop a media on a surface to play it there.
+//! Wheel (or a pinch) zooms around the cursor; two fingers on a Mac
+//! trackpad, the middle button or Space + drag pan; « Tout voir » (Origine)
+//! frames the stage and everything placed (`canvas/view.rs`, which also
+//! opens a show framed that way). Click selects a fixture, a surface or an
+//! output frame; Shift (or Ctrl) adds; drag on empty space draws a lasso;
+//! double-click a fixture selects its group; right-click opens actions
+//! (`canvas/menus.rs`). In Edit mode, drag to move, drag the round handles
+//! of a surface to warp it, drag the square corners of an output to resize
+//! its zone, arrow keys nudge (`canvas_grab`). Only what the open tab is
+//! about moves, never what is locked (`edit_rules`).
+//! Drop a media on a surface to play it there. The stage is the show's
+//! (`Show::stage`); while its « Plateau » section is open, a size typed
+//! there is drawn dashed. Each frame the canvas writes the pointer and the
+//! view's centre in `show.aids` (new items land at that centre), and after
+//! a stage resize the view follows (`EditAids::view_shift`), so everything
+//! stays at the same place on the screen.
+//!
+//! `canvas` is called by `DesignApp::central_view` (`main.rs`) every frame
+//! while the Canvas view is shown, on the window's thread. Each frame it
+//! hit-tests and draws every fixture, surface and output frame: the cost
+//! grows with the show. Surface pictures arrive ready from the graphics
+//! card (`layers`); nothing here waits.
 
 use egui::{Align2, CornerRadius, Pos2, Rect, RichText, Sense, Ui, Vec2};
 use egui_phosphor::regular as icon;
@@ -12,53 +29,95 @@ use crate::canvas_draw::{self, Highlight, Scene, Transform};
 use crate::canvas_grab::{self, Grab};
 use crate::edit_rules::PlanItem;
 use crate::layers::Layers;
-use crate::model::{Focus, STAGE_SIZE, Show};
+use crate::model::{Focus, Show};
 use crate::outputs;
 use crate::sidebar::MediaDrag;
 use crate::surface_draw;
 use crate::theme;
 use crate::widgets::icon_button;
 
+mod menus;
+pub mod view;
+
 /// Hit distance around a fixture, in screen points.
 const HIT_MARGIN: f32 = 4.0;
 /// How long "Localiser" flashes an element, in seconds.
 const LOCATE_SECONDS: f64 = 2.5;
-/// Zoom limits, in screen points per metre.
-const MIN_ZOOM: f32 = 10.0;
-const MAX_ZOOM: f32 = 200.0;
-/// Zoom change per scrolled point.
-const ZOOM_PER_SCROLL: f32 = 0.0015;
+/// The zoom label's tooltip: 100 % is the stage filling the view; how to
+/// zoom and move on this computer (`view::sort_scrolls`).
+const ZOOM_HELP: &str = if cfg!(target_os = "macos") {
+    "100 % : le plateau remplit la vue · Pincer ou molette de souris : zoom · Deux doigts, molette enfoncée ou Espace + glisser : déplacer la vue"
+} else {
+    "100 % : le plateau remplit la vue · Molette : zoom · Molette enfoncée ou Espace + glisser : déplacer la vue"
+};
 
 /// What a primary-button drag is doing.
 #[derive(Debug, Clone, Copy, PartialEq)]
 enum Drag {
+    /// A selection rectangle: where the drag started and where the
+    /// pointer is now, in screen points.
     Lasso(Pos2, Pos2),
+    /// The selected fixtures, all together (those the tab and locks allow).
     Fixtures,
+    /// A whole surface: index in `show.surfaces`.
     Surface(usize),
     /// A corner, cut-out point or warp point being placed.
     Point(Grab),
+    /// One corner of an output's zone: output (index in `show.outputs`),
+    /// corner (0..4, clockwise from top-left).
     OutputCorner(usize, usize),
+    /// An output's whole zone: index in `show.outputs`.
     Output(usize),
 }
 
 /// What is under the pointer, by priority.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Hit {
+    /// A handle of a surface's shape (a corner, a free shape's point, an
+    /// ellipse's edge): surface (index in `show.surfaces`), handle (index
+    /// in `shape.handles()`).
     Handle(usize, usize),
+    /// A point of a cut-out: surface, cut-out (index in `cutouts`), point
+    /// (index in that cut-out's `points`).
     CutoutHandle(usize, usize, usize),
+    /// A point of a surface's fine warp grid: surface, point (index in
+    /// `warp_points()`).
     WarpHandle(usize, usize),
+    /// A corner of the selected output's zone: output (index in
+    /// `show.outputs`), corner (0..4, clockwise from top-left).
     OutputCorner(usize, usize),
+    /// A fixture: index in `show.elements`.
     Fixture(usize),
+    /// The frame edge of an output's zone: index in `show.outputs`.
     Output(usize),
+    /// Inside a surface: index in `show.surfaces`.
     Surface(usize),
+    /// Empty stage: a click deselects, a drag draws a lasso.
     Nothing,
 }
 
+/// What the canvas keeps from one frame to the next. Reset when another
+/// show is put in place (`DesignApp::replace_show`).
 #[derive(Debug, Default)]
 pub struct CanvasState {
+    /// How the stage maps to the view; `None` frames everything (« Tout
+    /// voir », `view::show_all`) on the next frame.
     transform: Option<Transform>,
+    /// The user zoomed, panned or framed since the show opened. Until then
+    /// the opening « Tout voir » is redone whenever the canvas changes size
+    /// (the window fitting the screen, the panels settling).
+    taken_over: bool,
+    /// The canvas rectangle of the last frame, to see it change size.
+    last_rect: Option<Rect>,
+    /// Wheel and trackpad state (`view::navigate`).
+    nav: view::Navigation,
+    /// The primary-button drag in progress, from its start to its release.
     drag: Option<Drag>,
+    /// The fixture « Localiser » flashes (index in `show.elements`) and
+    /// until when (egui's clock, in seconds).
     locate: Option<(usize, f64)>,
+    /// What was under the pointer at the last right-click: the menu stays
+    /// open over several frames and stays about it.
     context_target: Option<Hit>,
     /// A stage area to frame in the view on the next frame.
     zoom_to: Option<Rect>,
@@ -69,66 +128,122 @@ pub struct CanvasState {
 }
 
 impl CanvasState {
-    /// Re-fits the stage in the view on the next frame.
-    pub fn reset_view(&mut self) {
+    /// « Tout voir »: frames the stage and everything placed on the next
+    /// frame.
+    pub fn show_all(&mut self) {
         self.transform = None;
+        self.taken_over = true;
+    }
+
+    /// Follows what a stage resize moved (`EditAids::view_shift`, stage
+    /// metres): everything stays at the same place on the screen.
+    fn follow(&mut self, shift: Vec2) {
+        if let Some(t) = &mut self.transform
+            && shift.is_finite()
+        {
+            t.origin -= shift * t.zoom;
+        }
+    }
+
+    /// The view for this frame in `rect`: a framing asked, the opening one
+    /// following the canvas size, or the view as the user left it.
+    fn settle(&mut self, rect: Rect, show: &Show, stage: Vec2) -> Transform {
+        if let Some(area) = self.zoom_to.take() {
+            self.transform = Some(view::frame(rect, area, view::SURFACE_MARGIN));
+            self.taken_over = true;
+        }
+        if !self.taken_over && self.last_rect != Some(rect) {
+            self.transform = None;
+        }
+        self.last_rect = Some(rect);
+        *self.transform.get_or_insert_with(|| view::show_all(rect, show, stage))
     }
 }
 
+/// The canvas view, in all the space left by the panels: navigation, then
+/// clicks, drags, drops and menus (or the drawing tool while it is on),
+/// then the plan is drawn, with the toolbar on top.
 pub fn canvas(ui: &mut Ui, show: &mut Show, state: &mut CanvasState, layers: &Layers) {
     let rect = ui.available_rect_before_wrap();
     let response = ui.allocate_rect(rect, Sense::click_and_drag());
     let time = ui.input(|i| i.time);
-    if let Some(area) = state.zoom_to.take() {
-        state.transform = Some(frame_area(rect, area));
-    }
-    let mut t = *state.transform.get_or_insert_with(|| fit(rect));
-    navigate(ui, &response, &mut t);
-    state.transform = Some(t);
-    show.aids.pointer = response.hover_pos().map(|p| t.to_stage(p));
-
+    let t = navigate(ui, &response, show, state, rect);
     let hit = response
         .hover_pos()
         .map_or(Hit::Nothing, |p| hit_test(show, t, p));
-    if show.aids.pen.is_some() {
-        crate::pen::interact(ui, &response, show, t);
-    } else {
-        interact(ui, &response, show, state, (hit, t));
-        drop_media(&response, show, t);
-        context_menu(&response, show, state, (hit, time), layers);
-        let focused = match show.focus {
-            Focus::Surface(i) => Some(i),
-            _ => None,
-        };
-        if state.active.is_some_and(|g| Some(g.surface()) != focused) {
-            state.active = None;
-        }
-        canvas_grab::nudge(ui, show, state.active, focused, t);
+    respond(ui, &response, show, state, (hit, t, time), layers);
+    draw_plan(&ui.painter_at(rect), rect, show, state, layers, (hit, t, time));
+    if state.drag.is_none() && show.aids.pen.is_none() {
+        hover_tooltip(&response, show, hit);
     }
+    toolbar(ui, rect, show, state, (t, show.stage.size()));
+}
 
-    let painter = ui.painter_at(rect);
-    let scene = Scene {
-        show: &*show,
-        layers,
-        t,
-        time,
+/// This frame's view: a stage resize followed, the framing settled, the
+/// wheel, pinch and pan applied; the pointer and the view's centre noted
+/// in `show.aids`.
+fn navigate(ui: &Ui, response: &egui::Response, show: &mut Show, state: &mut CanvasState, rect: Rect) -> Transform {
+    let stage = show.stage.size();
+    state.follow(std::mem::take(&mut show.aids.view_shift));
+    let mut t = state.settle(rect, show, stage);
+    let floor = || view::zoom_floor(rect, view::content_bounds(show, stage));
+    if view::navigate(ui, response, &mut state.nav, &mut t, floor) {
+        state.taken_over = true;
+    }
+    state.transform = Some(t);
+    show.aids.pointer = response.hover_pos().map(|p| t.to_stage(p));
+    show.aids.view_center = Some(t.to_stage(rect.center()));
+    t
+}
+
+/// What the user does on the plan: the drawing tool while it is on, else
+/// clicks, drags, drops, the right-click menu and the arrow keys.
+fn respond(ui: &Ui, response: &egui::Response, show: &mut Show, state: &mut CanvasState, (hit, t, time): (Hit, Transform, f64), layers: &Layers) {
+    if show.aids.pen.is_some() {
+        crate::pen::interact(ui, response, show, t);
+        return;
+    }
+    interact(ui, response, show, state, (hit, t));
+    drop_media(response, show, t);
+    menus::context_menu(response, show, state, (hit, time), layers);
+    let focused = match show.focus {
+        Focus::Surface(i) => Some(i),
+        _ => None,
     };
-    canvas_draw::draw_background(&painter, rect, t);
+    if state.active.is_some_and(|g| Some(g.surface()) != focused) {
+        state.active = None;
+    }
+    canvas_grab::nudge(ui, show, state.active, focused, t);
+}
+
+/// Draws the plan: background and stage, a typed stage size, surfaces,
+/// output frames, handles, fixtures, the lasso and the drawing tool.
+fn draw_plan(painter: &egui::Painter, rect: Rect, show: &Show, state: &CanvasState, layers: &Layers, (hit, t, time): (Hit, Transform, f64)) {
+    let stage = show.stage.size();
+    let scene = Scene { show, layers, t, time };
+    canvas_draw::draw_background(painter, rect, t, stage, view::outside_stage(show, stage));
+    // The size typed in the « Plateau » section, while it is shown.
+    if show.focus == Focus::Fixtures
+        && show.selection.is_empty()
+        && let Some(edit) = show.aids.stage_edit.filter(|e| e.size() != show.stage)
+    {
+        canvas_draw::draw_stage_preview(painter, t, edit.preview(show.stage));
+    }
     let selected_surface = match show.focus {
         Focus::Surface(i) => Some(i),
         _ => None,
     };
     let selected_editable = selected_surface.is_some_and(|i| show.can_edit_on_plan(PlanItem::Surface(i)));
-    surface_draw::draw_surfaces(&painter, &scene, selected_surface, selected_editable);
-    outputs::draw_frames(&painter, show, t);
+    surface_draw::draw_surfaces(painter, &scene, selected_surface, selected_editable);
+    outputs::draw_frames(painter, show, t);
     if show.layout_editable() && show.aids.pen.is_none() {
         let hovered = if state.drag.is_some() { None } else { grab_of(hit) };
-        canvas_grab::draw_hover(&painter, show, t, hovered, selected_surface);
+        canvas_grab::draw_hover(painter, show, t, hovered, selected_surface);
     }
     if let Some(Drag::Point(grab)) = state.drag
         && let Some(at) = grab.position(show)
     {
-        canvas_grab::draw_drag(&painter, t, at, &state.guides);
+        canvas_grab::draw_drag(painter, t, at, &state.guides);
     }
     for index in 0..show.elements.len() {
         let hl = Highlight {
@@ -138,59 +253,17 @@ pub fn canvas(ui: &mut Ui, show: &mut Show, state: &mut CanvasState, layers: &La
                 .locate
                 .is_some_and(|(i, until)| i == index && time < until),
         };
-        canvas_draw::draw_element(&painter, &scene, index, hl);
+        canvas_draw::draw_element(painter, &scene, index, hl);
     }
     if let Some(Drag::Lasso(from, to)) = state.drag {
-        canvas_draw::draw_lasso(&painter, from, to);
+        canvas_draw::draw_lasso(painter, from, to);
     }
-    crate::pen::draw(&painter, show, t, rect);
-    if state.drag.is_none() && show.aids.pen.is_none() {
-        hover_tooltip(&response, show, hit);
-    }
-    toolbar(ui, rect, show, state, t);
+    crate::pen::draw(painter, show, t, rect);
 }
 
-/// Places the whole stage in the view with a margin.
-fn fit(rect: Rect) -> Transform {
-    let margin = theme::UNIT * 6.0;
-    let zoom = ((rect.width() - margin * 2.0) / STAGE_SIZE.x)
-        .min((rect.height() - margin * 2.0) / STAGE_SIZE.y);
-    let zoom = zoom.clamp(MIN_ZOOM, MAX_ZOOM);
-    Transform {
-        origin: rect.center() - STAGE_SIZE * zoom / 2.0,
-        zoom,
-    }
-}
-
-/// Shows a stage area as large as possible in the view, with a margin.
-fn frame_area(view: Rect, area: Rect) -> Transform {
-    let margin = theme::UNIT * 8.0;
-    let size = area.size().max(Vec2::splat(0.1));
-    let zoom = ((view.width() - margin * 2.0) / size.x).min((view.height() - margin * 2.0) / size.y).clamp(MIN_ZOOM, MAX_ZOOM * 2.0);
-    Transform { origin: view.center() - area.center().to_vec2() * zoom, zoom }
-}
-
-fn navigate(ui: &Ui, response: &egui::Response, t: &mut Transform) {
-    let (scroll, middle, space, delta) = ui.input(|i| {
-        (
-            i.smooth_scroll_delta.y,
-            i.pointer.middle_down(),
-            i.key_down(egui::Key::Space),
-            i.pointer.delta(),
-        )
-    });
-    if let Some(pointer) = response.hover_pos()
-        && scroll.abs() > 0.0
-    {
-        let before = t.to_stage(pointer);
-        t.zoom = (t.zoom * (scroll * ZOOM_PER_SCROLL).exp()).clamp(MIN_ZOOM, MAX_ZOOM);
-        t.origin = pointer - before.to_vec2() * t.zoom;
-    }
-    if response.hovered() && (middle || (space && response.dragged())) {
-        t.origin += delta;
-    }
-}
-
+/// What is under the pointer: the selected surface's own points first,
+/// then the corners of any surface that may move, the selected output's
+/// corners, fixtures, output frames, and last the surfaces themselves.
 fn hit_test(show: &Show, t: Transform, pointer: Pos2) -> Hit {
     if let Focus::Surface(index) = show.focus
         && show.can_edit_on_plan(PlanItem::Surface(index))
@@ -221,7 +294,7 @@ fn hit_test(show: &Show, t: Transform, pointer: Pos2) -> Hit {
     }
     // Topmost fixture first: elements later in the list are drawn on top.
     let fixture = (0..show.elements.len()).rev().find(|i| {
-        canvas_draw::element_rect(&show.elements[*i], t)
+        canvas_draw::fixture_rect(show, *i, t)
             .expand(HIT_MARGIN)
             .contains(pointer)
     });
@@ -234,6 +307,8 @@ fn hit_test(show: &Show, t: Transform, pointer: Pos2) -> Hit {
     surface_draw::surface_at(show, t.to_stage(pointer)).map_or(Hit::Nothing, Hit::Surface)
 }
 
+/// Clicks and primary-button drags. While Space is held a drag pans the
+/// view (`navigate`), so nothing else happens.
 fn interact(
     ui: &Ui,
     response: &egui::Response,
@@ -252,8 +327,9 @@ fn interact(
     }
     if response.double_clicked()
         && let Hit::Fixture(index) = hit
+        && let Some(group) = menus::group_of(show, index)
     {
-        show.select_group(show.elements[index].group);
+        show.select_group(group);
         return;
     }
     if response.clicked() {
@@ -302,6 +378,9 @@ fn drag_point(response: &egui::Response, show: &mut Show, state: &mut CanvasStat
     grab.place(show, snapped.point);
 }
 
+/// A click selects what was hit; with Shift or Ctrl a fixture is added to
+/// the selection, or taken out of it. On empty space it deselects, unless
+/// Shift or Ctrl is held.
 fn click(show: &mut Show, hit: Hit, additive: bool) {
     match hit {
         Hit::Fixture(index) => {
@@ -323,6 +402,8 @@ fn click(show: &mut Show, hit: Hit, additive: bool) {
     }
 }
 
+/// What a new drag will move, selected first; `None` when Live mode, the
+/// open tab or a lock keeps it in place.
 fn start_drag(
     response: &egui::Response,
     show: &mut Show,
@@ -361,6 +442,7 @@ fn start_drag(
     }
 }
 
+/// Moves what is dragged by the pointer's movement since the last frame.
 fn continue_drag(
     response: &egui::Response,
     show: &mut Show,
@@ -404,12 +486,14 @@ fn continue_drag(
     }
 }
 
+/// Selects every fixture the lasso touches; Shift or Ctrl keeps the
+/// fixtures already selected.
 fn lasso_select(show: &mut Show, t: Transform, area: Rect, additive: bool) {
     if !additive {
         show.selection.clear();
     }
-    for (index, e) in show.elements.iter().enumerate() {
-        if area.intersects(canvas_draw::element_rect(e, t)) {
+    for index in 0..show.elements.len() {
+        if area.intersects(canvas_draw::fixture_rect(show, index, t)) {
             show.selection.insert(index);
         }
     }
@@ -428,7 +512,7 @@ fn drop_media(response: &egui::Response, show: &mut Show, t: Transform) {
     let p = t.to_stage(pointer);
     let Some(index) = (0..show.surfaces.len())
         .rev()
-        .find(|i| crate::layers::surface_visible(show, *i) && !show.surfaces[*i].mask && show.surfaces[*i].covers(p))
+        .find(|i| crate::layers::surface_visible(show, *i) && show.surfaces.get(*i).is_some_and(|s| !s.mask && s.covers(p)))
     else {
         return;
     };
@@ -436,125 +520,15 @@ fn drop_media(response: &egui::Response, show: &mut Show, t: Transform) {
     show.focus = Focus::Surface(index);
 }
 
-fn context_menu(response: &egui::Response, show: &mut Show, state: &mut CanvasState, (hit, time): (Hit, f64), layers: &Layers) {
-    if response.secondary_clicked() {
-        state.context_target = Some(hit);
-        match hit {
-            Hit::Fixture(index) if !show.selection.contains(&index) => {
-                show.selection = std::iter::once(index).collect();
-                show.focus = Focus::Fixtures;
-            }
-            Hit::Surface(index) | Hit::Handle(index, _) | Hit::CutoutHandle(index, ..) | Hit::WarpHandle(index, _) => show.focus = Focus::Surface(index),
-            Hit::Output(index) | Hit::OutputCorner(index, _) => show.focus = Focus::Output(index),
-            _ => {}
-        }
-    }
-    response.context_menu(|ui| match state.context_target {
-        Some(Hit::Fixture(index)) => fixture_menu(ui, show, state, index, time),
-        Some(Hit::Surface(index) | Hit::Handle(index, _) | Hit::CutoutHandle(index, ..) | Hit::WarpHandle(index, _)) => {
-            surface_menu(ui, show, state, layers, index);
-        }
-        _ => canvas_menu(ui, show, state),
-    });
-}
-
-fn fixture_menu(ui: &mut Ui, show: &mut Show, state: &mut CanvasState, index: usize, time: f64) {
-    let group = show.elements[index].group;
-    if ui
-        .button(format!("{}  Sélectionner tout le groupe", icon::SELECTION))
-        .clicked()
-    {
-        show.select_group(group);
-        ui.close();
-    }
-    if ui
-        .button(format!("{}  Localiser (faire clignoter)", icon::CROSSHAIR))
-        .clicked()
-    {
-        state.locate = Some((index, time + LOCATE_SECONDS));
-        ui.close();
-    }
-    if ui
-        .button(format!("{}  Revenir à la scène", icon::ARROWS_CLOCKWISE))
-        .clicked()
-    {
-        show.revert_selection();
-        ui.close();
-    }
-    if ui
-        .button(format!(
-            "{}  Nouvelle cue avec ces réglages",
-            icon::LIGHTNING
-        ))
-        .clicked()
-    {
-        show.new_cue_from_selection();
-        ui.close();
-    }
-}
-
-/// Right-click on a surface: fit actions first, as in MadMapper.
-fn surface_menu(ui: &mut Ui, show: &mut Show, state: &mut CanvasState, layers: &Layers, index: usize) {
-    let Some(surface) = show.surfaces.get(index) else { return };
-    ui.label(RichText::new(&surface.name).strong());
-    let bounds = Rect::from_points(&surface.stage_outline());
-    crate::surface_fit_ui::fit_actions(ui, show, layers, index, true);
-    ui.separator();
-    if ui.button(format!("{}  Zoomer sur la surface", icon::MAGNIFYING_GLASS_PLUS)).clicked() {
-        state.zoom_to = Some(bounds);
-        ui.close();
-    }
-    crate::inspector::surface_actions(ui, show, index);
-}
-
-fn canvas_menu(ui: &mut Ui, show: &mut Show, state: &mut CanvasState) {
-    let editable = show.layout_editable();
-    for (kind, glyph, label) in [
-        ("quad", icon::SQUARE, "Ajouter un quad"),
-        ("triangle", icon::TRIANGLE, "Ajouter un triangle"),
-        ("cercle", icon::CIRCLE, "Ajouter un cercle"),
-    ] {
-        if ui.add_enabled(editable, egui::Button::new(format!("{glyph}  {label}"))).clicked() {
-            crate::surfaces::add_surface(show, kind);
-            ui.close();
-        }
-    }
-    if ui
-        .add_enabled(editable, egui::Button::new(format!("{}  Importer des formes SVG…", icon::FILE_ARROW_DOWN)))
-        .clicked()
-    {
-        crate::svg::import_with_dialog(show);
-        ui.close();
-    }
-    ui.separator();
-    if ui
-        .button(format!("{}  Recadrer la vue", icon::ARROWS_OUT_SIMPLE))
-        .clicked()
-    {
-        state.reset_view();
-        ui.close();
-    }
-    if ui
-        .button(format!(
-            "{}  Sélectionner tous les projecteurs",
-            icon::SELECTION
-        ))
-        .clicked()
-    {
-        show.selection = (0..show.elements.len()).collect();
-        show.focus = Focus::Fixtures;
-        ui.close();
-    }
-}
-
+/// What the thing under the pointer is, and what a drag would do to it.
 fn hover_tooltip(response: &egui::Response, show: &Show, hit: Hit) {
     match hit {
         Hit::Fixture(index) => {
-            let e = &show.elements[index];
+            let Some(e) = show.elements.get(index) else { return };
             response.show_tooltip_ui(|ui| {
                 ui.label(RichText::new(&e.name).strong());
                 ui.label(
-                    RichText::new(format!("{} · {}", show.groups.get(e.group).map_or("sans groupe", |g| g.name.as_str()), e.address))
+                    RichText::new(format!("{} · {}", menus::group_of(show, index).and_then(|g| show.groups.get(g)).map_or("sans groupe", |g| g.name.as_str()), e.address))
                         .small()
                         .color(theme::TEXT_MUTED),
                 );
@@ -571,26 +545,27 @@ fn hover_tooltip(response: &egui::Response, show: &Show, hit: Hit) {
         Hit::OutputCorner(..) => {
             response.show_tooltip_text("Glisser pour agrandir ou réduire la zone diffusée")
         }
-        Hit::Output(index) => response.show_tooltip_text(format!(
-            "Sortie « {} » · glisser le cadre pour déplacer la zone diffusée",
-            show.outputs[index].name
-        )),
+        Hit::Output(index) => {
+            if let Some(output) = show.outputs.get(index) {
+                response.show_tooltip_text(format!("Sortie « {} » · glisser le cadre pour déplacer la zone diffusée", output.name));
+            }
+        }
         Hit::Surface(index) => {
-            let s = &show.surfaces[index];
-            response.show_tooltip_text(format!(
-                "{} · {}\nGlisser : déplacer · Clic : régler · Déposer un média ici",
-                s.name,
-                s.shape.kind_label()
-            ));
+            if let Some(s) = show.surfaces.get(index) {
+                response.show_tooltip_text(format!("{} · {}\nGlisser : déplacer · Clic : régler · Déposer un média ici", s.name, s.shape.kind_label()));
+            }
         }
         Hit::Nothing => {}
     }
 }
 
-fn toolbar(ui: &mut Ui, rect: Rect, show: &mut Show, state: &mut CanvasState, t: Transform) {
+/// The floating toolbar at the top left of the canvas (« Tout voir », zoom
+/// and grid step, what can move, surface tools in Edit mode), and the hint
+/// at the bottom right. `stage`: the stage size, in metres.
+fn toolbar(ui: &mut Ui, rect: Rect, show: &mut Show, state: &mut CanvasState, (t, stage): (Transform, Vec2)) {
     let bar = Rect::from_min_size(
         rect.left_top() + Vec2::splat(theme::UNIT),
-        Vec2::new(410.0, 34.0),
+        Vec2::new(480.0, 34.0),
     );
     let mut child = ui.new_child(
         egui::UiBuilder::new()
@@ -602,24 +577,12 @@ fn toolbar(ui: &mut Ui, rect: Rect, show: &mut Show, state: &mut CanvasState, t:
         .corner_radius(CornerRadius::same(theme::RADIUS))
         .inner_margin(4.0)
         .show(&mut child, |ui| {
-            if icon_button(
-                ui,
-                icon::ARROWS_OUT_SIMPLE,
-                "Recadrer la vue (Origine)",
-                false,
-            )
-            .clicked()
-            {
-                state.reset_view();
+            if icon_button(ui, icon::ARROWS_OUT_SIMPLE, "Tout voir : le plateau et tout ce qui est posé, même à côté (Origine)", false).clicked() {
+                state.show_all();
             }
-            ui.label(
-                RichText::new(format!("{:.0} %", t.zoom / 40.0 * 100.0))
-                    .small()
-                    .color(theme::TEXT_MUTED),
-            )
-            .on_hover_text(
-                "Molette : zoom · Molette enfoncée ou Espace + glisser : déplacer la vue",
-            );
+            let zoom = view::zoom_label(t.zoom, view::stage_fill_zoom(rect, stage));
+            ui.label(RichText::new(format!("{zoom} · {}", view::grid_label(view::grid(t.zoom)))).small().color(theme::TEXT_MUTED))
+                .on_hover_text(ZOOM_HELP);
             ui.separator();
             ui.label(RichText::new(format!("{}  {}", icon::HAND_GRABBING, show.plan_scope())).small().color(theme::TEXT_MUTED))
                 .on_hover_text("Ce qu'on peut déplacer sur le plan dans cet onglet ; le reste ne bouge pas par accident. Les éléments verrouillés (cadenas) ne bougent jamais.");
@@ -628,32 +591,7 @@ fn toolbar(ui: &mut Ui, rect: Rect, show: &mut Show, state: &mut CanvasState, t:
                     .on_hover_text("Repasse en Édition (touche E) pour modifier les surfaces");
                 return;
             }
-            for (kind, glyph, tip) in [
-                ("quad", icon::SQUARE, "Ajouter un quad (Q)"),
-                ("triangle", icon::TRIANGLE, "Ajouter un triangle"),
-                ("cercle", icon::CIRCLE, "Ajouter un cercle"),
-            ] {
-                if icon_button(ui, glyph, tip, false).clicked() {
-                    crate::surfaces::add_surface(show, kind);
-                }
-            }
-            if icon_button(ui, icon::FILE_ARROW_DOWN, "Importer des formes SVG", false).clicked() {
-                crate::svg::import_with_dialog(show);
-            }
-            let pen = show.aids.pen;
-            if icon_button(ui, icon::BOUNDING_BOX, "Quad point par point : clique ses 4 coins (Maj+Q)", pen == Some(crate::model::PenTarget::Quad)).clicked() {
-                show.tab = crate::model::Tab::Surfaces;
-                show.aids.start_pen(crate::model::PenTarget::Quad);
-            }
-            if icon_button(ui, icon::PEN_NIB, "Forme libre point par point : reclique le premier point pour fermer (P)", pen == Some(crate::model::PenTarget::Shape)).clicked() {
-                show.tab = crate::model::Tab::Surfaces;
-                show.aids.start_pen(crate::model::PenTarget::Shape);
-            }
-            ui.separator();
-            let aids = show.aids.on_outputs;
-            if icon_button(ui, icon::CROSSHAIR, "Curseur sur les sorties : voir sur la vraie projection le pointeur, la surface sélectionnée et le tracé en cours (C)", aids).clicked() {
-                show.aids.on_outputs = !aids;
-            }
+            surface_tools(ui, show);
         });
     ui.painter().text(
         rect.right_bottom() - Vec2::splat(theme::UNIT),
@@ -662,4 +600,35 @@ fn toolbar(ui: &mut Ui, rect: Rect, show: &mut Show, state: &mut CanvasState, t:
         theme::small_font(),
         theme::TEXT_FAINT,
     );
+}
+
+/// The toolbar's Edit-mode part: new surfaces, SVG import, the drawing
+/// tools, and the cursor on the outputs.
+fn surface_tools(ui: &mut Ui, show: &mut Show) {
+    for (kind, glyph, tip) in [
+        ("quad", icon::SQUARE, "Ajouter un quad (Q)"),
+        ("triangle", icon::TRIANGLE, "Ajouter un triangle"),
+        ("cercle", icon::CIRCLE, "Ajouter un cercle"),
+    ] {
+        if icon_button(ui, glyph, tip, false).clicked() {
+            crate::surfaces::add_surface(show, kind);
+        }
+    }
+    if icon_button(ui, icon::FILE_ARROW_DOWN, "Importer des formes SVG", false).clicked() {
+        crate::svg::import_with_dialog(ui.ctx());
+    }
+    let pen = show.aids.pen;
+    if icon_button(ui, icon::BOUNDING_BOX, "Quad point par point : clique ses 4 coins (Maj+Q)", pen == Some(crate::model::PenTarget::Quad)).clicked() {
+        show.tab = crate::model::Tab::Surfaces;
+        show.aids.start_pen(crate::model::PenTarget::Quad);
+    }
+    if icon_button(ui, icon::PEN_NIB, "Forme libre point par point : reclique le premier point pour fermer (P)", pen == Some(crate::model::PenTarget::Shape)).clicked() {
+        show.tab = crate::model::Tab::Surfaces;
+        show.aids.start_pen(crate::model::PenTarget::Shape);
+    }
+    ui.separator();
+    let aids = show.aids.on_outputs;
+    if icon_button(ui, icon::CROSSHAIR, "Curseur sur les sorties : voir sur la vraie projection le pointeur, la surface sélectionnée et le tracé en cours (C)", aids).clicked() {
+        show.aids.on_outputs = !aids;
+    }
 }

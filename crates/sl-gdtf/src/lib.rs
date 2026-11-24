@@ -3,6 +3,13 @@
 //! for their fixtures (gdtf-share.com). This reader takes what softlight
 //! needs (names, modes, channels, 8/16 bits, resting values) and is
 //! tolerant of the older versions most files still use.
+//!
+//! Called on the window's thread when the user picks a file with the add
+//! dialog's GDTF button (`apps/softlight/src/add_fixtures.rs`,
+//! `import_gdtf`), and by `sl-test lire-gdtf`. It blocks while it reads
+//! the whole file into memory and unzips `description.xml`: a fraction of
+//! a second for a usual file of a few megabytes; the size limits below
+//! bound the worst case.
 
 pub mod attributes;
 pub mod description;
@@ -21,14 +28,20 @@ const MAX_FILE_BYTES: u64 = 256 * 1024 * 1024;
 /// Why a GDTF file cannot be read.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum GdtfError {
+    /// The file could not be read (missing, no access…).
     Io(String),
     /// Not a zip archive, or a damaged one.
     Archive(String),
     /// Bigger than any real fixture file.
     TooLarge,
+    /// The archive holds no `description.xml`.
     NoDescription,
+    /// `description.xml` is not valid UTF-8 XML.
     Xml(String),
+    /// The XML has no `FixtureType` element.
     NoFixtureType,
+    /// No DMX mode softlight can offer (none at all, or every one refused:
+    /// the reasons are not kept).
     NoModes,
 }
 
@@ -48,7 +61,7 @@ impl std::fmt::Display for GdtfError {
 
 impl std::error::Error for GdtfError {}
 
-/// Reads a GDTF file from disk.
+/// Reads a GDTF file from disk, whole, then as [`read_bytes`] does.
 pub fn read_file(path: &Path) -> Result<Description, GdtfError> {
     let size = std::fs::metadata(path).map_err(|e| GdtfError::Io(e.to_string()))?.len();
     if size > MAX_FILE_BYTES {

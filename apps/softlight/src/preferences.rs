@@ -1,12 +1,17 @@
 //! What softlight remembers between launches (for now, the last show),
 //! in a small JSON file in the user's settings folder. A missing or
 //! unreadable file simply means "nothing remembered".
+//!
+//! Read once at launch (`Files::new`) and written each time a show is
+//! opened or saved (`files.rs`), on the window's thread.
 
 use std::path::{Path, PathBuf};
 
 use serde_json::{Value, json};
 
+/// The file's name, in the settings folder.
 const FILE: &str = "preferences.json";
+/// The key of the last show's path in that file.
 const LAST_SHOW: &str = "dernier_show";
 
 /// The folders softlight uses on this computer.
@@ -19,9 +24,10 @@ pub struct Folders {
 }
 
 impl Folders {
-    /// The system's folders for softlight (`%APPDATA%\softlight` on
-    /// Windows, `~/Library/Application Support/softlight` on macOS), or a
-    /// `softlight` folder next to the program if the system gives none.
+    /// The system's folders for softlight (on Windows `%APPDATA%\softlight`,
+    /// with `config` for the settings and `data` for the copies; on macOS
+    /// both are `~/Library/Application Support/softlight`), or a
+    /// `softlight` folder in the current folder if the system gives none.
     #[must_use]
     pub fn of_this_computer() -> Self {
         directories::ProjectDirs::from("", "", "softlight").map_or_else(
@@ -34,12 +40,15 @@ impl Folders {
     }
 }
 
+/// What is remembered between launches.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Preferences {
+    /// The show opened at the next launch.
     pub last_show: Option<PathBuf>,
 }
 
 impl Preferences {
+    /// What `folder` remembers; nothing if its file is missing or unreadable.
     #[must_use]
     pub fn load(folder: &Path) -> Self {
         let Ok(text) = std::fs::read_to_string(folder.join(FILE)) else { return Self::default() };
@@ -47,6 +56,7 @@ impl Preferences {
         Self { last_show: value.get(LAST_SHOW).and_then(Value::as_str).map(PathBuf::from) }
     }
 
+    /// Writes the file in `folder`, creating the folder if needed.
     pub fn save(&self, folder: &Path) -> std::io::Result<()> {
         std::fs::create_dir_all(folder)?;
         let value = json!({ LAST_SHOW: self.last_show.as_ref().map(|p| p.to_string_lossy().into_owned()) });

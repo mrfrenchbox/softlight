@@ -4,3 +4,7 @@
 /spikes/**/results/
 /spikes/**/samples/
 !/spikes/gdtf-import/Generic@RGBW8@test.gdtf
+
+# Built portable zips and the user's own materials: not source
+/release/
+/materiaux/

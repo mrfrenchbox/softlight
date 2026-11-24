@@ -1,6 +1,12 @@
 //! Bottom panel, MadMapper-style: a menu chooses what it shows — scenes,
-//! cues and timelines; the control list (MIDI/OSC assignments); the DMX
-//! monitor; notes; and the editors that come later.
+//! cues and timelines; the control list (MIDI assignments; no OSC yet);
+//! the DMX monitor; the show's notes (`Show::notes`, saved with it); and
+//! the editors that come later.
+//!
+//! `bottom_panel` is drawn by `DesignApp::side_panels` (`main.rs`) every
+//! frame, on the window's thread. The DMX monitor draws 512 cells each
+//! frame it is shown, from the frames `DesignApp::send_dmx` computed at
+//! the end of the frame before.
 
 use egui::{CornerRadius, RichText, Sense, Ui, Vec2};
 use egui_phosphor::regular as icon;
@@ -14,18 +20,28 @@ const DMX_COLUMNS: usize = 32;
 /// Size of one DMX cell.
 const DMX_CELL: f32 = 18.0;
 
+/// What the bottom panel can show, chosen in its menu.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum BottomPanel {
+    /// Scene and cue lists, and the timeline of the one chosen
+    /// (`scenes_ui`).
     Scenes,
+    /// Every MIDI assignment, each removable.
     ControlList,
+    /// Not written yet: the Médias tab of the sidebar meanwhile.
     Library,
+    /// Not written yet: a code editor for materials.
     CodeEditor,
+    /// Not written yet: making a fixture type absent from libraries.
     FixtureEditor,
+    /// The levels of one universe as they go out, channel by channel.
     DmxMonitor,
+    /// The show's notes (`Show::notes`).
     Notes,
 }
 
 impl BottomPanel {
+    /// Every panel, in the menu's order.
     pub const ALL: [Self; 7] = [
         Self::Scenes,
         Self::ControlList,
@@ -36,6 +52,7 @@ impl BottomPanel {
         Self::Notes,
     ];
 
+    /// The panel's name in the menu.
     #[must_use]
     pub const fn label(self) -> &'static str {
         match self {
@@ -49,6 +66,7 @@ impl BottomPanel {
         }
     }
 
+    /// The panel's icon in the menu.
     #[must_use]
     pub const fn icon(self) -> &'static str {
         match self {
@@ -63,20 +81,20 @@ impl BottomPanel {
     }
 }
 
+/// What the bottom panel shows. The notes are not here: they belong to the
+/// show (`Show::notes`), saved with it.
 #[derive(Debug)]
 pub struct PanelState {
+    /// The panel shown.
     pub current: BottomPanel,
-    pub notes: String,
+    /// The universe the DMX monitor shows (numbered from 1); moved to the
+    /// first universe computed when it is not one of them.
     universe: u16,
 }
 
 impl Default for PanelState {
     fn default() -> Self {
-        Self {
-            current: BottomPanel::Scenes,
-            notes: String::new(),
-            universe: 1,
-        }
+        Self { current: BottomPanel::Scenes, universe: 1 }
     }
 }
 
@@ -108,7 +126,9 @@ pub fn chooser(ui: &mut Ui, state: &mut PanelState) {
     );
 }
 
-/// `frames`: what is computed for the DMX output right now.
+/// The bottom panel: its menu, then the panel chosen.
+/// `frames`: what is computed for the DMX output right now (at the end of
+/// the previous frame, by `DesignApp::send_dmx`).
 pub fn bottom_panel(ui: &mut Ui, show: &mut Show, state: &mut PanelState, frames: &sl_engine::Frames) {
     chooser(ui, state);
     ui.separator();
@@ -118,7 +138,7 @@ pub fn bottom_panel(ui: &mut Ui, show: &mut Show, state: &mut PanelState, frames
         BottomPanel::DmxMonitor => dmx_monitor(ui, show, state, frames),
         BottomPanel::Notes => {
             ui.add(
-                egui::TextEdit::multiline(&mut state.notes)
+                egui::TextEdit::multiline(&mut show.notes)
                     .hint_text("Notes du show : conduite, contacts, réglages de la salle…")
                     .desired_width(f32::INFINITY)
                     .desired_rows(8),
@@ -151,6 +171,8 @@ pub fn bottom_panel(ui: &mut Ui, show: &mut Show, state: &mut PanelState, frames
     }
 }
 
+/// Every MIDI assignment (`show.midi_map`): what it drives, its control,
+/// a button to remove it; and the setting waiting for a control, if any.
 fn control_list(ui: &mut Ui, show: &mut Show) {
     ui.label(RichText::new("Tout ce qui est assigné à un contrôleur. Pour en ajouter : clique le piano à droite d'un réglage, puis bouge un contrôle.").small().color(theme::TEXT_FAINT));
     if let Some(learning) = show.midi_learn.as_ref().map(|t| show.midi_label(t)) {
@@ -198,6 +220,8 @@ fn universe_values(frames: &sl_engine::Frames, universe: u16, blackout: bool) ->
     (1..=sl_dmx::DMX_SLOT_COUNT).map(|c| levels.get(c).unwrap_or(0)).collect()
 }
 
+/// The DMX monitor: a button per universe computed, then one cell per
+/// channel of the chosen one, brighter for a higher level.
 fn dmx_monitor(ui: &mut Ui, show: &mut Show, state: &mut PanelState, frames: &sl_engine::Frames) {
     let universes: Vec<u16> = frames.universes.iter().map(|u| u.universe).collect();
     if !universes.contains(&state.universe)

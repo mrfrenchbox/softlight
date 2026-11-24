@@ -2,6 +2,13 @@
 //! settings for this surface only (same media, another speed elsewhere),
 //! colour correction and blend mode. Every number has its MIDI and tempo
 //! buttons, and every change is stored in the scene with "Mettre à jour".
+//! Then the sections about its geometry, shared by every scene and not
+//! stored in scenes: cut-outs, calibration (fine warp, soft edges, the
+//! picture's frame) and exact corners. Last, `played_on`, for the media
+//! inspector.
+//!
+//! Called by `inspector::surface_panel` (and `media_panel` for
+//! `played_on`), every frame they are shown, on the window's thread.
 
 use egui::{RichText, Ui};
 use egui_phosphor::regular as icon;
@@ -122,7 +129,8 @@ pub fn calibration_section(ui: &mut Ui, show: &mut Show, index: usize) {
     }
     let frame = &mut surface.frame;
     let feather = &mut surface.feather;
-    // Fit buttons are drawn by the inspector right after this section.
+    // The fit buttons come further down, in the inspector's « Ajuster »
+    // section (`surface_fit_ui`), after the corner fields.
     number(ui, "Bords adoucis", feather, 0.0..=0.3, "Fond l'image vers le noir près des bords et des découpes, pour cacher un calage imparfait");
     ui.label(RichText::new("Image dans la surface").small().color(theme::TEXT_MUTED));
     number(ui, "Zoom", &mut frame.zoom, 0.25..=4.0, "1 : toute l'image · plus : on agrandit une partie");
@@ -135,7 +143,9 @@ pub fn calibration_section(ui: &mut Ui, show: &mut Show, index: usize) {
 }
 
 /// Exact positions of a surface's corners, in metres on the plan, for
-/// precise placement (a click-drag on a value moves it finely).
+/// precise placement (a click-drag on a value moves it finely). Not shown
+/// for a shape of more than `MAX_FIELDS` points; a locked shape keeps its
+/// corners.
 pub fn corner_fields(ui: &mut Ui, show: &mut Show, index: usize) {
     const MAX_FIELDS: usize = 12;
     let Some(surface) = show.surfaces.get_mut(index) else { return };
@@ -169,6 +179,7 @@ pub fn corner_fields(ui: &mut Ui, show: &mut Show, index: usize) {
         });
 }
 
+/// A labelled slider for a calibration value (shared, no MIDI or tempo).
 fn number(ui: &mut Ui, label: &str, value: &mut f32, range: std::ops::RangeInclusive<f32>, tip: &str) {
     ui.horizontal(|ui| {
         ui.add_sized([crate::widgets::LABEL_WIDTH, theme::ROW_HEIGHT], egui::Label::new(RichText::new(label).color(theme::TEXT_MUTED)));

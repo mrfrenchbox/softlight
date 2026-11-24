@@ -3,6 +3,11 @@
 //! flips, soft edges where projectors overlap, level — or a test pattern.
 //! The same drawing is used for the inspector preview and for the real
 //! full-screen output, so what you see is what is projected.
+//!
+//! Called once per frame for each view of an output, on the window's
+//! thread: the output inspector's preview (`inspector_output`) and each
+//! output window (`output_window::show_windows`). Each call builds the
+//! mesh of every visible surface again (`surface_draw::surface_mesh`).
 
 use egui::epaint::Vertex;
 use egui::{Align2, Color32, CornerRadius, FontId, Mesh, Painter, Pos2, Rect, Shape, Stroke, Vec2};
@@ -19,9 +24,18 @@ const GRID_CELLS: usize = 16;
 /// Colour of editing aids on the projection: visible on any content.
 const AID: Color32 = Color32::from_rgb(0x4C, 0xFF, 0xB4);
 
-/// Draws output `output` into `target` (the window or the preview box).
+/// Draws output `output` into `target`, on black painted first: for the
+/// preview box, or any place that is not black already.
 pub fn draw(painter: &Painter, scene: &Scene<'_>, output: &Output, target: Rect) {
     painter.with_clip_rect(target).rect_filled(target, CornerRadius::ZERO, Color32::BLACK);
+    draw_on_black(painter, scene, output, target);
+}
+
+/// Draws output `output` into `target`, which is black already: an
+/// output's own window, which the graphics card clears to black before
+/// each frame (`output_window::show_windows`). One whole layer of pixels
+/// less per output window and per frame than `draw`.
+pub fn draw_on_black(painter: &Painter, scene: &Scene<'_>, output: &Output, target: Rect) {
     let view = OutputMapping::new(output, target);
     // Only the output's picture is drawn: nothing from outside its zone
     // shows in the black bars when the screen has another shape.
@@ -29,13 +43,8 @@ pub fn draw(painter: &Painter, scene: &Scene<'_>, output: &Output, target: Rect)
     let painter = painter.with_clip_rect(picture);
     let s = output.settings;
     if s.pattern == Pattern::Off {
-        let local = Scene { t: view.t, ..*scene };
-        for index in 0..scene.show.surfaces.len() {
-            if surface_visible(scene.show, index) {
-                let mut mesh = surface_mesh(&local, index);
-                view.orient_mesh(&mut mesh);
-                painter.add(Shape::mesh(mesh));
-            }
+        for index in (0..scene.show.surfaces.len()).filter(|i| surface_visible(scene.show, *i)) {
+            painter.add(Shape::mesh(output_mesh(scene, &view, index)));
         }
         // Never on the real projection during a show (Live mode).
         if scene.show.aids.on_outputs && scene.show.layout_editable() {
@@ -50,11 +59,23 @@ pub fn draw(painter: &Painter, scene: &Scene<'_>, output: &Output, target: Rect)
     }
 }
 
+/// One surface as the output sends it. A surface with nothing to play is
+/// pure black, so the projector sends no light there.
+fn output_mesh(scene: &Scene<'_>, view: &OutputMapping, index: usize) -> Mesh {
+    let mut mesh = surface_mesh(&Scene { t: view.t, ..*scene }, index, Color32::BLACK);
+    view.orient_mesh(&mut mesh);
+    mesh
+}
+
 /// From stage metres to the output's pixels: the zone fitted into the
 /// target, then turned and flipped as the projector is hung.
 struct OutputMapping {
+    /// Stage metres to target points before turning: the zone fitted whole
+    /// and centred.
     t: Transform,
+    /// The target's centre: turns and flips pivot around it.
     center: Pos2,
+    /// The output's calibration; its turns and flips are used here.
     settings: OutputSettings,
     /// Where the output's picture lands in the target, after turning.
     picture: Rect,
@@ -241,7 +262,11 @@ fn alpha(v: f32) -> u8 {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::layers::Layers;
+    use crate::model::Show;
     use crate::outputs::OutputKind;
+    use crate::surfaces::{Shape, Surface};
+    use std::path::Path;
 
     fn output() -> Output {
         Output::new("A", OutputKind::Projector, Rect::from_min_size(Pos2::ZERO, Vec2::new(16.0, 9.0)), (1600, 900))
@@ -272,5 +297,21 @@ mod tests {
         let target = Rect::from_min_size(Pos2::ZERO, Vec2::new(1600.0, 900.0));
         let view = OutputMapping::new(&o, target);
         assert!(view.stage_to_output(Pos2::ZERO).distance(Pos2::new(1600.0, 0.0)) < 1e-2);
+    }
+
+    #[test]
+    fn a_surface_with_nothing_to_play_sends_pure_black_in_a_blackout() {
+        let mut show = Show::empty(Path::new("pas-de-materiaux"));
+        show.add_surface(Surface::new("Mur", Shape::Quad([Pos2::new(2.0, 1.0), Pos2::new(8.0, 1.0), Pos2::new(8.0, 5.0), Pos2::new(2.0, 5.0)])));
+        show.blackout = true;
+        // No graphics card here: no surface has a picture.
+        let layers = Layers::default();
+        let scene = Scene { show: &show, layers: &layers, t: Transform { origin: Pos2::ZERO, zoom: 1.0 }, time: 0.0 };
+        let target = Rect::from_min_size(Pos2::ZERO, Vec2::new(1600.0, 900.0));
+        let mesh = output_mesh(&scene, &OutputMapping::new(&output(), target), 0);
+        assert!(!mesh.vertices.is_empty());
+        for vertex in &mesh.vertices {
+            assert_eq!((vertex.color.r(), vertex.color.g(), vertex.color.b()), (0, 0, 0));
+        }
     }
 }

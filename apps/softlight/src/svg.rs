@@ -3,29 +3,80 @@
 //! and places them on the stage; export writes every surface as an SVG in
 //! centimetres, so shapes can go back and forth with Illustrator, Inkscape
 //! or a CAD tool.
+//!
+//! Import is reached from the plan (menu and toolbar), the Surfaces tab,
+//! the command palette, or an SVG file dropped on the window; export from
+//! the Surfaces tab, the inspector or the palette. Everything runs on the
+//! window's thread. A view only asks (`import_with_dialog`,
+//! `export_with_dialog`); the file dialog opens once the frame is drawn,
+//! and the file is read or written, without the application's lock
+//! (`deferred.rs`): nothing is redrawn while the dialog is open, output
+//! windows included, but the light keeps playing (the playback thread).
+//! That is why Live mode opens neither dialog: import and export are then
+//! refused, with a line in the status bar. What happened (shapes added,
+//! left out, or why nothing was) goes to the status bar too.
 
 use std::fmt::Write as _;
 use std::path::Path;
 
 use egui::{Pos2, Vec2};
 
-use crate::model::{STAGE_SIZE, Show};
+use crate::model::Show;
 use crate::surfaces::{Shape, Surface};
 
 /// Straight segments used to approximate one curve.
 const CURVE_STEPS: u16 = 12;
-/// Width the imported drawing is scaled to, in metres.
+/// Width the imported drawing is scaled to, in metres (less for a tall
+/// drawing: its height stays within 0.6 of this).
 const IMPORT_WIDTH: f32 = 8.0;
+/// On a small stage, the imported drawing takes at most this part of its
+/// width and depth.
+const IMPORT_STAGE_SHARE: f32 = 0.8;
 /// SVG units per metre on export (centimetres).
 const UNITS_PER_METRE: f32 = 100.0;
 /// Outlines with fewer points are not surfaces.
 const MIN_POINTS: usize = 3;
+/// Most surfaces one import creates: the rest of the drawing is left out
+/// (a detailed plan would otherwise slow every frame down).
+const MAX_SURFACES: usize = 64;
+/// Most points kept of one outline: a longer one is thinned evenly.
+const MAX_POINTS: usize = 2000;
+
+/// What an import added, and what it left out of the drawing.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Imported {
+    /// Surfaces added.
+    pub added: usize,
+    /// Outlines beyond `MAX_SURFACES`, not imported.
+    pub left_out: usize,
+    /// Outlines thinned to `MAX_POINTS` points.
+    pub thinned: usize,
+}
+
+impl Imported {
+    /// The status bar's line about an import of `name`, and whether it
+    /// asks to be checked (part of the drawing was left out or thinned).
+    #[must_use]
+    pub fn summary(&self, name: &str) -> (String, bool) {
+        let mut text = format!("« {name} » : {} surface(s) importée(s)", self.added);
+        if self.left_out > 0 {
+            let _ = write!(text, " · {} forme(s) ignorée(s), au-delà de {MAX_SURFACES}", self.left_out);
+        }
+        if self.thinned > 0 {
+            let _ = write!(text, " · {} contour(s) simplifié(s) à {MAX_POINTS} points", self.thinned);
+        }
+        (text, self.left_out > 0 || self.thinned > 0)
+    }
+}
 
 /// Why an SVG could not be imported.
 #[derive(Debug)]
 pub enum SvgError {
+    /// The file could not be read.
     Read(std::io::Error),
+    /// Not an SVG document: the parser's message.
     Parse(String),
+    /// No outline of at least `MIN_POINTS` points.
     Empty,
 }
 
@@ -126,48 +177,115 @@ fn cubic_point(a: Pos2, c1: Pos2, c2: Pos2, b: Pos2, t: f32) -> Pos2 {
     )
 }
 
-/// Scales and centres outlines on the stage, keeping their proportions.
+/// Scales outlines, keeping their proportions, to 8 m wide at most (4.8 m
+/// tall) and at most 80 % of the stage (`stage`, metres), and centres them
+/// on `center` (stage metres).
 #[must_use]
-pub fn fit_to_stage(outlines: &[Vec<Pos2>]) -> Vec<Vec<Pos2>> {
+pub fn fit_to_stage(outlines: &[Vec<Pos2>], center: Pos2, stage: Vec2) -> Vec<Vec<Pos2>> {
     let all = outlines.iter().flatten();
     let (min, max) = all.fold(
         (Pos2::new(f32::MAX, f32::MAX), Pos2::new(f32::MIN, f32::MIN)),
         |(lo, hi), p| (lo.min(*p), hi.max(*p)),
     );
     let size = (max - min).max(Vec2::splat(1e-3));
-    let scale = (IMPORT_WIDTH / size.x).min(IMPORT_WIDTH * 0.6 / size.y);
-    let offset = STAGE_SIZE.to_pos2() / 2.0 - size * scale / 2.0;
+    let room = Vec2::new(IMPORT_WIDTH, IMPORT_WIDTH * 0.6).min(stage * IMPORT_STAGE_SHARE);
+    let scale = (room.x / size.x).min(room.y / size.y);
+    let offset = center - size * scale / 2.0;
     outlines
         .iter()
         .map(|o| o.iter().map(|p| offset + (*p - min) * scale).collect())
         .collect()
 }
 
-/// Adds one surface per outline of an SVG document; returns how many.
-pub fn import_data(show: &mut Show, name: &str, data: &[u8]) -> Result<usize, SvgError> {
-    let fitted = fit_to_stage(&outlines(data)?);
-    for (index, outline) in fitted.iter().enumerate() {
-        let label = format!("{name} {}", index + 1);
-        show.add_surface(Surface::new(&label, Shape::Polygon(outline.clone())));
+/// The outlines one import keeps: the first `MAX_SURFACES`, each thinned
+/// to `MAX_POINTS` points at most; with what was left out.
+fn capped(mut found: Vec<Vec<Pos2>>) -> (Vec<Vec<Pos2>>, Imported) {
+    let left_out = found.len().saturating_sub(MAX_SURFACES);
+    found.truncate(MAX_SURFACES);
+    let thinned = found.iter().filter(|o| o.len() > MAX_POINTS).count();
+    let added = found.len();
+    let kept = found.into_iter().map(|o| thin(o, MAX_POINTS)).collect();
+    (kept, Imported { added, left_out, thinned })
+}
+
+/// `points` with at most `max` of them, taken evenly (the first stays).
+fn thin(points: Vec<Pos2>, max: usize) -> Vec<Pos2> {
+    if points.len() <= max || max == 0 {
+        return points;
     }
-    Ok(fitted.len())
+    let len = points.len();
+    (0..max).filter_map(|i| points.get(i * len / max).copied()).collect()
 }
 
-pub fn import_file(show: &mut Show, path: &Path) -> Result<usize, SvgError> {
-    let data = std::fs::read(path).map_err(SvgError::Read)?;
-    let name = path
-        .file_stem()
-        .map_or_else(|| "SVG".to_owned(), |s| s.to_string_lossy().into_owned());
-    import_data(show, &name, &data)
+/// An SVG document read and reduced to what one import keeps, in SVG
+/// units: everything that needs no show. A file picked in the dialog is
+/// read and parsed this far without the application's lock (`read_file`,
+/// from `deferred.rs`), then `place` puts it on the stage under it.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Drawing {
+    /// The outlines kept (up to `MAX_SURFACES`, each thinned).
+    outlines: Vec<Vec<Pos2>>,
+    /// What was kept and left out.
+    imported: Imported,
 }
 
-/// Writes every surface as an SVG document, in centimetres.
+/// Reads the outlines one import keeps from an SVG document.
+pub fn drawing(data: &[u8]) -> Result<Drawing, SvgError> {
+    let (outlines, imported) = capped(outlines(data)?);
+    Ok(Drawing { outlines, imported })
+}
+
+/// Reads an SVG file from the disk: the name its surfaces will carry (the
+/// file's) and its drawing, or why it cannot be imported. Touches no show:
+/// may block on the disk and on a big drawing without holding anything.
+pub fn read_file(path: &Path) -> (String, Result<Drawing, SvgError>) {
+    let name = path.file_stem().map_or_else(|| "SVG".to_owned(), |s| s.to_string_lossy().into_owned());
+    let read = std::fs::read(path).map_err(SvgError::Read).and_then(|data| drawing(&data));
+    (name, read)
+}
+
+/// Adds one surface per outline of a drawing, named `name` and a number,
+/// in the middle of the plan's view (`Show::new_item_center`); returns
+/// what was added and left out.
+pub fn place(show: &mut Show, name: &str, drawing: Drawing) -> Imported {
+    let fitted = fit_to_stage(&drawing.outlines, show.new_item_center(), show.stage.size());
+    for (index, outline) in fitted.into_iter().enumerate() {
+        let label = format!("{name} {}", index + 1);
+        show.add_surface(Surface::new(&label, Shape::Polygon(outline)));
+    }
+    drawing.imported
+}
+
+/// Adds one surface per outline of an SVG document (up to `MAX_SURFACES`);
+/// see `place`.
+#[cfg(test)]
+pub fn import_data(show: &mut Show, name: &str, data: &[u8]) -> Result<Imported, SvgError> {
+    Ok(place(show, name, drawing(data)?))
+}
+
+/// Places what `read_file` gave. Returns the status bar's line about the
+/// import and whether it is an error or asks to be checked.
+pub fn import_read(show: &mut Show, name: &str, read: Result<Drawing, SvgError>) -> (String, bool) {
+    match read {
+        Ok(drawing) => place(show, name, drawing).summary(name),
+        Err(e) => (format!("import SVG de « {name} » impossible : {e}"), true),
+    }
+}
+
+/// Imports an SVG file at once (one dropped on the window); its surfaces
+/// are named after the file. Returns the status bar's line, as
+/// `import_read` does.
+pub fn import_file(show: &mut Show, path: &Path) -> (String, bool) {
+    let (name, read) = read_file(path);
+    import_read(show, &name, read)
+}
+
+/// Writes every surface as an SVG document, in centimetres, on a page the
+/// size of the stage (`stage`, metres): what lies beyond the stage stays
+/// in the file, outside the page.
 #[must_use]
-pub fn export(surfaces: &[Surface]) -> String {
-    let (w, h) = (
-        STAGE_SIZE.x * UNITS_PER_METRE,
-        STAGE_SIZE.y * UNITS_PER_METRE,
-    );
+pub fn export(surfaces: &[Surface], stage: Vec2) -> String {
+    let (w, h) = (stage.x * UNITS_PER_METRE, stage.y * UNITS_PER_METRE);
     let mut out = format!(
         "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"{w}\" height=\"{h}\" viewBox=\"0 0 {w} {h}\">\n"
     );
@@ -225,31 +343,19 @@ fn escape(text: &str) -> String {
         .replace('>', "&gt;")
 }
 
-/// Asks for an SVG file and imports it. Errors are reported on stderr.
-pub fn import_with_dialog(show: &mut Show) {
-    let Some(path) = rfd::FileDialog::new()
-        .add_filter("SVG", &["svg"])
-        .pick_file()
-    else {
-        return;
-    };
-    if let Err(e) = import_file(show, &path) {
-        eprintln!("import SVG : {e}");
-    }
+/// Asks for an SVG file to import: the dialog opens once this frame is
+/// drawn (`deferred.rs`), and what happened goes to the status bar. In
+/// Live mode nothing opens (no file dialog then, and the layout is
+/// locked): the status bar says so.
+pub fn import_with_dialog(ctx: &egui::Context) {
+    crate::deferred::ask(ctx, crate::deferred::Ask::ImportSvg);
 }
 
-/// Asks where to save and writes the surfaces as SVG.
-pub fn export_with_dialog(show: &Show) {
-    let Some(path) = rfd::FileDialog::new()
-        .add_filter("SVG", &["svg"])
-        .set_file_name("surfaces.svg")
-        .save_file()
-    else {
-        return;
-    };
-    if let Err(e) = std::fs::write(&path, export(&show.surfaces)) {
-        eprintln!("export SVG : {e}");
-    }
+/// Asks where to save the surfaces as SVG: the dialog opens once this
+/// frame is drawn (`deferred.rs`), and what happened goes to the status
+/// bar. Not in Live mode either (no file dialog then).
+pub fn export_with_dialog(ctx: &egui::Context) {
+    crate::deferred::ask(ctx, crate::deferred::Ask::ExportSvg);
 }
 
 #[cfg(test)]
@@ -269,12 +375,37 @@ mod tests {
         assert!(found.iter().all(|o| o.len() >= MIN_POINTS));
     }
 
+    /// The rectangle around every imported point.
+    fn bounds(fitted: &[Vec<Pos2>]) -> egui::Rect {
+        egui::Rect::from_points(&fitted.iter().flatten().copied().collect::<Vec<_>>())
+    }
+
     #[test]
-    fn imported_shapes_fit_on_the_stage() {
-        let fitted = fit_to_stage(&outlines(SAMPLE.as_bytes()).unwrap());
-        for p in fitted.iter().flatten() {
-            assert!(p.x >= 0.0 && p.x <= STAGE_SIZE.x && p.y >= 0.0 && p.y <= STAGE_SIZE.y);
+    fn imported_shapes_are_centred_and_at_most_8_m_or_80_percent_of_the_stage() {
+        let found = outlines(SAMPLE.as_bytes()).unwrap();
+        for (stage, width) in [(Vec2::new(20.0, 12.0), 8.0), (Vec2::new(200.0, 100.0), 8.0), (Vec2::new(6.0, 4.0), 4.8)] {
+            let center = Pos2::new(stage.x * 0.3, stage.y * 0.6);
+            let around = bounds(&fit_to_stage(&found, center, stage));
+            assert!(around.center().distance(center) < 1e-3, "{stage:?}: {around:?}");
+            assert!((around.width() - width).abs() < 1e-3, "{stage:?}: {around:?}");
+            assert!(around.height() <= stage.y * 0.8 + 1e-3);
         }
+    }
+
+    #[test]
+    fn an_import_lands_in_the_middle_of_the_view() {
+        let mut show = Show::empty(Path::new("pas-de-materiaux"));
+        show.stage = crate::model::Stage::new(60.0, 40.0);
+        show.aids.view_center = Some(Pos2::new(45.0, 30.0));
+        assert_eq!(import_data(&mut show, "Plan", SAMPLE.as_bytes()).unwrap(), Imported { added: 3, left_out: 0, thinned: 0 });
+        let outlines: Vec<Vec<Pos2>> = show.surfaces.iter().map(|s| s.shape.handles()).collect();
+        assert!(bounds(&outlines).center().distance(Pos2::new(45.0, 30.0)) < 1e-3);
+    }
+
+    #[test]
+    fn the_svg_page_is_the_stage() {
+        let text = export(&[], Vec2::new(60.0, 40.0));
+        assert!(text.contains(r#"width="6000" height="4000" viewBox="0 0 6000 4000""#), "{text}");
     }
 
     #[test]
@@ -292,7 +423,7 @@ mod tests {
                 },
             ),
         ];
-        let text = export(&surfaces);
+        let text = export(&surfaces, Vec2::new(20.0, 12.0));
         assert!(text.contains("A &amp; B"));
         assert_eq!(outlines(text.as_bytes()).unwrap().len(), 2);
     }
@@ -301,10 +432,36 @@ mod tests {
     fn cutouts_are_exported_as_holes() {
         let mut wall = Surface::new("Mur", Shape::Quad([Pos2::ZERO, Pos2::new(4.0, 0.0), Pos2::new(4.0, 2.0), Pos2::new(0.0, 2.0)]));
         wall.cutouts.push(crate::surfaces::Cutout::centered());
-        let text = export(&[wall]);
+        let text = export(&[wall], Vec2::new(20.0, 12.0));
         assert!(text.contains("fill-rule=\"evenodd\""));
         assert_eq!(text.matches(" Z").count(), 2, "{text}");
         assert!(outlines(text.as_bytes()).is_ok());
+    }
+
+    #[test]
+    fn a_huge_drawing_is_capped_and_says_what_it_left_out() {
+        let rects: String = (0..MAX_SURFACES + 6).map(|i| format!("<rect x=\"{}\" y=\"0\" width=\"1\" height=\"1\"/>", i * 2)).collect();
+        let text = format!(r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 2">{rects}</svg>"#);
+        let mut show = Show::empty(Path::new("pas-de-materiaux"));
+        let imported = import_data(&mut show, "Grille", text.as_bytes()).unwrap();
+        assert_eq!(imported, Imported { added: MAX_SURFACES, left_out: 6, thinned: 0 });
+        assert_eq!(show.surfaces.len(), MAX_SURFACES);
+        let (line, check) = imported.summary("Grille");
+        assert!(check, "part of the drawing is missing");
+        assert!(line.contains("6 forme(s) ignorée(s)"), "{line}");
+        let (plain, check) = Imported { added: 3, left_out: 0, thinned: 0 }.summary("Plan");
+        assert!(!check && plain.contains("3 surface(s)"), "{plain}");
+    }
+
+    #[test]
+    fn a_long_outline_is_thinned_evenly() {
+        let long: Vec<Pos2> = (0..5000u16).map(|i| Pos2::new(f32::from(i), 0.0)).collect();
+        let (kept, imported) = capped(vec![long, vec![Pos2::ZERO; 3]]);
+        assert_eq!(imported, Imported { added: 2, left_out: 0, thinned: 1 });
+        assert_eq!(kept[0].len(), MAX_POINTS);
+        assert_eq!(kept[0][0], Pos2::ZERO, "the first point stays");
+        assert!(kept[0].windows(2).all(|w| w[0].x < w[1].x), "in order");
+        assert_eq!(kept[1].len(), 3, "a short outline is untouched");
     }
 
     #[test]

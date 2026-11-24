@@ -1,11 +1,19 @@
 //! Groups: any mix of surfaces and fixtures, in a chosen order. A group
 //! lets you play one media on all its surfaces (or spread one picture over
 //! all of them), and run effects along its fixtures in that order.
+//!
+//! `group_list` is the sidebar's Groupes tab (`sidebar::side_bar`) and
+//! `group_panel` the inspector's panel for `Focus::Group`
+//! (`inspector::inspector`): each drawn every frame while shown, on the
+//! window's thread. `new_fixture_group` also makes the blocks of the
+//! fixture tabs (« Nouveau groupe avec la sélection »). A fixture added
+//! « sans groupe » takes the first group it joins as its own
+//! (`add_fixtures_to_group`).
 
 use egui::{RichText, Ui};
 use egui_phosphor::regular as icon;
 
-use crate::model::{Focus, Group, Member, Show};
+use crate::model::{Focus, Group, Kind, Member, Show};
 use crate::sidebar::kind_icon;
 use crate::state::{Setting, Value};
 use crate::theme;
@@ -44,6 +52,7 @@ pub fn group_list(ui: &mut Ui, show: &mut Show) {
     }
 }
 
+/// How many surfaces and fixtures a group holds.
 fn counts(group: &Group) -> (usize, usize) {
     let surfaces = group.members.iter().filter(|m| matches!(m, Member::Surface(_))).count();
     (surfaces, group.members.len() - surfaces)
@@ -57,13 +66,46 @@ fn summary(surfaces: usize, fixtures: usize) -> String {
     }
 }
 
+/// « Nouveau groupe »: with the selected surface, or else the selected
+/// fixtures (maybe none); the new group then opens in the inspector.
 fn new_group(show: &mut Show) {
-    let mut members: Vec<Member> = show.selection_in_order().into_iter().map(Member::Fixture).collect();
-    if let Focus::Surface(s) = show.focus {
-        members = vec![Member::Surface(s)];
+    let name = format!("Groupe {}", show.groups.len() + 1);
+    let group = if let Focus::Surface(s) = show.focus {
+        show.groups.push(Group { name, kind: None, members: vec![Member::Surface(s)], locked: false });
+        show.groups.len() - 1
+    } else {
+        let fixtures = show.selection_in_order();
+        new_fixture_group(show, name, None, &fixtures)
+    };
+    show.focus = Focus::Group(group);
+}
+
+/// A new group of these fixtures, in this order. Returns its index. Those
+/// with no group of their own take this one (`add_fixtures_to_group`).
+pub fn new_fixture_group(show: &mut Show, name: String, kind: Option<Kind>, fixtures: &[usize]) -> usize {
+    show.groups.push(Group { name, kind, members: Vec::new(), locked: false });
+    let group = show.groups.len() - 1;
+    add_fixtures_to_group(show, group, fixtures);
+    group
+}
+
+/// Adds fixtures to a group, in this order, each once. A fixture added
+/// « sans groupe » takes this one as its own (`Element::group`), so the
+/// plan names it and a double-click there selects it.
+pub fn add_fixtures_to_group(show: &mut Show, group: usize, fixtures: &[usize]) {
+    let Some(members) = show.groups.get_mut(group).map(|g| &mut g.members) else { return };
+    for fixture in fixtures {
+        if !members.contains(&Member::Fixture(*fixture)) {
+            members.push(Member::Fixture(*fixture));
+        }
     }
-    show.groups.push(Group { name: format!("Groupe {}", show.groups.len() + 1), kind: None, members, locked: false });
-    show.focus = Focus::Group(show.groups.len() - 1);
+    for fixture in fixtures {
+        if let Some(element) = show.elements.get_mut(*fixture)
+            && element.group.is_none()
+        {
+            element.group = Some(group);
+        }
+    }
 }
 
 /// Inspector of one group.
@@ -88,6 +130,8 @@ pub fn group_panel(ui: &mut Ui, show: &mut Show, index: usize) {
     }
 }
 
+/// The members in order, each removable or moved up one place, then the
+/// ways to add more.
 fn members_section(ui: &mut Ui, show: &mut Show, index: usize) {
     let members = show.groups[index].members.clone();
     section_header(ui, "Membres, dans l'ordre", Some(members.len()));
@@ -127,16 +171,13 @@ fn members_section(ui: &mut Ui, show: &mut Show, index: usize) {
     add_members(ui, show, index);
 }
 
+/// Adds the selected fixtures, or a surface picked in a menu (masks are
+/// not offered).
 fn add_members(ui: &mut Ui, show: &mut Show, index: usize) {
     let selection = show.selection_in_order();
     ui.horizontal_wrapped(|ui| {
         if !selection.is_empty() && ui.button(format!("{}  Ajouter les {} projecteur(s) sélectionné(s)", icon::PLUS, selection.len())).clicked() {
-            let members = &mut show.groups[index].members;
-            for fixture in &selection {
-                if !members.contains(&Member::Fixture(*fixture)) {
-                    members.push(Member::Fixture(*fixture));
-                }
-            }
+            add_fixtures_to_group(show, index, &selection);
         }
         let names: Vec<(usize, String)> = show.surfaces.iter().enumerate().filter(|(_, s)| !s.mask).map(|(i, s)| (i, s.name.clone())).collect();
         egui::ComboBox::from_id_salt(("group-add-surface", index))
@@ -157,6 +198,9 @@ fn add_members(ui: &mut Ui, show: &mut Show, index: usize) {
     });
 }
 
+/// The group's surfaces all at once: one media, one picture spread over
+/// them, one opacity, an effect added to each. The media and opacity
+/// shown are the first surface's.
 fn surfaces_section(ui: &mut Ui, show: &mut Show, index: usize, surfaces: &[usize]) {
     section_header(ui, "Surfaces du groupe", Some(surfaces.len()));
     let current = show.live.media(Setting::SurfaceMedia(surfaces[0]));
@@ -211,4 +255,39 @@ fn surfaces_section(ui: &mut Ui, show: &mut Show, index: usize, surfaces: &[usiz
                 }
             }
         });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use sl_show::{Fixture, FixtureId, Position, builtin};
+
+    /// A show whose three moving heads were added « sans groupe ».
+    fn loose_fixtures() -> Show {
+        let mut show = Show::empty(std::path::Path::new("pas-de-materiaux"));
+        let mut patch = sl_show::Show::new();
+        let heads = (1..=3).map(|id| Fixture { id: FixtureId(id), name: format!("Lyre {id}"), fixture_type: builtin::MOVING_HEAD, mode: 0, address: None, position: Position::default() }).collect();
+        crate::patch_bridge::add(&mut show, &mut patch, heads, Kind::MovingHead, &crate::patch_bridge::GroupChoice::Without).unwrap();
+        show
+    }
+
+    #[test]
+    fn fixtures_without_a_group_take_the_new_group_made_with_them() {
+        let mut show = loose_fixtures();
+        let block = new_fixture_group(&mut show, "Bloc".to_owned(), Some(Kind::MovingHead), &[0, 1]);
+        assert_eq!(show.elements[0].group, Some(block));
+        assert_eq!(show.elements[1].group, Some(block));
+        assert_eq!(show.elements[2].group, None, "not in it");
+    }
+
+    #[test]
+    fn a_fixture_without_a_group_takes_the_group_it_joins_and_keeps_it() {
+        let mut show = loose_fixtures();
+        let face = new_fixture_group(&mut show, "Face".to_owned(), None, &[0]);
+        let contre = new_fixture_group(&mut show, "Contre".to_owned(), None, &[]);
+        add_fixtures_to_group(&mut show, contre, &[0, 2, 2]);
+        assert_eq!(show.groups[contre].members, vec![Member::Fixture(0), Member::Fixture(2)]);
+        assert_eq!(show.elements[2].group, Some(contre));
+        assert_eq!(show.elements[0].group, Some(face), "its first group stays its own");
+    }
 }

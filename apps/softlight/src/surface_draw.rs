@@ -1,6 +1,12 @@
 //! Draws projection surfaces with their picture warped into the shape, and
 //! the editing handles of the selected one. A quad is drawn as a fine grid
 //! so its picture bends smoothly when a corner is dragged.
+//!
+//! The plan (`canvas`) calls `draw_surfaces` every frame on the window's
+//! thread, and its pointer uses the hit tests at the end of this file
+//! (`handle_at`, `surface_at`…). `surface_mesh` is shared with the output
+//! views (`output_view`): every surface's mesh is built again once per view
+//! per frame (plan, inspector preview, each output window).
 
 use egui::{Color32, Mesh, Painter, Pos2, Rect, Shape as EguiShape, Stroke, TextureId};
 
@@ -10,13 +16,15 @@ use crate::state::Setting;
 use crate::surfaces::{Shape, Surface};
 use crate::theme;
 
-/// Colour of a surface with nothing to play: black, like a real output.
+/// Colour of a surface with nothing to play, on the plan only: a hair above
+/// black so it stands out from the stage. Outputs draw such a surface pure
+/// black, so the projector sends no light there.
 const EMPTY: Color32 = Color32::from_rgb(0x08, 0x08, 0x0A);
 /// Colour of cut-out outlines and handles.
 pub const CUTOUT: Color32 = Color32::from_rgb(0xFF, 0x7A, 0x45);
 /// Colour of the fine warp grid.
 pub const WARP: Color32 = Color32::from_rgb(0xC0, 0x8B, 0xFF);
-/// Index of "Addition" in `BLEND_MODES`.
+/// Index of "Addition" in `state::BLEND_MODES`.
 const BLEND_ADD: usize = 1;
 
 /// Grid cells per side when warping a quad.
@@ -42,16 +50,18 @@ pub fn draw_surfaces(painter: &Painter, scene: &Scene<'_>, selected: Option<usiz
 
 fn draw_surface(painter: &Painter, scene: &Scene<'_>, index: usize) {
     let surface = &scene.show.surfaces[index];
-    painter.add(EguiShape::mesh(surface_mesh(scene, index)));
+    painter.add(EguiShape::mesh(surface_mesh(scene, index, EMPTY)));
     let outline: Vec<Pos2> = surface.stage_outline().iter().map(|p| scene.t.to_screen(*p)).collect();
     painter.add(EguiShape::closed_line(outline, Stroke::new(1.0, theme::BORDER)));
 }
 
 /// The textured mesh of one surface on screen: its picture (or black for a
-/// mask), with master, opacity, blend, picture frame and a picture spread
-/// over a group applied.
+/// mask), with master, opacity, blend and a picture spread over a group
+/// applied. The picture frame is already in the texture (the correction
+/// pass of `layers` lays it). A surface with nothing to play is drawn
+/// `empty`.
 #[must_use]
-pub fn surface_mesh(scene: &Scene<'_>, index: usize) -> Mesh {
+pub fn surface_mesh(scene: &Scene<'_>, index: usize, empty: Color32) -> Mesh {
     let surface = &scene.show.surfaces[index];
     let level = if scene.show.blackout { 0.0 } else { scene.show.master };
     let (texture, color) = if surface.mask {
@@ -59,7 +69,7 @@ pub fn surface_mesh(scene: &Scene<'_>, index: usize) -> Mesh {
     } else {
         match scene.layers.surface_texture(index) {
             Some(texture) => (texture, theme::dim(Color32::WHITE, level)),
-            None => (TextureId::default(), EMPTY),
+            None => (TextureId::default(), empty),
         }
     };
     let opacity = scene.show.output.number(Setting::SurfaceOpacity(index), 1.0);

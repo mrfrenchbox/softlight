@@ -1,6 +1,13 @@
 //! The patch: which fixtures exist, of which type and mode, and where they
 //! sit in the DMX universes. Every change is checked: a fixture must fit
 //! in its universe and must not share channels with another one.
+//!
+//! On the window's thread: `check` runs when a command adds, restores or
+//! readdresses a fixture (`command.rs`) and for each fixture of a show
+//! file being read (`sl-store`); `first_free` when the add dialog or the
+//! patch view looks for room; `mode_of` for every fixture on each frame
+//! (the renderer). The checks compare against every other fixture: fine
+//! at a show's size.
 
 use crate::fixture_type::{FixtureType, Mode};
 
@@ -12,7 +19,9 @@ pub struct FixtureId(pub u32);
 /// Where a fixture starts: universe (1 and up) and channel (1..=512).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct Address {
+    /// softlight's universe number, 1 and up.
     pub universe: u16,
+    /// The fixture's first channel, 1..=512.
     pub channel: u16,
 }
 
@@ -20,7 +29,9 @@ pub struct Address {
 /// `x` towards stage left as seen from the audience, `y` upstage.
 #[derive(Debug, Clone, Copy, Default, PartialEq)]
 pub struct Position {
+    /// Metres towards stage left.
     pub x: f32,
+    /// Metres upstage.
     pub y: f32,
 }
 
@@ -37,7 +48,9 @@ impl Position {
 /// A fixture in the show.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Fixture {
+    /// Its number, unique in the show.
     pub id: FixtureId,
+    /// The name the user gave it.
     pub name: String,
     /// Index into the show's fixture types.
     pub fixture_type: usize,
@@ -45,25 +58,37 @@ pub struct Fixture {
     pub mode: usize,
     /// `None`: in the show but not sent anywhere yet.
     pub address: Option<Address>,
+    /// Where it stands on the plan.
     pub position: Position,
 }
 
 /// Why a patch change is refused.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum PatchError {
+    /// No fixture type at this index.
     UnknownType(usize),
+    /// The type (`fixture_type`, an index) has no mode at index `mode`.
     UnknownMode { fixture_type: usize, mode: usize },
+    /// No fixture has this number.
     UnknownFixture(FixtureId),
+    /// Another fixture already has this number.
     IdTaken(FixtureId),
-    /// Universe 0, channel 0, or a fixture that runs past channel 512.
+    /// Universe 0, channel 0, or a fixture that runs past channel 512
+    /// (the fixture `id`, the `address` asked, its `footprint` in channels).
     OutOfUniverse { id: FixtureId, address: Address, footprint: u16 },
-    /// Two fixtures would share channels.
+    /// Two fixtures would share channels: `id` would overlap `with`.
     Overlap { id: FixtureId, with: FixtureId },
     /// A fixture type cannot be removed while fixtures use it (or while
     /// types added after it remain).
     TypeInUse(usize),
     /// More output routes than the engine sends.
     TooManyRoutes(usize),
+    /// A USB destination for universe 0, or for an output a box cannot
+    /// have (see `sl_engine::MAX_PORTS`); `port` counts from 0.
+    BadUsbRoute { universe: u16, port: u8 },
+    /// A fixture type with a mode that breaks `Mode::check`: the mode's
+    /// name and the reason.
+    BrokenMode { mode: String, why: crate::fixture_type::ModeError },
 }
 
 impl std::fmt::Display for PatchError {
@@ -81,6 +106,8 @@ impl std::fmt::Display for PatchError {
             Self::Overlap { id, with } => write!(f, "le projecteur {} chevaucherait le projecteur {}", id.0, with.0),
             Self::TypeInUse(t) => write!(f, "le type de projecteur {t} est encore utilisé"),
             Self::TooManyRoutes(n) => write!(f, "{n} destinations de sortie, c'est plus que le moteur n'en envoie"),
+            Self::BadUsbRoute { universe, port } => write!(f, "destination USB impossible (univers {universe}, sortie {})", u16::from(*port) + 1),
+            Self::BrokenMode { mode, why } => write!(f, "le mode « {mode} » ne tient pas ({why}) : type refusé"),
         }
     }
 }
@@ -90,7 +117,10 @@ impl std::error::Error for PatchError {}
 /// Every fixture of the show and the types they use.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Patch {
+    /// Fixture types; fixtures refer to them by index, so types are only
+    /// added at the end and removed from the end.
     pub types: Vec<FixtureType>,
+    /// Every fixture, in the order the patch view lists them.
     pub fixtures: Vec<Fixture>,
 }
 
@@ -101,6 +131,7 @@ impl Patch {
         fixture_type.modes.get(fixture.mode).ok_or(PatchError::UnknownMode { fixture_type: fixture.fixture_type, mode: fixture.mode })
     }
 
+    /// The fixture with number `id`, if any (a linear search).
     #[must_use]
     pub fn fixture(&self, id: FixtureId) -> Option<&Fixture> {
         self.fixtures.iter().find(|f| f.id == id)
@@ -153,6 +184,8 @@ fn span(first: u16, footprint: u16) -> (u32, u32) {
     (first, first + u32::from(footprint.max(1)) - 1)
 }
 
+/// Whether two channel ranges (first and last, both included) share a
+/// channel.
 const fn overlaps(a: (u32, u32), b: (u32, u32)) -> bool {
     a.0 <= b.1 && b.0 <= a.1
 }

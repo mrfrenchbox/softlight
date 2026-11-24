@@ -1,6 +1,10 @@
 //! The materials, live inputs and effects that come with softlight. They
 //! are ordinary ISF files (in `materials/`), built into the program so they
 //! are always there; a user's own files sit next to them in the library.
+//!
+//! Built into the program with `include_str!`: nothing is read from disk.
+//! `media::library` and `document.rs` make library entries of `BUILTIN`;
+//! `layers` runs `CORRECTION`, `COPY` and "Arc-en-ciel" for its own passes.
 
 /// Display name and ISF source of each built-in, in library order.
 pub const BUILTIN: [(&str, &str); 32] = [
@@ -38,12 +42,15 @@ pub const BUILTIN: [(&str, &str); 32] = [
     ("Coloriser", include_str!("../materials/effet-coloriser.fs")),
 ];
 
-/// Colour correction applied to every surface's picture.
+/// Last pass of every surface's picture: its frame (fit, zoom, turn,
+/// shift) and its colour correction.
 pub const CORRECTION: &str = include_str!("../materials/interne-correction.fs");
-/// Plain copy, used to shrink pictures for pixel mapping.
+/// Plain copy: draws image and video files into a picture, and shrinks
+/// pictures for pixel mapping.
 pub const COPY: &str = include_str!("../materials/interne-copie.fs");
 
-/// The starting point offered to write a new material.
+/// The starting point offered to write a new material
+/// (`Show::new_user_material` writes it to a file).
 pub const TEMPLATE: &str = r#"/*{
     "DESCRIPTION": "Mon matériau : décris ici ce qu'il fait.",
     "CATEGORIES": ["Generator"],
@@ -85,6 +92,32 @@ mod tests {
             }
             assert!(!shader.description.is_empty(), "{name} needs a description");
         }
+    }
+
+    /// The built-ins whose picture changes only with their settings: a
+    /// surface that plays nothing else is computed once and kept
+    /// (`layers`). Every other built-in reads the clock.
+    const STILL: [&str; 8] = ["Couleur unie", "Luminosité", "Inverser", "Miroir", "Pixeliser", "Postériser", "Vignette", "Coloriser"];
+
+    #[test]
+    fn the_built_ins_that_do_not_read_the_clock_are_known() {
+        let still: Vec<&str> = BUILTIN.iter().filter(|(_, source)| !Shader::parse(source).unwrap().reads_clock).map(|(name, _)| *name).collect();
+        assert_eq!(still, STILL, "a built-in changed sides: check it, then update this list");
+        let animated = BUILTIN.len() - still.len();
+        assert_eq!(animated, 24, "the 15 other materials, the 4 live inputs and 5 effects follow TIME or BEAT");
+    }
+
+    #[test]
+    fn softlight_s_own_passes_do_not_read_the_clock() {
+        // The last pass of every surface and the plain copy: if one read
+        // the clock, no picture could ever be kept.
+        assert!(!Shader::parse(CORRECTION).unwrap().reads_clock);
+        assert!(!Shader::parse(COPY).unwrap().reads_clock);
+        // The rainbow shown below an effect alone moves with the tempo: an
+        // effect's thumbnail and preview are never still.
+        let rainbow = BUILTIN.iter().find(|(name, _)| *name == "Arc-en-ciel").map(|(_, source)| *source).unwrap();
+        assert!(Shader::parse(rainbow).unwrap().reads_clock);
+        assert!(Shader::parse(TEMPLATE).unwrap().reads_clock, "a new material starts with a wave on the beat");
     }
 
     #[test]

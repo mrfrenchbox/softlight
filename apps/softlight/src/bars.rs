@@ -1,6 +1,17 @@
-//! Top bar (mode, views, tempo, master, blackout) and status bar (outputs,
-//! inputs, performance, save state). Live-critical controls are large and
-//! always visible; status is passive and quiet unless something is wrong.
+//! Top bar (file menu, mode, views, search, tempo, the Vidéo and DMX
+//! switches, master, blackout) and status bar (the graphics card's warning
+//! when the processor draws alone, DMX output, Art-Net nodes, USB boxes,
+//! MIDI learning, frame rate and its cap, save state, selection).
+//! Live-critical controls are large and always visible; status is passive
+//! and quiet unless something is wrong: the frame rate turns orange while
+//! softlight is held back behind another program.
+//!
+//! Both are drawn every frame of the main window, on its thread: `top_bar`
+//! by `DesignApp::top_panel`, `status_bar` by `DesignApp::side_panels`
+//! (`main.rs`). They read only what the window gathered for them
+//! (`DmxState`, `Links`), so they are cheap. What needs the application
+//! (file menu, DMX switch) comes back as a `BarAction`, carried out by
+//! `DesignApp::draw_panels` once every panel is drawn.
 
 use egui::{Align, Color32, CornerRadius, Layout, RichText, Sense, Ui, Vec2};
 use egui_phosphor::regular as icon;
@@ -14,55 +25,56 @@ const MASTER_WIDTH: f32 = 120.0;
 /// Size of the blackout button: big, it is a safety control.
 const BLACKOUT_SIZE: Vec2 = Vec2::new(96.0, 30.0);
 
-/// What the file menu asks the application to do.
+/// What the file menu (or its keys, `files.rs`) asks the application to
+/// do. Carried out by `DesignApp::file_action`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum FileAction {
+    /// An empty show (Ctrl+N); unsaved changes are asked about first.
     New,
+    /// A show file picked in a dialog (Ctrl+O); then, if needed, the
+    /// unsaved-changes question.
     Open,
+    /// To the show's own file (Ctrl+S); a show never saved asks where.
     Save,
+    /// To a file picked in a dialog (Ctrl+Shift+S).
     SaveAs,
+    /// The demonstration show; unsaved changes are asked about first.
     OpenDemo,
 }
 
 /// What the top bar asks the application to do.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum BarAction {
+    /// An entry of the file menu (☰).
     File(FileAction),
-    /// The DMX output button.
+    /// The DMX switch was clicked: `DesignApp::toggle_dmx` switches the
+    /// output off if it is on, on if it is off, whatever its health.
     ToggleDmx,
 }
 
-/// The DMX output as the top bar shows it.
+/// The DMX output as the top bar shows it. Its button is an on/off switch
+/// in every state, so the output can always be switched off.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum DmxState {
+    /// Switched off: nothing is sent. The state at launch.
     Off,
+    /// Switched on, no part down (a USB box waiting for its plug is not a
+    /// failure: the status bar counts it).
     Sending,
-    /// Switched on, but the sending stopped by itself.
+    /// Switched on, but a part is down: the network could not open or
+    /// stopped by itself, or a box's thread ended. The rest still sends.
     Failed,
 }
 
+/// The top bar of the main window. Returns what the file menu or the DMX
+/// switch asked; the other controls change `show` directly, and the search
+/// button opens the command palette (`palette_open`).
 pub fn top_bar(ui: &mut Ui, show: &mut Show, palette_open: &mut bool, dmx: DmxState) -> Option<BarAction> {
     let mut file = None;
     let mut toggle = false;
     ui.horizontal_centered(|ui| {
-        ui.menu_button(icon::LIST, |ui| {
-            for (label, shortcut, chosen) in [
-                ("Nouveau show", "Ctrl+N", FileAction::New),
-                ("Ouvrir…", "Ctrl+O", FileAction::Open),
-                ("Enregistrer", "Ctrl+S", FileAction::Save),
-                ("Enregistrer sous…", "Ctrl+Maj+S", FileAction::SaveAs),
-            ] {
-                if ui.add(egui::Button::new(label).shortcut_text(shortcut)).clicked() {
-                    file = Some(chosen);
-                    ui.close();
-                }
-            }
-            ui.separator();
-            if ui.button("Ouvrir le show de démo").on_hover_text("Un kit, des surfaces, des sorties, des médias, des scènes et des cues pour tout essayer").clicked() {
-                file = Some(FileAction::OpenDemo);
-                ui.close();
-            }
-        });
+        let dialogs = show.file_dialogs_allowed();
+        ui.menu_button(icon::LIST, |ui| file = file_menu(ui, dialogs));
         ui.label(
             RichText::new("softlight")
                 .strong()
@@ -79,6 +91,8 @@ pub fn top_bar(ui: &mut Ui, show: &mut Show, palette_open: &mut bool, dmx: DmxSt
             master_fader(ui, show);
             ui.add_space(theme::UNIT);
             toggle = dmx_button(ui, dmx);
+            ui.add_space(theme::UNIT * 0.5);
+            video_button(ui, show);
             ui.add_space(theme::UNIT * 2.0);
             tempo(ui, show);
             ui.add_space(theme::UNIT * 2.0);
@@ -97,15 +111,63 @@ pub fn top_bar(ui: &mut Ui, show: &mut Show, palette_open: &mut bool, dmx: DmxSt
     if toggle { Some(BarAction::ToggleDmx) } else { file.map(BarAction::File) }
 }
 
-/// The DMX output's switch: off at launch, green while sending, red if
-/// the sending stopped by itself.
+/// The entries of the ☰ menu; returns the one clicked. Live opens no file
+/// dialog (`dialogs` is then off, `Show::file_dialogs_allowed`): « Ouvrir… »
+/// and « Enregistrer sous… » are greyed, with the way out as a hint.
+/// « Enregistrer » stays: a show that has its file is saved without a
+/// dialog.
+fn file_menu(ui: &mut Ui, dialogs: bool) -> Option<FileAction> {
+    let mut file = None;
+    for (label, shortcut, chosen, always) in [
+        ("Nouveau show", "Ctrl+N", FileAction::New, true),
+        ("Ouvrir…", "Ctrl+O", FileAction::Open, false),
+        ("Enregistrer", "Ctrl+S", FileAction::Save, true),
+        ("Enregistrer sous…", "Ctrl+Maj+S", FileAction::SaveAs, false),
+    ] {
+        let entry = egui::Button::new(label).shortcut_text(shortcut);
+        if ui.add_enabled(always || dialogs, entry).on_disabled_hover_text(crate::edit_rules::FILE_DIALOG_LOCKED).clicked() {
+            file = Some(chosen);
+            ui.close();
+        }
+    }
+    ui.separator();
+    if ui.button("Ouvrir le show de démo").on_hover_text("Un kit, des surfaces, des sorties, des médias, des scènes et des cues pour tout essayer").clicked() {
+        file = Some(FileAction::OpenDemo);
+        ui.close();
+    }
+    file
+}
+
+/// The DMX output's switch: off at launch, green while sending, red if a
+/// part is down. A click always switches it on or off.
 fn dmx_button(ui: &mut Ui, state: DmxState) -> bool {
     let (text, fill, color, hint) = match state {
         DmxState::Off => (format!("{} DMX arrêté", icon::PAUSE), theme::BG_CARD, theme::TEXT, "Rien n'est envoyé aux projecteurs. Cliquer pour démarrer la sortie DMX (destinations : vue Interfaces)."),
         DmxState::Sending => (format!("{} DMX envoyé", icon::BROADCAST), theme::OK, theme::BG_CANVAS, "La sortie DMX est active. Cliquer pour l'arrêter : la lumière est coupée, les lyres restent en place."),
-        DmxState::Failed => (format!("{} DMX EN PANNE", icon::WARNING), theme::DANGER, theme::BG_CANVAS, "La sortie s'est arrêtée toute seule : la lumière ne suit plus. Cliquer pour la redémarrer."),
+        DmxState::Failed => (
+            format!("{} DMX EN PANNE", icon::WARNING),
+            theme::DANGER,
+            theme::BG_CANVAS,
+            "Une partie de la sortie ne suit plus (réseau ou boîtier USB) ; le reste envoie toujours. La vue Interfaces dit laquelle et permet de relancer le réseau. Cliquer pour arrêter toute la sortie : la lumière est coupée.",
+        ),
     };
     ui.add(egui::Button::new(RichText::new(text).color(color)).fill(fill)).on_hover_text(hint).clicked()
+}
+
+/// The video outputs' switch, next to the DMX one: off at launch (no
+/// output takes over a screen by surprise), green while outputs are shown
+/// on their screens, orange when on but no output has a screen yet.
+fn video_button(ui: &mut Ui, show: &mut Show) {
+    let shown = crate::outputs::outputs_on_screens(show);
+    let (text, fill, color, hint) = match (show.video_on, shown) {
+        (false, _) => (format!("{} Vidéo arrêtée", icon::PAUSE), theme::BG_CARD, theme::TEXT, "Aucune sortie n'est affichée sur les écrans. Cliquer pour envoyer chaque sortie sur son écran (écran choisi dans l'inspecteur de la sortie, onglet Sorties)."),
+        (true, 0) => (format!("{} Vidéo : aucun écran", icon::WARNING), theme::WARN, theme::BG_CANVAS, "La vidéo est envoyée, mais aucune sortie n'a d'écran : choisis-en un dans l'inspecteur d'une sortie (onglet Sorties). Cliquer pour arrêter."),
+        (true, _) => (format!("{} Vidéo envoyée", icon::PROJECTOR_SCREEN), theme::OK, theme::BG_CANVAS, "Les sorties sont affichées sur leurs écrans. Cliquer pour les retirer des écrans (Échap sur une sortie retire celle-ci seulement)."),
+    };
+    let hint = if show.video_on && shown > 0 { format!("{hint}\n{shown} sortie(s) affichée(s).") } else { hint.to_owned() };
+    if ui.add(egui::Button::new(RichText::new(text).color(color)).fill(fill)).on_hover_text(hint).clicked() {
+        show.video_on = !show.video_on;
+    }
 }
 
 fn mode_switch(ui: &mut Ui, show: &mut Show) {
@@ -182,15 +244,20 @@ fn segmented<T: Copy + PartialEq>(ui: &mut Ui, current: &mut T, options: &[(T, &
         });
 }
 
+/// The tempo: Tap, four beat dots, the BPM. For now a tap only adds
+/// 0.5 BPM (up to 200): real tap tempo is not written yet, and no key
+/// answers to T, whatever the tooltip says.
 fn tempo(ui: &mut Ui, show: &mut Show) {
+    // Placeholder from the mock-up: no real tap tempo yet (spec 4.6); each
+    // click adds half a beat per minute.
     if ui
         .button("Tap")
-        .on_hover_text("Taper le tempo en rythme (T)")
+        .on_hover_text("Pour l'instant, chaque clic ajoute 0,5 BPM (le vrai tap tempo viendra)")
         .clicked()
     {
         show.bpm = (show.bpm + 0.5).min(200.0);
     }
-    let beat = beat_index(ui.input(|i| i.time), show.bpm);
+    let beat = beat_index(show.beat_clock);
     for dot in (0..4).rev() {
         let (rect, _) = ui.allocate_exact_size(Vec2::splat(8.0), Sense::hover());
         let color = if dot == beat {
@@ -208,9 +275,9 @@ fn tempo(ui: &mut Ui, show: &mut Show) {
     .on_hover_text("Tempo de référence des effets et des lancements calés");
 }
 
-/// Which of the four beats of the bar is current.
-fn beat_index(time: f64, bpm: f32) -> usize {
-    let beats = time * f64::from(bpm) / 60.0;
+/// Which of the four beats of the bar is current, on the show's beat clock
+/// (`Show::beat_clock`), the one effects and timelines follow.
+fn beat_index(beats: f64) -> usize {
     // A non-negative beat count modulo 4, always 0..=3.
     #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
     let index = beats.max(0.0) as u64 % 4;
@@ -256,40 +323,99 @@ fn blackout_button(ui: &mut Ui, show: &mut Show) {
 /// Frame-rate caps offered; None follows the screen.
 pub const FPS_LIMITS: [Option<u32>; 5] = [Some(30), Some(50), Some(60), Some(120), None];
 
-/// What is reachable, for the status bar.
+/// The DMX output as the status bar shows it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DmxLink {
+    /// Switched off: at launch, or by the user.
+    Off,
+    /// Sending. `rate`: the network part's frames per second (none when it
+    /// is not needed); `failing`: packets refused during the last second.
+    Sending { rate: Option<u64>, failing: bool },
+    /// Switched on, but a part is down (details in the Interfaces view).
+    Down,
+}
+
+impl DmxLink {
+    /// From the output's switch, its health and the network part's state.
+    #[must_use]
+    pub const fn of(on: bool, healthy: bool, status: &crate::dmx_output::Status) -> Self {
+        match (on, healthy, status) {
+            (false, ..) => Self::Off,
+            (true, false, _) => Self::Down,
+            (true, true, crate::dmx_output::Status::Running { frames_per_second, failing, .. }) => Self::Sending { rate: Some(*frames_per_second), failing: *failing },
+            (true, true, _) => Self::Sending { rate: None, failing: false },
+        }
+    }
+
+    fn text(self) -> (Color32, String) {
+        match self {
+            Self::Off => (theme::TEXT_FAINT, "DMX · arrêté".to_owned()),
+            Self::Sending { rate: Some(rate), failing: false } => (theme::OK, format!("DMX · {rate} img/s")),
+            Self::Sending { rate: Some(rate), failing: true } => (theme::WARN, format!("DMX · {rate} img/s · erreurs d'envoi")),
+            Self::Sending { rate: None, .. } => (theme::OK, "DMX · envoyé".to_owned()),
+            Self::Down => (theme::DANGER, "DMX · en panne".to_owned()),
+        }
+    }
+}
+
+/// What is reachable, and what softlight has to say of its own drawing,
+/// for the status bar. Built every frame by `DesignApp::links`, from the
+/// DMX output's state, what the background threads last found, the card
+/// softlight draws with and its pace.
 #[derive(Debug, Clone, Copy)]
 pub struct Links {
-    /// Frames per second sent, while the DMX output is on.
-    pub dmx_sending: Option<u64>,
+    /// The DMX output: switch, health and network rate.
+    pub dmx: DmxLink,
+    /// Art-Net nodes heard from recently.
     pub nodes: usize,
     /// The node search cannot run (port taken by another program).
     pub discovery_error: bool,
+    /// USB boxes recognised for sure as DMX boxes.
     pub usb_boxes: usize,
     /// FTDI adapters that may be DMX boxes.
     pub maybe_boxes: usize,
+    /// Boxes the DMX output sends to that are not sending (unplugged, a
+    /// driver missing…): details in the Interfaces view.
+    pub usb_waiting: usize,
+    /// What to say of the graphics card for as long as softlight runs
+    /// (`gpu_choice::StartSettings::warning`: the processor draws alone).
+    pub card_warning: Option<&'static str>,
+    /// softlight is behind another program and shows clearly fewer frames
+    /// than it should (`frame_pace::Standing::slowed`).
+    pub slowed_behind: bool,
 }
 
-/// `file`: the save state or the last message, and its colour.
-pub fn status_bar(ui: &mut Ui, show: &Show, fps: f32, limit: &mut Option<u32>, file: (&str, Color32), links: &Links) {
+/// The status bar along the bottom of the main window: the graphics
+/// card's warning if there is one, the DMX output, Art-Net nodes, USB
+/// boxes and MIDI learning on the left; the frame-rate cap (`limit`,
+/// changed by its menu), the frame rate measured (`fps`), the file and the
+/// selection count on the right.
+/// `file`: the save state or the last message, and its colour. Returns
+/// whether the frame rate or the card's warning was clicked (it opens the
+/// Performances window).
+pub fn status_bar(ui: &mut Ui, show: &Show, fps: f32, limit: &mut Option<u32>, file: (&str, Color32), links: &Links) -> bool {
+    let mut performances = false;
     ui.horizontal_centered(|ui| {
-        // Details of all three: "Interfaces" view.
-        match links.dmx_sending {
-            Some(fps) => status(ui, theme::OK, &format!("DMX · {fps} img/s")),
-            None => status(ui, theme::TEXT_FAINT, "DMX · arrêté"),
+        // First, so a narrow window never hides it.
+        if let Some(warning) = links.card_warning {
+            performances |= card_warning(ui, warning);
         }
-        .on_hover_text("Sortie DMX vers les destinations de chaque univers (vue Interfaces)");
+        // Details of all three: "Interfaces" view.
+        let (color, text) = links.dmx.text();
+        status(ui, color, &text).on_hover_text("Sortie DMX vers les destinations de chaque univers (vue Interfaces)");
         let (color, text) = match (links.discovery_error, links.nodes) {
             (true, _) => (theme::DANGER, "Art-Net · recherche impossible".to_owned()),
             (false, 0) => (theme::TEXT_FAINT, "Art-Net · aucun node".to_owned()),
             (false, n) => (theme::OK, format!("Art-Net · {n} node(s)")),
         };
-        status(ui, color, &text).on_hover_text("Nodes Art-Net trouvés sur le réseau (vue Interfaces). L'envoi DMX arrive avec le patch réel.");
-        let (color, text) = match (links.usb_boxes, links.maybe_boxes) {
-            (0, 0) => (theme::TEXT_FAINT, "USB · aucun boîtier".to_owned()),
-            (0, maybe) => (theme::TEXT_MUTED, format!("USB · {maybe} adaptateur(s) série, peut-être DMX")),
-            (n, _) => (theme::OK, format!("USB · {n} boîtier(s) DMX")),
+        status(ui, color, &text).on_hover_text("Nodes Art-Net trouvés sur le réseau (vue Interfaces). Un univers part vers un node par « + Destination ».");
+        let (color, text) = match (links.usb_waiting, links.usb_boxes, links.maybe_boxes) {
+            (waiting @ 1.., ..) => (theme::WARN, format!("USB · {waiting} boîtier(s) en attente")),
+            (0, 0, 0) => (theme::TEXT_FAINT, "USB · aucun boîtier".to_owned()),
+            (0, 0, maybe) => (theme::TEXT_MUTED, format!("USB · {maybe} adaptateur(s) FTDI, sans doute DMX")),
+            (0, n, _) => (theme::OK, format!("USB · {n} boîtier(s) DMX")),
         };
-        status(ui, color, &text).on_hover_text("Boîtiers DMX USB branchés (vue Interfaces). L'envoi DMX par USB arrive avec leur pilote.");
+        status(ui, color, &text).on_hover_text("Boîtiers DMX USB branchés et leur état (vue Interfaces) : un univers part vers un boîtier par « + Destination ».");
         if show.midi_learn.is_some() {
             status(ui, theme::ACCENT, "MIDI · en apprentissage");
         }
@@ -304,11 +430,9 @@ pub fn status_bar(ui: &mut Ui, show: &Show, fps: f32, limit: &mut Option<u32>, f
                 })
                 .response
                 .on_hover_text("Limite d'images par seconde : moins de calcul, carte graphique et processeur moins chargés. 60 suffit pour un projecteur ; « écran » suit la fréquence de l'écran.");
-            ui.label(
-                RichText::new(format!("{fps:.0} img/s"))
-                    .small()
-                    .color(theme::TEXT_FAINT),
-            );
+            let (rate, hint) = frame_rate_text(fps, links.slowed_behind);
+            let rate = egui::Label::new(rate.small()).sense(Sense::click());
+            performances |= ui.add(rate).on_hover_cursor(egui::CursorIcon::PointingHand).on_hover_text(hint).clicked();
             ui.label(RichText::new(file.0).small().color(file.1));
             let selected = show.selection.len();
             if selected > 0 {
@@ -320,6 +444,28 @@ pub fn status_bar(ui: &mut Ui, show: &Show, fps: f32, limit: &mut Option<u32>, f
             }
         });
     });
+    performances
+}
+
+/// The frame rate as the status bar writes it, and what hovering it says.
+/// Quiet as a rule; orange, with the reason, while softlight is held back
+/// behind another program.
+fn frame_rate_text(fps: f32, slowed_behind: bool) -> (RichText, &'static str) {
+    if slowed_behind {
+        (RichText::new(format!("{} {fps:.0} img/s · arrière-plan", icon::WARNING)).color(theme::WARN), crate::perf_window::BEHIND_ADVICE)
+    } else {
+        (RichText::new(format!("{fps:.0} img/s")).color(theme::TEXT_FAINT), "Performances : carte graphique, temps par image, rapport à copier")
+    }
+}
+
+/// The warning about the graphics card (the processor draws alone), in
+/// one line. Returns whether it was clicked: the Performances window says
+/// more.
+fn card_warning(ui: &mut Ui, warning: &str) -> bool {
+    let label = egui::Label::new(RichText::new(format!("{} {warning}", icon::WARNING)).small().color(theme::WARN)).sense(Sense::click());
+    let clicked = ui.add(label).on_hover_cursor(egui::CursorIcon::PointingHand).on_hover_text("Cliquer pour ouvrir Performances : la carte utilisée et ce qu'il faut installer.").clicked();
+    ui.add_space(theme::UNIT);
+    clicked
 }
 
 fn status(ui: &mut Ui, color: Color32, text: &str) -> egui::Response {
@@ -337,10 +483,20 @@ mod tests {
     use super::*;
 
     #[test]
+    fn the_frame_rate_says_when_softlight_is_held_back_behind() {
+        let (usual, hint) = frame_rate_text(59.6, false);
+        assert_eq!(usual.text(), "60 img/s");
+        assert!(hint.starts_with("Performances"));
+        let (slowed, hint) = frame_rate_text(15.2, true);
+        assert!(slowed.text().ends_with("15 img/s · arrière-plan"), "{}", slowed.text());
+        assert_eq!(hint, crate::perf_window::BEHIND_ADVICE, "the reason and what to do, on hover");
+    }
+
+    #[test]
     fn beat_cycles_through_four_beats() {
-        assert_eq!(beat_index(0.0, 120.0), 0);
-        assert_eq!(beat_index(0.5, 120.0), 1);
-        assert_eq!(beat_index(1.5, 120.0), 3);
-        assert_eq!(beat_index(2.0, 120.0), 0);
+        assert_eq!(beat_index(0.0), 0);
+        assert_eq!(beat_index(1.0), 1);
+        assert_eq!(beat_index(3.5), 3);
+        assert_eq!(beat_index(4.0), 0);
     }
 }

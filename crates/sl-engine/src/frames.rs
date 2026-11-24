@@ -1,6 +1,14 @@
 //! What the output thread sends: the level of every channel of every
 //! universe, and which channels are intensities (so the emergency
 //! blackout can cut the light without moving the moving heads).
+//!
+//! Built on the window's thread on each of its frames (`sl_show::render`,
+//! plus the dark copies of removed destinations in
+//! `apps/softlight/src/dmx_output.rs`), then shared through one `Arc` with
+//! the network thread and every USB box's thread, which read it each DMX
+//! frame. Reading never allocates; `blacked_out_into` runs on those
+//! threads every frame while the blackout is on (and on the window's for
+//! the dark copies).
 
 use sl_dmx::{DMX_SLOTS, DmxFrame};
 
@@ -19,12 +27,15 @@ impl ChannelMask {
         }
     }
 
+    /// Whether a channel is in the set; channels outside 1..=512 never are.
     #[must_use]
     pub fn contains(&self, channel: u16) -> bool {
         position(channel).is_some_and(|(word, bit)| self.0[word] & (1 << bit) != 0)
     }
 }
 
+/// The word and bit holding a channel (1..=512): channel 1 is bit 0 of
+/// word 0, channel 65 bit 0 of word 1. `None` outside the universe.
 fn position(channel: u16) -> Option<(usize, u32)> {
     let index = usize::from(channel.checked_sub(1)?);
     (index < DMX_SLOTS).then(|| (index / 64, u32::try_from(index % 64).unwrap_or(0)))
@@ -35,12 +46,14 @@ fn position(channel: u16) -> Option<(usize, u32)> {
 pub struct UniverseFrame {
     /// softlight's universe number (1, 2, 3…), which routes refer to.
     pub universe: u16,
+    /// The 512 levels to send, master already applied.
     pub levels: DmxFrame,
-    /// Channels that carry an intensity.
+    /// Channels that carry an intensity: the ones the blackout sets to 0.
     pub intensities: ChannelMask,
 }
 
 impl UniverseFrame {
+    /// A universe with every level at 0 and no intensity channel.
     #[must_use]
     pub fn new(universe: u16) -> Self {
         Self { universe, levels: DmxFrame::default(), intensities: ChannelMask::default() }
@@ -62,10 +75,15 @@ impl UniverseFrame {
 /// Every universe of one moment of the show.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Frames {
+    /// The universes the show gives levels for. A routed universe missing
+    /// here is sent dark.
     pub universes: Vec<UniverseFrame>,
 }
 
 impl Frames {
+    /// The universe with this number, if the show gives it levels. A
+    /// linear search, made per route and per DMX frame: a show has a
+    /// handful of universes.
     #[must_use]
     pub fn universe(&self, universe: u16) -> Option<&UniverseFrame> {
         self.universes.iter().find(|u| u.universe == universe)

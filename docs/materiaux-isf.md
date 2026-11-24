@@ -2,7 +2,7 @@
 
 Dans softlight, un **matériau** (une image qui se dessine toute seule), un **flux live simulé** et un **effet** sont des petits programmes au format **ISF**, le même que MadMapper, Resolume ou VDMX. Ils sont calculés par la carte graphique : l'image est nette et ne charge pas le processeur.
 
-Tous les matériaux livrés avec softlight sont eux-mêmes des fichiers ISF, à lire comme exemples : `spikes/ui-design/materials/`.
+Tous les matériaux livrés avec softlight sont eux-mêmes des fichiers ISF, à lire comme exemples : `apps/softlight/materials/`.
 
 ## Où mettre ses fichiers
 

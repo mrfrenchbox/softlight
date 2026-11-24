@@ -1,13 +1,21 @@
 //! Built-in fixture types for fixtures without a GDTF file: a dimmer,
-//! colour fixtures and a basic moving head. Real fixtures will come from
-//! their GDTF files.
+//! colour fixtures and a basic moving head. Real fixtures come from their
+//! GDTF files (`sl-gdtf`, the add dialog's GDTF button).
+//!
+//! `Show::new` puts these types first in every new show, so the constants
+//! below are also their indexes in a new show's type list. A show read
+//! from a file keeps the types it was saved with.
 
 use crate::fixture_type::{Attribute as A, FixtureType, Home, Resolution::Coarse, Resolution::Fine, mode};
 
-/// Indexes of the built-in types in `types()`.
+/// Indexes of the built-in types in `types()`. "Gradateur": a dimmer, on
+/// one channel or on two (16 bits).
 pub const DIMMER: usize = 0;
+/// "LED RGB": three colour channels.
 pub const RGB: usize = 1;
+/// "LED RGBW": four colours, or a dimmer and four colours.
 pub const RGBW: usize = 2;
+/// "Lyre basique": a basic moving head, pan and tilt on 16 bits.
 pub const MOVING_HEAD: usize = 3;
 
 /// The built-in types, in the order of the constants above.

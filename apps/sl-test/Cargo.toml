@@ -1,6 +1,6 @@
 [package]
 name = "sl-test"
-description = "softlight test-evening tool: find Art-Net nodes, light a channel, run a chase"
+description = "softlight test-evening tool: find Art-Net nodes, light a channel, run a chase, list and test USB DMX boxes"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -9,10 +9,12 @@ publish.workspace = true
 [dependencies]
 clap = { version = "4.5", features = ["derive"] }
 ctrlc = "3.5.2"
+if-addrs = "0.15.0"
 sl-dmx = { path = "../../crates/sl-dmx" }
 sl-engine = { path = "../../crates/sl-engine" }
 sl-gdtf = { path = "../../crates/sl-gdtf" }
 sl-show = { path = "../../crates/sl-show" }
+sl-usbdmx = { path = "../../crates/sl-usbdmx" }
 
 [lints]
 workspace = true

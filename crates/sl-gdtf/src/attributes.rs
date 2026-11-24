@@ -1,6 +1,8 @@
 //! GDTF attribute names to softlight attributes. GDTF numbers repeated
 //! attributes ("Gobo1", "Gobo2", "Shutter1"…); names softlight does not
 //! know yet are kept as they are, so nothing is lost.
+//!
+//! Called by `description.rs` for every DMX channel read.
 
 use sl_show::Attribute;
 

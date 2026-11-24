@@ -1,5 +1,8 @@
 //! Writing a show into a fresh database: schema, format marks and content
 //! in one transaction.
+//!
+//! Called by `save` (`lib.rs`) on the empty temporary database that
+//! `file.rs` then puts in place of the show.
 
 use rusqlite::{Connection, Transaction, params};
 use sl_show::fixture_type::Resolution;
@@ -9,6 +12,11 @@ use sl_show::ShowData;
 
 use crate::{APPLICATION_ID, SCHEMA_VERSION, ShowFile, StoreError};
 
+/// The tables of format `SCHEMA_VERSION`. A type's `id` and a mode's
+/// `position` are their indexes in their lists, which fixtures refer to
+/// (`type_id`, `mode`); other `position` columns keep list orders. `fine`
+/// is 0 or 1, `home` a resting value on 0..=65535; `meta` holds the
+/// master level and the network card.
 pub const SCHEMA: &str = "
 CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
 CREATE TABLE fixture_types (id INTEGER PRIMARY KEY, manufacturer TEXT NOT NULL, name TEXT NOT NULL);
@@ -23,6 +31,8 @@ CREATE TABLE fixture_values (fixture_id INTEGER NOT NULL, attribute TEXT NOT NUL
     PRIMARY KEY (fixture_id, attribute));
 CREATE TABLE routes (position INTEGER PRIMARY KEY, universe INTEGER NOT NULL, kind TEXT NOT NULL,
     address TEXT, number INTEGER NOT NULL);
+CREATE TABLE usb_routes (position INTEGER PRIMARY KEY, universe INTEGER NOT NULL, vendor INTEGER NOT NULL,
+    product INTEGER NOT NULL, serial TEXT NOT NULL, protocol TEXT NOT NULL, port INTEGER NOT NULL);
 CREATE TABLE parts (name TEXT PRIMARY KEY, content TEXT NOT NULL);
 ";
 
@@ -49,6 +59,8 @@ fn to_sql(index: usize) -> Result<i64, StoreError> {
     i64::try_from(index).map_err(|_| StoreError::Invalid(format!("position {index} trop grande")))
 }
 
+/// Every fixture type with its modes and channels, numbered by their
+/// place in their lists.
 fn write_types(tx: &Transaction<'_>, show: &ShowData) -> Result<(), StoreError> {
     for (type_id, fixture_type) in show.patch.types.iter().enumerate() {
         let type_id = to_sql(type_id)?;
@@ -67,6 +79,7 @@ fn write_types(tx: &Transaction<'_>, show: &ShowData) -> Result<(), StoreError> 
     Ok(())
 }
 
+/// Every fixture, in list order, with the values set on it.
 fn write_fixtures(tx: &Transaction<'_>, show: &ShowData) -> Result<(), StoreError> {
     for (position, fixture) in show.patch.fixtures.iter().enumerate() {
         tx.execute(

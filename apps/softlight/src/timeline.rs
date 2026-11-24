@@ -1,29 +1,57 @@
 //! Timelines inside scenes and cues: for each animated setting, a lane of
 //! keyframes in beats. Between two keys the value glides; a looping
 //! timeline starts again at the end, so a scene can live on its own.
+//!
+//! `Show::update` reads them every frame on the window's thread
+//! (`position`, then `evaluate`); the timeline editor of the bottom panel
+//! (`timeline_ui.rs`) changes them. Beats follow the show's tempo
+//! (`Show::bpm`).
 
 use crate::state::{Setting, State, Value};
 
 /// Lengths offered for a timeline, in beats (1, 2, 4 and 8 bars).
 pub const LENGTHS: [f32; 4] = [4.0, 8.0, 16.0, 32.0];
+/// The shortest timeline, in beats: playback never loops faster.
+pub const MIN_LENGTH: f32 = 0.25;
+/// The longest timeline, in beats: the longest of `LENGTHS`. A show file
+/// asking for more is put right when it is read (`document.rs`).
+pub const MAX_LENGTH: f32 = LENGTHS[LENGTHS.len() - 1];
 
+/// The allowed length nearest to `beats`: between `MIN_LENGTH` and
+/// `MAX_LENGTH` (the shortest for a value that is not a number).
+#[must_use]
+pub fn allowed_length(beats: f32) -> f32 {
+    if beats.is_nan() { MIN_LENGTH } else { beats.clamp(MIN_LENGTH, MAX_LENGTH) }
+}
+
+/// One keyframe: the value a setting has at a beat.
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Key {
+    /// Beats from the timeline's start.
     pub beat: f32,
+    /// Numbers and colours glide from here to the next key; other values
+    /// switch half-way (`Value::blend`).
     pub value: Value,
 }
 
+/// The keys of one animated setting.
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Lane {
+    /// The setting it animates.
     pub setting: Setting,
     /// Kept sorted by beat.
     pub keys: Vec<Key>,
 }
 
+/// The animation of a scene or a cue.
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Timeline {
+    /// In beats, `MIN_LENGTH` to `MAX_LENGTH` (the editor offers `LENGTHS`).
     pub length_beats: f32,
+    /// Starts again at the end; otherwise plays once and holds its last
+    /// values (a cue with lanes then stops).
     pub looped: bool,
+    /// One per animated setting.
     pub lanes: Vec<Lane>,
 }
 
@@ -42,7 +70,7 @@ impl Timeline {
     /// one-shot timeline has finished.
     #[must_use]
     pub fn position(&self, elapsed: f32) -> (f32, bool) {
-        let length = self.length_beats.max(0.25);
+        let length = self.length_beats.max(MIN_LENGTH);
         if self.looped {
             (elapsed.rem_euclid(length), false)
         } else {
@@ -62,7 +90,8 @@ impl Timeline {
         state
     }
 
-    /// Adds or replaces a key; creates the lane if needed.
+    /// Adds or replaces a key; creates the lane if needed. `beat` is kept
+    /// within the timeline, and a key less than 0.05 beat away is replaced.
     pub fn set_key(&mut self, setting: Setting, beat: f32, value: Value) {
         let beat = beat.clamp(0.0, self.length_beats);
         let lane = match self.lanes.iter().position(|l| l.setting == setting) {

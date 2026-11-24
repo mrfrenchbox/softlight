@@ -1,9 +1,19 @@
 //! sACN (Streaming ACN, ANSI E1.31-2018) DMX data packets.
 //!
 //! Sending is strict: full 512-slot universes with start code 0, the layer
-//! lengths and vectors the standard requires. Receiving checks the same
-//! fields, so a packet that is not E1.31 DMX data is refused with a reason.
+//! lengths and vectors the standard requires. Receiving checks the ACN
+//! identifier, the three vectors, the start code and the universe, so a
+//! packet that is not E1.31 DMX data is refused with a reason; it does not
+//! check the layer lengths, and takes the slot count from the property
+//! count, cut to the bytes received.
 //! Nothing here allocates: the output thread can build packets freely.
+//!
+//! `write_sacn_dmx` is called by the network output thread
+//! (`sl_engine::output`) once per sACN route every DMX frame (44 a
+//! second), and three more times per route, flagged "terminated", when
+//! that thread ends. The window makes the `SacnSource` once each time it
+//! opens the network output (`apps/softlight/src/dmx_output.rs`).
+//! `parse_sacn_dmx` only serves tests: softlight does not receive sACN yet.
 
 use std::net::Ipv4Addr;
 
@@ -39,14 +49,17 @@ const MAX_UNIVERSE: u16 = 63_999;
 /// Highest priority; 100 is the default.
 const MAX_PRIORITY: u8 = 200;
 
-/// An sACN universe number, 1..=63999.
+/// An sACN universe number, 1..=63999 (checked by [`SacnUniverse::new`],
+/// the only way to build one).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct SacnUniverse(u16);
 
 /// A universe number or priority out of range.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum RangeError {
+    /// A universe number outside 1..=63999.
     Universe(u16),
+    /// A priority above 200.
     Priority(u8),
 }
 
@@ -62,6 +75,7 @@ impl std::fmt::Display for RangeError {
 impl std::error::Error for RangeError {}
 
 impl SacnUniverse {
+    /// A universe from its number; refused outside 1..=63999.
     pub const fn new(value: u16) -> Result<Self, RangeError> {
         if value < MIN_UNIVERSE || value > MAX_UNIVERSE {
             return Err(RangeError::Universe(value));
@@ -69,6 +83,7 @@ impl SacnUniverse {
         Ok(Self(value))
     }
 
+    /// The universe number, 1..=63999, as written on the wire.
     #[must_use]
     pub const fn value(self) -> u16 {
         self.0
@@ -87,13 +102,18 @@ impl SacnUniverse {
 /// a priority (receivers follow the highest-priority source).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SacnSource {
+    /// Component identifier (CID): receivers tell sources apart by it.
     cid: [u8; 16],
+    /// UTF-8 name, zero-padded; at most 63 bytes used, so it always ends
+    /// with a zero.
     name: [u8; SOURCE_NAME_LEN],
+    /// 0..=200, checked by `new`.
     priority: u8,
 }
 
 impl SacnSource {
-    /// A source. The name is cut (on a character boundary) to fit 63 bytes.
+    /// A source. The name is cut (on a character boundary) to fit 63 bytes;
+    /// `priority` must be 0..=200 (100 is the standard's default).
     pub fn new(cid: [u8; 16], name: &str, priority: u8) -> Result<Self, RangeError> {
         if priority > MAX_PRIORITY {
             return Err(RangeError::Priority(priority));
@@ -117,7 +137,10 @@ pub struct PacketOptions {
     pub terminated: bool,
 }
 
-/// Writes a full 512-slot sACN data packet into `buf`.
+/// Writes a full 512-slot sACN data packet into `buf`, which then holds
+/// the whole packet. `sequence` must go up by one (wrapping 255 to 0)
+/// from one packet of a universe to the next: receivers drop packets that
+/// seem to come late. Does not allocate.
 pub fn write_sacn_dmx(
     buf: &mut [u8; SACN_MAX_LEN],
     source: &SacnSource,
@@ -169,10 +192,15 @@ fn property_count(slots: usize) -> u16 {
 /// A decoded sACN data packet.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SacnDmx {
+    /// The sender's component identifier.
     pub cid: [u8; 16],
+    /// The sender's priority as received (not checked against 200).
     pub priority: u8,
+    /// Sequence number as received, 0..=255.
     pub sequence: u8,
+    /// The universe the packet is for.
     pub universe: SacnUniverse,
+    /// The preview and stream-terminated flags.
     pub options: PacketOptions,
     /// Slot values; slots not sent read as zero.
     pub frame: DmxFrame,
@@ -183,12 +211,18 @@ pub struct SacnDmx {
 /// Why a received packet was refused.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ParseError {
+    /// Shorter than the layers plus the start code (126 bytes).
     TooShort,
+    /// Does not carry the ACN packet identifier.
     NotAcn,
+    /// An ACN packet, but not E1.31 data (another vector: a universe
+    /// discovery packet, for example).
     NotDmxData,
     /// A start code other than 0 (for example text or RDM): not levels.
     StartCode(u8),
+    /// A universe number outside 1..=63999.
     Universe(u16),
+    /// More than 512 slots.
     TooManySlots(usize),
 }
 
@@ -207,7 +241,8 @@ impl std::fmt::Display for ParseError {
 
 impl std::error::Error for ParseError {}
 
-/// Reads an sACN data packet.
+/// Reads an sACN data packet. Never panics, whatever the input: the
+/// length is checked before any field is read.
 pub fn parse_sacn_dmx(packet: &[u8]) -> Result<SacnDmx, ParseError> {
     if packet.len() < DMP_VALUES + 1 {
         return Err(ParseError::TooShort);

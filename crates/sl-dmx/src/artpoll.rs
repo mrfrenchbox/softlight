@@ -2,6 +2,14 @@
 //! answer, each ArtPollReply describes one node (address, names, ports).
 //!
 //! Reference: "Art-Net 4 Protocol Release V1.4", Artistic Licence.
+//!
+//! Used by the node search (`apps/softlight/src/discovery.rs`), on its own
+//! thread: one ArtPoll is written each time its socket opens and sent
+//! every 3 seconds, and every datagram that reaches port 6454 goes
+//! through `parse_art_poll_reply`, so that reader must refuse anything
+//! else quickly and never panic. `sl-test decouvrir` does the same once.
+//! Reading a reply allocates (names, list of outputs): fine off the
+//! output thread.
 
 use std::net::Ipv4Addr;
 
@@ -35,20 +43,28 @@ pub fn write_art_poll(buf: &mut [u8; ART_POLL_LEN]) {
 /// A node found on the network.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct NodeInfo {
+    /// The address the node gives for itself. Some nodes give 0.0.0.0:
+    /// callers then use the reply's sender address.
     pub ip: Ipv4Addr,
+    /// Short name set on the node (an 18-byte field on the wire).
     pub short_name: String,
+    /// Long name set on the node (a 64-byte field on the wire).
     pub long_name: String,
     /// The node's own status text, useful to spot a problem.
     pub report: String,
-    /// Universes the node outputs as DMX, as Port-Addresses.
+    /// Universes the node outputs as DMX, as Port-Addresses (at most four
+    /// per reply; a node with more ports sends several replies).
     pub outputs: Vec<PortAddress>,
 }
 
 /// Why a packet is not a usable ArtPollReply.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ReplyError {
+    /// An ArtPollReply shorter than the 194 bytes this reader needs.
     TooShort,
+    /// Not an Art-Net packet at all.
     NotArtNet,
+    /// An Art-Net packet of another kind (ArtDmx, ArtPoll…).
     NotPollReply,
 }
 
@@ -65,7 +81,7 @@ impl std::fmt::Display for ReplyError {
 impl std::error::Error for ReplyError {}
 
 /// Reads an ArtPollReply. Names are read up to their first zero; invalid
-/// text is replaced, never refused.
+/// text is replaced, never refused. Never panics, whatever the input.
 pub fn parse_art_poll_reply(packet: &[u8]) -> Result<NodeInfo, ReplyError> {
     if packet.len() < 10 || &packet[..8] != ID {
         return Err(ReplyError::NotArtNet);
@@ -86,6 +102,8 @@ pub fn parse_art_poll_reply(packet: &[u8]) -> Result<NodeInfo, ReplyError> {
     Ok(NodeInfo { ip, short_name: text(&packet[26..44]), long_name: text(&packet[44..108]), report: text(&packet[108..172]), outputs })
 }
 
+/// A fixed-size text field of the reply: up to its first zero, spaces
+/// trimmed, bytes that are not UTF-8 replaced.
 fn text(field: &[u8]) -> String {
     let end = field.iter().position(|b| *b == 0).unwrap_or(field.len());
     String::from_utf8_lossy(&field[..end]).trim().to_owned()

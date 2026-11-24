@@ -1,6 +1,14 @@
 //! Right side bar: everything about what is in focus — fixtures, a surface,
-//! a media, an output, a scene or a cue. Settings changed here go to the
-//! live state; "Mettre à jour" writes them into the current scene.
+//! a media, an output, a group, a scene or a cue. Settings changed here go
+//! to the live state; "Mettre à jour" writes them into the current scene.
+//! Shapes, cut-outs and calibration are shared by every scene instead.
+//!
+//! `inspector` is drawn by `DesignApp::side_panels` (`main.rs`) every
+//! frame, on the window's thread; `show.focus` picks the panel. Fixtures,
+//! groups, outputs and parts of the surface panel live in the
+//! `inspector_*` modules. Costly views: a media's preview is computed on
+//! the graphics card every frame while it has the focus (`layers`), and an
+//! output's preview draws its whole picture (`inspector_output`).
 
 use egui::{Color32, CornerRadius, RichText, Sense, Ui, Vec2};
 use egui_phosphor::regular as icon;
@@ -14,6 +22,8 @@ use crate::state::{EffectSlot, Setting, Value};
 use crate::theme;
 use crate::widgets::{chip, origin_chip, section_header, setting_row};
 
+/// The inspector: the panel for `show.focus`, in a scroll area.
+/// `monitors`: the displays, offered as an output's destination.
 pub fn inspector(ui: &mut Ui, show: &mut Show, layers: &Layers, monitors: &[Monitor]) {
     egui::ScrollArea::vertical()
         .auto_shrink(false)
@@ -34,6 +44,8 @@ fn hint(ui: &mut Ui, text: &str) {
 
 // ---------------------------------------------------------------- media
 
+/// A library entry (`index` in `show.library`): preview, errors,
+/// explanation, its default settings, a variant, and where it plays.
 fn media_panel(ui: &mut Ui, show: &mut Show, index: usize, layers: &Layers) {
     let Some(media) = show.library.get(index).cloned() else {
         return;
@@ -49,6 +61,16 @@ fn media_panel(ui: &mut Ui, show: &mut Show, index: usize, layers: &Layers) {
     }
     ui.label(RichText::new(media.explanation()).color(theme::TEXT_MUTED));
     crate::inspector_library::user_file_actions(ui, &media);
+    if matches!(media.source, crate::media::Source::File(_)) {
+        hint(ui, "Une image ou une vidéo se règle sur la surface qui la joue : cadrage, couleur, fusion, effets. La vitesse et le mode de lecture des vidéos viendront avec le lecteur vidéo définitif.");
+    }
+    if media.category == Category::Video && crate::assets::ffmpeg_missing() {
+        let install = if cfg!(target_os = "macos") { "brew install ffmpeg" } else { "ffmpeg.org, puis ajoute son dossier bin au PATH" };
+        ui.label(RichText::new(format!("Vidéo impossible : le programme ffmpeg est introuvable ({install}), puis relance softlight.")).small().color(theme::DANGER));
+    }
+    if let Some(reason) = layers.video_error(&media) {
+        ui.label(RichText::new(format!("{}  Vidéo illisible : {reason}", icon::WARNING)).small().color(theme::DANGER));
+    }
     if media.inputs().iter().any(|i| i.kind != crate::isf::InputKind::Image) {
         section_header(ui, "Réglages par défaut", None);
         hint(ui, "Pour toutes les surfaces qui le jouent, mémorisés dans la scène. Piano : contrôle MIDI · Métronome : bouge au tempo.");
@@ -65,18 +87,21 @@ fn media_panel(ui: &mut Ui, show: &mut Show, index: usize, layers: &Layers) {
     crate::inspector_surface::played_on(ui, show, index);
     section_header(ui, "Jouer sur une surface", None);
     hint(ui, "Glisse-le sur une surface du plan, ou choisis-la ici :");
-    let names: Vec<String> = show.surfaces.iter().map(|s| s.name.clone()).collect();
+    let mut chosen = None;
     ui.horizontal_wrapped(|ui| {
-        for (surface, name) in names.iter().enumerate() {
-            if !show.surfaces[surface].mask
-                && ui.button(format!("{}  {name}", icon::PLAY)).clicked()
-            {
-                show.set_surface_media(surface, index);
+        for (surface, s) in show.surfaces.iter().enumerate() {
+            if !s.mask && ui.button(format!("{}  {}", icon::PLAY, s.name)).clicked() {
+                chosen = Some(surface);
             }
         }
     });
+    if let Some(surface) = chosen {
+        show.set_surface_media(surface, index);
+    }
 }
 
+/// The focused media's picture, as `layers` computed it: a 16:9 frame,
+/// where an image or a video shows whole with its own shape.
 fn preview(ui: &mut Ui, texture: Option<egui::TextureId>) {
     let Some(texture) = texture else { return };
     let width = ui.available_width();
@@ -89,6 +114,9 @@ fn preview(ui: &mut Ui, texture: Option<egui::TextureId>) {
 
 // ---------------------------------------------------------------- surface
 
+/// A surface (`index` in `show.surfaces`): what it plays (scene
+/// settings; a mask plays nothing), its geometry and calibration (shared,
+/// Edit mode only), fit actions, visibility, mask, lock, then actions.
 fn surface_panel(ui: &mut Ui, show: &mut Show, index: usize, layers: &Layers) {
     let Some(surface) = show.surfaces.get_mut(index) else {
         return;
@@ -116,13 +144,18 @@ fn surface_panel(ui: &mut Ui, show: &mut Show, index: usize, layers: &Layers) {
         setting_row(ui, show, "Opacité", Setting::SurfaceOpacity(index), 1.0);
         crate::inspector_surface::look_settings(ui, show, index);
     }
-    // Shape, cut-outs and calibration are locked during a show.
+    // Shape, cut-outs and calibration are locked during a show, and by the
+    // shape's padlock or its group's, as on the plan (`edit_rules.rs`).
     let editable = show.layout_editable();
-    ui.add_enabled_ui(editable, |ui| {
+    let shape_locked = show.is_locked(crate::edit_rules::PlanItem::Surface(index));
+    ui.add_enabled_ui(editable && !shape_locked, |ui| {
         crate::inspector_surface::cutouts_section(ui, show, index);
         crate::inspector_surface::calibration_section(ui, show, index);
         crate::inspector_surface::corner_fields(ui, show, index);
     });
+    if editable && shape_locked {
+        hint(ui, "Forme verrouillée (surface ou groupe) : découpes, calage et coins sont figés.");
+    }
     section_header(ui, "Ajuster", None);
     crate::surface_fit_ui::fit_actions(ui, show, layers, index, false);
     let mut visible = show.live.get(Setting::SurfaceVisible(index)) != Some(&Value::Flag(false));
@@ -133,7 +166,7 @@ fn surface_panel(ui: &mut Ui, show: &mut Show, index: usize, layers: &Layers) {
         }
         origin_chip(ui, show, Setting::SurfaceVisible(index));
     });
-    let surface = &mut show.surfaces[index];
+    let Some(surface) = show.surfaces.get_mut(index) else { return };
     ui.add_enabled_ui(editable, |ui| {
         ui.checkbox(&mut surface.mask, "Masque (cache en noir ce qui est dessous)");
         ui.checkbox(&mut surface.locked, "Verrouiller la forme");
@@ -149,6 +182,8 @@ fn surface_panel(ui: &mut Ui, show: &mut Show, index: usize, layers: &Layers) {
     surface_actions(ui, show, index);
 }
 
+/// The media a surface plays, by category; effects are added below
+/// instead (`effects`).
 fn media_picker(ui: &mut Ui, show: &mut Show, index: usize) {
     let current = show.live.media(Setting::SurfaceMedia(index));
     let label = current
@@ -197,6 +232,8 @@ fn media_picker(ui: &mut Ui, show: &mut Show, index: usize) {
     }
 }
 
+/// The surface's effects, applied top to bottom: an amount and a remove
+/// button each, and a menu to add one.
 fn effects(ui: &mut Ui, show: &mut Show, index: usize) {
     let setting = Setting::SurfaceEffects(index);
     let list: Vec<EffectSlot> = show.live.effects(setting).to_vec();
@@ -285,14 +322,13 @@ pub fn surface_actions(ui: &mut Ui, show: &mut Show, index: usize) {
         show.new_cue_from_selection();
         ui.close();
     }
+    // Its file dialog would freeze the outputs: not in Live.
     if ui
-        .button(format!(
-            "{}  Exporter les surfaces en SVG…",
-            icon::FILE_ARROW_UP
-        ))
+        .add_enabled(show.file_dialogs_allowed(), egui::Button::new(format!("{}  Exporter les surfaces en SVG…", icon::FILE_ARROW_UP)))
+        .on_disabled_hover_text(crate::edit_rules::FILE_DIALOG_LOCKED)
         .clicked()
     {
-        crate::svg::export_with_dialog(show);
+        crate::svg::export_with_dialog(ui.ctx());
         ui.close();
     }
     if ui
@@ -307,6 +343,8 @@ pub fn surface_actions(ui: &mut Ui, show: &mut Show, index: usize) {
 
 // ---------------------------------------------------------------- scene and cue
 
+/// A scene (`index` in `show.scenes`): name, fade, launch, update (when it
+/// is the current one), delete.
 fn scene_panel(ui: &mut Ui, show: &mut Show, index: usize) {
     let current = show.current_scene == Some(index);
     let Some(scene) = show.scenes.get_mut(index) else {
@@ -350,6 +388,8 @@ fn scene_panel(ui: &mut Ui, show: &mut Show, index: usize) {
     });
 }
 
+/// A cue (`index` in `show.cues`): name, its settings (each removable),
+/// start or stop, its animation in the bottom panel, delete.
 fn cue_panel(ui: &mut Ui, show: &mut Show, index: usize) {
     let running = show.cue_running(index);
     let labels: Vec<(Setting, String)> = show

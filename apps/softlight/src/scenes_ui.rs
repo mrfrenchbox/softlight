@@ -1,6 +1,9 @@
 //! Bottom panel, left side: the scenes (whole states, launched one at a
 //! time, Go plays the next) and the cues (a few settings or an animation,
 //! played on top). The right side shows the timeline of the chosen one.
+//!
+//! `bottom_panel` is drawn by `panels::bottom_panel` while « Scènes · Cues
+//! · Timelines » is chosen, every frame, on the window's thread.
 
 use egui::{Align2, Color32, CornerRadius, Rect, RichText, Sense, Stroke, StrokeKind, Ui, Vec2};
 use egui_phosphor::regular as icon;
@@ -14,6 +17,8 @@ const LIST_WIDTH: f32 = 330.0;
 /// Height of a scene or cue card.
 const CARD_HEIGHT: f32 = 34.0;
 
+/// Scene and cue lists on the left, the timeline editor on the right, each
+/// scrolling on its own.
 pub fn bottom_panel(ui: &mut Ui, show: &mut Show) {
     ui.horizontal_top(|ui| {
         ui.vertical(|ui| {
@@ -37,6 +42,9 @@ pub fn bottom_panel(ui: &mut Ui, show: &mut Show) {
     });
 }
 
+/// The scenes, under Go, « Mettre à jour » and « Enregistrer ». A click
+/// launches one; a double-click or right-click opens it in the inspector
+/// and the timeline.
 fn scenes(ui: &mut Ui, show: &mut Show) {
     ui.horizontal(|ui| {
         ui.label(
@@ -103,6 +111,8 @@ fn scenes(ui: &mut Ui, show: &mut Show) {
     }
 }
 
+/// The cues, and a new one from the selection. A click starts or stops
+/// one; a double-click or right-click opens it.
 fn cues(ui: &mut Ui, show: &mut Show) {
     ui.horizontal(|ui| {
         ui.label(

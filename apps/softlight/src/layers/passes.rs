@@ -1,0 +1,237 @@
+//! The passes `layers` records for one picture: a media into a target
+//! (shader, or image or video file copied from its texture), a media shown
+//! whole in a thumbnail or the preview, an effect shown on the rainbow, and
+//! the settings of the last pass of a surface (picture frame and colour
+//! correction). Also the three shaders softlight runs for itself
+//! (`Internal`).
+//!
+//! Called by `Layers::update` (`layers.rs`) for every picture it computes,
+//! on the window's thread. `still.rs` reads the same pieces (`Internal`,
+//! `correction_params`, `letterbox_params`, `aspect_of`) to tell what a
+//! picture depends on, so both always agree.
+
+use std::collections::HashMap;
+use std::path::PathBuf;
+
+use eframe::wgpu;
+
+use super::Frame;
+use crate::assets::Assets;
+use crate::gpu_programs::{Pass, Programs, Target};
+use crate::media::{Category, Media, Origin, Params, ShaderSource, Source};
+use crate::model::Show;
+use crate::picture_fit::{Fit, PictureFrame};
+use crate::state::{Adjust, Setting};
+
+/// The shaders softlight runs for its own passes. None of them is in the
+/// library; they are parsed once, when the graphics card is first reached.
+#[derive(Debug)]
+pub(super) struct Internal {
+    /// Last pass of every surface: picture frame and colour correction.
+    pub correction: ShaderSource,
+    /// Plain copy: files into a picture, pictures into the small copy read
+    /// back for pixel mapping.
+    pub copy: ShaderSource,
+    /// What an effect is shown on when nothing is below it.
+    pub rainbow: ShaderSource,
+}
+
+impl Internal {
+    /// Parses the three shaders (built into the program: nothing is read
+    /// from disk).
+    pub fn new() -> Self {
+        let internal = |name: &'static str, text: &str| ShaderSource::new(Origin::BuiltIn(name), text.to_owned(), 0, None);
+        let rainbow = crate::builtin_shaders::BUILTIN.iter().find(|(n, _)| *n == "Arc-en-ciel").map_or("", |(_, t)| t);
+        Self {
+            correction: internal("interne:correction", crate::builtin_shaders::CORRECTION),
+            copy: internal("interne:copie", crate::builtin_shaders::COPY),
+            rainbow: internal("interne:arc-en-ciel", rainbow),
+        }
+    }
+}
+
+/// Draws a media (shader, image or video) into `target`. Returns the
+/// picture's own width per height when something was drawn.
+#[allow(clippy::too_many_arguments)] // the pieces of one frame, passed apart to satisfy the borrow checker
+pub(super) fn draw_media(
+    programs: &mut Programs,
+    sources: &mut HashMap<PathBuf, (Target, u64)>,
+    internal: &Internal,
+    frame: &Frame<'_>,
+    encoder: &mut wgpu::CommandEncoder,
+    assets: &mut Assets,
+    media: &Media,
+    params: &Params,
+    target: &Target,
+) -> Option<f32> {
+    let drawn = |ok: bool, aspect: f32| ok.then_some(aspect);
+    let target_aspect = aspect_of(target.size);
+    match &media.source {
+        Source::Shader(_) if media.category == Category::Effect => {
+            // An effect alone has nothing below it: show it on a rainbow.
+            let pass = Pass { source: &internal.rainbow, params: &Params::default(), images: &[], target, mix: 1.0 };
+            programs.record(frame.device, encoder, &pass, &frame.clock);
+            Some(target_aspect)
+        }
+        Source::Shader(source) => {
+            let pass = Pass { source, params, images: &[], target, mix: 1.0 };
+            drawn(programs.record(frame.device, encoder, &pass, &frame.clock), target_aspect)
+        }
+        Source::File(path) => {
+            let Some(picture) = assets.frame(path, media.category == Category::Video) else {
+                crate::gpu_programs::clear(encoder, &target.view);
+                return None;
+            };
+            // Looked up by reference: a playing video is drawn every frame,
+            // which must not copy its path each time.
+            if !sources.contains_key(path) {
+                sources.insert(path.clone(), (Target::new(frame.device, "file", picture.size), 0));
+            }
+            let entry = sources.get_mut(path)?;
+            if entry.0.size != picture.size {
+                *entry = (Target::new(frame.device, "file", picture.size), 0);
+            }
+            if entry.1 != picture.version {
+                upload(frame.queue, &entry.0, picture.rgba);
+                entry.1 = picture.version;
+            }
+            let aspect = aspect_of(entry.0.size);
+            let pass = Pass { source: &internal.copy, params: &Params::default(), images: &[&entry.0.view], target, mix: 1.0 };
+            drawn(programs.record(frame.device, encoder, &pass, &frame.clock), aspect)
+        }
+    }
+}
+
+/// A media as its thumbnail or the preview shows it, drawn into `target`
+/// through `work`: an effect on the rainbow, anything else whole, with its
+/// own shape and black bars. Returns whether the media gave a picture:
+/// `false` leaves `target` black (an image or a video without a decoded
+/// picture yet, a shader that cannot run).
+#[allow(clippy::too_many_arguments)] // the pieces of one frame, passed apart to satisfy the borrow checker
+pub(super) fn draw_whole(
+    programs: &mut Programs,
+    sources: &mut HashMap<PathBuf, (Target, u64)>,
+    internal: &Internal,
+    frame: &Frame<'_>,
+    encoder: &mut wgpu::CommandEncoder,
+    assets: &mut Assets,
+    media: &Media,
+    params: &Params,
+    work: &Target,
+    target: &Target,
+) -> bool {
+    if media.category == Category::Effect {
+        return draw_effect_demo(programs, &internal.rainbow, frame, encoder, media, params, work, target);
+    }
+    let aspect = draw_media(programs, sources, internal, frame, encoder, assets, media, params, work);
+    show_whole(programs, &internal.correction, frame, encoder, aspect, work, target);
+    aspect.is_some()
+}
+
+/// Copies `from`, where `draw_media` stretched a picture `picture_aspect`
+/// wide, into `to` with the picture's own shape and black bars, for a
+/// thumbnail or the preview. A material drawn at the target's shape is
+/// copied as is; `to` turns black when nothing was drawn.
+fn show_whole(programs: &mut Programs, correction: &ShaderSource, frame: &Frame<'_>, encoder: &mut wgpu::CommandEncoder, picture_aspect: Option<f32>, from: &Target, to: &Target) {
+    let Some(aspect) = picture_aspect else {
+        crate::gpu_programs::clear(encoder, &to.view);
+        return;
+    };
+    let params = letterbox_params(aspect_of(to.size), aspect);
+    let pass = Pass { source: correction, params: &params, images: &[&from.view], target: to, mix: 1.0 };
+    programs.record(frame.device, encoder, &pass, &frame.clock);
+}
+
+/// An effect shown on a rainbow, for its thumbnail and preview. Returns
+/// whether the effect ran (`target` is left as it was for an entry that
+/// is not a shader, black for a shader that cannot run).
+#[allow(clippy::too_many_arguments)] // the pieces of one frame, passed apart to satisfy the borrow checker
+fn draw_effect_demo(programs: &mut Programs, rainbow: &ShaderSource, frame: &Frame<'_>, encoder: &mut wgpu::CommandEncoder, media: &Media, params: &Params, work: &Target, target: &Target) -> bool {
+    let Source::Shader(effect) = &media.source else { return false };
+    let below = Pass { source: rainbow, params: &Params::default(), images: &[], target: work, mix: 1.0 };
+    programs.record(frame.device, encoder, &below, &frame.clock);
+    let pass = Pass { source: effect, params, images: &[&work.view], target, mix: 1.0 };
+    programs.record(frame.device, encoder, &pass, &frame.clock)
+}
+
+/// The colour correction (inputs 1 to 4) and picture frame of a surface,
+/// as the correction shader's inputs (input 0 is the picture).
+pub(super) fn correction_params(show: &Show, index: usize, picture_aspect: f32) -> Params {
+    let frame = show.surfaces.get(index).map(|s| s.frame).unwrap_or_default();
+    let adjust = |adjust: Adjust| show.output.number(Setting::SurfaceAdjust(index, adjust), adjust.neutral());
+    framed_params(&frame, show.surface_aspect(index), picture_aspect, adjust)
+}
+
+/// The correction shader's inputs that show a picture `picture_aspect`
+/// wide whole, with its own shape and black bars, in a target
+/// `target_aspect` wide, colours untouched: how thumbnails and the
+/// preview show an image or a video.
+pub(super) fn letterbox_params(target_aspect: f32, picture_aspect: f32) -> Params {
+    let whole = PictureFrame { fit: Fit::Contain, ..PictureFrame::default() };
+    framed_params(&whole, target_aspect, picture_aspect, Adjust::neutral)
+}
+
+/// The correction shader's inputs: `adjust` gives inputs 1 to 4 (colour),
+/// `frame` laid on a surface `surface_aspect` wide gives inputs 5 to 11.
+fn framed_params(frame: &PictureFrame, surface_aspect: f32, picture_aspect: f32, adjust: impl Fn(Adjust) -> f32) -> Params {
+    let mut params = Params::default();
+    for (slot, which) in Adjust::ALL.into_iter().enumerate() {
+        params.values[slot + 1][0] = adjust(which);
+    }
+    let size = frame.picture_size(surface_aspect, picture_aspect);
+    let values = [surface_aspect, size.x, size.y, frame.zoom, frame.rotation, frame.offset.x, frame.offset.y];
+    for (slot, value) in values.into_iter().enumerate() {
+        params.values[5 + slot][0] = value;
+    }
+    params
+}
+
+/// Width per height of a picture size.
+pub(super) fn aspect_of((w, h): (u32, u32)) -> f32 {
+    #[allow(clippy::cast_precision_loss)] // picture sizes
+    let aspect = w.max(1) as f32 / h.max(1) as f32;
+    aspect
+}
+
+/// Sends a decoded picture to its texture; nothing when the bytes are too
+/// few for the texture's size.
+fn upload(queue: &wgpu::Queue, target: &Target, rgba: &[u8]) {
+    let (w, h) = target.size;
+    if rgba.len() < (w as usize) * (h as usize) * 4 {
+        return;
+    }
+    queue.write_texture(
+        target.texture.as_image_copy(),
+        rgba,
+        wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(w * 4), rows_per_image: Some(h) },
+        wgpu::Extent3d { width: w, height: h, depth_or_array_layers: 1 },
+    );
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The picture frame part of correction inputs: aspect, width, height,
+    /// zoom, rotation, shift.
+    fn frame_inputs(params: &Params) -> [f32; 7] {
+        std::array::from_fn(|slot| params.values[5 + slot][0])
+    }
+
+    #[test]
+    fn previews_show_a_picture_whole_with_its_own_shape() {
+        let wide = 16.0 / 9.0;
+        let close = |a: [f32; 7], b: [f32; 7]| a.iter().zip(b).all(|(x, y)| (x - y).abs() < 1e-5);
+        let four_three = letterbox_params(wide, 4.0 / 3.0);
+        assert!(close(frame_inputs(&four_three), [wide, 4.0 / 3.0, 1.0, 1.0, 0.0, 0.0, 0.0]), "bars on the sides");
+        let upright = letterbox_params(wide, 9.0 / 16.0);
+        assert!(close(frame_inputs(&upright), [wide, 9.0 / 16.0, 1.0, 1.0, 0.0, 0.0, 0.0]), "a vertical video stays vertical");
+        let cinema = letterbox_params(wide, 21.0 / 9.0);
+        assert!(close(frame_inputs(&cinema), [wide, wide, wide / (21.0 / 9.0), 1.0, 0.0, 0.0, 0.0]), "bars above and below");
+        let same = letterbox_params(wide, wide);
+        assert!(close(frame_inputs(&same), [wide, wide, 1.0, 1.0, 0.0, 0.0, 0.0]), "a 16:9 picture fills it");
+        for (slot, adjust) in Adjust::ALL.into_iter().enumerate() {
+            assert!((four_three.values[slot + 1][0] - adjust.neutral()).abs() < 1e-6, "colours untouched");
+        }
+    }
+}

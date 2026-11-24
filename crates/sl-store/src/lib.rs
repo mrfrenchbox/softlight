@@ -4,6 +4,13 @@
 //! never half-read. Saving writes a complete new file next to the old one,
 //! then swaps them: after a crash or a full disk there is the old show or
 //! the new one, never a half-written show.
+//!
+//! Called by the window's session (`apps/softlight/src/session.rs`), on
+//! the window's thread: `load` when a show or a recovery copy is opened,
+//! `save` on Ctrl+S or "save as", and for the recovery copy (at most once
+//! a minute when something changed, and at exit). A save blocks until the
+//! new file is on the disk (full sync, F_FULLFSYNC on macOS), and up to
+//! half a second more while another program holds the old file.
 
 mod file;
 pub mod names;
@@ -21,12 +28,22 @@ use sl_show::ShowData;
 /// media and outputs…), each part versioned by whoever writes it.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct ShowFile {
+    /// The patch, values, master and destinations (`sl-show`).
     pub data: ShowData,
+    /// Text parts by name (the window's canvas is one): written as given,
+    /// all read back.
     pub parts: BTreeMap<String, String>,
 }
 
 /// Version of the file format this softlight writes and reads.
-pub const SCHEMA_VERSION: i64 = 1;
+/// 1: patch, values, network destinations, parts.
+/// 2: adds the USB DMX destinations (`usb_routes`). Format 1 files still
+/// open (they have no USB destination); an older softlight refuses format
+/// 2 files instead of dropping their USB destinations on the next save.
+pub const SCHEMA_VERSION: i64 = 2;
+
+/// The first format with USB destinations.
+pub(crate) const USB_ROUTES_SINCE: i64 = 2;
 
 /// Marks a SQLite file as a softlight show ("SLSH").
 pub const APPLICATION_ID: i32 = 0x534C_5348;
@@ -36,6 +53,7 @@ pub const APPLICATION_ID: i32 = 0x534C_5348;
 pub enum StoreError {
     /// Disk, lock or other database trouble.
     Sqlite(rusqlite::Error),
+    /// A file could not be renamed, removed or its folder made.
     Io(std::io::Error),
     /// Written by a newer softlight.
     TooNew(i64),
@@ -73,6 +91,7 @@ impl From<std::io::Error> for StoreError {
 }
 
 /// Saves a show to `path`, replacing it only once the new file is complete.
+/// Blocks until it is on the disk.
 pub fn save(path: &Path, show: &ShowFile) -> Result<(), StoreError> {
     file::replace_with(path, |db| write::write(db, show))
 }
@@ -90,7 +109,7 @@ mod tests {
     use rusqlite::Connection;
     use sl_dmx::artnet::PortAddress;
     use sl_dmx::sacn::SacnUniverse;
-    use sl_engine::{Route, Target};
+    use sl_engine::{BoxId, Family, Route, Target, UsbRoute};
     use sl_show::{Address, Attribute, Fixture, FixtureId, OutputSettings, Patch, Position, Values};
 
     fn show() -> ShowFile {
@@ -111,7 +130,12 @@ mod tests {
             Route { universe: 1, target: Target::Sacn { universe: SacnUniverse::new(1).unwrap(), unicast: None } },
             Route { universe: 2, target: Target::Sacn { universe: SacnUniverse::new(7).unwrap(), unicast: Some(Ipv4Addr::new(192, 168, 1, 50)) } },
         ];
-        let outputs = OutputSettings { interface: Some(Ipv4Addr::new(2, 0, 0, 1)), routes };
+        let enttec = BoxId { vendor: 0x0403, product: 0x6001, serial: "EN123456".to_owned() };
+        let usb = vec![
+            UsbRoute { universe: 1, device: enttec.clone(), family: Family::Pro, port: 0 },
+            UsbRoute { universe: 2, device: BoxId { serial: String::new(), ..enttec }, family: Family::OpenDmx, port: 1 },
+        ];
+        let outputs = OutputSettings { interface: Some(Ipv4Addr::new(2, 0, 0, 1)), routes, usb };
         ShowData { patch, values, master: 0.8, outputs }
     }
 
@@ -196,10 +220,25 @@ mod tests {
             "UPDATE routes SET address = '2.0.0.999' WHERE position = 0",
             "UPDATE routes SET universe = 0 WHERE position = 1",
             "UPDATE meta SET value = 'carte' WHERE key = 'interface'",
+            "UPDATE usb_routes SET port = 9 WHERE position = 0",
+            "UPDATE usb_routes SET universe = 0 WHERE position = 1",
+            "UPDATE usb_routes SET vendor = 70000 WHERE position = 0",
+            "UPDATE usb_routes SET port = 'deux' WHERE position = 0",
+            "UPDATE usb_routes SET protocol = 'pigeon' WHERE position = 0",
+            "DROP TABLE usb_routes",
         ] {
             let (_dir, path) = saved_then(edit);
             assert!(matches!(load(&path), Err(StoreError::Invalid(_))), "{edit}: {:?}", load(&path));
         }
+    }
+
+    #[test]
+    fn a_show_saved_before_usb_boxes_opens_without_usb_destinations() {
+        // A format 1 file: no USB table at all.
+        let (_dir, path) = saved_then("DROP TABLE usb_routes; PRAGMA user_version = 1;");
+        let loaded = load(&path).unwrap();
+        assert!(loaded.data.outputs.usb.is_empty());
+        assert_eq!(loaded.data.outputs.routes, show().data.outputs.routes, "network destinations kept");
     }
 
     #[test]

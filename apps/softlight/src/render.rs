@@ -1,17 +1,26 @@
 //! Picture sizes and small colour helpers. Pictures themselves are drawn
 //! by ISF shaders on the graphics card (see `gpu_programs` and `layers`).
+//!
+//! `Quality` is the show's `render_quality`, chosen in the output
+//! inspector. `Layers::update` reads it every frame; a change makes every
+//! surface's textures again at the next frame.
 
 /// How finely surface pictures are computed.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Quality {
+    /// 640 × 360 pixels per surface.
     Draft,
+    /// 1280 × 720 pixels per surface: every show starts with it.
     Sharp,
+    /// 1920 × 1080 pixels per surface.
     High,
 }
 
 impl Quality {
+    /// Every quality, in the order offered.
     pub const ALL: [Self; 3] = [Self::Draft, Self::Sharp, Self::High];
 
+    /// Width and height of each surface's picture, in pixels.
     #[must_use]
     pub const fn size(self) -> (u32, u32) {
         match self {
@@ -21,6 +30,7 @@ impl Quality {
         }
     }
 
+    /// Name shown to the user.
     #[must_use]
     pub const fn label(self) -> &'static str {
         match self {

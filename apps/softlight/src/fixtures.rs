@@ -1,45 +1,76 @@
-//! Fixture profiles: which attributes a fixture has, grouped by feature
-//! families as on a lighting console. In the real software they come from
-//! the fixture's GDTF file; the mock-up has three typical profiles. Also the
-//! shape effects that can run on any attribute.
+//! The canvas attributes (`Attribute`, and `AttrSet` for what a fixture
+//! has), grouped by feature families as on a lighting console, and the
+//! three typical profiles (spot, wash, bar). A fixture added to the patch
+//! keeps the profile its real mode suggests (`real_types::fallback_profile`);
+//! a fixture with no readable type (the demo, a fixture « hors patch ») is
+//! shown with it. A patched fixture's real type (built in or from a GDTF
+//! file) lives in the patch: `real_types.rs` mirrors it for the screen,
+//! and the inspector, the plan and the timeline offer what it has, while
+//! `patch_bridge` sends each attribute to the real type's channel. Also
+//! the shape effects that can run on any attribute, computed every frame
+//! by `Show::update`.
 
 use std::f32::consts::TAU;
 
 /// One controllable attribute (names follow GDTF families).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, serde::Serialize, serde::Deserialize)]
 pub enum Attribute {
+    /// The intensity, stored as `Setting::FixtureIntensity`.
     Dimmer,
+    /// Shutter flashes. Not sent to the patch yet (`patch_bridge.rs`).
     Strobe,
+    /// Horizontal turn of a moving head.
     Pan,
+    /// Vertical turn of a moving head.
     Tilt,
+    /// How fast pan and tilt move.
     PanTiltSpeed,
+    /// Position of the colour wheel.
     ColorWheel,
+    /// Colour temperature correction, toward orange.
     Cto,
+    /// Pattern of the first gobo wheel.
     Gobo1,
+    /// Turning of the first wheel's gobo.
     Gobo1Rotation,
+    /// Pattern of the second gobo wheel.
     Gobo2,
+    /// Prism in the beam, splitting it.
     Prism,
+    /// Turning of the prism.
     PrismRotation,
+    /// Beam diameter, closing down (1: fully open).
     Iris,
+    /// Diffusion filter, softening the beam.
     Frost,
+    /// Beam angle.
     Zoom,
+    /// Sharpness of the beam and gobo edges.
     Focus,
 }
 
 /// Feature families, in console order.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Family {
+    /// Dimmer and strobe.
     Dimmer,
+    /// Pan, tilt and their speed.
     Position,
+    /// Colour wheel and CTO.
     Color,
+    /// Gobo wheels and their rotation.
     Gobo,
+    /// Prism, iris and frost.
     Beam,
+    /// Zoom and focus.
     Focus,
 }
 
 impl Family {
+    /// Every family, in the inspector's order.
     pub const ALL: [Self; 6] = [Self::Dimmer, Self::Position, Self::Color, Self::Gobo, Self::Beam, Self::Focus];
 
+    /// The family's heading in the inspector.
     #[must_use]
     pub const fn label(self) -> &'static str {
         match self {
@@ -54,6 +85,34 @@ impl Family {
 }
 
 impl Attribute {
+    /// Every attribute, in the inspector's order (family by family); also
+    /// the order of `AttrSet`'s bits.
+    pub const ALL: [Self; 16] = [
+        Self::Dimmer,
+        Self::Strobe,
+        Self::Pan,
+        Self::Tilt,
+        Self::PanTiltSpeed,
+        Self::ColorWheel,
+        Self::Cto,
+        Self::Gobo1,
+        Self::Gobo1Rotation,
+        Self::Gobo2,
+        Self::Prism,
+        Self::PrismRotation,
+        Self::Iris,
+        Self::Frost,
+        Self::Zoom,
+        Self::Focus,
+    ];
+
+    /// Its place in `ALL` (0..16).
+    #[must_use]
+    pub const fn index(self) -> usize {
+        self as usize
+    }
+
+    /// The family the inspector lists it under.
     #[must_use]
     pub const fn family(self) -> Family {
         match self {
@@ -66,6 +125,7 @@ impl Attribute {
         }
     }
 
+    /// The name the inspector and the timeline lanes show.
     #[must_use]
     pub const fn label(self) -> &'static str {
         match self {
@@ -88,7 +148,9 @@ impl Attribute {
         }
     }
 
-    /// Value when nothing sets it (0..1).
+    /// The canvas' value when nothing sets it (0..1), for fixtures « hors
+    /// patch » and attributes a real type lacks; a patched fixture rests at
+    /// its channel's home instead (`Show::attr_default`).
     #[must_use]
     pub const fn default_value(self) -> f32 {
         match self {
@@ -101,19 +163,70 @@ impl Attribute {
     }
 }
 
+/// A set of canvas attributes: what a fixture has (its real type's, or
+/// its profile's). Copy and tiny, so the inspector and the plan can ask it
+/// every frame.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
+pub struct AttrSet(u16);
+
+impl AttrSet {
+    /// No attribute.
+    pub const EMPTY: Self = Self(0);
+
+    /// The set holding exactly `attributes`.
+    #[must_use]
+    pub fn of(attributes: &[Attribute]) -> Self {
+        attributes.iter().fold(Self::EMPTY, |set, a| set.with(*a))
+    }
+
+    /// The same set, plus `attribute`.
+    #[must_use]
+    pub const fn with(self, attribute: Attribute) -> Self {
+        Self(self.0 | 1 << attribute.index())
+    }
+
+    /// Whether it holds `attribute`.
+    #[must_use]
+    pub const fn has(self, attribute: Attribute) -> bool {
+        self.0 & (1 << attribute.index()) != 0
+    }
+
+    /// Its attributes, in the inspector's order (`Attribute::ALL`).
+    pub fn iter(self) -> impl Iterator<Item = Attribute> {
+        Attribute::ALL.into_iter().filter(move |a| self.has(*a))
+    }
+}
+
 /// A fixture type and the attributes it has.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Profile {
+    /// Shown in the inspector; also what a show file saves, so this text
+    /// never changes (`profile_by_name`): an unknown text becomes the spot,
+    /// with a warning when the show opens.
     pub name: &'static str,
+    /// Short name for the screen (« Spot hybride »); never saved.
+    pub label: &'static str,
+    /// The list heading and filter chip of fixtures that have no readable
+    /// type in the patch (« Spot (hors patch) »); never saved.
+    pub unpatched: &'static str,
+    /// The only attributes the inspector offers for it.
     pub attributes: &'static [Attribute],
     /// Colour system shown in the colour family.
     pub color: &'static str,
 }
 
 impl Profile {
+    /// Whether it has `attribute`: the inspector and the plan only show
+    /// those it has.
     #[must_use]
     pub fn has(&self, attribute: Attribute) -> bool {
         self.attributes.contains(&attribute)
+    }
+
+    /// Its attributes as a set.
+    #[must_use]
+    pub fn set(&self) -> AttrSet {
+        AttrSet::of(self.attributes)
     }
 }
 
@@ -122,6 +235,8 @@ use Attribute as A;
 /// A hybrid spot (type Robe MegaPointe): everything.
 pub const SPOT: Profile = Profile {
     name: "Spot hybride · 39 canaux (type Robe MegaPointe)",
+    label: "Spot hybride",
+    unpatched: "Spot (hors patch)",
     attributes: &[A::Dimmer, A::Strobe, A::Pan, A::Tilt, A::PanTiltSpeed, A::ColorWheel, A::Cto, A::Gobo1, A::Gobo1Rotation, A::Gobo2, A::Prism, A::PrismRotation, A::Iris, A::Frost, A::Zoom, A::Focus],
     color: "CMY + roue de couleurs",
 };
@@ -129,6 +244,8 @@ pub const SPOT: Profile = Profile {
 /// A moving LED wash (type Martin MAC Aura): no gobo, no prism.
 pub const WASH: Profile = Profile {
     name: "Wash LED motorisé · 19 canaux (type Martin MAC Aura)",
+    label: "Wash LED",
+    unpatched: "Wash (hors patch)",
     attributes: &[A::Dimmer, A::Strobe, A::Pan, A::Tilt, A::PanTiltSpeed, A::Cto, A::Zoom],
     color: "RGBW",
 };
@@ -136,38 +253,56 @@ pub const WASH: Profile = Profile {
 /// A pixel LED bar: dimmer, strobe and colour per pixel.
 pub const BAR: Profile = Profile {
     name: "Barre LED · 10 pixels RGB · 32 canaux",
+    label: "Barre LED",
+    unpatched: "Barre (hors patch)",
     attributes: &[A::Dimmer, A::Strobe],
     color: "RGB par pixel",
 };
 
-/// The profiles above, as saved in a show file: by name. They stand in for
-/// fixture types until the real patch takes over (fusion step 4); an
-/// unknown name comes back as the spot, which has every attribute.
+/// The profiles above, as saved in a show file: by name, the full text,
+/// which never changes. Each canvas fixture keeps its own: the fallback
+/// for fixtures without a readable type in the patch. An unknown name
+/// comes back as the spot, which has every attribute (`document::from_text`
+/// warns about it, through `known`).
 pub mod profile_by_name {
     use super::{BAR, Profile, SPOT, WASH};
 
+    /// Writes the profile's name.
     pub fn serialize<S: serde::Serializer>(profile: &Profile, serializer: S) -> Result<S::Ok, S::Error> {
         serializer.serialize_str(profile.name)
     }
 
+    /// The profile of that name, or the spot for a name it does not know.
     pub fn deserialize<'de, D: serde::Deserializer<'de>>(deserializer: D) -> Result<Profile, D::Error> {
         let name: String = serde::Deserialize::deserialize(deserializer)?;
-        Ok([SPOT, WASH, BAR].into_iter().find(|p| p.name == name).unwrap_or(SPOT))
+        Ok(known(&name).unwrap_or(SPOT))
+    }
+
+    /// The profile saved under that name, if softlight knows it.
+    #[must_use]
+    pub fn known(name: &str) -> Option<Profile> {
+        [SPOT, WASH, BAR].into_iter().find(|p| p.name == name)
     }
 }
 
 /// Shape of an attribute effect.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum Wave {
+    /// A smooth swing.
     Sine,
+    /// Rises steadily, then jumps back.
     Ramp,
+    /// High for half a cycle, low for the other half.
     Square,
+    /// A new random level at each cycle.
     Random,
 }
 
 impl Wave {
+    /// Every shape, in the order the effect editor offers them.
     pub const ALL: [Self; 4] = [Self::Sine, Self::Ramp, Self::Square, Self::Random];
 
+    /// The name the effect editor shows.
     #[must_use]
     pub const fn label(self) -> &'static str {
         match self {
@@ -178,10 +313,13 @@ impl Wave {
         }
     }
 
-    /// Value of the wave (-1..1) at a phase in cycles.
+    /// Value of the wave (-1..1) at a phase in cycles. f64: a show that has
+    /// run for days still places each cycle exactly (the fraction is taken
+    /// before narrowing).
     #[must_use]
-    pub fn at(self, cycles: f32) -> f32 {
-        let f = cycles.rem_euclid(1.0);
+    pub fn at(self, cycles: f64) -> f32 {
+        #[allow(clippy::cast_possible_truncation)] // a fraction of a cycle, 0..1
+        let f = cycles.rem_euclid(1.0) as f32;
         match self {
             Self::Sine => (f * TAU).sin(),
             Self::Ramp => f * 2.0 - 1.0,
@@ -201,6 +339,7 @@ impl Wave {
 /// An effect running on one attribute of one fixture.
 #[derive(Debug, Clone, Copy, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct AttributeEffect {
+    /// The shape of one cycle.
     pub wave: Wave,
     /// Length of one cycle, in bars.
     pub bars: f32,
@@ -211,10 +350,11 @@ pub struct AttributeEffect {
 }
 
 impl AttributeEffect {
-    /// The attribute's value after the effect, from its base value.
+    /// The attribute's value after the effect, from its base value, at
+    /// `beats` on the show's beat clock (`Show::beat_clock`).
     #[must_use]
-    pub fn apply(&self, base: f32, beats: f32) -> f32 {
-        let cycles = beats / (self.bars.max(0.0625) * 4.0) + self.phase;
+    pub fn apply(&self, base: f32, beats: f64) -> f32 {
+        let cycles = beats / f64::from(self.bars.max(0.0625) * 4.0) + f64::from(self.phase);
         (base + self.wave.at(cycles) * self.size * 0.5).clamp(0.0, 1.0)
     }
 }
@@ -232,14 +372,44 @@ mod tests {
     }
 
     #[test]
+    fn every_attribute_has_its_own_bit_in_inspector_order() {
+        for (i, a) in Attribute::ALL.into_iter().enumerate() {
+            assert_eq!(a.index(), i, "{a:?}");
+        }
+        let set = AttrSet::of(&[Attribute::Zoom, Attribute::Pan]);
+        assert!(set.has(Attribute::Pan) && set.has(Attribute::Zoom) && !set.has(Attribute::Tilt));
+        assert_eq!(set.iter().collect::<Vec<_>>(), vec![Attribute::Pan, Attribute::Zoom], "family order");
+        assert_eq!(WASH.set().iter().count(), WASH.attributes.len());
+    }
+
+    #[test]
+    fn profile_names_never_change() {
+        // Show files store these texts: changing one would turn every saved
+        // fixture of that profile into a spot, without a warning.
+        assert_eq!(SPOT.name, "Spot hybride · 39 canaux (type Robe MegaPointe)");
+        assert_eq!(WASH.name, "Wash LED motorisé · 19 canaux (type Martin MAC Aura)");
+        assert_eq!(BAR.name, "Barre LED · 10 pixels RGB · 32 canaux");
+        assert_eq!([SPOT.label, WASH.label, BAR.label], ["Spot hybride", "Wash LED", "Barre LED"]);
+    }
+
+    #[test]
     fn waves_stay_within_range() {
         for wave in Wave::ALL {
             for i in 0..100 {
-                #[allow(clippy::cast_precision_loss)]
-                let v = wave.at(i as f32 * 0.037);
+                let v = wave.at(f64::from(i) * 0.037);
                 assert!((-1.0..=1.0).contains(&v), "{wave:?} gave {v}");
             }
         }
+    }
+
+    #[test]
+    fn an_effect_stays_exact_after_days_of_running() {
+        let fx = AttributeEffect { wave: Wave::Ramp, bars: 1.0, size: 1.0, phase: 0.0 };
+        // A week at 128 BPM, plus one beat: a quarter into a 4-beat cycle.
+        let week = 128.0 * 60.0 * 24.0 * 7.0;
+        let early = fx.apply(0.5, 1.0);
+        let late = fx.apply(0.5, week + 1.0);
+        assert!((early - late).abs() < 1e-4, "{early} then {late}");
     }
 
     #[test]

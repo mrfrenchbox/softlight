@@ -1,6 +1,6 @@
 [package]
 name = "sl-engine"
-description = "softlight DMX output engine: a fixed-rate thread that sends universes over Art-Net and sACN"
+description = "softlight DMX output engine: a fixed-rate thread that sends universes over Art-Net and sACN, and one thread per USB DMX box"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -9,6 +9,7 @@ publish.workspace = true
 [dependencies]
 arc-swap = "1.7"
 sl-dmx = { path = "../sl-dmx" }
+sl-usbdmx = { path = "../sl-usbdmx" }
 socket2 = { version = "0.6", features = ["all"] }
 thread-priority = "3.1.1"
 

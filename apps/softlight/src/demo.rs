@@ -1,6 +1,9 @@
-//! The demo show content: five scenes, some with a looping timeline, and a
-//! few cues, built from the library so the mock-up starts with something
-//! to play.
+//! The demo show content: its groups, five scenes (some with a looping
+//! timeline) and a few cues, built from the library. softlight starts on
+//! an empty show: this fills the demonstration show only (`Show::demo`),
+//! opened from the ☰ menu, used by the review pictures (`capture.rs`) and
+//! by tests. Media are found by name; a missing one leaves its surface
+//! unset.
 
 use egui::Color32;
 
@@ -15,18 +18,29 @@ const MAGENTA: Color32 = Color32::from_rgb(0xE0, 0x2E, 0xD0);
 const WHITE: Color32 = Color32::from_rgb(0xF4, 0xF1, 0xEA);
 const RED: Color32 = Color32::from_rgb(0xFF, 0x2E, 0x3A);
 
-/// Surfaces of the demo, by index (see `surfaces::demo`).
+/// Surfaces of the demo, by index (see `surfaces::demo`): the central
+/// screen, then the left wall and the pyramid.
 const SCREEN: usize = 0;
 const WALL: usize = 1;
 const PYRAMID: usize = 2;
 /// Content surface sampled by the LED bars and wash.
 const LED: usize = 3;
+/// The demo's fixture groups, by index (see `groups`): the spots of
+/// « Lyres face », the washes of « Lyres contre », then the LED bars. The
+/// looks, cues and the Couplet timeline aim at these groups: spots and
+/// washes share one kind (one Lyres tab), so a kind cannot tell them apart.
+const FACE: usize = 0;
+const BACK: usize = 1;
+const BARS: usize = 2;
 
-/// How a kind of fixture is set in a scene.
+/// How a group of fixtures is set in a scene.
 struct Look {
+    /// 0..1.
     intensity: f32,
     color: Color32,
+    /// Pan and tilt draw a circle, spread along the fixtures.
     moving: bool,
+    /// The colour is taken from the picture under the fixture.
     pixel_map: bool,
 }
 
@@ -39,6 +53,9 @@ const fn look(intensity: f32, color: Color32, moving: bool, pixel_map: bool) -> 
     }
 }
 
+/// Fills `show` (its rig, surfaces and library already made) with the
+/// scenes and cues, running the first scene with the second one in the
+/// timeline editor.
 pub fn build(show: &mut Show) {
     show.scenes = vec![
         intro(show),
@@ -53,6 +70,7 @@ pub fn build(show: &mut Show) {
     show.clip = Some(crate::model::Clip::Scene(1));
 }
 
+/// Every surface visible and opaque: what each scene starts from.
 fn base(show: &Show) -> State {
     let mut state = State::default();
     for index in 0..show.surfaces.len() {
@@ -62,6 +80,8 @@ fn base(show: &Show) -> State {
     state
 }
 
+/// Plays the library entry named `media` on `surface`, with the named
+/// effects at half strength. Nothing if the media is not in the library.
 fn play(show: &Show, state: &mut State, surface: usize, media: &str, effects: &[&str]) {
     let Some(index) = show.find_media(media) else {
         return;
@@ -78,8 +98,9 @@ fn play(show: &Show, state: &mut State, surface: usize, media: &str, effects: &[
     state.set(Setting::SurfaceEffects(surface), Value::Effects(slots));
 }
 
-fn set_kind(show: &Show, state: &mut State, kind: Kind, l: &Look) {
-    let members: Vec<usize> = show.kind_members(kind).collect();
+/// Gives every fixture of a demo group (`FACE`, `BACK`, `BARS`) the look.
+fn set_group(show: &Show, state: &mut State, group: usize, l: &Look) {
+    let members: Vec<usize> = show.group_members(group).collect();
     #[allow(clippy::cast_precision_loss)] // small counts
     let count = members.len().max(1) as f32;
     for (position, i) in members.into_iter().enumerate() {
@@ -97,23 +118,25 @@ fn set_kind(show: &Show, state: &mut State, kind: Kind, l: &Look) {
     }
 }
 
-/// Sets one attribute on every fixture of a kind.
-fn set_attr(show: &Show, state: &mut State, kind: Kind, attribute: Attribute, value: f32) {
-    for i in show.kind_members(kind) {
+/// Sets one attribute on every fixture of a demo group.
+fn set_attr(show: &Show, state: &mut State, group: usize, attribute: Attribute, value: f32) {
+    for i in show.group_members(group) {
         state.set(Setting::Attr(i, attribute), Value::Number(value));
     }
 }
 
-/// Patch groups per kind, plus two mixed groups (surfaces and fixtures).
+/// The rig's own groups, from the group each row was made in (`FACE`, the
+/// spots; `BACK`, the washes; `BARS`), plus two mixed groups (surfaces and
+/// fixtures).
 #[must_use]
 pub fn groups(elements: &[crate::model::Element]) -> Vec<Group> {
-    let of_kind = |kind: Kind| elements.iter().enumerate().filter(|(_, e)| e.kind == kind).map(|(i, _)| Member::Fixture(i)).collect::<Vec<_>>();
+    let of_row = |group: usize| elements.iter().enumerate().filter(|(_, e)| e.group == Some(group)).map(|(i, _)| Member::Fixture(i)).collect::<Vec<_>>();
     let mut garden: Vec<Member> = vec![Member::Surface(WALL)];
     garden.extend(elements.iter().enumerate().filter(|(_, e)| e.pos.x < 10.0 && e.kind != Kind::LedBar).map(|(i, _)| Member::Fixture(i)));
     vec![
-        Group { name: "Lyres face".to_owned(), kind: Some(Kind::Spot), members: of_kind(Kind::Spot), locked: false },
-        Group { name: "Lyres contre".to_owned(), kind: Some(Kind::Wash), members: of_kind(Kind::Wash), locked: false },
-        Group { name: "Barres LED".to_owned(), kind: Some(Kind::LedBar), members: of_kind(Kind::LedBar), locked: false },
+        Group { name: "Lyres face".to_owned(), kind: Some(Kind::MovingHead), members: of_row(FACE), locked: false },
+        Group { name: "Lyres contre".to_owned(), kind: Some(Kind::MovingHead), members: of_row(BACK), locked: false },
+        Group { name: "Barres LED".to_owned(), kind: Some(Kind::LedBar), members: of_row(BARS), locked: false },
         Group { name: "Mur vidéo (3 surfaces)".to_owned(), kind: None, members: vec![Member::Surface(WALL), Member::Surface(SCREEN), Member::Surface(PYRAMID)], locked: false },
         Group { name: "Côté jardin (mixte)".to_owned(), kind: None, members: garden, locked: false },
     ]
@@ -135,9 +158,9 @@ fn intro(show: &Show) -> Scene {
     play(show, &mut s, PYRAMID, "Étoiles", &[]);
     play(show, &mut s, LED, "Vagues", &[]);
     s.set(Setting::SurfaceOpacity(LED), Value::Number(0.8));
-    set_kind(show, &mut s, Kind::Spot, &look(0.6, AMBER, false, false));
-    set_kind(show, &mut s, Kind::Wash, &look(0.8, BLUE, false, false));
-    set_kind(show, &mut s, Kind::LedBar, &look(1.0, WHITE, false, true));
+    set_group(show, &mut s, FACE, &look(0.6, AMBER, false, false));
+    set_group(show, &mut s, BACK, &look(0.8, BLUE, false, false));
+    set_group(show, &mut s, BARS, &look(1.0, WHITE, false, true));
     scene("Intro", s, Timeline::default())
 }
 
@@ -157,9 +180,9 @@ fn verse(show: &Show) -> Scene {
     play(show, &mut s, WALL, "Cellules", &["Miroir"]);
     play(show, &mut s, PYRAMID, "Grille", &[]);
     play(show, &mut s, LED, "Vagues", &[]);
-    set_kind(show, &mut s, Kind::Spot, &look(0.9, WHITE, true, false));
-    set_kind(show, &mut s, Kind::Wash, &look(0.8, AMBER, false, false));
-    set_kind(show, &mut s, Kind::LedBar, &look(1.0, WHITE, false, true));
+    set_group(show, &mut s, FACE, &look(0.9, WHITE, true, false));
+    set_group(show, &mut s, BACK, &look(0.8, AMBER, false, false));
+    set_group(show, &mut s, BARS, &look(1.0, WHITE, false, true));
     let mut t = Timeline::default();
     t.set_key(Setting::SurfaceOpacity(WALL), 0.0, Value::Number(1.0));
     t.set_key(Setting::SurfaceOpacity(WALL), 8.0, Value::Number(0.15));
@@ -169,9 +192,9 @@ fn verse(show: &Show) -> Scene {
     t.set_key(Setting::SurfaceParam(LED, waves_speed), 0.0, Value::Number(0.53));
     t.set_key(Setting::SurfaceParam(LED, waves_speed), 8.0, Value::Number(0.8));
     t.set_key(Setting::SurfaceParam(LED, waves_speed), 16.0, Value::Number(0.53));
-    set_attr(show, &mut s, Kind::Spot, Attribute::Gobo1, 0.3);
-    set_attr(show, &mut s, Kind::Spot, Attribute::Zoom, 0.15);
-    let first_wash = show.kind_members(Kind::Wash).next().unwrap_or(0);
+    set_attr(show, &mut s, FACE, Attribute::Gobo1, 0.3);
+    set_attr(show, &mut s, FACE, Attribute::Zoom, 0.15);
+    let first_wash = show.group_members(BACK).next().unwrap_or(0);
     t.set_key(Setting::FixtureColor(first_wash), 0.0, Value::Color(AMBER));
     t.set_key(
         Setting::FixtureColor(first_wash),
@@ -194,11 +217,11 @@ fn chorus(show: &Show) -> Scene {
     s.set(Setting::SurfaceParam(WALL, speed), Value::Number(0.05));
     s.set(Setting::SurfaceParam(LED, speed), Value::Number(1.0));
     s.set(Setting::SurfaceParamFx(SCREEN, input(show, "Plasma", "teinte")), Value::Effect(AttributeEffect { wave: Wave::Ramp, bars: 4.0, size: 1.0, phase: 0.0 }));
-    set_attr(show, &mut s, Kind::Spot, Attribute::Prism, 1.0);
-    set_attr(show, &mut s, Kind::Spot, Attribute::Zoom, 0.5);
-    set_kind(show, &mut s, Kind::Spot, &look(1.0, MAGENTA, true, false));
-    set_kind(show, &mut s, Kind::Wash, &look(1.0, WHITE, false, true));
-    set_kind(show, &mut s, Kind::LedBar, &look(1.0, WHITE, false, true));
+    set_attr(show, &mut s, FACE, Attribute::Prism, 1.0);
+    set_attr(show, &mut s, FACE, Attribute::Zoom, 0.5);
+    set_group(show, &mut s, FACE, &look(1.0, MAGENTA, true, false));
+    set_group(show, &mut s, BACK, &look(1.0, WHITE, false, true));
+    set_group(show, &mut s, BARS, &look(1.0, WHITE, false, true));
     let mut t = Timeline {
         length_beats: 8.0,
         looped: true,
@@ -216,12 +239,12 @@ fn drop(show: &Show) -> Scene {
     play(show, &mut s, WALL, "Bandes", &[]);
     play(show, &mut s, PYRAMID, "Stroboscope", &[]);
     play(show, &mut s, LED, "Bandes", &[]);
-    set_attr(show, &mut s, Kind::Spot, Attribute::Strobe, 0.7);
-    set_attr(show, &mut s, Kind::Spot, Attribute::Zoom, 0.05);
-    set_attr(show, &mut s, Kind::Wash, Attribute::Zoom, 0.9);
-    set_kind(show, &mut s, Kind::Spot, &look(1.0, WHITE, true, false));
-    set_kind(show, &mut s, Kind::Wash, &look(1.0, RED, false, false));
-    set_kind(show, &mut s, Kind::LedBar, &look(1.0, WHITE, false, true));
+    set_attr(show, &mut s, FACE, Attribute::Strobe, 0.7);
+    set_attr(show, &mut s, FACE, Attribute::Zoom, 0.05);
+    set_attr(show, &mut s, BACK, Attribute::Zoom, 0.9);
+    set_group(show, &mut s, FACE, &look(1.0, WHITE, true, false));
+    set_group(show, &mut s, BACK, &look(1.0, RED, false, false));
+    set_group(show, &mut s, BARS, &look(1.0, WHITE, false, true));
     scene("Drop", s, Timeline::default())
 }
 
@@ -236,9 +259,9 @@ fn finale(show: &Show) -> Scene {
     s.set(Setting::SurfaceVisible(PYRAMID), Value::Flag(false));
     s.set(Setting::SurfaceVisible(LED), Value::Flag(false));
     play(show, &mut s, WALL, gradient, &[]);
-    set_kind(show, &mut s, Kind::Spot, &look(1.0, WHITE, false, false));
-    set_kind(show, &mut s, Kind::Wash, &look(0.7, WHITE, false, false));
-    set_kind(show, &mut s, Kind::LedBar, &look(0.0, WHITE, false, false));
+    set_group(show, &mut s, FACE, &look(1.0, WHITE, false, false));
+    set_group(show, &mut s, BACK, &look(0.7, WHITE, false, false));
+    set_group(show, &mut s, BARS, &look(0.0, WHITE, false, false));
     scene("Final", s, Timeline::default())
 }
 
@@ -259,11 +282,11 @@ fn cues(show: &Show) -> Vec<Cue> {
     let mut red = State::default();
     let mut white_spots = State::default();
     let mut bars_off = State::default();
-    for i in show.kind_members(Kind::Wash) {
+    for i in show.group_members(BACK) {
         red.set(Setting::FixtureColor(i), Value::Color(RED));
         red.set(Setting::FixturePixelMap(i), Value::Flag(false));
     }
-    for i in show.kind_members(Kind::Spot) {
+    for i in show.group_members(FACE) {
         white_spots.set(Setting::FixtureColor(i), Value::Color(WHITE));
         // An effect of size zero holds the fixture still while the cue runs.
         let still = AttributeEffect { wave: Wave::Sine, bars: 1.0, size: 0.0, phase: 0.0 };
@@ -271,7 +294,7 @@ fn cues(show: &Show) -> Vec<Cue> {
         white_spots.set(Setting::AttrFx(i, Attribute::Tilt), Value::Effect(still));
         white_spots.set(Setting::FixtureIntensity(i), Value::Number(1.0));
     }
-    for i in show.kind_members(Kind::LedBar) {
+    for i in show.group_members(BARS) {
         bars_off.set(Setting::FixtureIntensity(i), Value::Number(0.0));
     }
     let hold = || Timeline {
@@ -301,4 +324,46 @@ fn cues(show: &Show) -> Vec<Cue> {
             timeline: hold(),
         },
     ]
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::path::Path;
+
+    fn demo() -> Show {
+        Show::demo(Path::new("pas-de-medias"), Path::new("pas-de-materiaux"))
+    }
+
+    /// The fixtures a state sets anything on.
+    fn touched(state: &State) -> std::collections::BTreeSet<usize> {
+        state.iter().filter_map(|(setting, _)| crate::model::fixture_of(*setting)).collect()
+    }
+
+    #[test]
+    fn the_demo_keeps_one_look_per_group() {
+        let show = demo();
+        let (face, back): (Vec<usize>, Vec<usize>) = (show.group_members(FACE).collect(), show.group_members(BACK).collect());
+        assert_eq!((face.len(), back.len()), (8, 6));
+        let intro = &show.scenes[0].state;
+        for i in &face {
+            assert_eq!(intro.number(Setting::FixtureIntensity(*i), 0.0), 0.6);
+            assert_eq!(intro.color(Setting::FixtureColor(*i), Color32::BLACK), AMBER);
+        }
+        for i in &back {
+            assert_eq!(intro.number(Setting::FixtureIntensity(*i), 0.0), 0.8);
+            assert_eq!(intro.color(Setting::FixtureColor(*i), Color32::BLACK), BLUE);
+        }
+        // Refrain's prism only on the spots.
+        let chorus = &show.scenes[2].state;
+        assert!(face.iter().all(|i| chorus.contains(Setting::Attr(*i, Attribute::Prism))));
+        assert!(back.iter().all(|i| !chorus.contains(Setting::Attr(*i, Attribute::Prism))));
+        // The Couplet colour lane is on the first wash.
+        let lane = show.scenes[1].timeline.lanes.iter().find(|l| matches!(l.setting, Setting::FixtureColor(_))).map(|l| l.setting);
+        assert_eq!(lane, Some(Setting::FixtureColor(back[0])));
+        // Each cue touches its own group only.
+        let cue = |name: &str| show.cues.iter().find(|c| c.name == name).map(|c| touched(&c.state)).unwrap_or_default();
+        assert_eq!(cue("Wash rouges"), back.iter().copied().collect());
+        assert_eq!(cue("Lyres face blanc"), face.iter().copied().collect());
+    }
 }

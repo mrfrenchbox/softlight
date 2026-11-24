@@ -1,28 +1,60 @@
 //! Where each universe goes: an Art-Net node (by its IP, or broadcast) on
-//! a Port-Address, or an sACN universe (multicast, or unicast to one
-//! receiver). One softlight universe can go to several places.
+//! a Port-Address, an sACN universe (multicast, or unicast to one
+//! receiver), or an output of a USB DMX box. One softlight universe can go
+//! to several places.
+//!
+//! Routes are part of the show (`sl_show::OutputSettings`, saved by
+//! `sl-store`) and edited in the window's Interfaces view
+//! (`apps/softlight/src/dmx_routes.rs`). The network thread reads its
+//! `Route` list every DMX frame; `UsbRoute`s are turned by the window into
+//! one `PortMap` per box (`apps/softlight/src/dmx_output.rs`).
 
 use std::net::{Ipv4Addr, SocketAddrV4};
 
 use sl_dmx::artnet::{ARTNET_PORT, PortAddress};
 use sl_dmx::sacn::{SACN_PORT, SacnUniverse};
+use sl_usbdmx::{BoxId, Family};
+
+/// One universe sent to one output of a USB DMX box. The box is found by
+/// its identity (numbers and serial number), never by its COM port or USB
+/// socket, which change from one plug-in to the next.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct UsbRoute {
+    /// softlight's universe number.
+    pub universe: u16,
+    /// The box: maker and product numbers, and serial number.
+    pub device: BoxId,
+    /// The protocol the box is spoken to with: recognised from the box,
+    /// or chosen by the user when the box does not tell (a bare FTDI
+    /// adapter may be an Open DMX cable or a Eurolite PRO MK2).
+    pub family: Family,
+    /// The box's output, 0 for the first (most boxes have only one).
+    pub port: u8,
+}
 
 /// One destination of one universe.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Route {
     /// softlight's universe number.
     pub universe: u16,
+    /// Where its packets go.
     pub target: Target,
 }
 
+/// A network destination: a protocol and where on the network.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Target {
+    /// Art-Net: one ArtDmx packet per frame to a node, or broadcast.
     ArtNet {
         /// The node's address, or a broadcast address.
         node: Ipv4Addr,
+        /// The Art-Net universe (Net, Sub-Net, Universe) the node outputs.
         port: PortAddress,
     },
+    /// sACN (E1.31): one data packet per frame to a multicast group, or
+    /// to one receiver.
     Sacn {
+        /// The sACN universe number, 1..=63999.
         universe: SacnUniverse,
         /// `None`: the universe's multicast group (the usual case).
         unicast: Option<Ipv4Addr>,

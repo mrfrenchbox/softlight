@@ -1,4 +1,9 @@
 //! Finds Art-Net nodes: broadcasts an ArtPoll and lists every reply.
+//!
+//! `sl-test decouvrir` runs it on the main thread, which blocks for the
+//! listening time. Unlike softlight's own search
+//! (`apps/softlight/src/discovery.rs`), it does not share port 6454: it
+//! refuses to run while another program holds it.
 
 use std::net::{Ipv4Addr, SocketAddrV4, UdpSocket};
 use std::time::{Duration, Instant};
@@ -11,6 +16,8 @@ const RECEIVE_BUFFER: usize = 1500;
 /// How long one read waits before checking the time again.
 const READ_STEP: Duration = Duration::from_millis(200);
 
+/// Polls once, then prints each node that answers within `listen`;
+/// `interface` is the address of the network card to use.
 pub fn run(listen: Duration, interface: Option<Ipv4Addr>) -> Result<(), String> {
     let socket = UdpSocket::bind((interface.unwrap_or(Ipv4Addr::UNSPECIFIED), ARTNET_PORT)).map_err(|e| {
         format!("le port Art-Net 6454 est pris ({e}) : ferme les autres logiciels lumière et recommence")

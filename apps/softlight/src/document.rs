@@ -1,6 +1,7 @@
 //! The canvas as saved in a show file: groups, fixtures of the canvas,
 //! surfaces (with their cut-outs and warps), outputs, the media library,
-//! the live state, scenes, cues, tempo and MIDI map, as versioned text.
+//! the live state, scenes, cues, tempo, MIDI map and the show's notes, as
+//! versioned text.
 //!
 //! Two things are saved differently from how they live in memory:
 //! - each output's screen, by its name and size, since the system numbers
@@ -8,22 +9,47 @@
 //! - each media, by where it comes from (a file, a built-in material, a
 //!   user material), since its compiled program cannot be saved. The
 //!   library keeps its order, so scenes still point at the right media.
+//!   A user material is named by its path in the materials folder, so the
+//!   show finds it on the other computer or after the project folder moves.
+//!
+//! Called by `files.rs`, on the window's thread: `to_text` every two
+//! seconds (`check_file_state` compares it with the saved state) and for a
+//! new show, an open or a save; `to_saved_text` before each save and each
+//! recovery copy; `from_text` when a show file or a recovery copy opens.
+//! Each turns the whole canvas into JSON text or back, so the time grows
+//! with the show; `from_text` also reads the user's materials from disk.
+//! The patch is saved apart, by `session.rs`.
 
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
 use crate::media::{self, Media, Origin, Params, ShaderSource, Source};
-use crate::model::{Cue, Element, Group, Member, MidiTarget, Scene, Show};
+use crate::model::{Cue, Element, Group, Member, MidiTarget, Scene, Show, Stage};
 use crate::output_window::{self, Monitor, ScreenId};
 use crate::outputs::{Destination, Output};
 use crate::state::State;
 use crate::surfaces::Surface;
+use crate::timeline::{MAX_LENGTH, MIN_LENGTH, allowed_length};
 
 /// Name of this part in the show file.
 pub const PART: &str = "canevas";
 /// Version of the canvas format this softlight writes and reads.
-pub const FORMAT: u32 = 1;
+/// 1: the first canvas.
+/// 2: a fixture may have no group (`null`), a user material is saved by
+/// its path in the materials folder, and the show's notes are kept.
+/// 3: one fixture kind for every moving head, `MovingHead` (the single
+/// Lyres tab); format 1 and 2 wrote `Spot` and `Wash`, which are read as
+/// it (`model::Kind`), so old washes come back in Lyres with their wash
+/// profile. Fixed fixtures keep `LedBar`. The same format 3 adds the size
+/// of each show's stage (`stage`, width and depth in metres; absent before,
+/// read as 20 × 12): the file changed once for both.
+/// Older canvases still open (format 1: every fixture has a group,
+/// materials have absolute paths, no notes); an older softlight refuses a
+/// newer format instead of calling it damaged (it would not know
+/// `MovingHead`), looking for the materials in the wrong folder or
+/// dropping what it does not know on its next save.
+pub const FORMAT: u32 = 3;
 
 /// The canvas as read back.
 #[derive(Debug, Deserialize)]
@@ -41,6 +67,28 @@ struct Document {
     bpm: f32,
     master: f32,
     midi_map: Vec<(MidiTarget, String)>,
+    /// Absent from canvases written before notes were kept.
+    #[serde(default)]
+    notes: String,
+    /// Absent from canvases written before format 3: the old 20 × 12 m.
+    #[serde(default)]
+    stage: SavedStage,
+}
+
+/// The stage size as read back, before it is checked (`Stage::repaired`):
+/// plain numbers, since a file edited by hand may hold anything.
+#[derive(Debug, Deserialize)]
+struct SavedStage {
+    width: f32,
+    depth: f32,
+}
+
+impl Default for SavedStage {
+    /// The stage of every show saved before its size was kept.
+    fn default() -> Self {
+        let stage = Stage::default();
+        Self { width: stage.width(), depth: stage.depth() }
+    }
 }
 
 /// The canvas as written: the same fields, borrowed from the show, so
@@ -59,14 +107,19 @@ struct DocumentRef<'a> {
     bpm: f32,
     master: f32,
     midi_map: &'a [(MidiTarget, String)],
+    notes: &'a str,
+    stage: Stage,
 }
 
+/// An output as read back. Where it goes is not part of `Output` (the
+/// system numbers screens differently): `screen` says it.
 #[derive(Debug, Deserialize)]
 struct SavedOutput {
     output: Output,
     screen: SavedScreen,
 }
 
+/// An output as written.
 #[derive(Debug, Serialize)]
 struct SavedOutputRef<'a> {
     output: &'a Output,
@@ -76,22 +129,31 @@ struct SavedOutputRef<'a> {
 /// Where an output goes, independent of the system's screen numbering.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 enum SavedScreen {
+    /// Shown only in the preview: no screen wanted.
     Preview,
+    /// A normal window, to test on one screen.
     Window,
+    /// A screen, by its name, size and rank (`output_window::ScreenId`).
     Screen(ScreenId),
 }
 
+/// A library entry as saved: where it comes from, and its settings.
 #[derive(Debug, Serialize, Deserialize)]
 struct SavedMedia {
     name: String,
     origin: SavedOrigin,
+    /// Its default settings, as set in the inspector.
     defaults: Params,
 }
 
 #[derive(Debug, Serialize, Deserialize)]
 enum SavedOrigin {
+    /// A material that comes with softlight, by name.
     BuiltIn(String),
+    /// A user's material: its path inside the materials folder (format 1:
+    /// the absolute path on the computer that wrote it).
     UserMaterial(PathBuf),
+    /// An image or video file, by its path.
     File(PathBuf),
 }
 
@@ -103,13 +165,15 @@ pub fn to_text(show: &Show, monitors: &[Monitor]) -> Result<String, String> {
         elements: &show.elements,
         surfaces: &show.surfaces,
         outputs: show.outputs.iter().map(|o| SavedOutputRef { output: o, screen: saved_screen(o, monitors) }).collect(),
-        library: show.library.iter().map(saved_media).collect(),
+        library: show.library.iter().map(|m| saved_media(m, &show.materials_dir)).collect(),
         live: &show.live,
         scenes: &show.scenes,
         cues: &show.cues,
         bpm: show.bpm,
         master: show.master,
         midi_map: &show.midi_map,
+        notes: &show.notes,
+        stage: show.stage,
     };
     serde_json::to_string(&document).map_err(|e| format!("canevas non enregistrable : {e}"))
 }
@@ -124,19 +188,26 @@ pub fn to_saved_text(show: &Show, monitors: &[Monitor]) -> Result<String, String
 }
 
 /// A show from its saved canvas, with what the user should know (missing
-/// screens, missing media files…).
+/// screens, missing media files…). Indices that point at nothing,
+/// impossible timelines, fixtures at no position and an impossible stage
+/// size are put right first, each with a warning.
 pub fn from_text(text: &str, materials: &Path, monitors: &[Monitor]) -> Result<(Show, Vec<String>), String> {
-    let format = serde_json::from_str::<serde_json::Value>(text)
-        .map_err(|e| format!("canevas illisible : {e}"))?
-        .get("format")
-        .and_then(serde_json::Value::as_u64)
-        .ok_or("canevas sans numéro de format")?;
+    let raw = serde_json::from_str::<serde_json::Value>(text).map_err(|e| format!("canevas illisible : {e}"))?;
+    let format = raw.get("format").and_then(serde_json::Value::as_u64).ok_or("canevas sans numéro de format")?;
     if format > u64::from(FORMAT) {
         return Err(format!("canevas d'une version plus récente de softlight (format {format}) : mets softlight à jour"));
     }
+    // Read as the spot by `profile_by_name`, which cannot say so itself.
+    let unknown_profiles = unknown_profiles(&raw);
+    drop(raw);
     let mut document: Document = serde_json::from_str(text).map_err(|e| format!("canevas endommagé : {e}"))?;
-    let mut warnings = repair_indices(&mut document);
-    let library = document.library.into_iter().map(|m| restored_media(m, &mut warnings)).collect();
+    let mut warnings: Vec<String> = unknown_profiles.into_iter().collect();
+    warnings.extend(repair_indices(&mut document));
+    warnings.extend(repair_timelines(&mut document));
+    warnings.extend(repair_positions(&mut document.elements));
+    let (stage, stage_warning) = Stage::repaired(document.stage.width, document.stage.depth);
+    warnings.extend(stage_warning);
+    let library = document.library.into_iter().map(|m| restored_media(m, materials, &mut warnings)).collect();
     let outputs = restored_outputs(document.outputs, monitors, &mut warnings);
     let mut show = Show::with(document.groups, document.elements, document.surfaces, outputs, library, materials);
     show.live = document.live;
@@ -145,6 +216,8 @@ pub fn from_text(text: &str, materials: &Path, monitors: &[Monitor]) -> Result<(
     show.bpm = document.bpm;
     show.master = document.master.clamp(0.0, 1.0);
     show.midi_map = document.midi_map;
+    show.notes = document.notes;
+    show.stage = stage;
     add_missing_built_ins(&mut show.library);
     // New user materials since the save join the library (at the end).
     show.reload_user_materials();
@@ -175,16 +248,33 @@ fn restored_outputs(saved: Vec<SavedOutput>, monitors: &[Monitor], warnings: &mu
     outputs
 }
 
+/// One warning when fixtures of the saved canvas have a profile name this
+/// softlight does not know (a file edited by hand, or written by another
+/// version): they are read as the spot (`fixtures::profile_by_name`).
+fn unknown_profiles(raw: &serde_json::Value) -> Option<String> {
+    let elements = raw.get("elements").and_then(serde_json::Value::as_array)?;
+    let unknown: Vec<&str> = elements
+        .iter()
+        .filter(|e| e.get("profile").and_then(serde_json::Value::as_str).is_some_and(|name| crate::fixtures::profile_by_name::known(name).is_none()))
+        .map(|e| e.get("name").and_then(serde_json::Value::as_str).unwrap_or("?"))
+        .collect();
+    match unknown.as_slice() {
+        [] => None,
+        [one] => Some(format!("« {one} » : profil inconnu, lu comme spot hybride")),
+        [first, rest @ ..] => Some(format!("« {first} » et {} autre(s) projecteur(s) : profil inconnu, lus comme spot hybride", rest.len())),
+    }
+}
+
 /// Indices that point at nothing (a file edited by hand, or damaged) are
-/// put right before the show is used: a fixture outside every group goes
-/// to the first one, a group forgets members that do not exist.
+/// put right before the show is used: a fixture whose group is missing
+/// stays without one, a group forgets members that do not exist.
 fn repair_indices(document: &mut Document) -> Vec<String> {
     let mut warnings = Vec::new();
     let groups = document.groups.len();
     for element in &mut document.elements {
-        if element.group >= groups {
-            warnings.push(format!("« {} » rattaché à un groupe absent : remis dans le premier", element.name));
-            element.group = 0;
+        if element.group.is_some_and(|g| g >= groups) {
+            warnings.push(format!("« {} » rattaché à un groupe absent : laissé sans groupe", element.name));
+            element.group = None;
         }
     }
     let (fixtures, surfaces) = (document.elements.len(), document.surfaces.len());
@@ -201,18 +291,89 @@ fn repair_indices(document: &mut Document) -> Vec<String> {
     warnings
 }
 
-fn saved_media(media: &Media) -> SavedMedia {
+/// Timelines of a file edited by hand or damaged are put right before the
+/// show plays: with a length out of range the editor's ruler would draw a
+/// line per beat, millions of them, and a key whose beat is too large to
+/// read (infinite) has no place on it.
+fn repair_timelines(document: &mut Document) -> Vec<String> {
+    let scenes = document.scenes.iter_mut().map(|s| (format!("scène « {} »", s.name), &mut s.timeline));
+    let cues = document.cues.iter_mut().map(|c| (format!("cue « {} »", c.name), &mut c.timeline));
+    let mut warnings = Vec::new();
+    for (owner, timeline) in scenes.chain(cues) {
+        if !(MIN_LENGTH..=MAX_LENGTH).contains(&timeline.length_beats) {
+            timeline.length_beats = allowed_length(timeline.length_beats);
+            warnings.push(format!("{owner} : longueur de timeline impossible, ramenée à {} temps", timeline.length_beats));
+        }
+        let mut dropped = 0;
+        for lane in &mut timeline.lanes {
+            let before = lane.keys.len();
+            lane.keys.retain(|k| k.beat.is_finite());
+            dropped += before - lane.keys.len();
+        }
+        if dropped > 0 {
+            warnings.push(format!("{owner} : {dropped} clé(s) de timeline à une position impossible retirée(s)"));
+        }
+    }
+    warnings
+}
+
+/// A fixture whose position is too large to read (infinite, from a file
+/// edited by hand or damaged) is put back at 0 on that axis: « Tout voir »
+/// would skip it, and a drag would turn it into a value that cannot be
+/// saved. One warning for all of them.
+fn repair_positions(elements: &mut [Element]) -> Vec<String> {
+    let finite_or_zero = |v: f32| if v.is_finite() { v } else { 0.0 };
+    let mut repaired: Vec<String> = Vec::new();
+    for element in elements.iter_mut().filter(|e| !(e.pos.x.is_finite() && e.pos.y.is_finite())) {
+        element.pos = egui::Pos2::new(finite_or_zero(element.pos.x), finite_or_zero(element.pos.y));
+        repaired.push(element.name.clone());
+    }
+    match repaired.as_slice() {
+        [] => Vec::new(),
+        [one] => vec![format!("« {one} » à une position impossible : ramené à 0 m")],
+        [first, rest @ ..] => vec![format!("« {first} » et {} autre(s) projecteur(s) à une position impossible : ramenés à 0 m", rest.len())],
+    }
+}
+
+/// A library entry as written: where it comes from, its name and settings.
+fn saved_media(media: &Media, materials: &Path) -> SavedMedia {
     let origin = match &media.source {
         Source::File(path) => SavedOrigin::File(path.clone()),
         Source::Shader(shader) => match &shader.origin {
             Origin::BuiltIn(name) => SavedOrigin::BuiltIn((*name).to_owned()),
-            Origin::File(path) => SavedOrigin::UserMaterial(path.clone()),
+            // By its path in the materials folder: the show then finds it
+            // on the other computer, or after the project folder moves.
+            Origin::File(path) => SavedOrigin::UserMaterial(path.strip_prefix(materials).unwrap_or(path.as_path()).to_path_buf()),
         },
     };
     SavedMedia { name: media.name.clone(), origin, defaults: media.defaults }
 }
 
-fn restored_media(saved: SavedMedia, warnings: &mut Vec<String>) -> Media {
+/// Where a saved user material is on this computer. Since format 2 it is
+/// saved by its path in the materials folder. Format 1 saved the absolute
+/// path on the computer that wrote it; that path, like any that does not
+/// lead to a file inside this materials folder (the other computer, the
+/// project folder since moved, a file edited by hand), gives way to the
+/// file of the same name in the folder, since only that folder's files
+/// are followed (`media::scan_user_shaders`).
+fn user_material_path(saved: &Path, materials: &Path) -> PathBuf {
+    let path = materials.join(saved);
+    // Only plain names stay inside the folder: no root, no drive, no "..".
+    let inside = saved.components().all(|c| matches!(c, Component::Normal(_)));
+    if inside && path.is_file() {
+        return path;
+    }
+    // Split on both systems' separators: a Windows path read on the Mac is
+    // a single name.
+    match saved.to_str().and_then(|s| s.rsplit(['/', '\\']).next()) {
+        Some(name) if !matches!(name, "" | "." | "..") => materials.join(name),
+        _ => path,
+    }
+}
+
+/// A saved library entry, back in the library at its place even when its
+/// file or built-in material is missing (the user is told).
+fn restored_media(saved: SavedMedia, materials: &Path, warnings: &mut Vec<String>) -> Media {
     let mut media = match &saved.origin {
         SavedOrigin::BuiltIn(name) => crate::builtin_shaders::BUILTIN.iter().find(|(n, _)| n == name).map_or_else(
             || {
@@ -221,11 +382,12 @@ fn restored_media(saved: SavedMedia, warnings: &mut Vec<String>) -> Media {
             },
             |(n, text)| Media::from_shader(n, ShaderSource::new(Origin::BuiltIn(n), (*text).to_owned(), 0, None)),
         ),
-        SavedOrigin::UserMaterial(path) => {
-            if !path.exists() {
+        SavedOrigin::UserMaterial(file) => {
+            let path = user_material_path(file, materials);
+            if !path.is_file() {
                 warnings.push(format!("matériau introuvable : {}", path.display()));
             }
-            media::load_user_shader(path, 0)
+            media::load_user_shader(&path, 0)
         }
         SavedOrigin::File(path) => {
             if !path.exists() {
@@ -252,6 +414,7 @@ fn add_missing_built_ins(library: &mut Vec<Media>) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::model::Kind;
 
     fn screens() -> Vec<Monitor> {
         vec![
@@ -301,16 +464,67 @@ mod tests {
         assert!(from_text(r#"{"format":1,"groups":"oups"}"#, Path::new("x"), &[]).is_err());
     }
 
+    /// The demo canvas as a format `format` softlight wrote it: spots and
+    /// washes under their old kinds, `Spot` and `Wash`, in the elements and
+    /// in their groups.
+    fn with_old_kinds(format: u32) -> serde_json::Value {
+        let show = Show::demo(Path::new("pas-de-medias"), Path::new("pas-de-materiaux"));
+        let mut canvas: serde_json::Value = serde_json::from_str(&to_text(&show, &[]).unwrap()).unwrap();
+        canvas["format"] = format.into();
+        let old = |profile: &crate::fixtures::Profile| if *profile == crate::fixtures::WASH { "Wash" } else { "Spot" };
+        for (index, element) in show.elements.iter().enumerate() {
+            if element.kind == Kind::MovingHead {
+                canvas["elements"][index]["kind"] = old(&element.profile).into();
+            }
+        }
+        canvas["groups"][0]["kind"] = "Spot".into();
+        canvas["groups"][1]["kind"] = "Wash".into();
+        canvas
+    }
+
+    #[test]
+    fn a_show_saved_with_a_wash_tab_opens_with_its_washes_in_lyres() {
+        for format in [1, 2] {
+            let text = with_old_kinds(format).to_string();
+            assert!(text.contains(r#""kind":"Wash""#) && text.contains(r#""profile":"Wash LED motorisé · 19 canaux (type Martin MAC Aura)""#));
+            let (back, warnings) = from_text(&text, Path::new("pas-de-materiaux"), &[]).unwrap();
+            assert!(warnings.is_empty(), "format {format}: {warnings:?}");
+            assert_eq!(back.kind_members(Kind::MovingHead).count(), 14, "every spot and wash in Lyres");
+            let washes: Vec<usize> = back.group_members(1).collect();
+            assert!(washes.iter().all(|i| back.elements[*i].profile == crate::fixtures::WASH), "washes keep their list");
+            assert_eq!(back.groups[1].kind, Some(Kind::MovingHead));
+            let listed = crate::patch_bridge::groups_in_tab(&back, Kind::MovingHead);
+            assert!(listed.contains(&0) && listed.contains(&1), "the old wash group is in the Lyres tab: {listed:?}");
+            // Saved again: the new format and the new kind.
+            let resaved = to_text(&back, &[]).unwrap();
+            assert!(resaved.starts_with(r#"{"format":3,"#), "{}", &resaved[..20]);
+            assert!(resaved.contains(r#""kind":"MovingHead""#) && !resaved.contains(r#""kind":"Wash""#) && !resaved.contains(r#""kind":"Spot""#));
+        }
+    }
+
     #[test]
     fn indices_pointing_at_nothing_are_put_right() {
         let mut show = Show::demo(Path::new("pas-de-medias"), Path::new("pas-de-materiaux"));
-        show.elements[0].group = 99;
+        show.elements[0].group = Some(99);
         show.groups[0].members.push(Member::Fixture(999));
         let text = to_text(&show, &[]).unwrap();
         let (back, warnings) = from_text(&text, Path::new("pas-de-materiaux"), &[]).unwrap();
-        assert_eq!(back.elements[0].group, 0);
+        assert_eq!(back.elements[0].group, None);
         assert!(!back.groups[0].members.contains(&Member::Fixture(999)));
         assert_eq!(warnings.len(), 2, "{warnings:?}");
+    }
+
+    #[test]
+    fn an_unknown_profile_is_read_as_the_spot_with_one_warning() {
+        let show = Show::demo(Path::new("pas-de-medias"), Path::new("pas-de-materiaux"));
+        let mut canvas: serde_json::Value = serde_json::from_str(&to_text(&show, &[]).unwrap()).unwrap();
+        canvas["elements"][8]["profile"] = "Profil d'une autre version".into();
+        canvas["elements"][9]["profile"] = "Autre profil".into();
+        let (back, warnings) = from_text(&canvas.to_string(), Path::new("pas-de-materiaux"), &[]).unwrap();
+        assert_eq!(back.elements[8].profile, crate::fixtures::SPOT);
+        assert_eq!(back.elements[9].profile, crate::fixtures::SPOT);
+        assert_eq!(warnings.len(), 1, "one warning for both: {warnings:?}");
+        assert!(warnings[0].contains(&show.elements[8].name) && warnings[0].contains("1 autre(s)"), "{warnings:?}");
     }
 
     #[test]
@@ -330,5 +544,171 @@ mod tests {
         let (back, warnings) = from_text(&text, Path::new("pas-de-materiaux"), &[]).unwrap();
         assert_eq!(back.library[0].name, "clip");
         assert_eq!(warnings.len(), 1);
+    }
+
+    /// A materials folder holding one user material, `vague.fs`.
+    fn materials_with_one_file() -> tempfile::TempDir {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join("vague.fs"), crate::builtin_shaders::TEMPLATE).unwrap();
+        dir
+    }
+
+    /// The library index of the show's only user material.
+    fn user_material(show: &Show) -> usize {
+        show.library.iter().position(|m| m.user_file().is_some()).unwrap()
+    }
+
+    #[test]
+    fn a_user_material_saved_with_one_materials_folder_reopens_from_another() {
+        // The PC's folder, then the Mac's (or the project moved): the same file.
+        let (pc, mac) = (materials_with_one_file(), materials_with_one_file());
+        let show = Show::empty(pc.path());
+        let index = user_material(&show);
+        let (back, warnings) = from_text(&to_text(&show, &[]).unwrap(), mac.path(), &[]).unwrap();
+        assert!(warnings.is_empty(), "{warnings:?}");
+        assert_eq!(back.library.len(), show.library.len(), "no second copy at the end");
+        assert_eq!(back.library[index].user_file(), Some(mac.path().join("vague.fs").as_path()));
+        assert!(back.library[index].error().is_none());
+    }
+
+    #[test]
+    fn an_older_show_finds_its_user_materials_by_name_in_the_materials_folder() {
+        let (old, here) = (materials_with_one_file(), materials_with_one_file());
+        let show = Show::empty(here.path());
+        let index = user_material(&show);
+        // Format 1 saved the absolute path on the computer that wrote it.
+        let elsewhere = [old.path().join("vague.fs"), PathBuf::from(r"C:\ancien\materiaux\vague.fs"), PathBuf::from("/Users/ancien/materiaux/vague.fs")];
+        for path in elsewhere {
+            let mut canvas: serde_json::Value = serde_json::from_str(&to_text(&show, &[]).unwrap()).unwrap();
+            canvas["format"] = 1.into();
+            canvas["library"][index]["origin"] = serde_json::json!({ "UserMaterial": path });
+            let (back, warnings) = from_text(&canvas.to_string(), here.path(), &[]).unwrap();
+            assert!(warnings.is_empty(), "{path:?}: {warnings:?}");
+            assert_eq!(back.library.len(), show.library.len(), "{path:?}: no second copy");
+            assert_eq!(back.library[index].user_file(), Some(here.path().join("vague.fs").as_path()), "{path:?}");
+        }
+    }
+
+    #[test]
+    fn a_user_material_path_leading_out_of_the_folder_is_looked_for_inside_it() {
+        let (old, here) = (materials_with_one_file(), materials_with_one_file());
+        let show = Show::empty(here.path());
+        let index = user_material(&show);
+        // Edited by hand: relative, but climbing out to another folder's copy.
+        let climbing = Path::new("..").join(old.path().file_name().unwrap()).join("vague.fs");
+        assert!(here.path().join(&climbing).is_file(), "the test needs a real file out there");
+        let mut canvas: serde_json::Value = serde_json::from_str(&to_text(&show, &[]).unwrap()).unwrap();
+        canvas["library"][index]["origin"] = serde_json::json!({ "UserMaterial": climbing });
+        let (back, warnings) = from_text(&canvas.to_string(), here.path(), &[]).unwrap();
+        assert!(warnings.is_empty(), "{warnings:?}");
+        assert_eq!(back.library.len(), show.library.len(), "no second copy");
+        assert_eq!(back.library[index].user_file(), Some(here.path().join("vague.fs").as_path()));
+    }
+
+    #[test]
+    fn the_notes_are_saved_with_the_show() {
+        let mut show = Show::empty(Path::new("pas-de-materiaux"));
+        let empty = to_text(&show, &[]).unwrap();
+        show.notes = "Conduite : noir salle à 20 h 58.\nRégie lumière : interphone canal 2".to_owned();
+        let text = to_text(&show, &[]).unwrap();
+        assert!(text != empty, "the unsaved-changes check compares this text: it must see the notes");
+        let (back, warnings) = from_text(&text, Path::new("pas-de-materiaux"), &[]).unwrap();
+        assert!(warnings.is_empty(), "{warnings:?}");
+        assert_eq!(back.notes, show.notes);
+        // A canvas from before notes were saved opens, with none.
+        let mut older: serde_json::Value = serde_json::from_str(&text).unwrap();
+        older["format"] = 1.into();
+        older.as_object_mut().unwrap().remove("notes");
+        let (back, _) = from_text(&older.to_string(), Path::new("pas-de-materiaux"), &[]).unwrap();
+        assert!(back.notes.is_empty());
+    }
+
+    #[test]
+    fn the_stage_size_is_saved_with_the_show() {
+        let mut show = Show::demo(Path::new("pas-de-medias"), Path::new("pas-de-materiaux"));
+        let before = to_text(&show, &[]).unwrap();
+        show.stage = Stage::new(60.0, 40.0);
+        let text = to_text(&show, &[]).unwrap();
+        assert!(text != before, "the unsaved-changes check compares this text: it must see the stage");
+        assert!(text.contains(r#""stage":{"width":60.0,"depth":40.0}"#), "{}", &text[text.len() - 80..]);
+        let (back, warnings) = from_text(&text, Path::new("pas-de-materiaux"), &[]).unwrap();
+        assert!(warnings.is_empty(), "{warnings:?}");
+        assert_eq!(back.stage, Stage::new(60.0, 40.0));
+        assert_eq!(to_text(&back, &[]).unwrap(), text);
+    }
+
+    #[test]
+    fn a_canvas_from_before_the_stage_size_opens_on_20_by_12_with_nothing_moved() {
+        let show = Show::demo(Path::new("pas-de-medias"), Path::new("pas-de-materiaux"));
+        for format in [1, 2] {
+            let mut older = with_old_kinds(format);
+            older.as_object_mut().unwrap().remove("stage");
+            let (back, warnings) = from_text(&older.to_string(), Path::new("pas-de-materiaux"), &[]).unwrap();
+            assert!(warnings.is_empty(), "format {format}: {warnings:?}");
+            assert_eq!(back.stage, Stage::default());
+            assert!(back.elements.iter().zip(&show.elements).all(|(b, s)| b.pos == s.pos), "nothing moved");
+            assert!(back.outputs.iter().zip(&show.outputs).all(|(b, s)| b.region == s.region));
+            assert!(back.surfaces.iter().zip(&show.surfaces).all(|(b, s)| b.shape == s.shape));
+        }
+    }
+
+    #[test]
+    fn an_impossible_stage_size_comes_back_bounded_with_a_warning() {
+        let show = Show::empty(Path::new("pas-de-materiaux"));
+        let text = to_text(&show, &[]).unwrap();
+        for (size, expected) in [("0.0,\"depth\":12.0", (1.0, 12.0)), ("-3.0,\"depth\":12.0", (1.0, 12.0)), ("5000.0,\"depth\":12.0", (1000.0, 12.0)), ("1e39,\"depth\":1e39", (20.0, 12.0))] {
+            let broken = text.replace(r#""stage":{"width":20.0,"depth":12.0}"#, &format!(r#""stage":{{"width":{size}}}"#));
+            assert!(broken != text);
+            let (back, warnings) = from_text(&broken, Path::new("pas-de-materiaux"), &[]).unwrap();
+            assert_eq!(back.stage.size(), egui::Vec2::new(expected.0, expected.1), "{size}");
+            assert_eq!(warnings.len(), 1, "{size}: {warnings:?}");
+            assert!(warnings[0].starts_with("taille du plateau impossible"));
+        }
+    }
+
+    #[test]
+    fn a_fixture_at_no_position_is_put_back_at_0_with_a_warning() {
+        let show = Show::demo(Path::new("pas-de-medias"), Path::new("pas-de-materiaux"));
+        let mut canvas: serde_json::Value = serde_json::from_str(&to_text(&show, &[]).unwrap()).unwrap();
+        canvas["elements"][2]["pos"]["x"] = serde_json::json!(1e39);
+        canvas["elements"][5]["pos"] = serde_json::json!({ "x": -1e39, "y": 1e39 });
+        // Too large for the file's numbers: read back as infinite.
+        let (back, warnings) = from_text(&canvas.to_string(), Path::new("pas-de-materiaux"), &[]).unwrap();
+        assert_eq!(back.elements[2].pos, egui::Pos2::new(0.0, show.elements[2].pos.y), "the readable axis stays");
+        assert_eq!(back.elements[5].pos, egui::Pos2::ZERO);
+        assert_eq!(warnings.len(), 1, "{warnings:?}");
+        assert!(to_saved_text(&back, &[]).is_ok(), "the show can be saved again");
+    }
+
+    #[test]
+    fn a_user_material_missing_from_the_materials_folder_is_reported_and_waits_there() {
+        let (pc, empty) = (materials_with_one_file(), tempfile::tempdir().unwrap());
+        let show = Show::empty(pc.path());
+        let index = user_material(&show);
+        let (back, warnings) = from_text(&to_text(&show, &[]).unwrap(), empty.path(), &[]).unwrap();
+        assert_eq!(warnings.len(), 1, "{warnings:?}");
+        assert_eq!(back.library.len(), show.library.len());
+        // Where the file belongs: once dropped there, it fills this entry.
+        assert_eq!(back.library[index].user_file(), Some(empty.path().join("vague.fs").as_path()));
+    }
+
+    #[test]
+    fn a_timeline_too_long_to_draw_comes_back_bounded_with_a_warning() {
+        use crate::state::{Setting, Value};
+        let mut show = Show::empty(Path::new("pas-de-materiaux"));
+        show.store_scene();
+        show.new_cue_from_selection();
+        show.cues[0].timeline.length_beats = -4.0;
+        let timeline = &mut show.scenes[0].timeline;
+        timeline.length_beats = 1e9;
+        timeline.set_key(Setting::SurfaceOpacity(0), 1.0, Value::Number(1.0));
+        timeline.set_key(Setting::SurfaceOpacity(0), 3.0, Value::Number(0.0));
+        // Too large for the file's numbers: read back as infinite.
+        let text = to_text(&show, &[]).unwrap().replace(r#""beat":3.0"#, r#""beat":1e39"#);
+        let (back, warnings) = from_text(&text, Path::new("pas-de-materiaux"), &[]).unwrap();
+        assert_eq!(back.scenes[0].timeline.length_beats, crate::timeline::MAX_LENGTH);
+        assert_eq!(back.cues[0].timeline.length_beats, crate::timeline::MIN_LENGTH);
+        assert_eq!(back.scenes[0].timeline.lanes[0].keys.len(), 1, "the key at no beat is dropped");
+        assert_eq!(warnings.len(), 3, "{warnings:?}");
     }
 }

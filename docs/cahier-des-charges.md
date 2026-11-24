@@ -1,12 +1,13 @@
 # softlight — cahier des charges
 
-Version 0.6 — 14 novembre 2026. Document de travail : seuls des essais et des maquettes sont codés.
+Version 0.7 — 15 novembre 2026. Document de travail. La maquette est devenue le vrai logiciel (`apps/softlight`) ; l'étape 1 de la section 5 est faite en grande partie. Avancement : [etape-1.md](etape-1.md).
 
 - Version 0.2 : relecture de cohérence (vocabulaire, règle de priorité, ordre de construction).
 - Version 0.3 : modèle MadMapper complet. Les médias se jouent sur des surfaces, les sorties diffusent une zone du canevas, les scènes et cues remplacent la grille façon Resolume, les timelines internes entrent dans les bases, la colonne de gauche passe en onglets par type.
 - Version 0.4 : tous les attributs de toutes les lyres du marché (familles GDTF), effets sur n'importe quel attribut, groupes mixtes (surfaces et projecteurs), réglages de média propres à chaque surface, réglages avancés des sorties et des surfaces.
-- Version 0.6 : matériaux, flux live et effets au format ISF (celui de MadMapper), calculés par la carte graphique ; chacun montre ses propres réglages ; chacun peut écrire les siens dans un dossier, rechargés dès l'enregistrement. Résolution réelle de l'écran pour les sorties, limite d'images par seconde. Mode Live qui verrouille tout le plan.
 - Version 0.5 : surfaces dessinées point par point (stylo), découpes à l'intérieur d'une surface qui suivent sa déformation, curseur et tracé visibles sur la vraie projection, sortie plein écran réelle sur un écran ou un projecteur, sortie de chaque zone en flux NDI (après les bases).
+- Version 0.6 : matériaux, flux live et effets au format ISF (celui de MadMapper), calculés par la carte graphique ; chacun montre ses propres réglages ; chacun peut écrire les siens dans un dossier, rechargés dès l'enregistrement. Résolution réelle de l'écran pour les sorties, limite d'images par seconde. Mode Live qui verrouille tout le plan.
+- Version 0.7 : un seul onglet Lyres pour toutes les lyres (spot, beam, wash, hybride), filtré par modèle, et un onglet Fixes pour les projecteurs fixes ; l'inspecteur montre les réglages pilotés du vrai type de chaque projecteur, et une sélection mixte montre tout, avec un compte ; un plateau à la taille du lieu, réglé pour chaque show, et « Tout voir » ; un réglage que personne ne pilote revient à sa valeur de repos. Plus tard : les réglages propres à chaque type de sortie, la vitesse et les modes de lecture des vidéos. Détail : [fiche-lyres-et-plateau.md](fiche-lyres-et-plateau.md).
 
 ## Vocabulaire
 
@@ -15,6 +16,7 @@ Ces mots ont un seul sens dans tout le document.
 | Mot | Sens |
 |---|---|
 | Canevas | Le plan 2D où tout est posé : surfaces, projecteurs, barres LED, zones de sortie |
+| Plateau | La surface de jeu dessinée sur le canevas : largeur × profondeur en mètres, réglée pour chaque show. Seule l'expression du métier « nez de scène » garde le mot scène |
 | Média | Une image qui se joue : image fixe, vidéo, matériau (générateur), flux live |
 | Effet | Un traitement posé sur le média d'une surface (miroir, kaléidoscope…) |
 | Surface | Une forme posée sur le canevas qui joue un média : quad, triangle, cercle, forme libre, masque |
@@ -50,8 +52,8 @@ Aucun logiciel actuel ne réunit proprement console lumière, pixel mapping et v
 Validée comme base ; l'ergonomie et le graphisme seront revus plus tard.
 
 - **Haut :** vues (canevas, patch, sorties), tempo, master, noir d'urgence. La vue 3D s'ajoute après les bases.
-- **Gauche :** un onglet par type, pour voir d'un coup d'œil ce qui est utilisé : Surfaces · Lyres · Wash · Barres LED · Groupes · Sorties · Médias. Chaque onglet ne montre que ses éléments. Les lasers auront leur onglet après les bases.
-- **Centre :** le canevas unique : on y pose les surfaces, les projecteurs et les zones de sortie. Il sert aussi de canevas de pixel mapping. Plusieurs canevas possibles.
+- **Gauche :** un onglet par sorte d'objet, pour voir d'un coup d'œil ce qui est utilisé : Surfaces · Lyres · Fixes · Groupes · Sorties · Médias. Lyres réunit toutes les lyres (spot, beam, wash, hybride), avec un filtre par modèle (MegaPointe, MAC Aura…) : la famille spot, wash ou beam n'est pas fiable dans les fichiers GDTF. Fixes réunit les projecteurs fixes (barres LED, PAR, gradateurs, blinders, strobes). Chaque onglet ne montre que ses éléments. Les lasers auront leur onglet après les bases.
+- **Centre :** le canevas unique : on y pose les surfaces, les projecteurs et les zones de sortie, sur le plateau ou à côté. Il sert aussi de canevas de pixel mapping. Plusieurs canevas possibles : plus tard.
 - **Droite :** inspecteur de ce qui est sélectionné.
 - **Bas :** scènes et cues (listes à gauche) et timeline de la scène ou de la cue sélectionnée (à droite).
 
@@ -77,9 +79,11 @@ Validée comme base ; l'ergonomie et le graphisme seront revus plus tard.
 
 ### 4.4 Canevas et groupes
 - Placement des projecteurs, barres LED, surfaces et zones de sortie.
+- **Plateau** : la surface de jeu, largeur × profondeur en mètres (de 1 à 1000 m, 20 × 12 m pour un nouveau show), réglée pour chaque show. La taille change autour d'un point fixe choisi sur une grille 3 × 3 (« axe + nez de scène » d'avance), avec un aperçu avant de l'appliquer. Ce qui dépasse d'un plateau réduit reste en place.
+- **Tout voir** cadre le plateau et tout ce qui est posé, même à côté ; un show s'ouvre ainsi cadré.
 - Sélection à la souris, au lasso ou par groupe ; l'ordre de sélection compte pour les effets.
-- **Rien ne bouge par accident** : sur le plan, on ne peut déplacer ou déformer que ce dont parle l'onglet ouvert (surfaces dans Surfaces, lyres dans Lyres, sorties dans Sorties, membres du groupe choisi dans Groupes…). On peut toujours sélectionner et régler partout. Chaque élément et chaque groupe a un **cadenas** qui le fixe en place, quel que soit l'onglet ; le mode Live verrouille tout le plan.
-- **Groupes mixtes** : un groupe peut contenir n'importe quels objets (surfaces, lyres, wash, barres LED), dans un ordre choisi. On y applique d'un coup :
+- **Rien ne bouge par accident** : sur le plan, on ne peut déplacer ou déformer que ce dont parle l'onglet ouvert (surfaces dans Surfaces, lyres dans Lyres, projecteurs fixes dans Fixes, sorties dans Sorties, membres du groupe choisi dans Groupes…). On peut toujours sélectionner et régler partout. Chaque élément et chaque groupe a un **cadenas** qui le fixe en place, quel que soit l'onglet ; le mode Live verrouille tout le plan. Une seule exception au cadenas : changer la taille du plateau déplace tout ce qui est posé ensemble, verrouillé compris, pour que les sorties montrent la même image.
+- **Groupes mixtes** : un groupe peut contenir n'importe quels objets (surfaces, lyres, projecteurs fixes), dans un ordre choisi. On y applique d'un coup :
   - un média aux surfaces du groupe, soit le même sur chacune, soit **une seule image étalée sur tout le groupe** (comme un écran fait de plusieurs quads) ;
   - des effets vidéo aux surfaces du groupe ;
   - des réglages et des effets d'attributs aux projecteurs du groupe, décalés le long de l'ordre du groupe.
@@ -95,9 +99,12 @@ Validée comme base ; l'ergonomie et le graphisme seront revus plus tard.
   - Focus : zoom, focus ;
   - Contrôle : reset, lampe, ventilation, modes.
 - Les wash, beams, spots, hybrides, blinders, strobes, barres et matrices LED sont traités pareil : chacun expose ce qu'il sait faire.
-- Une couleur choisie une fois est traduite pour chaque type d'appareil (RGB, CMY, roue).
+- **Dans les bases**, l'inspecteur montre, parmi les réglages que softlight pilote, ceux que le vrai type du projecteur a (fichier GDTF ou type intégré du patch). Son en-tête donne le fabricant, le modèle, le mode et le nombre de canaux. Les autres canaux du mode sont listés à part, par leur nom GDTF, sans réglage. Les familles complètes ci-dessus viennent avec la lecture complète des fichiers GDTF (roues, plages des canaux).
+- Le strobe et le shutter reviennent avec cette lecture complète : le sens de leur canal dépend du projecteur. Un projecteur hors patch (sur le plan sans être dans le patch) garde un profil type (spot, wash, barre).
+- **Sélection mixte** : l'inspecteur montre tout ce qu'a la sélection. Chaque réglage ne touche que les projecteurs qui l'ont, avec un compte (« 16/40 ») ; un effet au tempo, un preset de position ou une assignation MIDI aussi.
+- Une couleur choisie une fois est traduite pour chaque type d'appareil (RGB, CMY, roue). Dans les bases, elle part vers les émetteurs rouge, vert, bleu et blanc ; la roue et le CMY la recevront avec la lecture complète des fichiers GDTF.
 - Presets liés (positions, couleurs, etc.) : corriger un preset corrige tout le show.
-- Dans les bases, un preset de position mémorise des valeurs pan/tilt. Le preset « point de la scène en 3D » vient avec la vue 3D, parce qu'il demande de calibrer les lyres dans l'espace.
+- Dans les bases, un preset de position mémorise des valeurs pan/tilt. Le preset « point du plateau en 3D » vient avec la vue 3D, parce qu'il demande de calibrer les lyres dans l'espace.
 
 ### 4.6 Mouvements et effets
 - Un effet s'applique à **n'importe quel attribut** de n'importe quel appareil : dimmer, pan/tilt, couleur, zoom, focus, iris, rotation de gobo, prisme, strobe…
@@ -115,6 +122,7 @@ Validée comme base ; l'ergonomie et le graphisme seront revus plus tard.
 - Les médias se jouent sur les surfaces (4.8), jamais directement sur une sortie.
 - **Réglages par surface** : un même média joué sur plusieurs surfaces a des réglages propres à chacune (vitesse, taille, couleurs…), mémorisés dans les scènes et animables par les timelines. On peut aussi dupliquer un média en variante nommée (« Plasma lent », « Plasma rapide »), comme dans MadMapper.
 - Les barres LED et la couleur des projecteurs peuvent échantillonner ce qui passe sous elles sur le canevas (pixel mapping). C'est un réglage de chaque projecteur, mémorisé dans les scènes.
+- La vitesse et les modes de lecture des vidéos (boucle, une fois, aller-retour (ping-pong), points d'entrée et de sortie) arrivent avec le lecteur vidéo définitif (4.8), pas par-dessus ffmpeg. En attendant, une vidéo tourne en boucle à son propre rythme, et la vitesse par surface ne vaut pas pour elle.
 
 ### 4.8 Mapping vidéo
 - Surfaces : quads déformables par leurs coins, triangles, cercles, formes libres, masques.
@@ -126,11 +134,12 @@ Validée comme base ; l'ergonomie et le graphisme seront revus plus tard.
 - **Découpes** : chaque surface peut avoir des découpes, des zones qui ne reçoivent rien (une porte, une fenêtre, un musicien). Elles se créent comme un quad (4 coins) ou point par point, et sont posées dans les coordonnées de la surface : quand on déforme ou déplace la surface, elles suivent. Le pixel mapping les respecte aussi. Les masques globaux (une surface noire au-dessus de tout) restent possibles.
 - **Curseur sur les sorties** : un bouton (touche C) affiche sur la vraie projection le pointeur de la souris en croix, la surface sélectionnée avec ses poignées et ses découpes, et le tracé en cours, pour voir directement sur le décor ce que l'on détoure.
 - Import de formes SVG (tracés, courbes, rectangles, cercles) et export des surfaces en SVG.
-- **Sorties** : chaque écran LED ou vidéoprojecteur est une sortie qui diffuse une zone du canevas, posée et redimensionnée sur le plan ; on choisit sa résolution et l'écran physique, en plein écran sans bordure (Échap ferme la sortie, pour ne jamais rester bloqué si elle s'ouvre sur le mauvais écran). Une fenêtre de test permet d'essayer sans second écran. Une sortie ne choisit pas de média : elle montre les surfaces qui sont dans sa zone. Les réglages de sortie (calage) sont communs à toutes les scènes, comme la géométrie.
+- **Sorties** : chaque écran LED ou vidéoprojecteur est une sortie qui diffuse une zone du canevas, posée et redimensionnée sur le plan ; on choisit sa résolution et l'écran physique, en plein écran sans bordure. En mode Édition, Échap retire la sortie de son écran, pour ne jamais rester bloqué si elle s'ouvre sur le mauvais écran ; en Live, Échap ne fait rien sur une sortie, pour qu'une touche ratée ne coupe pas une projection. Une fenêtre de test permet d'essayer sans second écran. Une sortie ne choisit pas de média : elle montre les surfaces qui sont dans sa zone. Les réglages de sortie (calage) sont communs à toutes les scènes, comme la géométrie.
 - Après les bases : chaque sortie peut aussi être envoyée en flux NDI sur le réseau, pour qu'un récepteur NDI (petit boîtier ou mini-PC branché au projecteur) l'affiche sans câble HDMI depuis l'ordinateur. Le kit NDI a sa propre licence (gratuite, avec mention obligatoire) : à respecter.
+- Deux types de sortie : « Vidéoprojecteur » et « Écran LED ». Aujourd'hui ils ne diffèrent que par le nom et l'icône, et toutes les sorties ont le même calage. Chacun aura ses réglages propres plus tard, à valider le moment venu (détail : [fiche-lyres-et-plateau.md](fiche-lyres-et-plateau.md), section 3).
 - Réglages avancés de sortie : luminosité, contraste, gamma, température de couleur ; recouvrement (edge blending) entre vidéoprojecteurs, largeur et courbe par bord ; rotation et miroir ; mire de test et grille d'alignement ; compensation de latence ; niveau de noir ; masque de sortie ; pour les écrans LED, découpage par processeur et carte d'émission.
 - Après les bases : mapping sur objets 3D (modèle 3D calé sur l'objet réel par points de repère), avec le visualiseur 3D.
-- Lecture vidéo adaptée au live (HAP, H.264).
+- Lecture vidéo adaptée au live (HAP, H.264) : le lecteur définitif, qui apporte la vitesse et les modes de lecture (4.7). En attendant, les vidéos passent par le programme ffmpeg.
 
 ### 4.9 Scènes, cues, timelines et conducteur
 
@@ -162,7 +171,7 @@ Modèle MadMapper, avec deux améliorations : la géométrie partagée et des ti
 2. Ce qui est réglé à la main dans l'inspecteur ou au contrôleur passe ensuite, jusqu'à ce qu'on le relâche.
 3. Puis les cues en cours : si deux cues touchent le même réglage, la plus récente gagne.
 4. Puis la scène en cours, avec sa timeline.
-5. Un réglage que personne ne pilote garde sa dernière valeur ; l'intensité, elle, retombe à zéro.
+5. Un réglage que personne ne pilote revient à sa valeur de repos (celle du projecteur, du média ou de la surface) : une scène redonne toujours ce qui a été enregistré, dans n'importe quel ordre. L'intensité retombe à zéro.
 
 La vidéo ne prend la couleur d'un projecteur que si son réglage « pixel mapping » est activé dans la scène ou la cue.
 
@@ -195,7 +204,7 @@ Dans cet ordre :
 
 1. Grande timeline du show (le « Conductor » de MadMapper 6) : forme d'onde audio et marqueurs ; les scènes, cues et clips vidéo se posent sur la même ligne de temps ; timecode externe (LTC, MTC, Art-Net) ou horloge interne ; enregistrement en direct de ce qui est joué. Saisie de commandes au clavier. Mode simple avec grille de lancement.
 2. Entrées vidéo en direct (NDI, Spout sur Windows, Syphon sur Mac, webcams, cartes de capture, caméras IP) et blocs réactifs à la caméra prêts à l'emploi.
-3. Visualiseur 3D (faisceaux, gobos, brouillard), dans un programme séparé ; calibrage des lyres dans l'espace et presets de position « point de la scène ».
+3. Visualiseur 3D (faisceaux, gobos, brouillard), dans un programme séparé ; calibrage des lyres dans l'espace et presets de position « point du plateau ».
 4. Suivi de personne par les lyres à partir de la caméra (s'appuie sur les points 2 et 3).
 5. Laser (Ether Dream, Helios, IDN, LaserCube ; fichiers ILDA), avec son onglet, ses surfaces laser, et piloté par les mêmes scènes et cues. Mêmes outils que pour la vidéo : dessin point par point, découpes (zones interdites, par exemple au-dessus du public) qui suivent la surface laser, et curseur visible dans le faisceau pour caler les formes sur le décor.
 6. Contrôleur sur mesure, puis éditeur de nœuds façon TouchDesigner.
@@ -253,7 +262,7 @@ Résultats et décisions : voir [essais-techniques.md](essais-techniques.md).
 
 ## 10. Points encore ouverts
 
-- Règle de priorité de la section 4.9 : validée le 14 novembre 2026, à ajuster si besoin après les soirées de test.
+- Règle de priorité de la section 4.9 : validée le 14 novembre 2026, point 5 corrigé le 15 novembre 2026 (retour à la valeur de repos), à ajuster si besoin après les soirées de test.
 - Matériel de test disponible : boîtiers DMX, nodes, contrôleurs MIDI, lasers, caméras, et un Mac Apple Silicon pour les essais.
 - Taille typique des shows (nombre d'univers, de lyres, de pixels).
 - Exemples concrets d'effets réactifs à la caméra souhaités.

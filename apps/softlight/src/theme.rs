@@ -1,6 +1,9 @@
 //! Minimal dark theme for a dark venue: low-glare greys, one warm accent,
 //! colours that carry meaning only (accent = selected/active, red = danger,
 //! green = healthy), an 8-point spacing grid and readable type sizes.
+//!
+//! `apply` runs once, when the window is made (`DesignApp::new`); the
+//! constants and helpers are read by every panel while it draws.
 
 use egui::{Color32, CornerRadius, FontFamily, FontId, Stroke, TextStyle, Vec2};
 
@@ -75,6 +78,7 @@ pub fn apply(ctx: &egui::Context) {
     });
 }
 
+/// egui's dark look, in these colours and corners.
 fn visuals() -> egui::Visuals {
     let mut v = egui::Visuals::dark();
     let radius = CornerRadius::same(RADIUS);

@@ -2,6 +2,11 @@
 //! and redo. One gesture (a slider drag, a fixture dragged on the plan, a
 //! typed name) makes many small changes of one thing: they count as one
 //! step to undo, until the interface says the gesture ended.
+//!
+//! The window holds one `Show` and calls it on its own thread: `apply` on
+//! each user change, `undo` and `redo` from the patch view's buttons,
+//! `data` on each save and recovery copy (a full copy of the patch: cheap
+//! at a show's size).
 
 use std::collections::VecDeque;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -19,6 +24,7 @@ const HISTORY_LIMIT: usize = 500;
 /// was sent for one would otherwise pass for the other).
 static NEXT_REVISION: AtomicU64 = AtomicU64::new(1);
 
+/// A revision number never handed out before in this run.
 fn next_revision() -> u64 {
     NEXT_REVISION.fetch_add(1, Ordering::Relaxed)
 }
@@ -26,24 +32,36 @@ fn next_revision() -> u64 {
 /// Everything a show holds, without its history: what a show file stores.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct ShowData {
+    /// Fixture types and fixtures.
     pub patch: Patch,
+    /// Values set on the fixtures' attributes, 0..=1.
     pub values: Values,
+    /// Master level, 0..=1: it scales every intensity.
     pub master: f32,
+    /// The network card and where each universe is sent.
     pub outputs: OutputSettings,
 }
 
+/// A show being worked on: its content (as in [`ShowData`]) and the
+/// history to undo and redo. Its fields change only through
+/// [`Show::apply`], [`Show::undo`] and [`Show::redo`].
 #[derive(Debug, Clone, Default)]
 pub struct Show {
     pub(crate) patch: Patch,
     pub(crate) values: Values,
+    /// Kept within 0..=1.
     pub(crate) master: f32,
     pub(crate) outputs: OutputSettings,
+    /// The opposite of each step, oldest first; at most `HISTORY_LIMIT`.
     undo: VecDeque<Command>,
+    /// The opposite of each undone step, the next one to redo last.
+    /// Emptied by any new change.
     redo: Vec<Command>,
     /// Whether the next command may merge into the last undo step.
     gesture_open: bool,
-    /// Counts every change, so the interface knows when to redraw, send
-    /// new DMX frames or offer to save.
+    /// A number that changes with every change, undo or redo, and is
+    /// never shared by two shows: the window compares it to know whether
+    /// there are unsaved changes (`apps/softlight/src/session.rs`).
     revision: u64,
 }
 
@@ -66,32 +84,40 @@ impl Show {
         ShowData { patch: self.patch.clone(), values: self.values.clone(), master: self.master, outputs: self.outputs.clone() }
     }
 
+    /// Fixture types and fixtures, read-only (change them with commands).
     #[must_use]
     pub const fn patch(&self) -> &Patch {
         &self.patch
     }
 
+    /// Values set on the fixtures' attributes, 0..=1.
     #[must_use]
     pub const fn values(&self) -> &Values {
         &self.values
     }
 
+    /// Master level, 0..=1.
     #[must_use]
     pub const fn master(&self) -> f32 {
         self.master
     }
 
+    /// The network card and every destination; the window reads them on
+    /// each of its frames while the DMX output is on.
     #[must_use]
     pub const fn outputs(&self) -> &OutputSettings {
         &self.outputs
     }
 
+    /// A number that changes with every change, undo or redo, and is never
+    /// shared by two shows: equal revisions mean the same content.
     #[must_use]
     pub const fn revision(&self) -> u64 {
         self.revision
     }
 
-    /// Applies a command after checking it; it can then be undone.
+    /// Applies a command after checking it; it can then be undone. When it
+    /// is refused, nothing changes, not even the revision.
     pub fn apply(&mut self, command: Command) -> Result<(), PatchError> {
         let merges = self.merges_with_last(&command);
         let inverse = self.execute(command)?;
@@ -122,17 +148,22 @@ impl Show {
         self.step(false)
     }
 
+    /// Whether there is a step to undo (the patch view greys its button
+    /// otherwise).
     #[must_use]
     pub fn can_undo(&self) -> bool {
         !self.undo.is_empty()
     }
 
+    /// Whether there is an undone step to redo.
     #[must_use]
     pub fn can_redo(&self) -> bool {
         !self.redo.is_empty()
     }
 
-    /// The DMX frames of the show as it is now.
+    /// The DMX frames of the show as it is now, from its stored values.
+    /// The window does not use it: it renders the canvas' live values
+    /// instead (`apps/softlight/src/patch_bridge.rs`).
     #[must_use]
     pub fn frames(&self) -> sl_engine::Frames {
         render(&self.patch, &self.values, self.master)
@@ -330,7 +361,7 @@ mod tests {
     fn output_settings_are_undoable() {
         let mut show = Show::new();
         let target = sl_engine::Target::ArtNet { node: std::net::Ipv4Addr::new(2, 0, 0, 10), port: sl_dmx::artnet::PortAddress::new(0).unwrap() };
-        let settings = OutputSettings { interface: None, routes: vec![sl_engine::Route { universe: 1, target }] };
+        let settings = OutputSettings { routes: vec![sl_engine::Route { universe: 1, target }], ..OutputSettings::default() };
         show.apply(Command::SetOutputs(settings.clone())).unwrap();
         assert_eq!(show.outputs(), &settings);
         assert!(show.undo());

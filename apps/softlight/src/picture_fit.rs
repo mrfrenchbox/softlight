@@ -4,6 +4,11 @@
 //! picture keeps its own shape (a 4:3 photo stays 4:3) except when
 //! stretched. The graphics card applies it (see the correction shader), so
 //! what is drawn and what pixel-mapped fixtures read always agree.
+//!
+//! Kept in `Surface::frame`. `layers` turns it into the correction pass's
+//! inputs for every surface every frame (`picture_size`); the frame
+//! controls (`surface_fit_ui`, in the surface inspector and the plan's
+//! menu) change it.
 
 use egui::Vec2;
 
@@ -19,8 +24,10 @@ pub enum Fit {
 }
 
 impl Fit {
+    /// Every fit, in the order offered.
     pub const ALL: [Self; 3] = [Self::Stretch, Self::Fill, Self::Contain];
 
+    /// Name shown to the user.
     #[must_use]
     pub const fn label(self) -> &'static str {
         match self {
@@ -30,6 +37,7 @@ impl Fit {
         }
     }
 
+    /// One sentence for the user, shown on hover.
     #[must_use]
     pub const fn explanation(self) -> &'static str {
         match self {
@@ -44,6 +52,7 @@ impl Fit {
 /// the shape.
 #[derive(Debug, Clone, Copy, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct PictureFrame {
+    /// How the picture meets the surface's shape.
     pub fit: Fit,
     /// 1 shows the fitted picture; 2 shows half of it, twice as big.
     pub zoom: f32,
@@ -60,6 +69,7 @@ impl Default for PictureFrame {
 }
 
 impl PictureFrame {
+    /// Whether nothing is set: stretched, no zoom, shift or turn.
     #[must_use]
     pub fn is_plain(&self) -> bool {
         *self == Self::default()

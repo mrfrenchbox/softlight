@@ -1,0 +1,173 @@
+//! The inspector's rules for a selection of fixtures, as pure functions so
+//! they are tested without a window. The selection may mix models: every
+//! attribute any selected fixture has gets a row (`rows`), and a row acts
+//! only on the fixtures that have it (`Row::having`): its value, its tempo
+//! effect (spread over those only), its MIDI key and the position presets.
+//! A row shows the value of the first of them, in selection order.
+//!
+//! Called by `inspector_fixtures` every frame while fixtures have the
+//! focus, and on the user's actions there, on the window's thread.
+
+use std::collections::BTreeSet;
+
+use crate::fixtures::{Attribute, AttributeEffect};
+use crate::model::{MidiTarget, Show, attr_setting};
+use crate::state::{Setting, Value};
+
+/// One row of the inspector: an attribute and the selected fixtures that
+/// have it, in selection order (never empty).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Row {
+    /// The attribute.
+    pub attribute: Attribute,
+    /// The selected fixtures that have it, by index into `Show::elements`.
+    pub having: Vec<usize>,
+}
+
+impl Row {
+    /// The count shown when only part of the `total` selected fixtures
+    /// have it (« 16/40 »); `None` when they all do.
+    #[must_use]
+    pub fn coverage(&self, total: usize) -> Option<String> {
+        (self.having.len() < total).then(|| format!("{}/{total}", self.having.len()))
+    }
+
+    /// The fixture whose value the row shows: the first that has it.
+    #[must_use]
+    pub fn first(&self) -> Option<usize> {
+        self.having.first().copied()
+    }
+}
+
+/// Every attribute any of `selected` has, in the inspector's order
+/// (`Attribute::ALL`), each with the fixtures that have it.
+#[must_use]
+pub fn rows(show: &Show, selected: &[usize]) -> Vec<Row> {
+    let sets: Vec<(usize, crate::fixtures::AttrSet)> = selected.iter().map(|i| (*i, show.fixture_attributes(*i))).collect();
+    Attribute::ALL
+        .into_iter()
+        .map(|attribute| Row { attribute, having: sets.iter().filter(|(_, set)| set.has(attribute)).map(|(i, _)| *i).collect() })
+        .filter(|row| !row.having.is_empty())
+        .collect()
+}
+
+/// Gives `value` to the row's attribute on the fixtures that have it.
+pub fn set_value(show: &mut Show, row: &Row, value: f32) {
+    for i in &row.having {
+        show.live.set(attr_setting(*i, row.attribute), Value::Number(value));
+    }
+}
+
+/// Starts (`Some`) or stops a tempo effect on the row's attribute, spread
+/// along the fixtures that have it only.
+pub fn set_effect(show: &mut Show, row: &Row, effect: Option<AttributeEffect>, spread: f32) {
+    show.set_attr_effect(&row.having, row.attribute, effect, spread);
+}
+
+/// The spread of the row's effect, read back from the phase of the second
+/// fixture that has it.
+#[must_use]
+pub fn current_spread(show: &Show, row: &Row) -> f32 {
+    let Some(&second) = row.having.get(1) else { return 0.0 };
+    #[allow(clippy::cast_precision_loss)] // small counts
+    let count = row.having.len() as f32;
+    show.live.effect(Setting::AttrFx(second, row.attribute)).map_or(0.0, |fx| fx.phase * count)
+}
+
+/// What a MIDI control drives for this row: one setting when one fixture
+/// has it, otherwise the attribute on that set of fixtures (keyed by their
+/// numbers, not their names). The key text is the one used before rows
+/// followed the real types whenever every selected fixture has it.
+#[must_use]
+pub fn midi_target(show: &Show, row: &Row) -> MidiTarget {
+    let attribute = row.attribute;
+    if let [only] = row.having.as_slice() {
+        return MidiTarget::of(attr_setting(*only, attribute));
+    }
+    let mut ids = row.having.clone();
+    ids.sort_unstable();
+    let names: Vec<&str> = row.having.iter().take(2).filter_map(|i| show.elements.get(*i)).map(|e| e.name.as_str()).collect();
+    let label = format!("{}… ({}) · {}", names.join(", "), row.having.len(), attribute.label().to_lowercase());
+    MidiTarget::named(&format!("{attribute:?}:{ids:?}"), &label)
+}
+
+/// A position preset: pan on the fixtures that have pan, tilt on those
+/// that have tilt, their movements stopped.
+pub fn recall_position(show: &mut Show, selected: &[usize], pan: f32, tilt: f32) {
+    for (attribute, value) in [(Attribute::Pan, pan), (Attribute::Tilt, tilt)] {
+        let having: Vec<usize> = selected.iter().copied().filter(|i| show.has_attribute(*i, attribute)).collect();
+        for i in &having {
+            show.live.set(Setting::Attr(*i, attribute), Value::Number(value));
+        }
+        show.set_attr_effect(&having, attribute, None, 0.0);
+    }
+}
+
+/// The channels softlight cannot set yet among the selected fixtures'
+/// real types, each with how many of them have it, in order of first
+/// appearance.
+#[must_use]
+pub fn other_channels(show: &Show, selected: &[usize]) -> Vec<(String, usize)> {
+    let mut found: Vec<(String, usize)> = Vec::new();
+    for real in selected.iter().filter_map(|i| show.real_types.of(*i)) {
+        for name in &real.others {
+            match found.iter_mut().find(|(n, _)| n == name) {
+                Some((_, count)) => *count += 1,
+                None => found.push((name.clone(), 1)),
+            }
+        }
+    }
+    found
+}
+
+/// The colour systems of the selection, each once, in selection order.
+#[must_use]
+pub fn color_labels(show: &Show, selected: &[usize]) -> Vec<String> {
+    let mut labels: Vec<String> = Vec::new();
+    for label in selected.iter().map(|i| show.color_label(*i)) {
+        if !labels.contains(&label) {
+            labels.push(label);
+        }
+    }
+    labels
+}
+
+/// How many selected fixtures of the patch the colour swatches do not
+/// reach in DMX (colour wheel only, CMY, or no colour at all).
+#[must_use]
+pub fn beyond_swatches(show: &Show, selected: &[usize]) -> usize {
+    selected.iter().filter_map(|i| show.real_types.of(*i)).filter(|real| !real.color.takes_swatches()).count()
+}
+
+/// How many selected fixtures of the patch softlight cannot set the light
+/// of (no dimmer, no colour, no white).
+#[must_use]
+pub fn without_light(show: &Show, selected: &[usize]) -> usize {
+    selected.iter().filter_map(|i| show.real_types.of(*i)).filter(|real| !real.attributes.has(Attribute::Dimmer)).count()
+}
+
+/// « ce projecteur », « ces projecteurs » or « 3 des 40 projecteurs »:
+/// `count` of the `total` selected, for the inspector's notes.
+#[must_use]
+pub fn fixtures_text(count: usize, total: usize) -> String {
+    match (count, total) {
+        (1, 1) => "ce projecteur".to_owned(),
+        (c, t) if c == t => "ces projecteurs".to_owned(),
+        (c, t) => format!("{c} des {t} projecteurs"),
+    }
+}
+
+/// Narrows the selection to a model's `members` (`remove` false: only
+/// them stay) or takes them out of it (`remove` true).
+pub fn narrow(selection: &mut BTreeSet<usize>, members: &[usize], remove: bool) {
+    if remove {
+        for m in members {
+            selection.remove(m);
+        }
+    } else {
+        selection.retain(|i| members.contains(i));
+    }
+}
+
+#[cfg(test)]
+mod tests;

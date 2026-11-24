@@ -7,6 +7,14 @@
 //! tolerant where real equipment deviates harmlessly from the specification
 //! (odd slot counts) and strict where accepting would change meaning
 //! (a Net byte above 127, a protocol version below 14).
+//!
+//! `write_art_dmx` is called by the network output thread
+//! (`sl_engine::output::send_frame`) once per Art-Net route, every DMX
+//! frame (44 a second), into a buffer made once. `parse_art_dmx` only
+//! serves tests and the `dmx-timing` spike: softlight does not receive
+//! Art-Net DMX yet. `PortAddress` is how routes name an Art-Net universe
+//! (`sl_engine::Target`, stored by `sl-store`, edited in the window's
+//! Interfaces view).
 
 use crate::universe::{DMX_SLOT_COUNT, DMX_SLOTS, DmxFrame};
 
@@ -35,7 +43,8 @@ const MAX_NIBBLE: u8 = 0x0F;
 /// A 15-bit Art-Net Port-Address: Net (7 bits), Sub-Net (4), Universe (4).
 ///
 /// Port-Address 0 is deprecated by Art-Net 4 but still the factory default
-/// of many nodes, so it is accepted.
+/// of many nodes, so it is accepted. The value is always 0..=32767: every
+/// way to build one checks it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct PortAddress(u16);
 
@@ -234,7 +243,8 @@ pub enum ParseError {
     InvalidNet(u8),
     /// Declared slot count is 0 or above 512.
     InvalidLength(u16),
-    /// Declared slot count exceeds the bytes received.
+    /// Declared slot count (`declared`) exceeds the slot bytes received
+    /// after the header (`received`).
     Truncated { declared: u16, received: usize },
 }
 

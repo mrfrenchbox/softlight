@@ -1,9 +1,28 @@
-//! The demo show and its playback, MadMapper-style. Settings live in a
-//! "live" state that the inspector edits; a scene stores a copy of it and
-//! can carry a timeline; cues hold a few settings (or an animation) and
-//! play on top. Every frame the output is computed with the priority rule:
-//! blackout and master, then cues (most recent wins), then the scene and
-//! its timeline. Geometry is shared by all scenes.
+//! The canvas show (`Show`) and its playback, MadMapper-style: fixtures on
+//! the plan, surfaces, outputs, the media library, scenes and cues. Every
+//! show the window opens is one: a new empty one, the demonstration show,
+//! or one read from a show file.
+//! Settings live in a "live" state that the inspector edits; a scene stores
+//! a copy of it and can carry a timeline; cues hold a few settings (or an
+//! animation) and play on top. Geometry is shared by all scenes.
+//!
+//! Priority rule, strongest first: blackout and master, then cues (most
+//! recent wins), then the scene and its timeline. `Show::update` computes
+//! `Show::output` (cues over the scene) every frame; blackout and master
+//! are applied on the way out (`fixture_level`, `surface_draw`,
+//! `patch_bridge::frames`, the DMX output's blackout), so they act at once.
+//!
+//! This is not the real patch. The window holds two shows: this one
+//! (`DesignApp::show`) and `sl_show::Show` (`DesignApp::patch`: fixture
+//! types, DMX addresses, destinations). A canvas fixture drives a patch
+//! fixture by its number (`Element::fixture`), and `patch_bridge` turns
+//! what the canvas gives it into DMX every frame.
+//!
+//! Everything here runs under the application's lock: `DesignApp::frame`
+//! calls `Show::update` once per frame on the window's thread, the
+//! playback thread calls it when the window is slow, hidden or held by a
+//! file dialog (`tick.rs`), and the panels change the show in place on
+//! user actions.
 
 use std::collections::BTreeSet;
 use std::path::Path;
@@ -16,18 +35,40 @@ use crate::state::{EffectSlot, ParamKey, Setting, State, Value};
 use crate::surfaces::{self, Surface};
 use crate::timeline::Timeline;
 
-/// Size of the stage drawn on the canvas, in metres.
-pub const STAGE_SIZE: Vec2 = Vec2::new(20.0, 12.0);
+// `Show`'s methods are split by job into the files of `model/`:
+// `playback.rs` (scenes, cues, the beat clock and `update`), `settings.rs`
+// (what the panels show of a setting, MIDI assignments) and
+// `surface_ops.rs` (adding, swapping, deleting and duplicating surfaces),
+// `stage.rs` (the stage size and resizing it around a fixed point).
+// This file keeps the types, building a show, groups and the selection,
+// surface geometry, and the helpers that read a `Setting`.
+mod playback;
+mod settings;
+mod stage;
+mod surface_ops;
+
+pub use settings::ANIMATABLE_FIXTURES;
+pub use stage::{Anchor, Stage, StageEdit};
+
 /// Default fade time when a scene is launched, in seconds.
 pub const DEFAULT_FADE: f32 = 1.5;
 
+/// The kind of a canvas fixture: it decides its tab, what moves with it on
+/// the plan and how it is drawn (a moving head or a bar). Saved by name in
+/// the canvas (format 3: `MovingHead`, `LedBar`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum Kind {
-    Spot,
-    Wash,
+    /// Lyres : toutes les lyres, spot, beam, wash, hybride (the "Lyres"
+    /// tab). Canvases up to format 2 had a `Spot` and a `Wash` kind, one
+    /// tab each: both are read as this one.
+    #[serde(alias = "Spot", alias = "Wash")]
+    MovingHead,
+    /// A fixed fixture of the "Fixes" tab: LED bar, PAR, dimmer, blinder,
+    /// strobe. Its saved name stays from when the tab was "Barres LED".
     LedBar,
 }
 
+/// Edit or Live: whether the layout may change (top bar, E and L keys).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Mode {
     /// Layout can be changed.
@@ -36,81 +77,129 @@ pub enum Mode {
     Live,
 }
 
+/// What the central area of the window shows (top bar).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum View {
+    /// The plan (`canvas.rs`).
     Canvas,
+    /// The real patch (`patch_view.rs`).
     Patch,
+    /// The Interfaces view: DMX output, screens, cards, nodes, USB boxes
+    /// (`interfaces_view.rs`).
     Outputs,
 }
 
 /// Left column tabs: one per kind of thing.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Tab {
+    /// "Surfaces".
     Surfaces,
-    Spots,
-    Washes,
-    Bars,
+    /// "Lyres": every moving head (kind `MovingHead`), spot, wash or other.
+    MovingHeads,
+    /// "Fixes": fixed fixtures (kind `LedBar`): bars, PARs, dimmers…
+    Fixed,
+    /// "Sorties": the video outputs.
     Outputs,
+    /// "Groupes".
     Groups,
+    /// "Médias": the library.
     Media,
 }
 
 /// What the inspector shows.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Focus {
+    /// The selected fixtures (`Show::selection`).
     Fixtures,
+    /// A library entry, by index into `Show::library`.
     Media(usize),
+    /// By index into `Show::surfaces`.
     Surface(usize),
+    /// By index into `Show::outputs`.
     Output(usize),
+    /// By index into `Show::groups`.
     Group(usize),
+    /// By index into `Show::scenes`.
     Scene(usize),
+    /// By index into `Show::cues`.
     Cue(usize),
 }
 
 /// One object of a mixed group.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum Member {
+    /// A canvas fixture, by index into `Show::elements`.
     Fixture(usize),
+    /// By index into `Show::surfaces`.
     Surface(usize),
 }
 
 /// Scene or cue shown in the timeline editor.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Clip {
+    /// By index into `Show::scenes`.
     Scene(usize),
+    /// By index into `Show::cues`.
     Cue(usize),
 }
 
 /// Where the value of a setting comes from, for the inspector chips.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Origin {
+    /// As the running scene stores it.
     Scene,
+    /// Changed by hand since the scene was launched or written.
     Modified,
+    /// Animated by the running scene's timeline.
     Timeline,
+    /// Moved by a tempo effect.
     Effect,
+    /// Set by a running cue, by its name.
     Cue(String),
 }
 
 /// A group of any objects, in a chosen order (the order effects follow).
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct Group {
+    /// As shown in the tabs. Typed freely in the inspector, so two groups
+    /// may share a name; new groups get a free one (`unique_group_name`).
     pub name: String,
-    /// Set for the patch groups of one fixture kind; `None` for mixed groups.
+    /// Set for the groups made in one fixture tab (Lyres or Fixes); `None`
+    /// for mixed groups.
     pub kind: Option<Kind>,
+    /// Its fixtures and surfaces, in order.
     pub members: Vec<Member>,
     /// Locks every member in place on the plan.
     pub locked: bool,
 }
 
+/// A fixture on the canvas: what the plan and the inspector show, and the
+/// patch fixture it drives, if any. Settings, groups and the selection
+/// name it by its index in `Show::elements`.
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct Element {
+    /// As shown on the plan and in the tabs (a patched fixture's starts as
+    /// its patch name).
     pub name: String,
+    /// Its tab (Lyres or Fixes).
     pub kind: Kind,
+    /// One of three typical profiles (`fixtures.rs`): the attributes the
+    /// inspector, the plan and the timeline use when the patch has no
+    /// readable type for it (`Show::fixture_attributes`). Chosen from the
+    /// real mode when it is added.
     #[serde(with = "crate::fixtures::profile_by_name")]
     pub profile: crate::fixtures::Profile,
-    pub group: usize,
+    /// Its own group: the one it was added with, or the first it joined if
+    /// added « sans groupe ». A double-click on the plan selects it while
+    /// the fixture is still in it. It may belong to other groups too: see
+    /// `Group::members`.
+    #[serde(default)]
+    pub group: Option<usize>,
     /// Position on stage, in metres (shared by every scene).
     pub pos: Pos2,
+    /// The DMX address shown ("U1.001"). For a patched fixture it follows
+    /// the patch every frame (`patch_bridge::sync_addresses`); otherwise
+    /// it is only a label.
     pub address: String,
     /// Fixed in place on the plan.
     pub locked: bool,
@@ -120,18 +209,30 @@ pub struct Element {
     pub fixture: Option<u32>,
 }
 
+/// A stored look: every setting, an animation played while it runs, and
+/// the time it takes to fade in.
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct Scene {
+    /// As shown in the scene list ("Scène 1", "Scène 2"… until renamed).
     pub name: String,
+    /// Its settings, copied into `Show::live` when it is launched.
     pub state: State,
+    /// Played over `Show::live` while the scene runs.
     pub timeline: Timeline,
+    /// Fade time from what is out to this scene, in seconds.
     pub fade: f32,
 }
 
+/// A few settings, and maybe an animation, played over the scene while it
+/// runs (started and stopped by hand, `Show::toggle_cue`).
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct Cue {
+    /// As shown in the cue list and on the inspector's chips.
     pub name: String,
+    /// The settings it holds, applied over the scene.
     pub state: State,
+    /// Its animation. A one-shot timeline with lanes ends the cue when it
+    /// ends; otherwise the cue runs until stopped.
     pub timeline: Timeline,
 }
 
@@ -147,6 +248,16 @@ pub struct EditAids {
     pub on_outputs: bool,
     /// What the drawing tool makes, while it is active.
     pub pen: Option<PenTarget>,
+    /// The middle of the plan's view, in stage metres, written by the
+    /// canvas each frame: new surfaces, outputs and SVG drawings land there
+    /// (`Show::new_item_center`).
+    pub view_center: Option<Pos2>,
+    /// How far the view must follow what a stage resize moved, in stage
+    /// metres; the canvas takes it on its next frame (`Show::resize_stage`).
+    pub view_shift: Vec2,
+    /// The stage size and fixed point typed in the inspector's « Plateau »
+    /// section, not applied yet (dashed on the plan); `None`: nothing typed.
+    pub stage_edit: Option<StageEdit>,
 }
 
 /// What the point-by-point drawing tool makes.
@@ -167,51 +278,112 @@ impl EditAids {
         self.pen = Some(target);
     }
 
+    /// Stops the drawing tool, dropping the unfinished outline.
     pub fn cancel_pen(&mut self) {
         self.draft.clear();
         self.pen = None;
     }
 }
 
+/// The canvas show: what is drawn and played, and its playback state.
+/// The window holds it as `DesignApp::show`, next to the real patch
+/// (`DesignApp::patch`); the canvas part of the show file is this, as text
+/// (`document.rs`).
 #[derive(Debug)]
 pub struct Show {
+    /// Patch groups (one fixture kind) and mixed groups.
     pub groups: Vec<Group>,
+    /// The canvas fixtures. Settings, groups and the selection point at
+    /// them by index.
     pub elements: Vec<Element>,
+    /// Projection surfaces, bottom layer first.
     pub surfaces: Vec<Surface>,
+    /// The video outputs, each broadcasting a zone of the canvas.
     pub outputs: Vec<Output>,
+    /// The media library. Entries are only added, at the end: scenes and
+    /// surfaces point at them by index (a deleted user file stays, marked).
     pub library: Vec<Media>,
     /// Folder of the user's own ISF shaders (materials and effects).
     pub materials_dir: std::path::PathBuf,
     /// What the inspector edits: the running scene plus changes made since.
     pub live: State,
-    /// What is sent out this frame, after timelines and cues.
+    /// What is sent out this frame (`update`): `live`, the scene's
+    /// timeline, the fade, the cues, then tempo effects. Master and
+    /// blackout are not in it: they are applied on the way out.
     pub output: State,
     /// The output before tempo effects, which fades start from.
     base_output: State,
+    /// Stored scenes, in the order Go plays them.
     pub scenes: Vec<Scene>,
+    /// Cues, started and stopped by hand: `active_cues` lists those running.
     pub cues: Vec<Cue>,
+    /// The running scene, by index into `scenes`: its timeline plays.
     pub current_scene: Option<usize>,
+    /// When the current scene was launched or stored, on `beat_clock`: its
+    /// timeline counts beats from here.
     scene_started: f64,
+    /// The fade in progress: the output it starts from, when it started
+    /// (seconds of `now`) and how long it lasts (seconds).
     fade: Option<(State, f64, f32)>,
-    /// Running cues with their start time, oldest first.
+    /// Running cues with their start, oldest first: (index into `cues`,
+    /// `beat_clock` when it started). The latest one wins.
     pub active_cues: Vec<(usize, f64)>,
+    /// Beats played since the show started, at the tempo of each moment:
+    /// `update` advances it by the time since the previous frame, so a
+    /// tempo change bends the speed of timelines and effects without making
+    /// them jump. f64: exact for years of running.
+    pub beat_clock: f64,
+    /// When `update` last ran (seconds of `now`); `None` before the first.
+    clock_time: Option<f64>,
+    /// The scene or cue shown in the timeline editor.
     pub clip: Option<Clip>,
+    /// The selected fixtures, by index into `elements`.
     pub selection: BTreeSet<usize>,
+    /// What the inspector shows.
     pub focus: Focus,
+    /// The left column's open tab; it also decides what may be moved on
+    /// the plan (`edit_rules.rs`).
     pub tab: Tab,
+    /// Tempo, in beats per minute: timelines and tempo effects count beats.
     pub bpm: f32,
+    /// Master level, 0..1: scales fixture intensities and surface pictures
+    /// on the way out. The DMX uses this one, not the patch's own master.
     pub master: f32,
+    /// Emergency blackout (Ctrl+B, answered in every window): intensities
+    /// and pictures at zero on the way out; moving heads keep their place.
     pub blackout: bool,
+    /// The "Vidéo" button: whether outputs are shown on their screens.
+    /// Off at launch and for every show opened, like the DMX output, so a
+    /// show never takes over the projectors before the user asks.
+    pub video_on: bool,
+    /// Edit or Live: Live locks the layout during a show.
     pub mode: Mode,
+    /// What the central area shows: the plan, the patch or Interfaces.
     pub view: View,
+    /// The target waiting for a MIDI control to be moved (MIDI learn).
+    /// Simulated for now: the M key gives it a made-up control.
     pub midi_learn: Option<MidiTarget>,
     /// Controls assigned so far: what they drive, and the control.
     pub midi_map: Vec<(MidiTarget, String)>,
     /// Current time, kept so scene and cue actions can be called anywhere.
+    /// In seconds: egui's clock at the last frame, carried on by the real
+    /// time since (`DesignApp::clock`); it never goes backwards.
     pub now: f64,
+    /// Drawing aids: the pointer and the outline being drawn.
     pub aids: EditAids,
     /// How finely the mock-up computes surface pictures.
     pub render_quality: crate::render::Quality,
+    /// The Notes panel's text (running order, contacts, the venue's
+    /// settings): part of the show, so it is saved and opened with it.
+    pub notes: String,
+    /// The stage's size (shared by every scene, saved with the show): the
+    /// plan's coordinates run from its lointain-jardin corner.
+    pub stage: Stage,
+    /// What the patch says each fixture really is (maker, model, mode, plan
+    /// look, attributes, resting values, colour system, other channels): a
+    /// mirror of the patch, never saved, kept up to date at the start of
+    /// each frame (`real_types::sync`).
+    pub real_types: crate::real_types::RealTypes,
 }
 
 impl Show {
@@ -226,15 +398,18 @@ impl Show {
     /// scenes and cues, to try everything out.
     #[must_use]
     pub fn demo(samples: &Path, materials: &Path) -> Self {
-        let mut elements = row("Spot", Kind::Spot, 0, 8, (3.0, 17.0), 9.5, 1);
-        elements.extend(row("Wash", Kind::Wash, 1, 6, (4.0, 16.0), 5.0, 3));
-        elements.extend(row("Barre", Kind::LedBar, 2, 12, (2.0, 18.0), 7.2, 10));
+        use crate::fixtures::{BAR, SPOT, WASH};
+        let mut elements = row("Spot", (Kind::MovingHead, SPOT), 0, 8, (3.0, 17.0), 9.5, 1);
+        elements.extend(row("Wash", (Kind::MovingHead, WASH), 1, 6, (4.0, 16.0), 5.0, 3));
+        elements.extend(row("Barre", (Kind::LedBar, BAR), 2, 12, (2.0, 18.0), 7.2, 10));
         let groups = crate::demo::groups(&elements);
         let mut show = Self::with(groups, elements, surfaces::demo(), outputs::demo(), media::library(samples, materials), materials);
         crate::demo::build(&mut show);
         show
     }
 
+    /// A show from its parts, with nothing stored or playing yet: the base
+    /// of `empty`, `demo` and a show read from a file (`document.rs`).
     pub(crate) fn with(groups: Vec<Group>, elements: Vec<Element>, surfaces: Vec<Surface>, outputs: Vec<Output>, library: Vec<Media>, materials: &Path) -> Self {
         Self {
             groups,
@@ -252,6 +427,8 @@ impl Show {
             scene_started: 0.0,
             fade: None,
             active_cues: Vec::new(),
+            beat_clock: 0.0,
+            clock_time: None,
             clip: None,
             selection: BTreeSet::new(),
             focus: Focus::Fixtures,
@@ -259,6 +436,7 @@ impl Show {
             bpm: 128.0,
             master: 1.0,
             blackout: false,
+            video_on: false,
             mode: Mode::Edit,
             view: View::Canvas,
             midi_learn: None,
@@ -266,37 +444,33 @@ impl Show {
             now: 0.0,
             aids: EditAids::default(),
             render_quality: crate::render::Quality::Sharp,
+            notes: String::new(),
+            stage: Stage::default(),
+            real_types: crate::real_types::RealTypes::default(),
         }
     }
 
-    /// Reloads the user's shaders whose file changed, adds new ones and
-    /// marks deleted ones, keeping every library index in place.
+    /// Reloads the user's shaders whose file changed (every library entry
+    /// of the file, variants included), adds new ones and marks deleted
+    /// ones, keeping every library index in place. It lists the folder and
+    /// reads files: for a show being opened or a material just made. Every
+    /// second the window does the same in three steps, the disk part
+    /// without the application's lock (`user_materials_loaded`,
+    /// `media::scan_user_shaders`, `apply_user_materials`).
     pub fn reload_user_materials(&mut self) {
-        let files = media::user_shaders(&self.materials_dir);
-        for path in &files {
-            let modified = std::fs::metadata(path).and_then(|m| m.modified()).ok();
-            match self.library.iter().position(|m| m.user_file() == Some(path.as_path())) {
-                Some(index) => {
-                    let (changed, version) = match &self.library[index].source {
-                        media::Source::Shader(s) => (s.modified != modified, s.version + 1),
-                        media::Source::File(_) => (false, 0),
-                    };
-                    if changed {
-                        self.library[index] = media::load_user_shader(path, version);
-                    }
-                }
-                None => self.library.push(media::load_user_shader(path, 0)),
-            }
-        }
-        for entry in &mut self.library {
-            if let Some(path) = entry.user_file().map(std::path::Path::to_path_buf)
-                && !files.contains(&path)
-                && entry.error().is_none()
-            {
-                let gone = media::ShaderSource::new(media::Origin::File(path), String::new(), 0, None);
-                entry.source = media::Source::Shader(std::sync::Arc::new(gone));
-            }
-        }
+        media::reload_user_shaders(&mut self.library, &self.materials_dir);
+    }
+
+    /// What the library holds of the user's materials: all that reading
+    /// their folder again needs (`media::scan_user_shaders`). Cheap.
+    #[must_use]
+    pub fn user_materials_loaded(&self) -> media::LoadedShaders {
+        media::loaded_user_shaders(&self.library, &self.materials_dir)
+    }
+
+    /// Puts in the library what reading the materials folder found.
+    pub fn apply_user_materials(&mut self, scan: media::ShaderScan) {
+        media::apply_user_shaders(&mut self.library, &self.materials_dir, scan);
     }
 
     /// Writes a new material from the template in the user's folder and
@@ -363,8 +537,12 @@ impl Show {
         self.surfaces.get(surface).map_or(1.0, |s| s.shape.physical_aspect())
     }
 
-    /// Makes a surface cover an output's zone exactly.
+    /// Makes a surface cover an output's zone exactly. A locked shape (its
+    /// padlock or its group's) is left as it is, like a drag on the plan.
     pub fn fit_surface_to_output(&mut self, surface: usize, output: usize) {
+        if self.is_locked(crate::edit_rules::PlanItem::Surface(surface)) {
+            return;
+        }
         let Some(zone) = self.outputs.get(output).map(|o| o.region) else { return };
         if let Some(s) = self.surfaces.get_mut(surface) {
             s.shape.fit_into(zone);
@@ -372,16 +550,23 @@ impl Show {
     }
 
     /// Gives a surface the media's proportions: a straight rectangle with
-    /// the same centre and width.
+    /// the same centre and width. A locked shape is left as it is.
     pub fn shape_surface_like_media(&mut self, surface: usize, media_aspect: f32) {
+        if self.is_locked(crate::edit_rules::PlanItem::Surface(surface)) {
+            return;
+        }
         let Some(s) = self.surfaces.get_mut(surface) else { return };
         let bounds = egui::Rect::from_points(&s.shape.outline());
         let width = bounds.width();
         s.shape.fit_into(egui::Rect::from_center_size(bounds.center(), Vec2::new(width, width / media_aspect.max(1e-3))));
     }
 
-    /// Straightens a surface into the rectangle around it.
+    /// Straightens a surface into the rectangle around it. A locked shape
+    /// is left as it is.
     pub fn straighten_surface(&mut self, surface: usize) {
+        if self.is_locked(crate::edit_rules::PlanItem::Surface(surface)) {
+            return;
+        }
         if let Some(s) = self.surfaces.get_mut(surface) {
             let bounds = egui::Rect::from_points(&s.shape.outline());
             s.shape.fit_into(bounds);
@@ -395,10 +580,12 @@ impl Show {
         self.outputs.iter().position(|o| o.region.contains(center))
     }
 
-    /// Value of a fixture attribute as sent out (before master and blackout).
+    /// Value of a fixture attribute as sent out (before master and
+    /// blackout); when nothing sets it, its resting value (`attr_default`:
+    /// the real channel's home for a patched fixture).
     #[must_use]
     pub fn attr(&self, fixture: usize, attribute: crate::fixtures::Attribute) -> f32 {
-        self.output.number(attr_setting(fixture, attribute), attribute.default_value())
+        self.output.number(attr_setting(fixture, attribute), self.attr_default(fixture, attribute))
     }
 
     /// A copy of a library entry, to use the same media with other settings.
@@ -427,6 +614,7 @@ impl Show {
         }
     }
 
+    /// Canvas fixtures of a kind, by index into `elements`.
     pub fn kind_members(&self, kind: Kind) -> impl Iterator<Item = usize> + '_ {
         self.elements
             .iter()
@@ -435,6 +623,7 @@ impl Show {
             .map(|(i, _)| i)
     }
 
+    /// Selects a group's fixtures (its surfaces aside) for the inspector.
     pub fn select_group(&mut self, group: usize) {
         self.selection = self.group_members(group).collect();
         self.focus = Focus::Fixtures;
@@ -453,637 +642,11 @@ impl Show {
         order
     }
 
-    pub fn add_surface(&mut self, surface: Surface) {
-        self.surfaces.push(surface);
-        let index = self.surfaces.len() - 1;
-        self.live
-            .set(Setting::SurfaceOpacity(index), Value::Number(1.0));
-        self.focus = Focus::Surface(index);
-        // A new surface is edited in its own tab.
-        self.tab = Tab::Surfaces;
-    }
-
-    /// Swaps two surfaces' layers, moving their settings everywhere with them.
-    pub fn swap_surfaces(&mut self, a: usize, b: usize) {
-        self.surfaces.swap(a, b);
-        let swap = |state: &mut State| swap_surface_settings(state, a, b);
-        swap(&mut self.live);
-        for scene in &mut self.scenes {
-            swap(&mut scene.state);
-        }
-        for cue in &mut self.cues {
-            swap(&mut cue.state);
-        }
-        for member in self.groups.iter_mut().flat_map(|g| g.members.iter_mut()) {
-            match member {
-                Member::Surface(i) if *i == a => *i = b,
-                Member::Surface(i) if *i == b => *i = a,
-                _ => {}
-            }
-        }
-        for lane in self.timelines_mut().flat_map(|t| t.lanes.iter_mut()) {
-            match surface_of(lane.setting) {
-                Some(i) if i == a => lane.setting = rebind_surface(lane.setting, b),
-                Some(i) if i == b => lane.setting = rebind_surface(lane.setting, a),
-                _ => {}
-            }
-        }
-        if let Some(PenTarget::Cutout(i)) = &mut self.aids.pen {
-            *i = if *i == a { b } else if *i == b { a } else { *i };
-        }
-    }
-
-    /// Every scene and cue timeline.
-    fn timelines_mut(&mut self) -> impl Iterator<Item = &mut Timeline> {
-        self.scenes.iter_mut().map(|s| &mut s.timeline).chain(self.cues.iter_mut().map(|c| &mut c.timeline))
-    }
-
-    pub fn delete_surface(&mut self, index: usize) {
-        if index >= self.surfaces.len() {
-            return;
-        }
-        let last = self.surfaces.len() - 1;
-        for i in index..last {
-            self.swap_surfaces(i, i + 1);
-        }
-        self.surfaces.pop();
-        let gone = |s: Setting| surface_of(s) != Some(last);
-        self.live = self.live.subset(gone);
-        for scene in &mut self.scenes {
-            scene.state = scene.state.subset(gone);
-        }
-        for cue in &mut self.cues {
-            cue.state = cue.state.subset(gone);
-        }
-        for group in &mut self.groups {
-            group.members.retain(|m| *m != Member::Surface(last));
-        }
-        for timeline in self.timelines_mut() {
-            timeline.lanes.retain(|lane| surface_of(lane.setting) != Some(last));
-        }
-        if matches!(self.aids.pen, Some(PenTarget::Cutout(_))) {
-            self.aids.cancel_pen();
-        }
-        self.focus = Focus::Fixtures;
-    }
-
-    pub fn duplicate_surface(&mut self, index: usize) {
-        let Some(mut copy) = self.surfaces.get(index).cloned() else {
-            return;
-        };
-        copy.name = format!("{} (copie)", copy.name);
-        copy.shape.translate(Vec2::new(0.5, 0.5));
-        self.surfaces.push(copy);
-        let new = self.surfaces.len() - 1;
-        // The copy plays the same in every scene and cue; it is not spread
-        // over the original's group, which it is not part of.
-        let copy_into = |state: &mut State| {
-            let copied = state.subset(|s| surface_of(s) == Some(index) && !matches!(s, Setting::SurfaceSpan(_)));
-            for (setting, value) in copied.iter() {
-                state.set(rebind_surface(*setting, new), value.clone());
-            }
-        };
-        copy_into(&mut self.live);
-        for scene in &mut self.scenes {
-            copy_into(&mut scene.state);
-        }
-        for cue in &mut self.cues {
-            copy_into(&mut cue.state);
-        }
-        self.focus = Focus::Surface(new);
-    }
-
-    /// Plays a media on a surface (in the live state).
-    pub fn set_surface_media(&mut self, surface: usize, media: usize) {
-        if self
-            .library
-            .get(media)
-            .is_some_and(|m| m.category == Category::Effect)
-        {
-            self.live
-                .edit_effects(Setting::SurfaceEffects(surface), |list| {
-                    list.push(EffectSlot { media, amount: 0.5 })
-                });
-        } else {
-            self.live
-                .set(Setting::SurfaceMedia(surface), Value::Media(Some(media)));
-        }
-    }
-
-    // ------------------------------------------------------------ scenes
-
-    /// Launches a scene: fades from what is out now to the scene's state.
-    pub fn launch_scene(&mut self, index: usize) {
-        let Some(scene) = self.scenes.get(index) else {
-            return;
-        };
-        // From what is out before tempo effects: they keep running on top
-        // of the fade instead of being counted twice.
-        self.fade = Some((self.base_output.clone(), self.now, scene.fade));
-        self.live = scene.state.clone();
-        self.current_scene = Some(index);
-        self.scene_started = self.now;
-        self.clip = Some(Clip::Scene(index));
-    }
-
-    /// Go: the next scene in the conductor.
-    pub fn go(&mut self) {
-        let next = self
-            .current_scene
-            .map_or(0, |s| (s + 1) % self.scenes.len().max(1));
-        self.launch_scene(next);
-    }
-
-    /// Saves what is live as a new scene and makes it current.
-    pub fn store_scene(&mut self) {
-        let name = format!("Scène {}", self.scenes.len() + 1);
-        self.scenes.push(Scene {
-            name,
-            state: self.live.clone(),
-            timeline: Timeline::default(),
-            fade: DEFAULT_FADE,
-        });
-        self.current_scene = Some(self.scenes.len() - 1);
-        self.scene_started = self.now;
-        self.clip = self.current_scene.map(Clip::Scene);
-    }
-
-    /// Writes what is live into the current scene.
-    pub fn update_scene(&mut self) {
-        if let Some(scene) = self.current_scene.and_then(|i| self.scenes.get_mut(i)) {
-            scene.state = self.live.clone();
-        }
-    }
-
-    /// Puts the selected fixtures (or the focused surface) back to what the
-    /// current scene says, dropping changes made since.
-    pub fn revert_selection(&mut self) {
-        let Some(scene) = self.current_scene.and_then(|i| self.scenes.get(i)) else {
-            return;
-        };
-        // Only what the inspector shows: the selected fixtures, or the surface.
-        let fixtures = if self.focus == Focus::Fixtures { self.selection.clone() } else { BTreeSet::new() };
-        let surface = match self.focus {
-            Focus::Surface(i) => Some(i),
-            _ => None,
-        };
-        let concerned = |s: Setting| {
-            fixture_of(s).is_some_and(|f| fixtures.contains(&f))
-                || (surface.is_some() && surface_of(s) == surface)
-        };
-        let saved = scene.state.subset(concerned);
-        self.live = self.live.subset(|s| !concerned(s));
-        self.live.apply(&saved);
-    }
-
-    /// Whether live settings differ from the saved current scene.
-    #[must_use]
-    pub fn scene_modified(&self) -> bool {
-        self.current_scene
-            .and_then(|i| self.scenes.get(i))
-            .is_some_and(|s| s.state != self.live)
-    }
-
-    // ------------------------------------------------------------ cues
-
-    /// A new cue holding the settings of what is selected.
-    pub fn new_cue_from_selection(&mut self) {
-        let fixtures = if self.focus == Focus::Fixtures { self.selection.clone() } else { BTreeSet::new() };
-        let surface = match self.focus {
-            Focus::Surface(i) => Some(i),
-            _ => None,
-        };
-        let state = self.live.subset(|s| {
-            fixture_of(s).is_some_and(|f| fixtures.contains(&f))
-                || (surface.is_some() && surface_of(s) == surface)
-        });
-        let name = format!("Cue {}", self.cues.len() + 1);
-        self.cues.push(Cue {
-            name,
-            state,
-            timeline: Timeline {
-                looped: false,
-                length_beats: 4.0,
-                lanes: Vec::new(),
-            },
-        });
-        let index = self.cues.len() - 1;
-        self.clip = Some(Clip::Cue(index));
-        self.focus = Focus::Cue(index);
-    }
-
-    /// Starts a cue, or stops it if it is running.
-    pub fn toggle_cue(&mut self, index: usize) {
-        if let Some(pos) = self.active_cues.iter().position(|(i, _)| *i == index) {
-            self.active_cues.remove(pos);
-        } else if index < self.cues.len() {
-            self.active_cues.push((index, self.now));
-        }
-    }
-
-    /// Deletes a cue; running cues and the timeline editor keep pointing
-    /// at the same cues.
-    pub fn delete_cue(&mut self, index: usize) {
-        if index >= self.cues.len() {
-            return;
-        }
-        self.cues.remove(index);
-        self.active_cues.retain(|(i, _)| *i != index);
-        for (i, _) in &mut self.active_cues {
-            if *i > index {
-                *i -= 1;
-            }
-        }
-        self.clip = match self.clip {
-            Some(Clip::Cue(i)) if i == index => None,
-            Some(Clip::Cue(i)) if i > index => Some(Clip::Cue(i - 1)),
-            other => other,
-        };
-        self.focus = Focus::Fixtures;
-    }
-
-    /// Deletes a scene; the running scene keeps running if it is another.
-    pub fn delete_scene(&mut self, index: usize) {
-        if index >= self.scenes.len() {
-            return;
-        }
-        self.scenes.remove(index);
-        self.current_scene = match self.current_scene {
-            Some(i) if i == index => None,
-            Some(i) if i > index => Some(i - 1),
-            other => other,
-        };
-        self.clip = match self.clip {
-            Some(Clip::Scene(i)) if i == index => None,
-            Some(Clip::Scene(i)) if i > index => Some(Clip::Scene(i - 1)),
-            other => other,
-        };
-        self.focus = Focus::Fixtures;
-    }
-
     /// Whether shapes, cut-outs, outputs and the patch may be changed
     /// (Edit mode); Live mode locks them during a show.
     #[must_use]
     pub fn layout_editable(&self) -> bool {
         self.mode == Mode::Edit
-    }
-
-    #[must_use]
-    pub fn cue_running(&self, index: usize) -> bool {
-        self.active_cues.iter().any(|(i, _)| *i == index)
-    }
-
-    /// The scene or cue shown in the timeline editor.
-    pub fn clip_timeline_mut(&mut self) -> Option<&mut Timeline> {
-        match self.clip? {
-            Clip::Scene(i) => self.scenes.get_mut(i).map(|s| &mut s.timeline),
-            Clip::Cue(i) => self.cues.get_mut(i).map(|c| &mut c.timeline),
-        }
-    }
-
-    /// Beats since the clip in the editor started (scene or running cue).
-    #[must_use]
-    pub fn clip_elapsed_beats(&self) -> Option<f32> {
-        let started = match self.clip? {
-            Clip::Scene(i) if self.current_scene == Some(i) => self.scene_started,
-            Clip::Cue(i) => self.active_cues.iter().find(|(c, _)| *c == i)?.1,
-            Clip::Scene(_) => return None,
-        };
-        Some(self.beats_since(started))
-    }
-
-    fn beats_since(&self, start: f64) -> f32 {
-        #[allow(clippy::cast_possible_truncation)] // a beat count, precision irrelevant
-        let beats = ((self.now - start) * f64::from(self.bpm) / 60.0) as f32;
-        beats
-    }
-
-    // ------------------------------------------------------------ output
-
-    /// Computes the output for this frame (priority rule of the spec).
-    pub fn update(&mut self, now: f64) {
-        self.now = now;
-        let mut out = self.live.clone();
-        if let Some(scene) = self.current_scene.and_then(|i| self.scenes.get(i)) {
-            let (beat, _) = scene
-                .timeline
-                .position(self.beats_since(self.scene_started));
-            out.apply(&scene.timeline.evaluate(beat));
-        }
-        out = self.apply_fade(out);
-        let mut finished = Vec::new();
-        for (index, started) in &self.active_cues {
-            let Some(cue) = self.cues.get(*index) else {
-                continue;
-            };
-            out.apply(&cue.state);
-            let (beat, done) = cue.timeline.position(self.beats_since(*started));
-            out.apply(&cue.timeline.evaluate(beat));
-            if done && !cue.timeline.lanes.is_empty() {
-                finished.push(*index);
-            }
-        }
-        self.active_cues.retain(|(i, _)| !finished.contains(i));
-        self.base_output = out.clone();
-        self.output = self.apply_attribute_effects(out);
-    }
-
-    /// Runs every attribute effect on top of its base value, on the show's
-    /// tempo clock so effects started at different times stay in sync.
-    fn apply_attribute_effects(&self, mut out: State) -> State {
-        #[allow(clippy::cast_possible_truncation)] // a beat count
-        let beats = (self.now * f64::from(self.bpm) / 60.0) as f32;
-        let effects: Vec<(Setting, f32, crate::fixtures::AttributeEffect)> = out
-            .iter()
-            .filter_map(|(s, v)| match v {
-                Value::Effect(fx) => self.effect_target(*s, &out).map(|(target, default)| (target, default, *fx)),
-                _ => None,
-            })
-            .collect();
-        for (setting, default, fx) in effects {
-            let base = out.number(setting, default);
-            out.set(setting, Value::Number(fx.apply(base, beats)));
-        }
-        out
-    }
-
-    /// The setting a tempo effect moves, with that setting's default value.
-    fn effect_target(&self, fx: Setting, out: &State) -> Option<(Setting, f32)> {
-        match fx {
-            Setting::AttrFx(i, a) => Some((attr_setting(i, a), a.default_value())),
-            Setting::SurfaceParamFx(i, key) => {
-                let media = out.media(Setting::SurfaceMedia(i)).unwrap_or(0);
-                Some((Setting::SurfaceParam(i, key), self.media_params(media).number(key.index())))
-            }
-            Setting::MediaParamFx(m, key) => {
-                let base = self.library.get(m).map(|media| media.defaults).unwrap_or_default();
-                Some((Setting::MediaParam(m, key), base.number(key.index())))
-            }
-            Setting::SurfaceOpacityFx(i) => Some((Setting::SurfaceOpacity(i), 1.0)),
-            Setting::SurfaceAdjustFx(i, a) => Some((Setting::SurfaceAdjust(i, a), a.neutral())),
-            _ => None,
-        }
-    }
-
-    fn apply_fade(&mut self, target: State) -> State {
-        let Some((from, started, duration)) = &self.fade else {
-            return target;
-        };
-        #[allow(clippy::cast_possible_truncation)] // a fade fraction
-        let t = ((self.now - started) as f32 / duration.max(0.01)).clamp(0.0, 1.0);
-        if t >= 1.0 {
-            self.fade = None;
-            return target;
-        }
-        // A setting set on one side only fades from or to its resting value
-        // (an intensity missing from the new scene fades to 0, not at once).
-        let mut from = from.clone();
-        let mut target = target;
-        let missing_in_target: Vec<Setting> = from.iter().map(|(s, _)| *s).filter(|s| !target.contains(*s)).collect();
-        let missing_in_from: Vec<Setting> = target.iter().map(|(s, _)| *s).filter(|s| !from.contains(*s)).collect();
-        for setting in missing_in_target {
-            if let Some(rest) = self.resting_value(setting) {
-                target.set(setting, rest);
-            }
-        }
-        for setting in missing_in_from {
-            if let Some(rest) = self.resting_value(setting) {
-                from.set(setting, rest);
-            }
-        }
-        from.blend(&target, t)
-    }
-
-    /// The value a setting has when nothing sets it, for settings that can
-    /// fade; `None` for the others (media, lists), which switch.
-    fn resting_value(&self, setting: Setting) -> Option<Value> {
-        let number = |v: f32| Some(Value::Number(v));
-        match setting {
-            Setting::FixtureIntensity(_) => number(0.0),
-            Setting::FixtureColor(_) => Some(Value::Color(Color32::WHITE)),
-            Setting::SurfaceOpacity(_) => number(1.0),
-            Setting::SurfaceAdjust(_, a) => number(a.neutral()),
-            Setting::Attr(_, a) => number(a.default_value()),
-            Setting::MediaParam(m, key) => self.library.get(m).map(|m| Value::Number(m.defaults.number(key.index()))),
-            Setting::SurfaceParam(s, key) => {
-                let media = self.base_output.media(Setting::SurfaceMedia(s))?;
-                number(self.media_params(media).number(key.index()))
-            }
-            _ => None,
-        }
-    }
-
-    /// Where the value of a setting comes from, for the inspector chips.
-    #[must_use]
-    pub fn origin(&self, setting: Setting) -> Origin {
-        if let Some((index, _)) = self.active_cues.iter().rev().find(|(i, _)| {
-            self.cues
-                .get(*i)
-                .is_some_and(|c| c.state.contains(setting) || c.timeline.animates(setting))
-        }) {
-            return Origin::Cue(self.cues[*index].name.clone());
-        }
-        if let Some(fx) = effect_setting(setting)
-            && self.output.effect(fx).is_some()
-        {
-            return Origin::Effect;
-        }
-        let scene = self.current_scene.and_then(|i| self.scenes.get(i));
-        if scene.is_some_and(|s| s.timeline.animates(setting)) {
-            return Origin::Timeline;
-        }
-        if scene.is_some_and(|s| s.state.get(setting) != self.live.get(setting)) {
-            return Origin::Modified;
-        }
-        Origin::Scene
-    }
-
-    /// Output level of a fixture after blackout and master.
-    #[must_use]
-    pub fn fixture_level(&self, index: usize) -> f32 {
-        if self.blackout {
-            return 0.0;
-        }
-        self.output.number(Setting::FixtureIntensity(index), 0.0) * self.master
-    }
-
-    /// Output colour of a fixture, before pixel mapping.
-    #[must_use]
-    pub fn fixture_color(&self, index: usize) -> Color32 {
-        self.output
-            .color(Setting::FixtureColor(index), Color32::WHITE)
-    }
-
-    /// A media's settings as they are out now: its defaults, changed by
-    /// the scene, timelines, cues and tempo effects.
-    #[must_use]
-    pub fn media_params(&self, media: usize) -> Params {
-        let Some(entry) = self.library.get(media) else { return Params::default() };
-        self.params_over(entry.defaults, entry.inputs(), |key| Setting::MediaParam(media, key))
-    }
-
-    /// `base` with every input that `setting` sets in the output replaced.
-    fn params_over(&self, mut base: Params, inputs: &[crate::isf::Input], setting: impl Fn(ParamKey) -> Setting) -> Params {
-        use crate::isf::InputKind;
-        for (index, input) in inputs.iter().enumerate().take(base.values.len()) {
-            let key = setting(ParamKey::of(index));
-            match input.kind {
-                InputKind::Color { .. } => {
-                    let [r, g, b, a] = base.values[index];
-                    let default = Color32::from_rgba_unmultiplied(crate::render::byte(r), crate::render::byte(g), crate::render::byte(b), crate::render::byte(a));
-                    let c = self.output.color(key, default).to_srgba_unmultiplied();
-                    base.values[index] = c.map(|v| f32::from(v) / 255.0);
-                }
-                InputKind::Image => {}
-                _ => base.values[index][0] = self.output.number(key, base.values[index][0]),
-            }
-        }
-        base
-    }
-
-    /// Label of input `key` of `media`, in lower case for compound labels.
-    #[must_use]
-    pub fn input_label(&self, media: Option<usize>, key: ParamKey) -> String {
-        media
-            .and_then(|m| self.library.get(m))
-            .and_then(|m| m.inputs().get(key.index()))
-            .map_or_else(|| format!("réglage {}", key.index() + 1), |i| i.label.to_lowercase())
-    }
-    /// A readable name for a setting, for timeline lanes and chips.
-    #[must_use]
-    pub fn setting_label(&self, setting: Setting) -> String {
-        let surface = |i: usize| {
-            self.surfaces
-                .get(i)
-                .map_or("?", |s| s.name.as_str())
-                .to_owned()
-        };
-        let fixture = |i: usize| {
-            self.elements
-                .get(i)
-                .map_or("?", |e| e.name.as_str())
-                .to_owned()
-        };
-        let media_name = |m: usize| self.library.get(m).map_or("?", |m| m.name.as_str()).to_owned();
-        let surface_input = |i: usize, key: ParamKey| self.input_label(self.live.media(Setting::SurfaceMedia(i)), key);
-        match setting {
-            Setting::SurfaceMedia(i) => format!("{} · média", surface(i)),
-            Setting::SurfaceEffects(i) => format!("{} · effets", surface(i)),
-            Setting::SurfaceOpacity(i) => format!("{} · opacité", surface(i)),
-            Setting::SurfaceVisible(i) => format!("{} · visible", surface(i)),
-            Setting::FixtureIntensity(i) => format!("{} · intensité", fixture(i)),
-            Setting::FixtureColor(i) => format!("{} · couleur", fixture(i)),
-            Setting::FixturePixelMap(i) => format!("{} · pixel mapping", fixture(i)),
-            Setting::Attr(i, a) => format!("{} · {}", fixture(i), a.label().to_lowercase()),
-            Setting::AttrFx(i, a) => format!("{} · effet {}", fixture(i), a.label().to_lowercase()),
-            Setting::SurfaceParam(i, key) => format!("{} · {}", surface(i), surface_input(i, key)),
-            Setting::SurfaceParamFx(i, key) => format!("{} · tempo sur {}", surface(i), surface_input(i, key)),
-            Setting::SurfaceSpan(i) => format!("{} · image étalée", surface(i)),
-            Setting::SurfaceAdjust(i, a) => format!("{} · {}", surface(i), a.label().to_lowercase()),
-            Setting::SurfaceBlend(i) => format!("{} · fusion", surface(i)),
-            Setting::SurfaceOpacityFx(i) => format!("{} · tempo sur opacité", surface(i)),
-            Setting::SurfaceAdjustFx(i, a) => format!("{} · tempo sur {}", surface(i), a.label().to_lowercase()),
-            Setting::MediaParam(m, key) => format!("{} · {}", media_name(m), self.input_label(Some(m), key)),
-            Setting::MediaParamFx(m, key) => format!("{} · tempo sur {}", media_name(m), self.input_label(Some(m), key)),
-        }
-    }
-
-    /// Settings of what is in focus that a timeline can animate.
-    #[must_use]
-    pub fn animatable_settings(&self) -> Vec<Setting> {
-        match self.focus {
-            Focus::Surface(i) => {
-                let mut list = vec![Setting::SurfaceOpacity(i)];
-                if let Some(m) = self.live.media(Setting::SurfaceMedia(i)) {
-                    list.extend(self.number_inputs(m).map(|key| Setting::SurfaceParam(i, key)));
-                }
-                list.extend(crate::state::Adjust::ALL.map(|a| Setting::SurfaceAdjust(i, a)));
-                list
-            }
-            Focus::Media(m) => self.media_param_settings(m),
-            Focus::Fixtures => self
-                .selection
-                .iter()
-                .take(8)
-                .flat_map(|i| {
-                    let profile = self.elements[*i].profile;
-                    let mut list = vec![Setting::FixtureIntensity(*i), Setting::FixtureColor(*i)];
-                    list.extend(profile.attributes.iter().filter(|a| **a != crate::fixtures::Attribute::Dimmer).map(|a| Setting::Attr(*i, *a)));
-                    list
-                })
-                .collect(),
-            _ => Vec::new(),
-        }
-    }
-
-    /// A surface's media settings as they are out now: the media's own
-    /// settings, overridden by what this surface sets.
-    #[must_use]
-    pub fn surface_params(&self, surface: usize, media: usize) -> Params {
-        let base = self.media_params(media);
-        let inputs = self.library.get(media).map_or(&[][..], Media::inputs);
-        self.params_over(base, inputs, |key| Setting::SurfaceParam(surface, key))
-    }
-
-    /// Keys of a media's inputs that are numbers (sliders, lists, switches).
-    fn number_inputs(&self, media: usize) -> impl Iterator<Item = ParamKey> + '_ {
-        self.library
-            .get(media)
-            .map(Media::inputs)
-            .unwrap_or_default()
-            .iter()
-            .enumerate()
-            .filter(|(_, i)| i.is_number())
-            .map(|(index, _)| ParamKey::of(index))
-    }
-
-    fn media_param_settings(&self, media: usize) -> Vec<Setting> {
-        self.number_inputs(media).map(|key| Setting::MediaParam(media, key)).collect()
-    }
-    /// The value a setting has right now, as a timeline key.
-    #[must_use]
-    pub fn current_value(&self, setting: Setting) -> Value {
-        match setting {
-            Setting::FixtureColor(i) => {
-                Value::Color(self.output.color(setting, self.fixture_color(i)))
-            }
-            Setting::MediaParam(m, key) => Value::Number(self.media_params(m).number(key.index())),
-            Setting::SurfaceParam(s, key) => {
-                let media = self.output.media(Setting::SurfaceMedia(s)).unwrap_or(0);
-                Value::Number(self.surface_params(s, media).number(key.index()))
-            }
-            Setting::Attr(i, a) => Value::Number(self.attr(i, a)),
-            Setting::FixtureIntensity(_) => Value::Number(self.output.number(setting, 0.0)),
-            Setting::SurfaceAdjust(_, a) => Value::Number(self.output.number(setting, a.neutral())),
-            other => Value::Number(self.output.number(other, 1.0)),
-        }
-    }
-
-    /// The MIDI control assigned to a target (by its key), if any.
-    #[must_use]
-    pub fn midi_for(&self, key: &str) -> Option<&str> {
-        self.midi_map.iter().find(|(t, _)| t.key == key).map(|(_, c)| c.as_str())
-    }
-
-    /// Whether `key` is waiting for a control to be moved.
-    #[must_use]
-    pub fn midi_learning(&self, key: &str) -> bool {
-        self.midi_learn.as_ref().is_some_and(|t| t.key == key)
-    }
-
-    /// Name of what a MIDI assignment drives, as it is called now.
-    #[must_use]
-    pub fn midi_label(&self, target: &MidiTarget) -> String {
-        target.setting.map_or_else(|| target.label.clone(), |s| self.setting_label(s))
-    }
-
-    /// Completes a MIDI learn with a simulated control number.
-    pub fn finish_midi_learn(&mut self) {
-        if let Some(target) = self.midi_learn.take() {
-            let control = format!("CC {}", 20 + self.midi_map.len());
-            self.midi_map.retain(|(t, _)| t.key != target.key);
-            self.midi_map.push((target, control));
-        }
     }
 }
 
@@ -1091,18 +654,23 @@ impl Show {
 /// renamed, so an assignment never gets lost.
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct MidiTarget {
+    /// What assignments are found by (`Show::midi_for`).
     pub key: String,
     /// Name at the time of assignment, for targets that are not one setting.
     pub label: String,
+    /// The setting it drives, if it is one: its name then follows renames
+    /// (`Show::midi_label`).
     pub setting: Option<Setting>,
 }
 
 impl MidiTarget {
+    /// The target of one setting, keyed by the setting itself.
     #[must_use]
     pub fn of(setting: Setting) -> Self {
         Self { key: format!("{setting:?}"), label: String::new(), setting: Some(setting) }
     }
 
+    /// A target that is not one setting (the master…), with its own key.
     #[must_use]
     pub fn named(key: &str, label: &str) -> Self {
         Self { key: key.to_owned(), label: label.to_owned(), setting: None }
@@ -1159,40 +727,12 @@ pub const fn effect_setting(setting: Setting) -> Option<Setting> {
     }
 }
 
-const fn rebind_surface(setting: Setting, to: usize) -> Setting {
-    match setting {
-        Setting::SurfaceMedia(_) => Setting::SurfaceMedia(to),
-        Setting::SurfaceEffects(_) => Setting::SurfaceEffects(to),
-        Setting::SurfaceOpacity(_) => Setting::SurfaceOpacity(to),
-        Setting::SurfaceVisible(_) => Setting::SurfaceVisible(to),
-        Setting::SurfaceParam(_, k) => Setting::SurfaceParam(to, k),
-        Setting::SurfaceParamFx(_, k) => Setting::SurfaceParamFx(to, k),
-        Setting::SurfaceSpan(_) => Setting::SurfaceSpan(to),
-        Setting::SurfaceAdjust(_, a) => Setting::SurfaceAdjust(to, a),
-        Setting::SurfaceBlend(_) => Setting::SurfaceBlend(to),
-        Setting::SurfaceOpacityFx(_) => Setting::SurfaceOpacityFx(to),
-        Setting::SurfaceAdjustFx(_, a) => Setting::SurfaceAdjustFx(to, a),
-        other => other,
-    }
-}
-
-fn swap_surface_settings(state: &mut State, a: usize, b: usize) {
-    let moved: Vec<(Setting, Value)> = state
-        .iter()
-        .filter(|(s, _)| matches!(surface_of(**s), Some(i) if i == a || i == b))
-        .map(|(s, v)| (*s, v.clone()))
-        .collect();
-    let mut next = state.subset(|s| !matches!(surface_of(s), Some(i) if i == a || i == b));
-    for (setting, value) in moved {
-        let target = if surface_of(setting) == Some(a) { b } else { a };
-        next.set(rebind_surface(setting, target), value);
-    }
-    *state = next;
-}
-
+/// A row of `count` demonstration fixtures of a kind and profile across the
+/// stage, from `x.0` to `x.1` metres at depth `y`, in group `group`, with
+/// address labels 16 channels apart in `universe` (not patched).
 fn row(
     prefix: &str,
-    kind: Kind,
+    (kind, profile): (Kind, crate::fixtures::Profile),
     group: usize,
     count: usize,
     x: (f32, f32),
@@ -1206,12 +746,8 @@ fn row(
             Element {
                 name: format!("{prefix} {}", i + 1),
                 kind,
-                profile: match kind {
-                    Kind::Spot => crate::fixtures::SPOT,
-                    Kind::Wash => crate::fixtures::WASH,
-                    Kind::LedBar => crate::fixtures::BAR,
-                },
-                group,
+                profile,
+                group: Some(group),
                 pos: Pos2::new(px, y),
                 address: format!("U{universe}.{:03}", 1 + i * 16),
                 locked: false,
@@ -1222,167 +758,4 @@ fn row(
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn demo() -> Show {
-        Show::demo(Path::new("does-not-exist"), Path::new("does-not-exist"))
-    }
-
-    #[test]
-    fn launching_a_scene_fades_to_its_settings() {
-        let mut show = demo();
-        show.update(0.0);
-        show.launch_scene(1);
-        show.update(10.0);
-        let target = show.scenes[1]
-            .state
-            .number(Setting::FixtureIntensity(0), -1.0);
-        assert!((show.output.number(Setting::FixtureIntensity(0), -2.0) - target).abs() < 1e-6);
-    }
-
-    #[test]
-    fn editing_marks_the_scene_as_modified_until_updated() {
-        let mut show = demo();
-        show.launch_scene(0);
-        assert!(!show.scene_modified());
-        show.live
-            .set(Setting::FixtureIntensity(0), Value::Number(0.123));
-        assert!(show.scene_modified());
-        assert_eq!(show.origin(Setting::FixtureIntensity(0)), Origin::Modified);
-        show.update_scene();
-        assert!(!show.scene_modified());
-    }
-
-    #[test]
-    fn a_running_cue_wins_over_the_scene() {
-        let mut show = demo();
-        show.launch_scene(0);
-        show.update(10.0);
-        show.selection = std::iter::once(0).collect();
-        show.live
-            .set(Setting::FixtureColor(0), Value::Color(Color32::RED));
-        show.new_cue_from_selection();
-        let cue = show.cues.len() - 1;
-        show.launch_scene(0);
-        show.toggle_cue(cue);
-        show.update(20.0);
-        assert_eq!(show.fixture_color(0), Color32::RED);
-        assert_eq!(
-            show.origin(Setting::FixtureColor(0)),
-            Origin::Cue(show.cues[cue].name.clone())
-        );
-        show.toggle_cue(cue);
-        show.update(21.0);
-        assert_ne!(show.fixture_color(0), Color32::RED);
-    }
-
-    #[test]
-    fn blackout_wins_over_everything() {
-        let mut show = demo();
-        show.launch_scene(0);
-        show.update(10.0);
-        assert!(show.fixture_level(0) > 0.0);
-        show.blackout = true;
-        assert!(show.fixture_level(0).abs() < f32::EPSILON);
-    }
-
-    #[test]
-    fn swapping_layers_keeps_each_surface_with_its_media() {
-        let mut show = demo();
-        let before = show.live.media(Setting::SurfaceMedia(0));
-        show.swap_surfaces(0, 1);
-        assert_eq!(show.live.media(Setting::SurfaceMedia(1)), before);
-        assert_eq!(show.surfaces[1].name, "Écran central");
-    }
-
-    #[test]
-    fn groups_follow_surfaces_when_layers_move_or_go() {
-        let mut show = demo();
-        show.groups = vec![Group { name: "G".to_owned(), kind: None, members: vec![Member::Surface(0), Member::Surface(2)], locked: false }];
-        show.swap_surfaces(0, 1);
-        assert_eq!(show.groups[0].members, vec![Member::Surface(1), Member::Surface(2)]);
-        show.delete_surface(1);
-        assert_eq!(show.groups[0].members, vec![Member::Surface(1)]);
-        assert_eq!(show.surfaces[1].name, "Pyramide");
-    }
-
-    #[test]
-    fn timelines_follow_surfaces_when_layers_move() {
-        let mut show = demo();
-        let animated = |show: &Show, s: usize| show.scenes.iter().any(|sc| sc.timeline.lanes.iter().any(|l| surface_of(l.setting) == Some(s)));
-        let wall = show.surfaces.iter().position(|s| s.name == "Mur gauche").unwrap_or(0);
-        assert!(animated(&show, wall));
-        let other = if wall == 0 { 1 } else { 0 };
-        let other_was_animated = animated(&show, other);
-        show.swap_surfaces(wall, other);
-        assert!(animated(&show, other));
-        assert_eq!(animated(&show, wall), other_was_animated);
-    }
-
-    #[test]
-    fn a_selection_in_several_groups_is_listed_once() {
-        let mut show = demo();
-        show.selection = (0..show.elements.len()).collect();
-        assert_eq!(show.selection_in_order().len(), show.elements.len());
-    }
-
-    #[test]
-    fn deleting_a_cue_keeps_the_other_running_cues_right() {
-        let mut show = demo();
-        let count = show.cues.len();
-        assert!(count >= 3);
-        show.toggle_cue(2);
-        show.delete_cue(0);
-        assert_eq!(show.active_cues.iter().map(|(i, _)| *i).collect::<Vec<_>>(), vec![1]);
-        assert_eq!(show.cues.len(), count - 1);
-    }
-
-    #[test]
-    fn deleting_another_scene_keeps_the_running_one() {
-        let mut show = demo();
-        show.launch_scene(2);
-        show.delete_scene(0);
-        assert_eq!(show.current_scene, Some(1));
-        show.delete_scene(1);
-        assert_eq!(show.current_scene, None);
-    }
-
-    #[test]
-    fn an_intensity_missing_from_the_next_scene_fades_out() {
-        let mut show = demo();
-        show.now = 10.0;
-        show.live = State::default();
-        show.live.set(Setting::FixtureIntensity(0), Value::Number(1.0));
-        show.update(10.0);
-        show.scenes[0].state = State::default();
-        show.scenes[0].fade = 2.0;
-        show.launch_scene(0);
-        show.update(11.0);
-        let level = show.output.number(Setting::FixtureIntensity(0), 0.0);
-        assert!((level - 0.5).abs() < 0.05, "half-way through the fade, got {level}");
-    }
-
-    #[test]
-    fn a_duplicated_surface_plays_in_every_scene() {
-        let mut show = demo();
-        let wall = 1;
-        let in_scene = show.scenes.iter().position(|s| s.state.contains(Setting::SurfaceMedia(wall)));
-        show.duplicate_surface(wall);
-        let copy = show.surfaces.len() - 1;
-        if let Some(scene) = in_scene {
-            assert_eq!(show.scenes[scene].state.get(Setting::SurfaceMedia(copy)), show.scenes[scene].state.get(Setting::SurfaceMedia(wall)));
-        }
-        assert!(!show.live.contains(Setting::SurfaceSpan(copy)));
-    }
-
-    #[test]
-    fn a_surface_cue_ignores_fixtures_selected_earlier() {
-        let mut show = demo();
-        show.selection = (0..4).collect();
-        show.focus = Focus::Surface(0);
-        show.new_cue_from_selection();
-        let cue = show.cues.last().map(|c| c.state.clone()).unwrap_or_default();
-        assert!(cue.iter().all(|(s, _)| fixture_of(*s).is_none()));
-    }
-}
+mod tests;

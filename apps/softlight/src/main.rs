@@ -1,18 +1,62 @@
+// A release build on Windows is a window application: no console opens
+// behind it. Debug builds keep the console for messages while developing.
+#![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
+
 //! softlight — the régie screen, MadMapper model, becoming the real
 //! software step by step (see docs/etape-1.md, "La maquette devient le
 //! logiciel"). Media play on surfaces; outputs broadcast zones of the
 //! canvas; scenes store every setting (geometry stays shared) and can carry
 //! a looping timeline; cues play a few settings or an animation on top.
-//! Starts on an empty show; the demonstration show is in the ☰ menu.
+//! Opens the last show at launch (an empty one when there is none); the
+//! demonstration show is in the ☰ menu.
+//!
+//! The window holds two shows. The canvas (`model::Show`, `show`) is what
+//! is drawn and played: fixtures on the plan, surfaces, outputs, media,
+//! scenes, cues. The real patch (`sl_show::Show`, `patch`) holds fixture
+//! types, DMX addresses and where each universe is sent. A canvas fixture
+//! drives a patch fixture by its number; `patch_bridge` turns what the
+//! canvas gives it into DMX every frame. One show file holds both
+//! (`files.rs`).
+//!
+//! `DesignApp` sits behind one lock, held by the window's shell
+//! (`shell.rs`, what eframe calls) while a frame is worked out, and by the
+//! playback thread (`playback_thread.rs`) for each of its ticks: when the
+//! window is slow, hidden or held by a file dialog, that thread keeps the
+//! show playing and its DMX computed every 20 ms (`tick.rs`).
+//!
+//! One frame (`DesignApp::frame`), on the window's thread, each part timed
+//! for the Performances window (`perf.rs`). Before it, without the lock:
+//! the screens (every 3 s) and the user's materials folder (every second),
+//! asked of the system and read from the disk (`between_frames.rs`), then
+//! the wait for the frame slot (the cap on frames per second,
+//! `frame_pace.rs`). Then: the blackout key; the review scenario; file
+//! shortcuts and dropped files; what the patch says each fixture is
+//! (`real_types::sync`, only when the patch changed); the canvas' output
+//! (`Show::update`); the pictures, on the graphics card
+//! (`Layers::update`); the shortcuts (`keys.rs`) and the panels; the
+//! actions asked; files (the question, the unsaved mark, the recovery
+//! copy); then DMX (`send_dmx`). After it, the output windows: each drawn
+//! under the lock and shown without it (`output_window::show_windows`),
+//! then `DesignApp::end_frame`. Then, without the lock again: the file
+//! dialogs and the disk writes the frame asked for
+//! (`deferred.rs`). While nothing is drawn, `DesignApp::hidden_work` does
+//! what only the window's thread can (a close asked, the unsaved mark, the
+//! recovery copy), every 100 ms. Other threads, which never take the lock:
+//! the network and USB watchers (`interfaces.rs`, `discovery.rs`), the DMX
+//! output's sending threads (`dmx_output.rs`), and one per playing video
+//! (`assets.rs`).
 
 mod add_fixtures;
 mod assets;
 mod bars;
+mod between_frames;
 mod builtin_shaders;
 mod canvas;
 mod canvas_draw;
 mod canvas_grab;
 mod capture;
+mod data_paths;
+mod deferred;
 mod demo;
 mod dialogs;
 mod discovery;
@@ -21,8 +65,12 @@ mod dmx_routes;
 mod document;
 mod files;
 mod edit_rules;
+mod error_report;
 mod fine_mesh;
+mod fixture_models;
 mod fixtures;
+mod frame_pace;
+mod gpu_choice;
 mod gpu_programs;
 mod inspector;
 mod inspector_fixtures;
@@ -30,11 +78,14 @@ mod inspector_groups;
 mod inspector_inputs;
 mod inspector_library;
 mod inspector_output;
+mod inspector_stage;
 mod inspector_surface;
 mod interfaces;
 mod interfaces_view;
 mod isf;
+mod keys;
 mod layers;
+mod main_window;
 mod media;
 mod model;
 mod output_view;
@@ -45,11 +96,16 @@ mod patch_bridge;
 mod patch_view;
 mod panels;
 mod pen;
+mod perf;
+mod perf_window;
 mod picture_fit;
+mod playback_thread;
 mod preferences;
+mod real_types;
 mod render;
 mod scenes_ui;
 mod session;
+mod shell;
 mod sidebar;
 mod state;
 mod surface_draw;
@@ -58,52 +114,77 @@ mod surfaces;
 mod svg;
 mod theme;
 mod threads;
+mod tick;
 mod timeline;
 mod timeline_ui;
-mod usb;
 mod warp;
 mod widgets;
 
-use std::path::{Path, PathBuf};
-
-use egui::{Key, KeyboardShortcut, Modifiers};
+use std::path::PathBuf;
 
 use crate::assets::Assets;
 use crate::canvas::CanvasState;
 use crate::layers::Layers;
-use crate::model::{Focus, Mode, Show, Tab, View};
+use crate::model::{Focus, Show, Tab, View};
 use crate::palette::{Action, PaletteState};
 use crate::panels::PanelState;
 use crate::sidebar::SidebarState;
 
-/// Panel sizes, in points.
+/// The frame of the main window's panels. No fill: the window is cleared
+/// with the panels' colour (`clear_color`), so they are not painted twice
+/// (a whole layer of pixels each frame, which a weak graphics card feels).
+fn panel_frame() -> egui::Frame {
+    egui::Frame::new().inner_margin(egui::Margin::symmetric(12, 8))
+}
+
+/// What was found around the computer, read once per frame for the status
+/// bar and the Interfaces view.
+struct Around<'a> {
+    /// The last listing of network cards and USB devices.
+    watched: &'a interfaces::Watched,
+    /// Art-Net nodes heard from recently.
+    nodes: &'a [discovery::Node],
+    /// Why nodes cannot be searched for right now, if they cannot.
+    discovery_error: Option<&'a str>,
+    /// The DMX output's network part.
+    dmx_status: &'a dmx_output::Status,
+}
+
+/// The sidebar's first width, in points (it can be resized).
 const SIDEBAR_WIDTH: f32 = 290.0;
+/// The inspector's width, in points: at least this, at most 1.6 times it.
 const INSPECTOR_WIDTH: f32 = 340.0;
+/// The bottom panel's first height, in points (it can be resized).
 const BOTTOM_HEIGHT: f32 = 300.0;
 /// Default cap on frames per second: smooth for a projector, light on the machine.
 const DEFAULT_FPS: u32 = 60;
-/// Time between two listings of the screens.
-const SCREENS_EVERY: std::time::Duration = std::time::Duration::from_secs(3);
-/// Seconds between two checks of the user's materials folder.
-const RELOAD_EVERY: f64 = 1.0;
-/// Sample media of the demonstration show (videos and images).
-const SAMPLES: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/demo");
-/// The user's own ISF materials and effects, at the top of the project.
-const MATERIALS: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../materiaux");
 
+/// The whole program's state, behind the shell's lock (`shell.rs`): used
+/// by the window's thread for its frames, and by the playback thread for
+/// its ticks (the show, the patch and the DMX output only).
 struct DesignApp {
+    /// The canvas: what is drawn and played (`model::Show`).
     show: Show,
+    /// The plan's view: zoom, pan, the drag in progress.
     canvas: CanvasState,
+    /// The command palette and help sheet.
     palette: PaletteState,
     sidebar: SidebarState,
+    /// The bottom panel: which panel it shows.
     panels: PanelState,
+    /// Images and video players for the surfaces (`assets.rs`).
     assets: Assets,
+    /// Pictures computed on the graphics card each frame (`layers.rs`).
     layers: Layers,
+    /// Time between two frames in milliseconds, smoothed: the status bar's
+    /// frames per second.
     frame_ms: f32,
+    /// The review picture (`SOFTLIGHT_APERCU`); does nothing unless asked.
     capture: capture::Capture,
     /// Displays connected, to send outputs to.
     monitors: Vec<output_window::Monitor>,
-    /// When the displays were last listed (screens come and go).
+    /// When the displays were last listed (screens come and go): they are
+    /// listed again without the lock (`between_frames.rs`).
     monitors_checked: std::time::Instant,
     /// The show file: opening, saving, recovery copy.
     files: files::Files,
@@ -111,40 +192,110 @@ struct DesignApp {
     interfaces: interfaces::Interfaces,
     /// The real patch: fixture types, fixtures, addresses, destinations.
     patch: sl_show::Show,
-    /// The DMX output: off at launch, switched on from the top bar.
+    /// The DMX output: off at launch and whenever another show is put in
+    /// place; switched from the top bar or the Interfaces view.
     dmx: dmx_output::DmxOutput,
     /// What the DMX monitor shows: the frames last computed.
     frames: sl_engine::Frames,
     /// The patch view's state (selection, add dialog).
     patch_view: patch_view::PatchViewState,
-    /// Cap on frames per second, to spare the CPU and graphics card.
+    /// Cap on frames per second, to spare the CPU and graphics card (set in
+    /// the status bar; `None`: no cap).
     fps_limit: Option<u32>,
-    /// When the user's materials folder was last checked for changes.
+    /// When the user's materials folder was last checked for changes, in
+    /// seconds of egui's clock (read without the lock too,
+    /// `between_frames.rs`).
     last_reload: f64,
-    /// When the previous frame started.
+    /// When the last frame started, in seconds of egui's clock.
     last_frame: f64,
-    /// Wall-clock start of the previous frame, for the frame cap.
-    frame_start: std::time::Instant,
+    /// The real time of that start: with `last_frame`, where the show's
+    /// clock carries on from between two frames (`DesignApp::clock`).
+    /// `None` until the first frame: nobody plays the show before it.
+    frame_start: Option<std::time::Instant>,
+    /// Each part of the last frames' times, for the Performances window.
+    timings: perf::Timings,
+    /// When the show was last played and its DMX computed, and by whom
+    /// (`tick.rs`): read by the playback thread and the Performances window.
+    ticks: perf::TickLog,
+    /// The playback thread runs (set by the shell once it has started).
+    /// Without it the window plays the show alone, hidden or not.
+    thread_playing: bool,
+    /// File dialogs and disk writes asked during the frame, done by the
+    /// shell once the lock is released (`deferred.rs`).
+    deferred: Vec<deferred::Deferred>,
+    /// The Performances window (`perf_window`).
+    perf_view: perf_window::PerfView,
+    /// A frame ran since the last `hidden_work`: the window is drawn, so
+    /// `hidden_work` has nothing to do.
+    drawn: bool,
+    /// The window has been fitted to its screen (`main_window`).
+    fitted: bool,
+    /// What the graphics card softlight draws with makes it start with
+    /// (`gpu_choice::start_settings`): the picture quality of every show
+    /// put in place, the first frame cap, the status bar's warning.
+    start: gpu_choice::StartSettings,
+    /// Whether softlight is the program in front, and held back when not
+    /// (`frame_pace::Standing`).
+    standing: frame_pace::Standing,
+}
+
+/// Pace of the work done while nothing is drawn (the window minimized or
+/// covered): files only, the playback thread plays the show.
+const HIDDEN_STEP: std::time::Duration = std::time::Duration::from_millis(100);
+
+/// The show softlight starts on, before the last one is opened: an empty
+/// one, or the demonstration show for a review picture, at the picture
+/// `quality` that suits the graphics card.
+fn first_show(capture: &capture::Capture, quality: render::Quality) -> Show {
+    // The review pictures play their scenario on the demonstration show.
+    let mut show = if capture.active() && !capture.wants_empty() { Show::demo(data_paths::samples(), data_paths::materials()) } else { Show::empty(data_paths::materials()) };
+    // Test hook: opens the first output in a window on this screen, or
+    // the first few (`SOFTLIGHT_TEST_SORTIE=3`).
+    if let Some(asked) = std::env::var_os("SOFTLIGHT_TEST_SORTIE") {
+        let count = asked.to_str().and_then(|text| text.trim().parse::<usize>().ok()).unwrap_or(1);
+        for output in show.outputs.iter_mut().take(count) {
+            output.destination = outputs::Destination::Window;
+        }
+        show.aids.on_outputs = true;
+        show.video_on = true;
+    }
+    show.render_quality = quality;
+    show
 }
 
 impl DesignApp {
+    /// At launch: an empty show (the demonstration show for a review
+    /// picture), the screens, the background watchers, then the last show
+    /// and any recovery copy (`open_at_launch`).
     fn new(cc: &eframe::CreationContext<'_>) -> Self {
         theme::apply(&cc.egui_ctx);
         let capture = capture::Capture::from_env();
-        // The review pictures play their scenario on the demonstration show.
-        let mut show = if capture.active() && !capture.wants_empty() { Show::demo(Path::new(SAMPLES), Path::new(MATERIALS)) } else { Show::empty(Path::new(MATERIALS)) };
-        // Test hook: opens the first output in a window on this screen.
-        if std::env::var_os("SOFTLIGHT_TEST_SORTIE").is_some()
-            && let Some(output) = show.outputs.first_mut()
-        {
-            output.destination = outputs::Destination::Window;
-            show.aids.on_outputs = true;
+        // The processor drawing alone (no driver for the real card):
+        // lighter pictures and a lower cap to start with.
+        let card = cc.wgpu_render_state.as_ref().map_or(eframe::wgpu::DeviceType::Other, |state| state.adapter.get_info().device_type);
+        let start = gpu_choice::start_settings(card);
+        let show = first_show(&capture, start.quality);
+        let review = capture.active();
+        let mut app = Self::around(show, capture, start);
+        // A review picture never touches the user's shows, and closes by
+        // itself without the unsaved-changes question.
+        if review {
+            app.files.close_without_asking();
+        } else {
+            app.open_at_launch();
         }
+        app
+    }
+
+    /// The application around its first show, as softlight starts: nothing
+    /// drawn, played or sent yet, the screens listed (the system is asked
+    /// here, before any other thread shares the state), the background
+    /// watchers started.
+    fn around(show: Show, capture: capture::Capture, start: gpu_choice::StartSettings) -> Self {
         let monitors = output_window::monitors();
         let patch = sl_show::Show::new();
         let files = files::Files::new(&show, &patch, &monitors);
-        let review = capture.active();
-        let mut app = Self {
+        Self {
             show,
             canvas: CanvasState::default(),
             palette: PaletteState::default(),
@@ -162,148 +313,51 @@ impl DesignApp {
             dmx: dmx_output::DmxOutput::default(),
             frames: sl_engine::Frames::default(),
             patch_view: patch_view::PatchViewState::default(),
-            fps_limit: Some(DEFAULT_FPS),
+            fps_limit: start.fps_limit,
             last_reload: 0.0,
             last_frame: 0.0,
-            frame_start: std::time::Instant::now(),
-        };
-        // A review picture never touches the user's shows, and closes by
-        // itself without the unsaved-changes question.
-        if review {
-            app.files.close_without_asking();
-        } else {
-            app.open_at_launch();
+            frame_start: None,
+            timings: perf::Timings::default(),
+            ticks: perf::TickLog::default(),
+            thread_playing: false,
+            deferred: Vec::new(),
+            perf_view: perf_window::PerfView::default(),
+            drawn: true,
+            fitted: false,
+            start,
+            standing: frame_pace::Standing::default(),
         }
-        app
     }
 
     /// Puts another show in place, forgetting the pictures computed for the
-    /// previous one.
+    /// previous one (freed on the graphics card at the next frame; the
+    /// compiled shaders are kept) and stopping its video players. The DMX
+    /// output is switched off first, which waits for the light cut.
     fn replace_show(&mut self, show: Show, patch: sl_show::Show) {
         // The output stops (light cut, heads in place): the new show is
         // sent only once the user switches it on again.
         self.dmx.stop();
         self.show = show;
+        // No show file holds the picture quality: each starts with what
+        // suits the card (« Légère » when the processor draws alone).
+        self.show.render_quality = self.start.quality;
         self.patch = patch;
         self.patch_view = patch_view::PatchViewState::default();
         self.canvas = CanvasState::default();
         self.sidebar = SidebarState::default();
         self.panels = PanelState::default();
         self.assets = Assets::default();
-        self.layers = Layers::default();
+        self.layers.forget_show();
     }
 
-    /// Holds the frame back so frames are at least 1/limit apart: the
-    /// processor and the graphics card rest in between.
-    fn wait_for_frame_slot(&mut self) {
-        if let Some(limit) = self.fps_limit {
-            let slot = std::time::Duration::from_secs_f64(1.0 / f64::from(limit.max(1)));
-            if let Some(rest) = slot.checked_sub(self.frame_start.elapsed()) {
-                std::thread::sleep(rest);
-            }
-        }
-        self.frame_start = std::time::Instant::now();
-    }
-
-    /// Applies the screenshot scenario: the verse scene playing, one view.
-    fn apply_capture_step(&mut self, step: capture::Step) {
-        let capture::Step::Script {
-            help,
-            palette,
-            focus,
-        } = step
-        else {
-            return;
-        };
-        self.show.launch_scene(1);
-        self.palette.help_open = help;
-        self.palette.open = palette;
-        match focus {
-            Some("surface") => {
-                self.show.focus = Focus::Surface(1);
-                self.show.tab = Tab::Surfaces;
-            }
-            Some("media") => {
-                self.show.focus = self
-                    .show
-                    .find_media("Plasma")
-                    .map_or(Focus::Fixtures, Focus::Media);
-                self.show.tab = Tab::Media;
-            }
-            Some("look") => {
-                self.show.focus = Focus::Output(0);
-                self.show.tab = Tab::Outputs;
-            }
-            Some("output") => {
-                if let Some(output) = self.show.outputs.get_mut(1) {
-                    output.settings.pattern = outputs::Pattern::Grid;
-                    output.settings.blend_right = 0.15;
-                }
-                self.show.focus = Focus::Output(1);
-                self.show.tab = Tab::Outputs;
-            }
-            Some("warp") => {
-                if let Some(wall) = self.show.surfaces.get_mut(1) {
-                    wall.warp = Some(warp::WarpGrid::new(3, 3));
-                    let bulge = wall.local_to_stage(egui::Pos2::new(1.0 / 3.0, 2.0 / 3.0)) + egui::vec2(-0.35, 0.25);
-                    wall.set_warp_point(9, bulge);
-                    wall.feather = 0.04;
-                }
-                self.show.focus = Focus::Surface(1);
-                self.show.tab = Tab::Surfaces;
-            }
-            Some("interfaces") => self.show.view = View::Outputs,
-            Some("patch") => {
-                // Two real wash fixtures and a LED bar, lit by the demo's scene.
-                let fixture = |id: u32, ty: usize, channel: u16| sl_show::Fixture {
-                    id: sl_show::FixtureId(id),
-                    name: format!("Test {id}"),
-                    fixture_type: ty,
-                    mode: 0,
-                    address: Some(sl_show::Address { universe: 1, channel }),
-                    position: sl_show::Position::default(),
-                };
-                let washes = vec![fixture(301, sl_show::builtin::MOVING_HEAD, 1), fixture(302, sl_show::builtin::MOVING_HEAD, 12)];
-                if let Err(e) = patch_bridge::add(&mut self.show, &mut self.patch, washes, model::Kind::Wash) {
-                    eprintln!("aperçu : {e}");
-                }
-                if let Err(e) = patch_bridge::add(&mut self.show, &mut self.patch, vec![fixture(401, sl_show::builtin::RGBW, 30)], model::Kind::LedBar) {
-                    eprintln!("aperçu : {e}");
-                }
-                self.show.view = View::Patch;
-                self.panels.current = panels::BottomPanel::DmxMonitor;
-            }
-            Some("fit") => {
-                // The central screen shows its fractal whole, with bars.
-                if let Some(screen) = self.show.surfaces.get_mut(0) {
-                    screen.frame.fit = surfaces::Fit::Contain;
-                }
-                self.show.focus = Focus::Surface(0);
-                self.show.tab = Tab::Surfaces;
-            }
-            Some("group") => {
-                self.show.focus = self
-                    .show
-                    .groups
-                    .iter()
-                    .position(|g| g.kind.is_none())
-                    .map_or(Focus::Fixtures, Focus::Group);
-                self.show.tab = Tab::Groups;
-            }
-            Some("spots") => {
-                self.show.select_group(0);
-                self.show.tab = Tab::Spots;
-            }
-            _ => {
-                self.show.select_group(1);
-                self.show.tab = Tab::Washes;
-            }
-        }
-    }
-
-    fn run(&mut self, action: Action) {
+    /// Carries out an action asked by a shortcut or the palette. In Live
+    /// mode, those that change the layout are refused. `ctx`: where an SVG
+    /// import or export leaves its request (its dialog opens once the
+    /// frame is drawn, `deferred.rs`, which refuses both in Live and says
+    /// so in the status bar).
+    fn run(&mut self, ctx: &egui::Context, action: Action) {
         let show = &mut self.show;
-        let changes_layout = matches!(action, Action::AddQuad | Action::DrawQuad | Action::DrawShape | Action::ImportSvg);
+        let changes_layout = matches!(action, Action::AddQuad | Action::DrawQuad | Action::DrawShape);
         if changes_layout && !show.layout_editable() {
             // Live mode: the layout is locked during the show.
             return;
@@ -315,8 +369,15 @@ impl DesignApp {
             Action::UpdateScene => show.update_scene(),
             Action::ToggleCue(cue) => show.toggle_cue(cue),
             Action::ToggleBlackout => show.blackout = !show.blackout,
+            Action::ToggleVideo => show.video_on = !show.video_on,
             Action::SetMode(mode) => show.mode = mode,
             Action::SelectGroup(group) => show.select_group(group),
+            Action::SelectModel(fixture) => {
+                if let Some(model) = fixture_models::same_model(show, fixture) {
+                    show.selection = model.members.into_iter().collect();
+                    show.focus = Focus::Fixtures;
+                }
+            }
             Action::SelectAll => {
                 show.selection = (0..show.elements.len()).collect();
                 show.focus = Focus::Fixtures;
@@ -326,8 +387,9 @@ impl DesignApp {
                 show.focus = Focus::Fixtures;
                 show.selection.clear();
             }
-            Action::ResetView => self.canvas.reset_view(),
+            Action::ShowAll => self.canvas.show_all(),
             Action::Help => self.palette.help_open = true,
+            Action::Performances => self.perf_view.open = true,
             Action::AddQuad => surfaces::add_surface(show, "quad"),
             Action::DrawQuad => {
                 show.tab = Tab::Surfaces;
@@ -338,91 +400,14 @@ impl DesignApp {
                 show.aids.start_pen(model::PenTarget::Shape);
             }
             Action::ToggleOutputCursor => show.aids.on_outputs = !show.aids.on_outputs,
-            Action::ImportSvg => svg::import_with_dialog(show),
-            Action::ExportSvg => svg::export_with_dialog(show),
+            Action::ImportSvg => svg::import_with_dialog(ctx),
+            Action::ExportSvg => svg::export_with_dialog(ctx),
         }
     }
 
-    /// Keyboard shortcuts; single keys are ignored while typing in a field.
-    fn shortcuts(&mut self, ctx: &egui::Context) -> Option<Action> {
-        let ctrl = |key| KeyboardShortcut::new(Modifiers::COMMAND, key);
-        if ctx.egui_wants_keyboard_input() {
-            // Typing in a field: no shortcut, not even with Ctrl.
-            return None;
-        }
-        if ctx.input_mut(|i| i.consume_shortcut(&ctrl(Key::K))) {
-            self.palette.open = true;
-            return None;
-        }
-        // Ctrl+S saves the show (see `files.rs`); a scene is Ctrl+Alt+S.
-        if ctx.input_mut(|i| i.consume_shortcut(&KeyboardShortcut::new(Modifiers::COMMAND | Modifiers::ALT, Key::S))) {
-            return Some(Action::StoreScene);
-        }
-        for (key, action) in [(Key::B, Action::ToggleBlackout), (Key::U, Action::UpdateScene)] {
-            if ctx.input_mut(|i| i.consume_shortcut(&ctrl(key))) {
-                return Some(action);
-            }
-        }
-        if self.palette.open || self.palette.help_open {
-            return None;
-        }
-        if ctx.input_mut(|i| i.consume_shortcut(&ctrl(Key::A))) {
-            return Some(Action::SelectAll);
-        }
-        if ctx.input_mut(|i| i.consume_shortcut(&KeyboardShortcut::new(Modifiers::SHIFT, Key::Q))) {
-            return Some(Action::DrawQuad);
-        }
-        if self.show.aids.pen.is_some() {
-            // Enter, Backspace and Escape belong to the drawing tool.
-            return None;
-        }
-        let pressed = |key| ctx.input(|i| i.key_pressed(key) && i.modifiers.is_none());
-        if self.show.midi_learn.is_some() && pressed(Key::M) {
-            self.show.finish_midi_learn();
-            return None;
-        }
-        const SCENE_KEYS: [Key; 9] = [
-            Key::Num1,
-            Key::Num2,
-            Key::Num3,
-            Key::Num4,
-            Key::Num5,
-            Key::Num6,
-            Key::Num7,
-            Key::Num8,
-            Key::Num9,
-        ];
-        if let Some(scene) = SCENE_KEYS.iter().position(|k| pressed(*k)) {
-            return Some(Action::LaunchScene(scene));
-        }
-        let single = [
-            (Key::F1, Action::Help),
-            (Key::G, Action::NextScene),
-            (Key::L, Action::SetMode(Mode::Live)),
-            (Key::E, Action::SetMode(Mode::Edit)),
-            (Key::Home, Action::ResetView),
-            (Key::Q, Action::AddQuad),
-            (Key::P, Action::DrawShape),
-            (Key::C, Action::ToggleOutputCursor),
-        ];
-        if let Some((_, action)) = single.iter().find(|(k, _)| pressed(*k)) {
-            return Some(*action);
-        }
-        if pressed(Key::Delete)
-            && let Focus::Surface(index) = self.show.focus
-            && self.show.layout_editable()
-            && self.show.surfaces.get(index).is_some_and(|s| !s.locked)
-        {
-            self.show.delete_surface(index);
-        }
-        if pressed(Key::Escape) && self.show.midi_learn.take().is_none() {
-            return Some(Action::Deselect);
-        }
-        None
-    }
-
-    /// Files dropped on the window: images and videos join the library,
-    /// SVG files become surfaces.
+    /// Files dropped on the window: a show file opens (asking first about
+    /// unsaved changes; the rest of the drop is ignored), images and videos
+    /// join the library, SVG files become surfaces (in Edit mode).
     fn import_dropped(&mut self, ctx: &egui::Context) {
         let paths: Vec<PathBuf> = ctx.input(|i| {
             i.raw
@@ -434,7 +419,7 @@ impl DesignApp {
         });
         for path in paths {
             if path.extension().is_some_and(|e| e.eq_ignore_ascii_case(session::EXTENSION)) {
-                self.open_dropped(ctx, path);
+                self.open_picked(ctx, path);
                 return;
             }
             if path
@@ -444,9 +429,8 @@ impl DesignApp {
                 if !self.show.layout_editable() {
                     continue;
                 }
-                if let Err(e) = svg::import_file(&mut self.show, &path) {
-                    eprintln!("import SVG {} : {e}", path.display());
-                }
+                let (text, error) = svg::import_file(&mut self.show, &path);
+                self.files.tell(text, error);
             } else if let Some(media) = media::from_file(&path) {
                 self.show.library.push(media);
                 self.show.focus = Focus::Media(self.show.library.len() - 1);
@@ -455,79 +439,17 @@ impl DesignApp {
         }
     }
 
+    /// Every panel of the main window, then what their buttons asked.
     fn draw_panels(&mut self, ui: &mut egui::Ui) {
-        let frame = |fill| {
-            egui::Frame::new()
-                .fill(fill)
-                .inner_margin(egui::Margin::symmetric(12, 8))
-        };
-        let mut file_action = None;
-        egui::Panel::top("top")
-            .exact_size(48.0)
-            .frame(frame(theme::BG_PANEL))
-            .show(ui, |ui| {
-                let dmx = match (self.dmx.is_on(), self.dmx.is_healthy()) {
-                    (false, _) => bars::DmxState::Off,
-                    (true, true) => bars::DmxState::Sending,
-                    (true, false) => bars::DmxState::Failed,
-                };
-                file_action = bars::top_bar(ui, &mut self.show, &mut self.palette.open, dmx);
-            });
+        let file_action = self.top_panel(ui);
         let (watched, nodes, discovery_error) = (self.interfaces.watched(), self.interfaces.nodes(), self.interfaces.discovery_error());
         let dmx_status = self.dmx.status();
-        let mut toggle_dmx = false;
-        let links = bars::Links {
-            dmx_sending: if let dmx_output::Status::Running { frames_per_second, .. } = dmx_status { Some(frames_per_second) } else { None },
-            nodes: nodes.len(),
-            discovery_error: discovery_error.is_some(),
-            usb_boxes: watched.usb.as_ref().map_or(0, |d| d.iter().filter(|d| matches!(d.kind, usb::Kind::Dmx { .. })).count()),
-            maybe_boxes: watched.usb.as_ref().map_or(0, |d| d.iter().filter(|d| d.kind == usb::Kind::MaybeDmx).count()),
-        };
-        egui::Panel::bottom("status")
-            .exact_size(28.0)
-            .frame(frame(theme::BG_PANEL).inner_margin(egui::Margin::symmetric(12, 4)))
-            .show(ui, |ui| {
-                let fps = if self.frame_ms > 0.0 {
-                    1000.0 / self.frame_ms
-                } else {
-                    0.0
-                };
-                let (text, color) = self.files.status();
-                bars::status_bar(ui, &self.show, fps, &mut self.fps_limit, (&text, color), &links);
-            });
-        egui::Panel::left("sidebar")
-            .resizable(true)
-            .default_size(SIDEBAR_WIDTH)
-            .frame(frame(theme::BG_PANEL))
-            .show(ui, |ui| {
-                sidebar::side_bar(ui, &mut self.show, &mut self.sidebar, &self.layers);
-            });
-        egui::Panel::right("inspector")
-            .resizable(true)
-            .default_size(INSPECTOR_WIDTH)
-            .size_range(INSPECTOR_WIDTH..=INSPECTOR_WIDTH * 1.6)
-            .frame(frame(theme::BG_PANEL))
-            .show(ui, |ui| {
-                inspector::inspector(ui, &mut self.show, &self.layers, &self.monitors);
-            });
-        egui::Panel::bottom("bottom")
-            .resizable(true)
-            .default_size(BOTTOM_HEIGHT)
-            .frame(frame(theme::BG_PANEL))
-            .show(ui, |ui| {
-                panels::bottom_panel(ui, &mut self.show, &mut self.panels, &self.frames);
-            });
-        egui::CentralPanel::default()
-            .frame(egui::Frame::new().fill(theme::BG_CANVAS))
-            .show(ui, |ui| match self.show.view {
-                View::Canvas => canvas::canvas(ui, &mut self.show, &mut self.canvas, &self.layers),
-                View::Patch => patch_view::patch_view(ui, &self.show, &mut self.patch, &mut self.patch_view),
-                View::Outputs => {
-                    let seen = interfaces_view::Seen { monitors: &self.monitors, watched: &watched, nodes: &nodes, discovery_error: discovery_error.as_deref() };
-                    toggle_dmx = interfaces_view::interfaces(ui, &self.show, &seen, &mut self.patch, &dmx_status);
-                }
-            });
-        if let Some(kind) = add_fixtures::take_request(ui.ctx()) {
+        let links = self.links(&watched, nodes.len(), discovery_error.is_some(), &dmx_status);
+        self.side_panels(ui, &links);
+        let around = Around { watched: &watched, nodes: &nodes, discovery_error: discovery_error.as_deref(), dmx_status: &dmx_status };
+        let dmx_action = self.central_view(ui, &around);
+        // Live locks the patch: a request then opens nothing.
+        if let Some(kind) = add_fixtures::take_request(ui.ctx()).filter(|_| self.show.patch_editable()) {
             self.patch_view.add = Some(add_fixtures::AddDialog::new(&self.patch, kind));
         }
         if let Some(message) = add_fixtures::add_dialog(ui.ctx(), &mut self.patch_view.add, &mut self.show, &mut self.patch) {
@@ -541,76 +463,134 @@ impl DesignApp {
             Some(bars::BarAction::ToggleDmx) => self.toggle_dmx(),
             None => {}
         }
-        if toggle_dmx {
-            self.toggle_dmx();
+        match dmx_action {
+            Some(dmx_routes::DmxAction::Toggle) => self.toggle_dmx(),
+            Some(dmx_routes::DmxAction::RestartNetwork) => self.dmx.restart_network(self.patch.outputs()),
+            None => {}
         }
     }
 
-    /// What the canvas gives every patched fixture, as DMX, to the output
-    /// (when it is on) and to the monitor.
-    fn send_dmx(&mut self) {
-        patch_bridge::sync_addresses(&mut self.show, &self.patch);
-        self.frames = patch_bridge::frames(&self.show, &self.patch);
+    /// The top bar: file menu, tabs, Vidéo, DMX, blackout. Returns what it
+    /// asked for.
+    fn top_panel(&mut self, ui: &mut egui::Ui) -> Option<bars::BarAction> {
+        let dmx = match (self.dmx.is_on(), self.dmx.is_healthy()) {
+            (false, _) => bars::DmxState::Off,
+            (true, true) => bars::DmxState::Sending,
+            (true, false) => bars::DmxState::Failed,
+        };
+        egui::Panel::top("top")
+            .exact_size(48.0)
+            .frame(panel_frame())
+            .show(ui, |ui| bars::top_bar(ui, &mut self.show, &mut self.palette.open, dmx))
+            .inner
+    }
+
+    /// The status bar, the sidebar, the inspector and the bottom panel.
+    fn side_panels(&mut self, ui: &mut egui::Ui, links: &bars::Links) {
+        egui::Panel::bottom("status").exact_size(28.0).frame(panel_frame().inner_margin(egui::Margin::symmetric(12, 4))).show(ui, |ui| {
+            let (text, color) = self.files.status();
+            self.perf_view.open |= bars::status_bar(ui, &self.show, self.fps(), &mut self.fps_limit, (&text, color), links);
+        });
+        egui::Panel::left("sidebar").resizable(true).default_size(SIDEBAR_WIDTH).frame(panel_frame()).show(ui, |ui| {
+            sidebar::side_bar(ui, &mut self.show, &mut self.sidebar, &self.layers);
+        });
+        egui::Panel::right("inspector")
+            .resizable(true)
+            .default_size(INSPECTOR_WIDTH)
+            .size_range(INSPECTOR_WIDTH..=INSPECTOR_WIDTH * 1.6)
+            .frame(panel_frame())
+            .show(ui, |ui| {
+                inspector::inspector(ui, &mut self.show, &self.layers, &self.monitors);
+            });
+        egui::Panel::bottom("bottom").resizable(true).default_size(BOTTOM_HEIGHT).frame(panel_frame()).show(ui, |ui| {
+            panels::bottom_panel(ui, &mut self.show, &mut self.panels, &self.frames);
+        });
+    }
+
+    /// The canvas, the patch or the Interfaces view. Returns what the DMX
+    /// output's buttons of the Interfaces view asked, if anything.
+    fn central_view(&mut self, ui: &mut egui::Ui, around: &Around<'_>) -> Option<dmx_routes::DmxAction> {
+        egui::CentralPanel::default()
+            .frame(egui::Frame::new().fill(theme::BG_CANVAS))
+            .show(ui, |ui| match self.show.view {
+                View::Canvas => {
+                    canvas::canvas(ui, &mut self.show, &mut self.canvas, &self.layers);
+                    None
+                }
+                View::Patch => {
+                    patch_view::patch_view(ui, &self.show, &mut self.patch, &mut self.patch_view);
+                    None
+                }
+                View::Outputs => {
+                    // Built only here: one line per box, while the view is open.
+                    let usb_lines = self.dmx.usb_lines();
+                    let seen = interfaces_view::Seen { monitors: &self.monitors, watched: around.watched, nodes: around.nodes, discovery_error: around.discovery_error, usb_lines: &usb_lines };
+                    let dmx = interfaces_view::DmxSeen { status: around.dmx_status, on: self.dmx.is_on(), network_down: self.dmx.network_down(), usb_error: self.dmx.usb_error() };
+                    interfaces_view::interfaces(ui, &self.show, &seen, &mut self.patch, dmx)
+                }
+            })
+            .inner
+    }
+
+    /// What the status bar shows of the output and the equipment around.
+    /// Cheap: called every frame.
+    fn links(&self, watched: &interfaces::Watched, nodes: usize, discovery_error: bool, dmx_status: &dmx_output::Status) -> bars::Links {
+        let boxes = watched.usb.as_ref().map(|l| l.boxes.as_slice()).unwrap_or_default();
+        bars::Links {
+            dmx: bars::DmxLink::of(self.dmx.is_on(), self.dmx.is_healthy(), dmx_status),
+            nodes,
+            discovery_error,
+            usb_boxes: boxes.iter().filter(|b| b.recognised.alternatives.is_empty()).count(),
+            maybe_boxes: boxes.iter().filter(|b| !b.recognised.alternatives.is_empty()).count(),
+            usb_waiting: self.dmx.usb_waiting(),
+            card_warning: self.start.warning,
+            slowed_behind: self.standing.slowed,
+        }
+    }
+
+    /// The frame's work before anything is drawn: the blackout key, the
+    /// window's fit, the review scenario, file shortcuts and drops, the
+    /// patch's mirror, the show's output, then the pictures on the
+    /// graphics card. (The screens and the user's materials were looked up
+    /// just before the frame, without the lock: `between_frames.rs`.)
+    fn prepare_frame(&mut self, ctx: &egui::Context, frame: &eframe::Frame, now: f64) {
+        // Safety first: before any field or question can take the keys,
+        // and to the output at once, before the frame's long work.
+        keys::safety_shortcuts(ctx, &mut self.show);
         self.dmx.set_blackout(self.show.blackout);
-        if self.dmx.is_on() {
-            self.dmx.sync(self.patch.outputs(), self.frames.clone());
+        if !self.fitted {
+            self.fitted = main_window::fit_to_screen(ctx);
         }
-    }
-
-    fn toggle_dmx(&mut self) {
-        if self.dmx.is_healthy() {
-            self.dmx.stop();
-        } else {
-            // Off, failed to open, or stopped by itself: (re)start.
-            self.dmx.start(self.patch.outputs(), self.frames.clone());
-        }
-    }
-
-    /// Lists the screens again every few seconds: a projector plugged in
-    /// or out keeps each output on its own screen, found by name.
-    fn follow_screens(&mut self, ctx: &egui::Context) {
-        let asked = ctx.data_mut(|d| d.remove_temp::<bool>(output_window::relist_now())).unwrap_or(false);
-        if !asked && self.monitors_checked.elapsed() < SCREENS_EVERY {
-            return;
-        }
-        self.monitors_checked = std::time::Instant::now();
-        let now = output_window::monitors();
-        // An empty list means the system could not answer: keep the last one.
-        if !now.is_empty() && now.iter().map(|m| (&m.name, m.width, m.height)).ne(self.monitors.iter().map(|m| (&m.name, m.width, m.height))) {
-            output_window::follow_screens(&self.monitors, &now, &mut self.show.outputs);
-            self.monitors = now;
-        }
-    }
-}
-
-impl eframe::App for DesignApp {
-    fn ui(&mut self, ui: &mut egui::Ui, frame: &mut eframe::Frame) {
-        self.wait_for_frame_slot();
-        let ctx = ui.ctx().clone();
-        let now = ctx.input(|i| i.time);
-        // Real time between two frames (not the time spent computing one).
-        #[allow(clippy::cast_possible_truncation)] // a frame interval in ms
-        let interval = ((now - self.last_frame) * 1000.0) as f32;
-        self.last_frame = now;
-        self.frame_ms = self.frame_ms * 0.95 + interval.clamp(0.0, 1000.0) * 0.05;
-        self.show.now = now;
-        let step = self.capture.update(&ctx, now);
+        let step = self.capture.update(ctx, now);
         if !self.capture.wants_empty() {
             self.apply_capture_step(step);
         }
-        self.file_shortcuts(&ctx);
+        self.file_shortcuts(ctx);
         if !self.files.asking() {
-            self.import_dropped(&ctx);
+            self.import_dropped(ctx);
         }
-        self.follow_screens(&ctx);
+        // The mirror of the patch, before anything reads it this frame.
+        real_types::sync(&mut self.show, &self.patch);
         self.show.update(now);
-        if now - self.last_reload > RELOAD_EVERY {
-            self.last_reload = now;
-            self.show.reload_user_materials();
-        }
+        self.timings.lap(perf::Part::Prepare);
         if let Some(render_state) = frame.wgpu_render_state() {
             self.layers.update(render_state, &self.show, &mut self.assets, now);
         }
+        self.timings.lap(perf::Part::Pictures);
+    }
+}
+
+impl DesignApp {
+    /// One frame of the main window: everything it shows and, at its end,
+    /// one tick of the DMX. Called by the shell with the lock held, after
+    /// the cap's wait (`waited`, taken without the lock). The output
+    /// windows come next (`output_window::show_windows`, which the shell
+    /// calls without the lock), then `end_frame`.
+    fn frame(&mut self, ui: &mut egui::Ui, frame: &eframe::Frame, waited: std::time::Duration) {
+        let ctx = ui.ctx().clone();
+        let now = self.clock(std::time::Instant::now());
+        self.timings.begin(waited, now);
+        self.prepare_frame(&ctx, frame, now);
 
         // While a question is on screen, only its answer acts.
         let asking = self.files.asking();
@@ -618,38 +598,86 @@ impl eframe::App for DesignApp {
         actions.extend(palette::palette(&ctx, &self.show, &mut self.palette));
         palette::help(&ctx, &self.show, &mut self.palette);
         self.draw_panels(ui);
-        output_window::show_windows(&ctx, &mut self.show, &self.layers);
+        self.performances(&ctx, frame);
+        self.timings.lap(perf::Part::Panels);
         if !asking {
             for action in actions {
-                self.run(action);
+                self.run(&ctx, action);
             }
         }
         self.follow_files(&ctx);
+        self.collect_asked(&ctx);
         self.send_dmx();
-        match self.fps_limit {
-            Some(limit) => ctx.request_repaint_after(std::time::Duration::from_secs_f64(1.0 / f64::from(limit.max(1)))),
-            None => ctx.request_repaint(),
-        }
+        self.timings.lap(perf::Part::FilesDmx);
+        self.drawn = true;
     }
 
-    fn on_exit(&mut self) {
+    /// The frame is over: the output windows have been drawn and shown
+    /// (their time is noted), and `locked` is how long the frame held the
+    /// lock in all, as the shell measured it. Called by the shell with the
+    /// lock held.
+    fn end_frame(&mut self, ctx: &egui::Context, frame: &eframe::Frame, locked: std::time::Duration) {
+        self.timings.lap(perf::Part::Outputs);
+        self.timings.end(frame.info().cpu_usage, locked);
+        self.write_perf_log(ctx, frame);
+    }
+
+    /// Called by the shell before every frame, and alone while nothing is
+    /// drawn (the main window minimized or fully covered, no output window
+    /// on screen). Alone, it does what only the window's thread can while
+    /// the playback thread plays the show: a close still waits for the
+    /// unsaved-changes question, the unsaved mark and the recovery copy are
+    /// kept, idle video players stop. Before a frame, it does nothing.
+    fn hidden_work(&mut self, ctx: &egui::Context) {
+        if std::mem::take(&mut self.drawn) {
+            return;
+        }
+        if !self.thread_playing {
+            // No playback thread (the system refused one): the window
+            // plays the show itself, as often as that thread would.
+            self.tick(std::time::Instant::now(), perf::Ticker::Window);
+        }
+        // Nothing asks for pictures while hidden: video players stop after
+        // a pause instead of decoding for nobody.
+        self.assets.retire_idle(self.show.now);
+        // A review run whose windows are all minimized draws no frame: it
+        // could neither write what it was asked nor end.
+        if self.capture.overdue_while_hidden(self.show.now) {
+            ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+        }
+        let asked_before = self.files.asking();
+        self.follow_close_request(ctx);
+        if !asked_before && self.files.asking() {
+            // The question is drawn once the window shows: bring it back.
+            ctx.send_viewport_cmd(egui::ViewportCommand::Minimized(false));
+            ctx.send_viewport_cmd(egui::ViewportCommand::Focus);
+        }
+        self.check_file_state(ctx);
+        ctx.request_repaint_after(if self.thread_playing { HIDDEN_STEP } else { playback_thread::STEP });
+    }
+
+    /// softlight ends (the playback thread is already stopped).
+    fn exit(&mut self) {
         // Light cut, moving heads left in place, before the window goes.
         self.dmx.stop();
+        // Ended without the close question (⌘Q, logout): changes kept.
+        self.keep_changes_on_exit();
     }
 }
 
-fn main() -> eframe::Result {
-    let options = eframe::NativeOptions {
-        viewport: egui::ViewportBuilder::default()
-            .with_title("softlight")
-            .with_inner_size([1680.0, 980.0])
-            .with_min_inner_size([1100.0, 700.0]),
-        renderer: eframe::Renderer::Wgpu,
-        ..eframe::NativeOptions::default()
-    };
-    eframe::run_native(
-        "softlight",
-        options,
-        Box::new(|cc| Ok(Box::new(DesignApp::new(cc)))),
-    )
+/// Opens the main window (`shell::run`); from then on eframe calls the
+/// shell. A start that fails (no graphics card found, no window) is said
+/// in a message box and written to the errors file (`error_report.rs`): a
+/// release build has no console to print it on.
+fn main() -> std::process::ExitCode {
+    error_report::watch_panics();
+    match shell::run() {
+        Ok(()) => std::process::ExitCode::SUCCESS,
+        Err(e) => {
+            // A review run ends by itself: nobody is there to close a box.
+            let review = capture::Capture::from_env().active();
+            error_report::fatal(&e, !review);
+            std::process::ExitCode::FAILURE
+        }
+    }
 }

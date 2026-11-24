@@ -1,0 +1,21 @@
+[package]
+name = "sl-usbdmx"
+description = "softlight USB DMX boxes: recognising them, opening them, and one driver module per family"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+# HID boxes (Velleman, Nodle/FX5). Pure Rust on Windows ("windows-native");
+# on macOS it compiles hidapi's C code with the Xcode command line tools.
+hidapi = { version = "2.6.7", features = ["windows-native"] }
+# Boxes that need raw USB access (uDMX family, some clones): WinUSB on
+# Windows (installed by the user with Zadig), no driver on macOS.
+nusb = "0.2.9"
+# FTDI virtual COM ports and USB CDC serial ports. No C code.
+serialport = { version = "4.10.1", default-features = false }
+sl-dmx = { path = "../sl-dmx" }
+
+[lints]
+workspace = true

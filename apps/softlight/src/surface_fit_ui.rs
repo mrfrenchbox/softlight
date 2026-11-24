@@ -2,7 +2,13 @@
 //! inspector, as in MadMapper: how the picture meets the surface
 //! (stretch, fill, whole), the surface's shape (the media's proportions,
 //! an output's zone, straight), and spreading one picture over a group.
-//! They change the shared layout, so they are locked in Live mode.
+//! All are locked in Live mode: the first two change the layout shared by
+//! every scene; the spread is a scene setting (`SurfaceSpan`, in the live
+//! state), kept with « Mettre à jour » like the others.
+//!
+//! `fit_actions` is drawn by `canvas::surface_menu` while that menu is
+//! open, and by `inspector::surface_panel` every frame a surface is
+//! inspected; on the window's thread.
 
 use egui::{RichText, Ui};
 use egui_phosphor::regular as icon;
@@ -17,13 +23,18 @@ use crate::widgets::choice_button;
 /// Every fit action for one surface. `in_menu` closes the menu after a click.
 pub fn fit_actions(ui: &mut Ui, show: &mut Show, layers: &Layers, index: usize, in_menu: bool) {
     let editable = show.layout_editable();
-    ui.add_enabled_ui(editable, |ui| {
-        picture_fit(ui, show, index, in_menu);
-        shape_fit(ui, show, layers, index, in_menu);
-        group_spread(ui, show, index, in_menu);
-    });
+    // A locked shape (its padlock or its group's) is not reshaped by one
+    // click either; how the picture sits in it still changes.
+    let reshapable = editable && !show.is_locked(crate::edit_rules::PlanItem::Surface(index));
+    ui.add_enabled_ui(editable, |ui| picture_fit(ui, show, index, in_menu));
+    ui.add_enabled_ui(reshapable, |ui| shape_fit(ui, show, layers, index, in_menu));
+    if editable && !reshapable {
+        ui.label(RichText::new("Forme verrouillée (surface ou groupe)").small().color(theme::TEXT_FAINT));
+    }
+    ui.add_enabled_ui(editable, |ui| group_spread(ui, show, index, in_menu));
 }
 
+/// How the picture meets the surface, one button per `Fit`.
 fn picture_fit(ui: &mut Ui, show: &mut Show, index: usize, in_menu: bool) {
     let Some(current) = show.surfaces.get(index).map(|s| s.frame.fit) else { return };
     ui.label(RichText::new("Image dans la surface").small().color(theme::TEXT_MUTED));
@@ -41,6 +52,8 @@ fn picture_fit(ui: &mut Ui, show: &mut Show, index: usize, in_menu: bool) {
     });
 }
 
+/// New shapes for the surface: the media's proportions, the zone of the
+/// output it sits in or of another one, or a straight rectangle.
 fn shape_fit(ui: &mut Ui, show: &mut Show, layers: &Layers, index: usize, in_menu: bool) {
     ui.label(RichText::new("Forme de la surface").small().color(theme::TEXT_MUTED));
     let media = show.live.media(Setting::SurfaceMedia(index)).and_then(|m| show.library.get(m));
@@ -80,6 +93,8 @@ fn shape_fit(ui: &mut Ui, show: &mut Show, layers: &Layers, index: usize, in_men
     }
 }
 
+/// For each group holding the surface: spread one picture over all its
+/// surfaces, or stop.
 fn group_spread(ui: &mut Ui, show: &mut Show, index: usize, in_menu: bool) {
     let groups: Vec<(usize, String)> = show
         .groups

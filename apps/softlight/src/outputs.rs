@@ -2,6 +2,11 @@
 //! An output does not choose a media: it broadcasts one rectangular zone of
 //! the canvas, with every surface inside it. The zone is placed and resized
 //! on the plan; the output picks a resolution and a physical display.
+//!
+//! The Outputs tab (`output_list`, from `sidebar`) and the plan (`canvas`:
+//! frames, corners, drags) use this module every frame, on the window's
+//! thread. What an output sends is drawn by `output_view`; its window is
+//! opened by `output_window`.
 
 use egui::{
     Align2, Color32, CornerRadius, Painter, Pos2, Rect, RichText, Stroke, StrokeKind, Ui, Vec2,
@@ -17,9 +22,9 @@ use crate::widgets::{icon_button, section_header};
 pub const FRAME: Color32 = Color32::from_rgb(0x4C, 0xB4, 0xE6);
 /// Smallest zone side, in metres.
 const MIN_ZONE: f32 = 0.3;
-/// Screen distance at which an output corner can be grabbed.
+/// Screen distance, in points, at which an output corner can be grabbed.
 const CORNER_HIT: f32 = 8.0;
-/// Resolutions offered.
+/// Resolutions offered in the inspector, in pixels (width, height).
 pub const RESOLUTIONS: [(u32, u32); 6] = [(1920, 1080), (3840, 2160), (1280, 720), (1920, 1200), (1400, 1050), (1024, 768)];
 
 /// Where an output is sent.
@@ -35,6 +40,7 @@ pub enum Destination {
 }
 
 impl Destination {
+    /// Name shown to the user (the inspector names displays itself).
     #[must_use]
     pub fn label(self) -> String {
         match self {
@@ -48,15 +54,21 @@ impl Destination {
 /// Test pattern shown instead of the content, to align projectors.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum Pattern {
+    /// No pattern: the surfaces in the zone.
     Off,
+    /// Grid, circle, diagonals and coloured corners.
     Grid,
+    /// Full white.
     White,
+    /// Eight colour bars.
     Bars,
 }
 
 impl Pattern {
+    /// Every pattern, in the order offered.
     pub const ALL: [Self; 4] = [Self::Off, Self::Grid, Self::White, Self::Bars];
 
+    /// Name shown to the user.
     #[must_use]
     pub const fn label(self) -> &'static str {
         match self {
@@ -75,16 +87,21 @@ pub struct OutputSettings {
     pub brightness: f32,
     /// Quarter turns clockwise (0..=3), for a projector hung on its side.
     pub quarter_turns: u8,
+    /// Mirrored left to right.
     pub flip_h: bool,
+    /// Mirrored top to bottom.
     pub flip_v: bool,
+    /// Test pattern shown instead of the content.
     pub pattern: Pattern,
     /// Width of the soft edge on each side, as a part of the width (0..0.5),
     /// where two projectors overlap.
     pub blend_left: f32,
+    /// The same, on the right side.
     pub blend_right: f32,
     /// Gamma of the soft edge curve, to match the projector.
     pub blend_gamma: f32,
-    /// Delay added to this output to line it up with others, in ms.
+    /// Delay meant to line this output up with slower ones, in ms. Not
+    /// applied yet: only kept and shown in the inspector.
     pub latency_ms: u32,
 }
 
@@ -104,13 +121,17 @@ impl Default for OutputSettings {
     }
 }
 
+/// What an output feeds; only its name and icon change with it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum OutputKind {
+    /// An LED wall, through its processor.
     LedScreen,
+    /// A video projector.
     Projector,
 }
 
 impl OutputKind {
+    /// Name shown to the user.
     #[must_use]
     pub const fn label(self) -> &'static str {
         match self {
@@ -119,6 +140,7 @@ impl OutputKind {
         }
     }
 
+    /// Icon shown in lists and on the plan.
     #[must_use]
     pub const fn icon(self) -> &'static str {
         match self {
@@ -128,9 +150,13 @@ impl OutputKind {
     }
 }
 
+/// One output: a zone of the plan sent to a display, with its calibration.
+/// Shared by every scene, like the geometry.
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct Output {
+    /// Name shown to the user and in the window's title.
     pub name: String,
+    /// LED screen or projector.
     pub kind: OutputKind,
     /// Zone of the canvas it broadcasts, in stage metres. Always the same
     /// shape as the output's picture (see `aspect`), so nothing is
@@ -148,15 +174,17 @@ pub struct Output {
     /// Cleared when the user chooses another destination.
     #[serde(skip)]
     pub awaited_screen: Option<crate::output_window::ScreenId>,
+    /// Switched on ("Sortie active"): only then is it sent to its screen.
     pub enabled: bool,
     /// Fixed in place on the plan.
     pub locked: bool,
+    /// Calibration: turns, flips, soft edges, level, test pattern.
     pub settings: OutputSettings,
 }
 
 impl Output {
-    /// A new output whose zone starts at `region`'s top-left corner with
-    /// its width, and takes the height that matches `resolution`.
+    /// A new output whose zone keeps `region`'s centre and width, and takes
+    /// the height that matches `resolution`.
     #[must_use]
     pub fn new(name: &str, kind: OutputKind, region: Rect, resolution: (u32, u32)) -> Self {
         let mut output = Self {
@@ -202,6 +230,13 @@ impl Output {
         self.resolution = (resolution.0.max(1), resolution.1.max(1));
         self.fit_region_to_aspect();
     }
+}
+
+/// How many outputs would be on a screen (or a test window) when the
+/// video is on: enabled, and given a destination other than preview.
+#[must_use]
+pub fn outputs_on_screens(show: &Show) -> usize {
+    show.outputs.iter().filter(|o| o.enabled && o.destination != Destination::Preview).count()
 }
 
 /// Demo outputs: the LED wall over the central surface (its own pixel
@@ -265,12 +300,7 @@ fn dashed_rect(painter: &Painter, rect: Rect, stroke: Stroke) {
         rect.left_top(),
     ];
     for pair in corners.windows(2) {
-        painter.extend(egui::Shape::dashed_line(
-            &[pair[0], pair[1]],
-            stroke,
-            6.0,
-            4.0,
-        ));
+        painter.extend(egui::Shape::dashed_line(pair, stroke, 6.0, 4.0));
     }
 }
 
@@ -317,37 +347,19 @@ pub fn drag_corner(output: &mut Output, corner: usize, to: Pos2) {
 pub fn output_list(ui: &mut Ui, show: &mut Show) {
     section_header(ui, "Sorties", Some(show.outputs.len()));
     ui.label(RichText::new("Une sortie diffuse une zone du plan. Elle montre les surfaces qui s'y trouvent ; le média se choisit sur les surfaces.").small().color(theme::TEXT_FAINT));
-    for index in 0..show.outputs.len() {
-        let selected = show.focus == Focus::Output(index);
-        let o = &mut show.outputs[index];
-        ui.horizontal(|ui| {
-            let text = RichText::new(format!("{}  {}", o.kind.icon(), o.name)).color(if selected {
-                theme::ACCENT
-            } else {
-                theme::TEXT
-            });
-            let clicked = ui.add(egui::Button::selectable(selected, text)).clicked();
-            let sending = o.enabled && o.destination != Destination::Preview;
-            ui.label(
-                RichText::new(o.destination.label())
-                    .small()
-                    .color(if sending { FRAME } else { theme::TEXT_FAINT }),
-            );
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                let glyph = if o.enabled {
-                    icon::TOGGLE_RIGHT
-                } else {
-                    icon::TOGGLE_LEFT
-                };
-                if icon_button(ui, glyph, "Activer / couper la sortie", o.enabled).clicked() {
-                    o.enabled = !o.enabled;
-                }
-                crate::widgets::lock_button(ui, &mut o.locked);
-            });
-            if clicked {
-                show.focus = Focus::Output(index);
-            }
-        });
+    if !show.video_on && outputs_on_screens(show) > 0 {
+        ui.label(RichText::new(format!("{}  Vidéo arrêtée : les sorties attendent le bouton « Vidéo » en haut pour s'afficher sur leurs écrans.", icon::PAUSE)).small().color(theme::WARN));
+    }
+    let video_on = show.video_on;
+    let focus = show.focus;
+    let mut chosen = None;
+    for (index, output) in show.outputs.iter_mut().enumerate() {
+        if output_row(ui, output, focus == Focus::Output(index), video_on) {
+            chosen = Some(index);
+        }
+    }
+    if let Some(index) = chosen {
+        show.focus = Focus::Output(index);
     }
     let editable = show.layout_editable();
     ui.add_enabled_ui(editable, |ui| ui.horizontal(|ui| {
@@ -363,9 +375,31 @@ pub fn output_list(ui: &mut Ui, show: &mut Show) {
     }));
 }
 
+/// One output of the list: its name (a click chooses it, returned), its
+/// screen (highlighted while shown there), its switch and padlock.
+fn output_row(ui: &mut Ui, o: &mut Output, selected: bool, video_on: bool) -> bool {
+    ui.horizontal(|ui| {
+        let text = RichText::new(format!("{}  {}", o.kind.icon(), o.name)).color(if selected { theme::ACCENT } else { theme::TEXT });
+        let clicked = ui.add(egui::Button::selectable(selected, text)).clicked();
+        let sending = video_on && o.enabled && o.destination != Destination::Preview;
+        ui.label(RichText::new(o.destination.label()).small().color(if sending { FRAME } else { theme::TEXT_FAINT }));
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            let glyph = if o.enabled { icon::TOGGLE_RIGHT } else { icon::TOGGLE_LEFT };
+            if icon_button(ui, glyph, "Activer / couper la sortie", o.enabled).clicked() {
+                o.enabled = !o.enabled;
+            }
+            crate::widgets::lock_button(ui, &mut o.locked);
+        });
+        clicked
+    })
+    .inner
+}
+
+/// A new output of `kind`, its zone in the middle of the plan's view
+/// (`Show::new_item_center`), 5.3 m wide whatever the stage; selected.
 fn add_output(show: &mut Show, kind: OutputKind) {
     let number = show.outputs.len() + 1;
-    let region = Rect::from_center_size(Pos2::new(10.0, 6.0), Vec2::new(5.3, 3.0));
+    let region = Rect::from_center_size(show.new_item_center(), Vec2::new(5.3, 3.0));
     show.outputs.push(Output::new(&format!("{} {number}", kind.label()), kind, region, (1920, 1080)));
     show.focus = Focus::Output(show.outputs.len() - 1);
 }
@@ -386,6 +420,30 @@ mod tests {
 
     fn wide() -> Output {
         Output::new("A", OutputKind::Projector, Rect::from_min_size(Pos2::ZERO, Vec2::new(16.0, 4.0)), (1600, 900))
+    }
+
+    #[test]
+    fn only_enabled_outputs_given_a_screen_count_as_shown() {
+        let mut show = crate::model::Show::demo(std::path::Path::new("x"), std::path::Path::new("x"));
+        assert_eq!(outputs_on_screens(&show), 0, "the demo starts in preview");
+        show.outputs[0].destination = Destination::Monitor(1);
+        show.outputs[1].destination = Destination::Window;
+        show.outputs[1].enabled = false;
+        assert_eq!(outputs_on_screens(&show), 1);
+        assert!(!show.video_on, "nothing goes to a screen before the Vidéo button");
+    }
+
+    #[test]
+    fn a_new_output_lands_in_the_middle_of_the_view() {
+        let mut show = crate::model::Show::empty(std::path::Path::new("x"));
+        show.stage = crate::model::Stage::new(40.0, 20.0);
+        add_output(&mut show, OutputKind::Projector);
+        assert!(show.outputs[0].region.center().distance(Pos2::new(20.0, 10.0)) < 1e-4, "no view yet: the stage's middle");
+        show.aids.view_center = Some(Pos2::new(-12.0, 33.0));
+        add_output(&mut show, OutputKind::LedScreen);
+        assert!(show.outputs[1].region.center().distance(Pos2::new(-12.0, 33.0)) < 1e-4);
+        assert!((show.outputs[1].region.width() - 5.3).abs() < 1e-4);
+        assert_eq!(show.focus, Focus::Output(1));
     }
 
     #[test]

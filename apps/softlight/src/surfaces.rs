@@ -2,6 +2,15 @@
 //! each play a media. The shape is shared by the whole show (a correction
 //! on site applies to every scene); what the surface plays — media,
 //! effects, opacity, visibility — is a setting stored in scenes.
+//!
+//! Everything that draws or hits a surface reads it here, on the window's
+//! thread: the plan (`canvas`, `surface_draw`), the meshes (`fine_mesh`),
+//! the output views and pixel mapping (`Layers::canvas_color`).
+//! `local_to_stage` runs for every mesh vertex, so for every surface once
+//! per view per frame (plan, inspector preview, each output window). With
+//! a fine warp, `stage_to_local` and `covers` search for the point (Newton
+//! steps, `warp::solve`) and cost more; hit tests and pixel mapping use
+//! them.
 
 use egui::{Pos2, RichText, Ui, Vec2};
 use egui_phosphor::regular as icon;
@@ -20,7 +29,9 @@ use crate::widgets::{icon_button, section_header};
 pub enum Shape {
     /// Corners in order: top-left, top-right, bottom-right, bottom-left.
     Quad([Pos2; 4]),
+    /// Three corners.
     Triangle([Pos2; 3]),
+    /// An upright ellipse: its centre, and its half width and half height.
     Ellipse {
         center: Pos2,
         radius: Vec2,
@@ -29,12 +40,17 @@ pub enum Shape {
     Polygon(Vec<Pos2>),
 }
 
+/// A projection surface: its shape, holes, warp, soft edge and picture
+/// frame. Shared by every scene; what it plays is in the scenes' settings.
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct Surface {
+    /// Name shown to the user.
     pub name: String,
+    /// The outline, in stage metres.
     pub shape: Shape,
     /// Masks draw black over everything below them.
     pub mask: bool,
+    /// Its shape cannot be changed on the plan, and it cannot be deleted.
     pub locked: bool,
     /// Parts of this surface that are not projected (a door, a window…).
     pub cutouts: Vec<Cutout>,
@@ -53,6 +69,7 @@ pub use crate::picture_fit::{Fit, PictureFrame};
 /// follows when the surface is moved or warped.
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Cutout {
+    /// The hole's outline, in surface coordinates (0..1).
     pub points: Vec<Pos2>,
 }
 
@@ -75,14 +92,15 @@ impl Cutout {
 /// Whether a point is inside a closed outline (even-odd rule).
 #[must_use]
 pub fn point_in_polygon(points: &[Pos2], p: Pos2) -> bool {
+    let Some(&last) = points.last() else { return false };
     let mut inside = false;
-    let mut j = points.len().saturating_sub(1);
-    for i in 0..points.len() {
-        let (a, b) = (points[i], points[j]);
+    // Each edge, from the point before (the last one, first) to this one.
+    let mut b = last;
+    for &a in points {
         if (a.y > p.y) != (b.y > p.y) && p.x < (b.x - a.x) * (p.y - a.y) / (b.y - a.y) + a.x {
             inside = !inside;
         }
-        j = i;
+        b = a;
     }
     inside
 }
@@ -125,7 +143,21 @@ impl Shape {
         }
     }
 
-    /// The outline as points, for drawing, hit testing and SVG export.
+    /// The rectangle around the shape (its warp aside), without allocating:
+    /// the plan's caption counts what lies outside the stage every frame.
+    #[must_use]
+    pub fn bounds(&self) -> egui::Rect {
+        let around = |points: &[Pos2]| points.iter().fold(egui::Rect::NOTHING, |r, p| r.union(egui::Rect::from_min_max(*p, *p)));
+        match self {
+            Self::Quad(p) => around(p),
+            Self::Triangle(p) => around(p),
+            Self::Polygon(p) => around(p),
+            Self::Ellipse { center, radius } => egui::Rect::from_center_size(*center, *radius * 2.0),
+        }
+    }
+
+    /// The outline as points, for drawing and SVG export (a new list each
+    /// time: hit tests use `contains`, which allocates nothing).
     #[must_use]
     pub fn outline(&self) -> Vec<Pos2> {
         match self {
@@ -140,10 +172,23 @@ impl Shape {
         }
     }
 
-    /// Whether a stage point is inside the shape (even-odd rule).
+    /// Whether a stage point is inside the shape (even-odd rule; an
+    /// ellipse exactly). Allocates nothing: pixel mapping asks it for every
+    /// pixel of every LED bar, every frame (`Surface::covers`).
     #[must_use]
     pub fn contains(&self, p: Pos2) -> bool {
-        point_in_polygon(&self.outline(), p)
+        match self {
+            Self::Quad(points) => point_in_polygon(points, p),
+            Self::Triangle(points) => point_in_polygon(points, p),
+            Self::Polygon(points) => point_in_polygon(points, p),
+            Self::Ellipse { center, radius } => {
+                if radius.x <= 0.0 || radius.y <= 0.0 {
+                    return false;
+                }
+                let d = p - *center;
+                (d.x / radius.x).powi(2) + (d.y / radius.y).powi(2) <= 1.0
+            }
+        }
     }
 
     /// Stage position of a point given in the shape's own coordinates
@@ -153,7 +198,7 @@ impl Shape {
         match self {
             Self::Quad(c) => warp::quad_point(c, uv),
             other => {
-                let b = egui::Rect::from_points(&other.outline());
+                let b = other.bounds();
                 Pos2::new(b.left() + uv.x * b.width(), b.top() + uv.y * b.height())
             }
         }
@@ -173,9 +218,10 @@ impl Shape {
         }
     }
 
-    /// Position of a point across the shape's bounds (0..1).
+    /// Position of a point across the shape's bounds (0..1), without
+    /// allocating.
     fn bounds_local(&self, p: Pos2) -> Pos2 {
-        let b = egui::Rect::from_points(&self.outline());
+        let b = self.bounds();
         let size = b.size().max(Vec2::splat(1e-3));
         Pos2::new((p.x - b.left()) / size.x, (p.y - b.top()) / size.y)
     }
@@ -187,7 +233,7 @@ impl Shape {
         let aspect = match self {
             Self::Quad(c) => (c[0].distance(c[1]) + c[3].distance(c[2])) / (c[0].distance(c[3]) + c[1].distance(c[2])).max(1e-3),
             other => {
-                let b = egui::Rect::from_points(&other.outline());
+                let b = other.bounds();
                 b.width() / b.height().max(1e-3)
             }
         };
@@ -197,7 +243,7 @@ impl Shape {
     /// Moves and stretches the shape to fill `rect` exactly; a quad becomes
     /// that rectangle.
     pub fn fit_into(&mut self, rect: egui::Rect) {
-        let from = egui::Rect::from_points(&self.outline());
+        let from = self.bounds();
         let size = from.size().max(Vec2::splat(1e-3));
         let map = |p: Pos2| rect.min + (p - from.min) / size * rect.size();
         match self {
@@ -224,6 +270,22 @@ impl Shape {
             }
         }
     }
+
+    /// Whether a point in the shape's own coordinates (0..1 across it) is
+    /// inside it: `local_outline` without allocating, for `Surface::covers`.
+    #[must_use]
+    pub fn contains_local(&self, uv: Pos2) -> bool {
+        match self {
+            Self::Quad(_) => (0.0..=1.0).contains(&uv.x) && (0.0..=1.0).contains(&uv.y),
+            other => {
+                let b = other.bounds();
+                let size = b.size().max(Vec2::splat(1e-3));
+                other.contains(b.min + uv.to_vec2() * size)
+            }
+        }
+    }
+
+    /// Name of the shape's kind, shown to the user.
     #[must_use]
     pub const fn kind_label(&self) -> &'static str {
         match self {
@@ -234,6 +296,7 @@ impl Shape {
         }
     }
 
+    /// Icon of the shape's kind, for lists.
     #[must_use]
     pub const fn icon(&self) -> &'static str {
         match self {
@@ -252,6 +315,8 @@ fn set_point(points: &mut [Pos2], index: usize, pos: Pos2) {
 }
 
 impl Surface {
+    /// A plain surface: not a mask, unlocked, no hole, warp or soft edge,
+    /// picture stretched.
     #[must_use]
     pub fn new(name: &str, shape: Shape) -> Self {
         Self {
@@ -279,7 +344,9 @@ impl Surface {
         self.warp.as_ref().map_or(base, |g| base + g.offset_at(uv))
     }
 
-    /// The surface's own coordinates (0..1) of a stage point.
+    /// The surface's own coordinates (0..1) of a stage point. With a fine
+    /// warp the point is searched for (`warp::solve`); when the search
+    /// fails, the answer without the warp is kept.
     #[must_use]
     pub fn stage_to_local(&self, p: Pos2) -> Pos2 {
         let start = self.shape.stage_to_local(p);
@@ -307,7 +374,7 @@ impl Surface {
             return false;
         }
         let uv = self.stage_to_local(p);
-        if self.active_warp().is_some() && !point_in_polygon(&self.shape.local_outline(), uv) {
+        if self.active_warp().is_some() && !self.shape.contains_local(uv) {
             return false;
         }
         !self.cutouts.iter().any(|c| c.contains(uv))
@@ -352,13 +419,10 @@ pub fn densify(points: &[Pos2]) -> Vec<Pos2> {
     out
 }
 
-/// New shapes are created around this stage point.
-const NEW_AT: Pos2 = Pos2::new(10.0, 6.0);
-
-/// A fresh shape of each kind, ready to be dragged into place.
+/// A fresh shape of each kind around the stage point `c`, ready to be
+/// dragged into place. Sizes are in metres whatever the stage.
 #[must_use]
-pub fn new_shape(kind: &str) -> Shape {
-    let c = NEW_AT;
+pub fn new_shape(kind: &str, c: Pos2) -> Shape {
     match kind {
         "triangle" => Shape::Triangle([
             c + Vec2::new(0.0, -1.5),
@@ -378,8 +442,9 @@ pub fn new_shape(kind: &str) -> Shape {
     }
 }
 
-/// Demo surfaces: the LED screen content, a warped quad on a side wall, a
-/// pyramid, a balloon and a mask.
+/// Demo surfaces: the central screen, the left wall (a quad seen at an
+/// angle, with a door cut out), a pyramid, the content the LED bars sample
+/// and a mask over a structural beam ("poutre").
 #[must_use]
 pub fn demo() -> Vec<Surface> {
     let mut mask = Surface::new(
@@ -455,7 +520,7 @@ pub fn surface_list(ui: &mut Ui, show: &mut Show) {
             .and_then(|m| show.library.get(m))
             .map(|m| m.name.clone());
         ui.horizontal(|ui| {
-            let s = &show.surfaces[index];
+            let Some(s) = show.surfaces.get(index) else { return };
             let detail = if s.mask {
                 "masque".to_owned()
             } else {
@@ -481,7 +546,9 @@ pub fn surface_list(ui: &mut Ui, show: &mut Show) {
                     show.live
                         .set(Setting::SurfaceVisible(index), Value::Flag(!visible));
                 }
-                crate::widgets::lock_button(ui, &mut show.surfaces[index].locked);
+                if let Some(surface) = show.surfaces.get_mut(index) {
+                    crate::widgets::lock_button(ui, &mut surface.locked);
+                }
                 if icon_button(ui, icon::ARROW_DOWN, "Descendre d'un calque", false).clicked() {
                     action = Some((index, -1));
                 }
@@ -510,7 +577,7 @@ pub fn surface_list(ui: &mut Ui, show: &mut Show) {
             }
         }
         if icon_button(ui, icon::FILE_ARROW_DOWN, "Importer des formes SVG", false).clicked() {
-            crate::svg::import_with_dialog(show);
+            crate::svg::import_with_dialog(ui.ctx());
         }
         if icon_button(
             ui,
@@ -520,7 +587,7 @@ pub fn surface_list(ui: &mut Ui, show: &mut Show) {
         )
         .clicked()
         {
-            crate::svg::export_with_dialog(show);
+            crate::svg::export_with_dialog(ui.ctx());
         }
     }));
     ui.label(
@@ -532,10 +599,11 @@ pub fn surface_list(ui: &mut Ui, show: &mut Show) {
     );
 }
 
-/// Adds a new surface on top and selects it.
+/// Adds a new surface on top, in the middle of the plan's view
+/// (`Show::new_item_center`), and selects it.
 pub fn add_surface(show: &mut Show, kind: &str) {
     let number = show.surfaces.len() + 1;
-    let shape = new_shape(kind);
+    let shape = new_shape(kind, show.new_item_center());
     let name = format!("{} {number}", shape.kind_label());
     show.add_surface(Surface::new(&name, shape));
 }
@@ -564,6 +632,21 @@ mod tests {
             Pos2::new(2.0, 1.0),
             Pos2::new(0.0, 1.0),
         ])
+    }
+
+    #[test]
+    fn a_new_surface_lands_in_the_middle_of_the_view() {
+        let mut show = Show::empty(std::path::Path::new("pas-de-materiaux"));
+        show.stage = crate::model::Stage::new(40.0, 20.0);
+        add_surface(&mut show, "quad");
+        assert!(show.surfaces[0].shape.bounds().center().distance(Pos2::new(20.0, 10.0)) < 1e-4, "no view yet: the stage's middle");
+        show.aids.view_center = Some(Pos2::new(31.0, 4.0));
+        for kind in ["quad", "triangle", "cercle"] {
+            add_surface(&mut show, kind);
+            let bounds = show.surfaces.last().map(|s| s.shape.bounds()).unwrap();
+            assert!((bounds.center().x - 31.0).abs() < 1e-4 && (bounds.center().y - 4.0).abs() < 0.2, "{kind}: {bounds:?}");
+        }
+        assert!((show.surfaces[1].shape.bounds().width() - 4.0).abs() < 1e-4, "sizes stay in metres");
     }
 
     #[test]
@@ -598,6 +681,25 @@ mod tests {
         quad.set_handle(2, Pos2::new(3.0, 2.0));
         assert_eq!(quad.handles()[2], Pos2::new(3.0, 2.0));
         assert!(quad.contains(Pos2::new(2.4, 1.2)));
+    }
+
+    #[test]
+    fn hit_tests_without_allocating_agree_with_the_drawn_outline() {
+        let shapes = [
+            unit_quad(),
+            Shape::Triangle([Pos2::new(0.0, 0.0), Pos2::new(3.0, 0.5), Pos2::new(1.0, 2.0)]),
+            Shape::Polygon(vec![Pos2::new(0.0, 0.0), Pos2::new(2.0, 0.0), Pos2::new(2.0, 2.0), Pos2::new(1.0, 1.0), Pos2::new(0.0, 2.0)]),
+            Shape::Ellipse { center: Pos2::new(1.0, 1.0), radius: Vec2::new(1.0, 0.6) },
+        ];
+        let points = [Pos2::new(0.5, 0.3), Pos2::new(1.0, 1.5), Pos2::new(1.9, 0.2), Pos2::new(2.5, 1.0), Pos2::new(-0.2, 0.5), Pos2::new(1.0, 0.9)];
+        for shape in &shapes {
+            for p in points {
+                assert_eq!(shape.contains(p), point_in_polygon(&shape.outline(), p), "{shape:?} at {p:?}");
+                let uv = shape.stage_to_local(p);
+                assert_eq!(shape.contains_local(uv), point_in_polygon(&shape.local_outline(), uv), "{shape:?} at {uv:?}");
+            }
+        }
+        assert!(!point_in_polygon(&[], Pos2::ZERO), "no outline, nothing inside");
     }
 
     #[test]

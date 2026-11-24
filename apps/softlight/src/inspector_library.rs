@@ -1,6 +1,13 @@
 //! Making your own materials and effects: a new ISF file from a template,
 //! the folder they live in, and opening one in a text editor. softlight
-//! reloads a file as soon as it is saved.
+//! reloads a saved file within about a second (the folder is looked at
+//! every second, between two frames: `between_frames.rs`).
+//!
+//! `library_tools` is drawn under the Médias tab (`sidebar::library`) and
+//! `user_file_actions` in a media's inspector (`inspector::media_panel`),
+//! every frame they are shown, on the window's thread. The editor and the
+//! file browser are started without waiting for them; a failure goes to
+//! the status bar (`files::notify`).
 
 use std::path::Path;
 use std::process::Command;
@@ -21,8 +28,8 @@ pub fn library_tools(ui: &mut Ui, show: &mut Show) {
             .clicked()
         {
             match show.new_user_material() {
-                Ok(path) => open_in_editor(&path),
-                Err(e) => eprintln!("nouveau matériau : {e}"),
+                Ok(path) => open_in_editor(ui.ctx(), &path),
+                Err(e) => crate::files::notify(ui.ctx(), format!("nouveau matériau impossible : {e}"), true),
             }
         }
         if ui
@@ -31,9 +38,9 @@ pub fn library_tools(ui: &mut Ui, show: &mut Show) {
             .clicked()
         {
             if let Err(e) = std::fs::create_dir_all(&show.materials_dir) {
-                eprintln!("dossier des matériaux : {e}");
+                crate::files::notify(ui.ctx(), format!("dossier des matériaux impossible à créer : {e}"), true);
             }
-            open_folder(&show.materials_dir);
+            open_folder(ui.ctx(), &show.materials_dir);
         }
     });
     ui.label(
@@ -48,18 +55,19 @@ pub fn user_file_actions(ui: &mut Ui, media: &Media) {
     let Some(path) = media.user_file() else { return };
     ui.horizontal_wrapped(|ui| {
         if ui.button(format!("{}  Modifier le code", icon::CODE)).on_hover_text(path.display().to_string()).clicked() {
-            open_in_editor(path);
+            open_in_editor(ui.ctx(), path);
         }
         if ui.button(format!("{}  Dossier", icon::FOLDER_OPEN)).clicked()
             && let Some(dir) = path.parent()
         {
-            open_folder(dir);
+            open_folder(ui.ctx(), dir);
         }
     });
 }
 
-/// Opens a text file in the system's plain text editor.
-pub fn open_in_editor(path: &Path) {
+/// Opens a text file in the system's plain text editor (Notepad,
+/// TextEdit, or what `xdg-open` picks). A failure goes to the status bar.
+pub fn open_in_editor(ctx: &egui::Context, path: &Path) {
     let result = if cfg!(target_os = "windows") {
         Command::new("notepad").arg(path).spawn()
     } else if cfg!(target_os = "macos") {
@@ -68,12 +76,13 @@ pub fn open_in_editor(path: &Path) {
         Command::new("xdg-open").arg(path).spawn()
     };
     if let Err(e) = result {
-        eprintln!("ouvrir {} : {e}", path.display());
+        crate::files::notify(ctx, format!("impossible d'ouvrir {} : {e}", path.display()), true);
     }
 }
 
-/// Shows a folder in the system's file browser.
-pub fn open_folder(path: &Path) {
+/// Shows a folder in the system's file browser. A failure goes to the
+/// status bar.
+pub fn open_folder(ctx: &egui::Context, path: &Path) {
     let program = if cfg!(target_os = "windows") {
         "explorer"
     } else if cfg!(target_os = "macos") {
@@ -82,6 +91,6 @@ pub fn open_folder(path: &Path) {
         "xdg-open"
     };
     if let Err(e) = Command::new(program).arg(path).spawn() {
-        eprintln!("ouvrir {} : {e}", path.display());
+        crate::files::notify(ctx, format!("impossible d'ouvrir {} : {e}", path.display()), true);
     }
 }

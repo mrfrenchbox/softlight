@@ -7,8 +7,27 @@
 //! Not sent yet, on purpose: strobe (the meaning of a shutter channel's
 //! values depends on the fixture; sending the canvas' 0 would close it),
 //! and the pixels of LED bars (one colour for the whole bar for now).
+//!
+//! What a mode can be given is decided once, by `ATTRIBUTES` and
+//! `offered` (and where its light goes, by `Emitters`), and kept per type
+//! in the mirror of the patch (`real_types`): `live_values` sends exactly
+//! that, and the inspector, the plan and the timeline show exactly that.
+//!
+//! The link is the patch fixture's number, kept in `Element::fixture`.
+//! Everything here runs under the application's lock. At every tick
+//! (`tick.rs`: each frame of the window, and the playback thread when the
+//! window is slow or hidden) `real_types::sync`, `sync_addresses` (which
+//! works only when the patch or the element count changed) and `frames`
+//! are called; `frames` builds
+//! every patched universe anew each time. `add` runs when the add dialog confirms
+//! (`add_fixtures.rs`): each new element keeps the typical profile its real
+//! mode suggests (`real_types::fallback_profile`), whatever its tab, and
+//! lands in rows across the stage (`patch_bridge/rows.rs`).
+//! `repair_links` runs when a show file opens (`files.rs`), and the group
+//! helpers serve the add dialog and the side bar.
 
-use egui::Pos2;
+use std::collections::HashMap;
+
 use sl_engine::Frames;
 use sl_show::{Address, Attribute as Real, Command, Fixture, FixtureId, Values};
 
@@ -16,8 +35,11 @@ use crate::fixtures::{self, Attribute as Canvas};
 use crate::model::{Element, Group, Kind, Member, Show};
 use crate::state::Setting;
 
-/// Canvas attributes and the patch attributes they drive (strobe aside).
-const ATTRIBUTES: [(Canvas, Real); 14] = [
+/// Canvas attributes and the patch attributes they drive (strobe aside):
+/// the one table both the DMX (`live_values`) and the inspector (through
+/// `offered` and `real_types`) read, so what the inspector offers is what
+/// reaches the fixture.
+pub const ATTRIBUTES: [(Canvas, Real); 14] = [
     (Canvas::Pan, Real::Pan),
     (Canvas::Tilt, Real::Tilt),
     (Canvas::PanTiltSpeed, Real::PanTiltSpeed),
@@ -34,59 +56,105 @@ const ATTRIBUTES: [(Canvas, Real); 14] = [
     (Canvas::Focus, Real::Focus),
 ];
 
-/// Where new fixtures of each kind go on the canvas (stage metres).
-const ROW_Y: [(Kind, f32); 3] = [(Kind::Spot, 9.5), (Kind::Wash, 5.0), (Kind::LedBar, 7.2)];
-const ROW_X: (f32, f32) = (2.0, 18.0);
+/// Where added fixtures land: rows across the stage (`rows::place`).
+mod rows;
 
-/// The values every patched fixture is given right now.
+/// The patch attribute a canvas attribute drives (`ATTRIBUTES`); `None`
+/// for the dimmer (the intensity, handled with the colour) and the strobe
+/// (never sent).
 #[must_use]
-pub fn live_values(show: &Show, patch: &sl_show::Show) -> Values {
+pub fn real_attribute(canvas: Canvas) -> Option<Real> {
+    ATTRIBUTES.iter().find(|(c, _)| *c == canvas).map(|(_, real)| real.clone())
+}
+
+/// What softlight can set on a fixture of this mode: each canvas attribute
+/// of `ATTRIBUTES` whose channel the mode has, plus the intensity (the
+/// canvas `Dimmer`) when its light can be set (`light_controllable`).
+/// Never the strobe. `live_values` sends exactly these.
+#[must_use]
+pub fn offered(mode: &sl_show::Mode) -> fixtures::AttrSet {
+    let base = if light_controllable(mode) { fixtures::AttrSet::EMPTY.with(Canvas::Dimmer) } else { fixtures::AttrSet::EMPTY };
+    ATTRIBUTES.iter().filter(|(_, real)| mode.channel(real).is_some()).fold(base, |set, (canvas, _)| set.with(*canvas))
+}
+
+/// Which of a mode's channels carry its light: where `live_values` sends
+/// the intensity and the colour. Kept per type in the mirror of the patch
+/// (`real_types::RealType::emitters`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct Emitters {
+    /// A dimmer channel: the intensity goes there.
+    pub dimmer: bool,
+    /// A white emitter.
+    pub white: bool,
+    /// Red, green and blue emitters, all three (fewer send no colour).
+    pub rgb: bool,
+}
+
+impl Emitters {
+    /// The emitters a mode's channels give.
+    #[must_use]
+    pub fn of(mode: &sl_show::Mode) -> Self {
+        let has = |a: Real| mode.channel(&a).is_some();
+        Self { dimmer: has(Real::Dimmer), white: has(Real::White), rgb: has(Real::Red) && has(Real::Green) && has(Real::Blue) }
+    }
+}
+
+/// The values every patched fixture is given right now. Reads the mirror
+/// of the patch (`Show::real_types`, brought up to date by
+/// `real_types::sync` first): each fixture's type there says what it is
+/// offered (`offered`) and where its light goes (`Emitters`), worked out
+/// once per type, so nothing is searched or rebuilt per fixture here.
+#[must_use]
+pub fn live_values(show: &Show) -> Values {
     let mut values = Values::default();
     for (index, element) in show.elements.iter().enumerate() {
-        let Some(id) = element.fixture.map(FixtureId) else { continue };
-        let Some(mode) = patch.patch().fixture(id).and_then(|f| patch.patch().mode_of(f).ok()) else { continue };
-        let has = |a: &Real| mode.channel(a).is_some();
-        let mut set = |a: Real, v: f32| values.set(id, a, Some(v));
-        let level = show.output.number(Setting::FixtureIntensity(index), 0.0);
-        if has(&Real::Dimmer) {
-            set(Real::Dimmer, level);
-        }
-        // Without a dimmer channel, the colour carries the intensity.
-        let scale = if has(&Real::Dimmer) { 1.0 } else { level };
-        let color = show.fixture_color(index);
-        let [mut r, mut g, mut b] = [color.r(), color.g(), color.b()].map(|c| f32::from(c) / 255.0 * scale);
-        let rgb = has(&Real::Red) && has(&Real::Green) && has(&Real::Blue);
-        if has(&Real::White) {
-            // The white the three colours share goes to the white LED (all
-            // of it on a fixture that only has white).
-            let white = r.min(g).min(b);
-            if rgb {
-                [r, g, b] = [r - white, g - white, b - white];
-            }
-            set(Real::White, white);
-        }
-        if rgb {
-            set(Real::Red, r);
-            set(Real::Green, g);
-            set(Real::Blue, b);
-        }
-        for (canvas, real) in ATTRIBUTES {
+        let (Some(id), Some(real)) = (element.fixture.map(FixtureId), show.real_types.of(index)) else { continue };
+        light_values(show, index, (id, real.emitters), &mut values);
+        for (canvas, attribute) in ATTRIBUTES {
             // Only what the canvas actually sets: the rest stays at the
             // fixture's own resting value (from its GDTF file), so patching
             // a moving head never makes it move or close its iris.
-            if has(&real) && show.output.contains(crate::model::attr_setting(index, canvas)) {
-                set(real, show.attr(index, canvas));
+            if real.attributes.has(canvas) && show.output.contains(crate::model::attr_setting(index, canvas)) {
+                values.set(id, attribute, Some(show.attr(index, canvas)));
             }
         }
     }
     values
 }
 
+/// A fixture's intensity and colour, on the emitters it has.
+fn light_values(show: &Show, index: usize, (id, emitters): (FixtureId, Emitters), values: &mut Values) {
+    let mut set = |a: Real, v: f32| values.set(id, a, Some(v));
+    let level = show.output.number(Setting::FixtureIntensity(index), 0.0);
+    if emitters.dimmer {
+        set(Real::Dimmer, level);
+    }
+    // Without a dimmer channel, the colour carries the intensity.
+    let scale = if emitters.dimmer { 1.0 } else { level };
+    let color = show.fixture_color(index);
+    let [mut r, mut g, mut b] = [color.r(), color.g(), color.b()].map(|c| f32::from(c) / 255.0 * scale);
+    if emitters.white {
+        // The white the three colours share goes to the white LED (all of
+        // it on a fixture that only has white).
+        let white = r.min(g).min(b);
+        if emitters.rgb {
+            [r, g, b] = [r - white, g - white, b - white];
+        }
+        set(Real::White, white);
+    }
+    if emitters.rgb {
+        set(Real::Red, r);
+        set(Real::Green, g);
+        set(Real::Blue, b);
+    }
+}
+
 /// The DMX frames of the canvas as it is now, master included (the
-/// blackout is applied by the output itself, so it acts at once).
+/// blackout is applied by the output itself, so it acts at once). The
+/// mirror of the patch must be up to date (`real_types::sync`).
 #[must_use]
 pub fn frames(show: &Show, patch: &sl_show::Show) -> Frames {
-    sl_show::render::render(patch.patch(), &live_values(show, patch), show.master)
+    sl_show::render::render(patch.patch(), &live_values(show), show.master)
 }
 
 /// Whether softlight can set how much light a mode gives: through a
@@ -95,7 +163,8 @@ pub fn frames(show: &Show, patch: &sl_show::Show) -> Frames {
 /// master or the blackout: the patch view warns about it.
 #[must_use]
 pub fn light_controllable(mode: &sl_show::Mode) -> bool {
-    [Real::Dimmer, Real::White].iter().any(|a| mode.channel(a).is_some()) || [Real::Red, Real::Green, Real::Blue].iter().all(|a| mode.channel(a).is_some())
+    let emitters = Emitters::of(mode);
+    emitters.dimmer || emitters.white || emitters.rgb
 }
 
 /// "U1.001", or a dash for a fixture not patched.
@@ -104,11 +173,19 @@ pub fn address_text(address: Option<Address>) -> String {
     address.map_or_else(|| "—".to_owned(), |a| format!("U{}.{:03}", a.universe, a.channel))
 }
 
-/// Keeps each element's address label in line with the patch.
+/// Keeps each element's address label in line with the patch ("hors
+/// patch" once its fixture is removed). Called every frame, it works only
+/// when the patch's revision or the number of elements changed
+/// (`RealTypes::addresses_due`), then in O(n) with one map from fixture
+/// numbers to addresses.
 pub fn sync_addresses(show: &mut Show, patch: &sl_show::Show) {
+    if !show.real_types.addresses_due(patch.revision(), show.elements.len()) {
+        return;
+    }
+    let by_number: HashMap<u32, Option<Address>> = patch.patch().fixtures.iter().map(|f| (f.id.0, f.address)).collect();
     for element in &mut show.elements {
         let Some(id) = element.fixture else { continue };
-        let text = patch.patch().fixture(FixtureId(id)).map_or_else(|| "hors patch".to_owned(), |f| address_text(f.address));
+        let text = by_number.get(&id).map_or_else(|| "hors patch".to_owned(), |address| address_text(*address));
         if element.address != text {
             element.address = text;
         }
@@ -135,16 +212,82 @@ pub fn repair_links(show: &mut Show) -> Vec<String> {
 #[must_use]
 pub const fn kind_label(kind: Kind) -> &'static str {
     match kind {
-        Kind::Spot => "Lyres",
-        Kind::Wash => "Wash",
-        Kind::LedBar => "Barres LED",
+        Kind::MovingHead => "Lyres",
+        Kind::LedBar => "Fixes",
+    }
+}
+
+/// The group fixtures being added join, as chosen in the add dialog.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum GroupChoice {
+    /// A new group of their tab, with this name.
+    New(String),
+    /// A group that exists, by its index in `Show::groups`.
+    Existing(usize),
+    /// No group: the fixtures are only listed in their tab.
+    Without,
+}
+
+/// The groups a fixture tab lists: those made for its kind, and any group
+/// whose members are all fixtures of that kind (a block made from a
+/// selection in the Groupes tab). Empty mixed groups belong to no tab.
+#[must_use]
+pub fn groups_in_tab(show: &Show, kind: Kind) -> Vec<usize> {
+    let of_kind = |m: &Member| matches!(m, Member::Fixture(i) if show.elements.get(*i).is_some_and(|e| e.kind == kind));
+    show.groups
+        .iter()
+        .enumerate()
+        .filter(|(_, group)| group.kind == Some(kind) || (!group.members.is_empty() && group.members.iter().all(of_kind)))
+        .map(|(g, _)| g)
+        .collect()
+}
+
+/// The choice the add dialog starts with: the group of this tab named like
+/// the fixtures (adding two more "MAC Aura" goes with the first ones),
+/// otherwise a new group with that name. Never the first group of the tab
+/// by default: the user sees the choice before adding.
+#[must_use]
+pub fn default_group(show: &Show, kind: Kind, name: &str) -> GroupChoice {
+    let wanted = match name.trim() {
+        "" => kind_label(kind),
+        trimmed => trimmed,
+    };
+    let same = |g: &usize| show.groups.get(*g).is_some_and(|group| group.name.trim().to_lowercase() == wanted.to_lowercase());
+    groups_in_tab(show, kind).into_iter().find(same).map_or_else(|| GroupChoice::New(unique_group_name(show, wanted)), GroupChoice::Existing)
+}
+
+/// `base`, or "base 2", "base 3"… if a group already has that name.
+#[must_use]
+pub fn unique_group_name(show: &Show, base: &str) -> String {
+    let taken = |name: &str| show.groups.iter().any(|g| g.name.trim().to_lowercase() == name.to_lowercase());
+    if !taken(base) {
+        return base.to_owned();
+    }
+    // One more candidate than there are groups: one of them is free.
+    (2..=show.groups.len() + 2).map(|n| format!("{base} {n}")).find(|name| !taken(name)).unwrap_or_else(|| base.to_owned())
+}
+
+/// The name a new group of the add dialog gets: the one typed, or the
+/// tab's name when nothing is typed ("Lyres", or "Lyres 2" when that is
+/// taken). The dialog announces this very name before adding.
+#[must_use]
+pub fn new_group_name(show: &Show, kind: Kind, typed: &str) -> String {
+    match typed.trim() {
+        "" => unique_group_name(show, kind_label(kind)),
+        trimmed => trimmed.to_owned(),
     }
 }
 
 /// Puts `fixtures` (already checked by the caller's dialog) in the patch,
-/// in one undo step, and on the canvas in the group of their kind, in a
-/// row. Returns their elements' indices.
-pub fn add(show: &mut Show, patch: &mut sl_show::Show, fixtures: Vec<Fixture>, kind: Kind) -> Result<Vec<usize>, String> {
+/// in one undo step, and on the canvas in a row, in the group chosen.
+/// Returns their elements' indices. A group that no longer exists is
+/// refused before anything is patched.
+pub fn add(show: &mut Show, patch: &mut sl_show::Show, fixtures: Vec<Fixture>, kind: Kind, group: &GroupChoice) -> Result<Vec<usize>, String> {
+    if let GroupChoice::Existing(index) = group
+        && show.groups.get(*index).is_none()
+    {
+        return Err("ce groupe n'existe plus : choisis-en un autre".to_owned());
+    }
     let commands = fixtures.iter().cloned().map(Command::AddFixture).collect();
     patch.apply(Command::Batch(commands)).map_err(|e| e.to_string())?;
     // A number freed earlier (fixture removed) may still be on an old
@@ -155,21 +298,22 @@ pub fn add(show: &mut Show, patch: &mut sl_show::Show, fixtures: Vec<Fixture>, k
             element.address = "—".to_owned();
         }
     }
-    let group = group_of(show, kind);
-    let already = show.elements.iter().filter(|e| e.kind == kind && e.fixture.is_some()).count();
+    let group = join_group(show, kind, group);
+    let places = rows::place(show, kind, fixtures.len());
     let mut added = Vec::with_capacity(fixtures.len());
-    for (i, fixture) in fixtures.into_iter().enumerate() {
-        let Pos2 { x, y } = slot(kind, already + i);
-        added.push(show.elements.len());
-        if let Some(g) = show.groups.get_mut(group) {
-            g.members.push(Member::Fixture(show.elements.len()));
+    for (fixture, pos) in fixtures.into_iter().zip(places) {
+        let index = show.elements.len();
+        added.push(index);
+        if let Some(g) = group.and_then(|g| show.groups.get_mut(g)) {
+            g.members.push(Member::Fixture(index));
         }
+        let profile = patch.patch().mode_of(&fixture).map_or(fallback_of_kind(kind), crate::real_types::fallback_profile);
         show.elements.push(Element {
             name: fixture.name.clone(),
             kind,
-            profile: profile(kind),
+            profile,
             group,
-            pos: Pos2::new(x, y),
+            pos,
             address: address_text(fixture.address),
             locked: false,
             fixture: Some(fixture.id.0),
@@ -178,34 +322,26 @@ pub fn add(show: &mut Show, patch: &mut sl_show::Show, fixtures: Vec<Fixture>, k
     Ok(added)
 }
 
-/// The canvas profile shown for a kind (the inspector's attribute list).
-#[must_use]
-pub const fn profile(kind: Kind) -> fixtures::Profile {
+/// The index of the group new fixtures go to, making it when it is new.
+fn join_group(show: &mut Show, kind: Kind, choice: &GroupChoice) -> Option<usize> {
+    match choice {
+        GroupChoice::New(typed) => {
+            let name = new_group_name(show, kind, typed);
+            show.groups.push(Group { name, kind: Some(kind), members: Vec::new(), locked: false });
+            Some(show.groups.len() - 1)
+        }
+        GroupChoice::Existing(index) => Some(*index),
+        GroupChoice::Without => None,
+    }
+}
+
+/// The profile a new fixture keeps when its mode cannot be read (never for
+/// a fixture the patch just took): the spot for Lyres, the bar for Fixes.
+const fn fallback_of_kind(kind: Kind) -> fixtures::Profile {
     match kind {
-        Kind::Spot => fixtures::SPOT,
-        Kind::Wash => fixtures::WASH,
+        Kind::MovingHead => fixtures::SPOT,
         Kind::LedBar => fixtures::BAR,
     }
-}
-
-/// The group holding fixtures of `kind`, made if there is none yet.
-fn group_of(show: &mut Show, kind: Kind) -> usize {
-    if let Some(index) = show.groups.iter().position(|g| g.kind == Some(kind)) {
-        return index;
-    }
-    show.groups.push(Group { name: kind_label(kind).to_owned(), kind: Some(kind), members: Vec::new(), locked: false });
-    show.groups.len() - 1
-}
-
-/// The place of the `n`-th patched fixture of `kind` on the canvas: rows
-/// of one per metre across the stage, the next row a little further.
-fn slot(kind: Kind, n: usize) -> Pos2 {
-    let base = ROW_Y.iter().find(|(k, _)| *k == kind).map_or(6.0, |(_, y)| *y);
-    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)] // a stage is a few tens of metres
-    let per_row = (ROW_X.1 - ROW_X.0) as usize + 1;
-    #[allow(clippy::cast_precision_loss)] // small counts
-    let (column, row) = ((n % per_row) as f32, (n / per_row) as f32);
-    Pos2::new(ROW_X.0 + column, base + row * 0.8)
 }
 
 #[cfg(test)]
@@ -214,12 +350,15 @@ mod tests {
     use sl_show::{Position, builtin};
     use std::path::Path;
 
+    fn fixture(id: u32, ty: usize, mode: usize, channel: u16) -> Fixture {
+        Fixture { id: FixtureId(id), name: format!("F{id}"), fixture_type: ty, mode, address: Some(Address { universe: 1, channel }), position: Position::default() }
+    }
+
     fn rig() -> (Show, sl_show::Show) {
         let mut show = Show::empty(Path::new("pas-de-materiaux"));
         let mut patch = sl_show::Show::new();
-        let fixture = |id: u32, ty: usize, mode: usize, channel: u16| Fixture { id: FixtureId(id), name: format!("F{id}"), fixture_type: ty, mode, address: Some(Address { universe: 1, channel }), position: Position::default() };
-        add(&mut show, &mut patch, vec![fixture(1, builtin::RGBW, 0, 1)], Kind::LedBar).unwrap();
-        add(&mut show, &mut patch, vec![fixture(2, builtin::MOVING_HEAD, 0, 10)], Kind::Spot).unwrap();
+        add(&mut show, &mut patch, vec![fixture(1, builtin::RGBW, 0, 1)], Kind::LedBar, &GroupChoice::New("Barres".to_owned())).unwrap();
+        add(&mut show, &mut patch, vec![fixture(2, builtin::MOVING_HEAD, 0, 10)], Kind::MovingHead, &GroupChoice::New("Lyres face".to_owned())).unwrap();
         (show, patch)
     }
 
@@ -228,9 +367,103 @@ mod tests {
         let (show, patch) = rig();
         assert_eq!(patch.patch().fixtures.len(), 2);
         assert_eq!(show.elements.len(), 2);
-        assert_eq!(show.groups.len(), 2, "one group per kind");
+        assert_eq!(show.groups.len(), 2, "one new group per batch");
         assert_eq!(show.elements[1].address, "U1.010");
-        assert!(show.groups.iter().any(|g| g.kind == Some(Kind::Spot) && g.members == vec![Member::Fixture(1)]));
+        assert!(show.groups.iter().any(|g| g.name == "Lyres face" && g.kind == Some(Kind::MovingHead) && g.members == vec![Member::Fixture(1)]));
+        assert_eq!(show.elements[1].group, Some(1), "its own group, for double-click");
+    }
+
+    #[test]
+    fn new_fixtures_join_the_group_chosen_not_the_first_of_their_tab() {
+        let (mut show, mut patch) = rig();
+        // A second group of moving heads, made after "Lyres face".
+        add(&mut show, &mut patch, vec![fixture(3, builtin::MOVING_HEAD, 0, 30)], Kind::MovingHead, &GroupChoice::New("Lyres contre".to_owned())).unwrap();
+        add(&mut show, &mut patch, vec![fixture(4, builtin::MOVING_HEAD, 0, 50)], Kind::MovingHead, &GroupChoice::Existing(2)).unwrap();
+        assert_eq!(show.groups[2].members, vec![Member::Fixture(2), Member::Fixture(3)]);
+        assert_eq!(show.groups[1].members, vec![Member::Fixture(1)], "Lyres face is left alone");
+        assert_eq!(show.elements[3].group, Some(2));
+    }
+
+    #[test]
+    fn fixtures_added_without_a_group_are_only_listed_in_their_tab() {
+        let (mut show, mut patch) = rig();
+        add(&mut show, &mut patch, vec![fixture(3, builtin::RGB, 0, 40)], Kind::LedBar, &GroupChoice::Without).unwrap();
+        assert_eq!(show.groups.len(), 2);
+        assert_eq!(show.elements[2].group, None);
+        assert!(show.groups.iter().all(|g| !g.members.contains(&Member::Fixture(2))));
+    }
+
+    #[test]
+    fn a_group_that_no_longer_exists_is_refused_before_patching() {
+        let (mut show, mut patch) = rig();
+        assert!(add(&mut show, &mut patch, vec![fixture(3, builtin::RGB, 0, 40)], Kind::LedBar, &GroupChoice::Existing(9)).is_err());
+        assert_eq!(patch.patch().fixtures.len(), 2, "nothing patched");
+        assert_eq!(show.elements.len(), 2);
+    }
+
+    #[test]
+    fn the_group_offered_first_is_the_one_named_like_the_fixtures() {
+        let (show, _) = rig();
+        assert_eq!(default_group(&show, Kind::MovingHead, " lyres FACE "), GroupChoice::Existing(1));
+        assert_eq!(default_group(&show, Kind::MovingHead, "Lyre basique"), GroupChoice::New("Lyre basique".to_owned()));
+        // A group of the same name in another tab is not offered.
+        assert_eq!(default_group(&show, Kind::LedBar, "Lyres face"), GroupChoice::New("Lyres face 2".to_owned()));
+        assert_eq!(default_group(&show, Kind::LedBar, "  "), GroupChoice::New("Fixes".to_owned()));
+    }
+
+    #[test]
+    fn a_tab_lists_its_groups_and_blocks_of_its_fixtures_only() {
+        let (mut show, _) = rig();
+        show.groups.push(Group { name: "Mixte".to_owned(), kind: None, members: vec![Member::Fixture(1)], locked: false });
+        show.groups.push(Group { name: "Vide".to_owned(), kind: None, members: Vec::new(), locked: false });
+        assert_eq!(groups_in_tab(&show, Kind::MovingHead), vec![1, 2], "the patch group and a block of moving heads");
+        assert_eq!(groups_in_tab(&show, Kind::LedBar), vec![0]);
+    }
+
+    #[test]
+    fn added_fixtures_keep_the_profile_their_mode_suggests_whatever_the_tab() {
+        let (mut show, mut patch) = rig();
+        assert_eq!(show.elements[0].profile, fixtures::BAR, "an RGBW bar");
+        assert_eq!(show.elements[1].profile, fixtures::SPOT, "Lyre basique has a gobo");
+        add(&mut show, &mut patch, vec![fixture(3, builtin::MOVING_HEAD, 0, 40)], Kind::LedBar, &GroupChoice::Without).unwrap();
+        assert_eq!((show.elements[2].kind, show.elements[2].profile), (Kind::LedBar, fixtures::SPOT), "the tab chosen by hand stays");
+    }
+
+    /// `count` patch fixtures of type `ty`, numbered from `first`, each on
+    /// its own 16 channels from universe `universe`.
+    fn batch(first: u32, count: u32, ty: usize, universe: u16) -> Vec<Fixture> {
+        (0..count)
+            .map(|i| {
+                let (u, slot) = (universe + u16::try_from(i / 32).unwrap(), u16::try_from(i % 32).unwrap());
+                Fixture { address: Some(Address { universe: u, channel: 1 + slot * 16 }), ..fixture(first + i, ty, 0, 1) }
+            })
+            .collect()
+    }
+
+    #[test]
+    fn sixty_bars_then_sixty_lyres_added_to_the_demo_overlap_nothing() {
+        let mut show = Show::demo(Path::new("pas-de-medias"), Path::new("pas-de-materiaux"));
+        let mut patch = sl_show::Show::new();
+        let before = show.elements.len();
+        add(&mut show, &mut patch, batch(1, 60, builtin::RGB, 1), Kind::LedBar, &GroupChoice::Without).unwrap();
+        add(&mut show, &mut patch, batch(101, 60, builtin::MOVING_HEAD, 5), Kind::MovingHead, &GroupChoice::Without).unwrap();
+        assert_eq!(show.elements.len(), before + 120);
+        let bodies: Vec<egui::Rect> = (0..show.elements.len()).map(|i| crate::canvas_draw::element_body(&show.elements[i], show.fixture_look(i))).collect();
+        for new in before..bodies.len() {
+            for other in (0..bodies.len()).filter(|o| *o != new) {
+                assert!(!bodies[new].intersects(bodies[other]), "« {} » at {:?} overlaps « {} » at {:?}", show.elements[new].name, show.elements[new].pos, show.elements[other].name, show.elements[other].pos);
+            }
+        }
+        // Each batch starts after what was already on the plan.
+        assert!(show.elements[before].pos.y > 7.2, "the first bar goes after the demo's bars");
+    }
+
+    #[test]
+    fn a_second_batch_goes_on_where_the_first_stopped() {
+        let (mut show, mut patch) = rig();
+        add(&mut show, &mut patch, batch(10, 3, builtin::MOVING_HEAD, 2), Kind::MovingHead, &GroupChoice::Without).unwrap();
+        let heads: Vec<egui::Pos2> = show.kind_members(Kind::MovingHead).map(|i| show.elements[i].pos).collect();
+        assert_eq!(heads, [2.0, 3.0, 4.0, 5.0].map(|x| egui::Pos2::new(x, 9.5)), "on the same row, one per metre");
     }
 
     #[test]
@@ -239,7 +472,7 @@ mod tests {
         show.output.set(Setting::FixtureIntensity(0), crate::state::Value::Number(1.0));
         show.output.set(Setting::FixtureColor(0), crate::state::Value::Color(egui::Color32::from_rgb(255, 255, 0)));
         show.output.set(Setting::FixtureIntensity(1), crate::state::Value::Number(0.5));
-        let frames = frames(&show, &patch);
+        let frames = dmx(&mut show, &patch);
         let u = frames.universe(1).unwrap();
         // RGBW bar without dimmer: yellow = red + green, no shared white.
         assert_eq!((u.levels.get(1), u.levels.get(2), u.levels.get(3), u.levels.get(4)), (Ok(255), Ok(255), Ok(0), Ok(0)));
@@ -250,8 +483,8 @@ mod tests {
 
     #[test]
     fn what_the_canvas_does_not_set_stays_at_the_fixtures_rest() {
-        let (show, patch) = rig();
-        let u = frames(&show, &patch).universes.remove(0);
+        let (mut show, patch) = rig();
+        let u = dmx(&mut show, &patch).universes.remove(0);
         // Built-in moving head: zoom rests at half (the canvas' own default
         // would be 40 %), the shutter rests open, dimmer at zero.
         assert_eq!(u.levels.get(10 + 9), Ok(128), "zoom at its rest, not the canvas default");
@@ -264,7 +497,7 @@ mod tests {
         let (mut show, mut patch) = rig();
         patch.apply(Command::RemoveFixture(FixtureId(1))).unwrap();
         let again = Fixture { id: FixtureId(1), name: "Nouvelle".to_owned(), fixture_type: builtin::RGB, mode: 0, address: Some(Address { universe: 2, channel: 1 }), position: Position::default() };
-        add(&mut show, &mut patch, vec![again], Kind::LedBar).unwrap();
+        add(&mut show, &mut patch, vec![again], Kind::LedBar, &GroupChoice::Existing(0)).unwrap();
         assert_eq!(show.elements.iter().filter(|e| e.fixture == Some(1)).count(), 1);
         assert_eq!(show.elements[0].fixture, None, "the old element lets go");
     }
@@ -281,7 +514,37 @@ mod tests {
         let (mut show, patch) = rig();
         show.output.set(Setting::FixtureIntensity(0), crate::state::Value::Number(1.0));
         show.output.set(Setting::FixtureColor(0), crate::state::Value::Color(egui::Color32::WHITE));
-        let u = frames(&show, &patch).universes.remove(0);
+        let u = dmx(&mut show, &patch).universes.remove(0);
         assert_eq!((u.levels.get(1), u.levels.get(4)), (Ok(0), Ok(255)));
+    }
+
+    /// The frames as `DesignApp::send_dmx` computes them: the mirror of
+    /// the patch brought up to date first.
+    fn dmx(show: &mut Show, patch: &sl_show::Show) -> Frames {
+        crate::real_types::sync(show, patch);
+        frames(show, patch)
+    }
+
+    #[test]
+    fn emitters_say_where_the_light_goes() {
+        let types = sl_show::builtin::types();
+        let emitters = |ty: usize| types.get(ty).and_then(|t| t.modes.first()).map(Emitters::of).unwrap();
+        assert_eq!(emitters(builtin::RGBW), Emitters { dimmer: false, white: true, rgb: true });
+        assert_eq!(emitters(builtin::MOVING_HEAD), Emitters { dimmer: true, white: false, rgb: false });
+    }
+
+    #[test]
+    fn address_labels_follow_the_patch_only_when_it_changes() {
+        let (mut show, mut patch) = rig();
+        show.elements[0].address = "écrit à la main".to_owned();
+        sync_addresses(&mut show, &patch);
+        assert_eq!(show.elements[0].address, "U1.001", "first sync: written");
+        show.elements[0].address = "écrit à la main".to_owned();
+        sync_addresses(&mut show, &patch);
+        assert_eq!(show.elements[0].address, "écrit à la main", "nothing changed: nothing rewritten");
+        patch.apply(Command::RemoveFixture(FixtureId(1))).unwrap();
+        sync_addresses(&mut show, &patch);
+        assert_eq!(show.elements[0].address, "hors patch");
+        assert_eq!(show.elements[1].address, "U1.010");
     }
 }

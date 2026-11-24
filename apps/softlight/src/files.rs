@@ -2,6 +2,24 @@
 //! at launch; a recovery copy left by an unexpected close is offered;
 //! unsaved changes are never lost without asking. While a question is on
 //! screen, nothing else acts (it could delete the very copy offered).
+//!
+//! Methods of `DesignApp`, all on the window's thread, under the
+//! application's lock. `DesignApp::new` calls `open_at_launch`; `frame`
+//! calls `file_shortcuts` and `follow_files` every frame; `hidden_work`,
+//! while the window is hidden, calls `follow_close_request` and
+//! `check_file_state`; `exit` calls `keep_changes_on_exit`. What would
+//! hold the lock for long is only recorded here and done once the frame is
+//! over, the lock released (`deferred.rs`): the file dialogs, which hold
+//! the window while they are open, and the writing of the show or of its
+//! recovery copy (`open_picked`, `finish_save` and `finish_recovery` then
+//! go on). In Live mode no file dialog opens (it would freeze the output
+//! windows and the blackout key): « Ouvrir… », « Enregistrer sous… » and
+//! « Enregistrer » for a show without a file are refused with a line in
+//! the status bar (`dialog_allowed`); saving a show to its own file, and
+//! the recovery copy, go on. Opening a show still reads the whole file
+//! under the lock (the DMX output is switched off first anyway), and so
+//! does the recovery copy written when softlight ends. Every two seconds `check_file_state` turns
+//! the canvas into text to compare it with the saved one.
 
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
@@ -9,11 +27,13 @@ use std::time::{Duration, Instant};
 use egui::{Color32, Key, KeyboardShortcut, Modifiers, ViewportCommand};
 
 use crate::bars::FileAction;
+use crate::deferred::Deferred;
 use crate::dialogs::{Answer, Intent, Question};
 use crate::model::Show;
 use crate::preferences::{Folders, Preferences};
-use crate::session::{self, Current, Session};
-use crate::{MATERIALS, SAMPLES, document, theme};
+use crate::session::{self, Current, Session, Snapshot};
+use crate::data_paths::{materials, samples};
+use crate::{document, theme};
 
 /// How often the canvas is compared with the saved one (it is turned into
 /// text each time: rare enough to stay light on a big show).
@@ -21,18 +41,24 @@ const CHECK_EVERY: Duration = Duration::from_secs(2);
 /// How long a confirmation stays in the status bar.
 const MESSAGE_FOR: Duration = Duration::from_secs(6);
 
+/// The file side of the window (`DesignApp::files`): the show's session,
+/// the question on screen, and what the status bar and title say.
 #[derive(Debug)]
 pub struct Files {
     session: Session,
     folders: Folders,
     preferences: Preferences,
+    /// The question waiting for an answer, if any.
     question: Option<Question>,
     /// The window may close (questions answered).
     closing: bool,
+    /// Whether the show differs from its file, as of the last check.
     modified: bool,
+    /// When the file state was last checked; `None`: at the next frame.
     checked: Option<Instant>,
     /// Last message: text, whether it is an error, when.
     message: Option<(String, bool, Instant)>,
+    /// The window title last sent, so it is sent again only when it changes.
     title: String,
 }
 
@@ -84,6 +110,30 @@ impl Files {
     fn error(&mut self, text: impl Into<String>) {
         self.message = Some((text.into(), true, Instant::now()));
     }
+
+    /// Shows a line in the status bar: an error (`error`, in red) stays
+    /// until the next message, other lines for a few seconds.
+    pub fn tell(&mut self, text: impl Into<String>, error: bool) {
+        self.message = Some((text.into(), error, Instant::now()));
+    }
+}
+
+/// Where a view leaves a line for the status bar (`notify`).
+fn notice_id() -> egui::Id {
+    egui::Id::new("softlight-status-notice")
+}
+
+/// Leaves a line for the status bar, from any view that has no reach to
+/// `Files` (an import, a refusal): shown from the next frame on, like a
+/// file message (`Files::tell`). A later line of the same frame wins.
+pub fn notify(ctx: &egui::Context, text: impl Into<String>, error: bool) {
+    let notice: (String, bool) = (text.into(), error);
+    ctx.data_mut(|d| d.insert_temp(notice_id(), notice));
+}
+
+/// The line a view left with `notify`, taken once.
+fn take_notice(ctx: &egui::Context) -> Option<(String, bool)> {
+    ctx.data_mut(|d| d.remove_temp::<(String, bool)>(notice_id()))
 }
 
 impl crate::DesignApp {
@@ -110,6 +160,8 @@ impl crate::DesignApp {
         }
     }
 
+    /// Asks about the recovery copy of `show` (`None`: an untitled show),
+    /// if there is one worth offering (`session::pending_recovery`).
     fn offer_recovery(&mut self, show: Option<&Path>) {
         if let Some(copy) = session::pending_recovery(show, &self.files.folders.data) {
             self.files.question = Some(Question::Recovery { copy, show: show.map(Path::to_path_buf) });
@@ -134,27 +186,41 @@ impl crate::DesignApp {
         }
     }
 
+    /// Whether a file dialog may open now. In Live mode it may not (it
+    /// would freeze the output windows and the blackout key,
+    /// `Show::file_dialogs_allowed`): the status bar then says how to get
+    /// one.
+    fn dialog_allowed(&mut self) -> bool {
+        let allowed = self.show.file_dialogs_allowed();
+        if !allowed {
+            self.files.tell(crate::edit_rules::FILE_DIALOG_LOCKED, false);
+        }
+        allowed
+    }
+
+    /// What the ☰ menu or a file shortcut asked. Ignored while a question
+    /// is open; anything that closes the show asks about unsaved changes;
+    /// what would open a file dialog is refused in Live mode (saving a
+    /// show to its own file is not).
     pub fn file_action(&mut self, ctx: &egui::Context, action: FileAction) {
         if self.files.asking() {
+            return;
+        }
+        if opens_dialog(action, self.files.session.path().is_some()) && !self.dialog_allowed() {
             return;
         }
         match action {
             FileAction::New => self.unless_unsaved(ctx, Intent::New),
             FileAction::OpenDemo => self.unless_unsaved(ctx, Intent::Demo),
-            FileAction::Open => {
-                if let Some(path) = rfd::FileDialog::new().add_filter("Show softlight", &[session::EXTENSION]).pick_file() {
-                    self.unless_unsaved(ctx, Intent::Open(path));
-                }
-            }
-            FileAction::Save => {
-                self.save();
-            }
-            FileAction::SaveAs => {
-                self.save_as();
-            }
+            // The dialog opens once the frame is drawn (`deferred.rs`);
+            // `open_picked` then goes on.
+            FileAction::Open => self.defer(Deferred::OpenShow),
+            FileAction::Save => self.save(None),
+            FileAction::SaveAs => self.save_as(None),
         }
     }
 
+    /// Carries out `intent` at once, or first asks about unsaved changes.
     fn unless_unsaved(&mut self, ctx: &egui::Context, intent: Intent) {
         let modified = self.canvas().map_or(true, |c| self.files.session.is_modified(Current { canvas: &c, patch: &self.patch }));
         if modified {
@@ -176,7 +242,7 @@ impl crate::DesignApp {
                 ctx.send_viewport_cmd(ViewportCommand::Close);
             }
             Intent::New | Intent::Demo => {
-                let show = if intent == Intent::Demo { Show::demo(Path::new(SAMPLES), Path::new(MATERIALS)) } else { Show::empty(Path::new(MATERIALS)) };
+                let show = if intent == Intent::Demo { Show::demo(samples(), materials()) } else { Show::empty(materials()) };
                 let patch = sl_show::Show::new();
                 let canvas = document::to_text(&show, &self.monitors).unwrap_or_default();
                 let closed = std::mem::replace(&mut self.files.session, Session::new(&self.files.folders.data, Current { canvas: &canvas, patch: &patch }));
@@ -228,11 +294,12 @@ impl crate::DesignApp {
 
     /// The show described by a saved canvas (an empty one if there is none).
     fn rebuild(&self, canvas: Option<String>) -> Result<(Show, Vec<String>), String> {
-        let (mut show, mut warnings) = canvas.map_or_else(|| Ok((Show::empty(Path::new(MATERIALS)), Vec::new())), |text| document::from_text(&text, Path::new(MATERIALS), &self.monitors))?;
+        let (mut show, mut warnings) = canvas.map_or_else(|| Ok((Show::empty(materials()), Vec::new())), |text| document::from_text(&text, materials(), &self.monitors))?;
         warnings.extend(crate::patch_bridge::repair_links(&mut show));
         Ok((show, warnings))
     }
 
+    /// `path` becomes the show opened at the next launch.
     fn remember(&mut self, path: &Path) {
         self.files.preferences.last_show = Some(path.to_path_buf());
         if let Err(e) = self.files.preferences.save(&self.files.folders.settings) {
@@ -240,63 +307,78 @@ impl crate::DesignApp {
         }
     }
 
-    /// Saves; returns whether the show is now saved.
-    fn save(&mut self) -> bool {
-        let canvas = match document::to_saved_text(&self.show, &self.monitors) {
-            Ok(canvas) => canvas,
-            Err(e) => {
-                self.files.error(e);
-                return false;
-            }
-        };
-        match self.files.session.save(Current { canvas: &canvas, patch: &self.patch }) {
-            Ok(true) => self.saved(),
-            Ok(false) => self.save_as(),
-            Err(e) => {
-                self.files.error(format!("show non enregistré : {e}"));
-                false
-            }
-        }
+    /// Saves to the show's file (asking where for a show never saved);
+    /// `then` is carried out once the show is saved. Here the show is only
+    /// turned into what the file will hold; the dialog and the writing
+    /// happen once the frame is drawn, without the application's lock
+    /// (`deferred.rs`), and `finish_save` ends the save.
+    fn save(&mut self, then: Option<Intent>) {
+        let path = self.files.session.path().map(Path::to_path_buf);
+        self.save_to(path, then);
     }
 
-    fn save_as(&mut self) -> bool {
+    /// Saves to a file picked in a dialog; the rest as `save`.
+    fn save_as(&mut self, then: Option<Intent>) {
+        self.save_to(None, then);
+    }
+
+    /// Records the save for after the frame: to `path`, or where a dialog
+    /// will say (`None`). Live mode opens no dialog: a show without a file
+    /// is then not saved (nor is what waited for the save carried out),
+    /// and the status bar says why.
+    fn save_to(&mut self, path: Option<PathBuf>, then: Option<Intent>) {
+        if path.is_none() && !self.dialog_allowed() {
+            return;
+        }
+        let canvas = match document::to_saved_text(&self.show, &self.monitors) {
+            Ok(canvas) => canvas,
+            Err(e) => return self.files.error(e),
+        };
+        let snapshot = self.files.session.prepare(Current { canvas: &canvas, patch: &self.patch });
         let name = format!("{}.{}", self.files.session.title(), session::EXTENSION);
-        let Some(mut path) = rfd::FileDialog::new().add_filter("Show softlight", &[session::EXTENSION]).set_file_name(name).save_file() else { return false };
-        if path.extension().is_none_or(|e| e != session::EXTENSION) {
-            path.set_extension(session::EXTENSION);
+        self.defer(Deferred::Save { path, name, snapshot, then });
+    }
+
+    /// The show was written at `path` (or could not be): the session
+    /// follows, the file is remembered for the next launch and named in
+    /// the status bar, the file state is checked again at the next frame,
+    /// then what waited for the save (`then`) is carried out. After a
+    /// failure nothing else happens: the show stays open, unsaved.
+    pub(crate) fn finish_save(&mut self, ctx: &egui::Context, path: &Path, snapshot: &Snapshot, written: Result<(), String>, then: Option<Intent>) {
+        if let Err(e) = written {
+            return self.files.error(format!("show non enregistré : {e}"));
         }
-        let canvas = match document::to_saved_text(&self.show, &self.monitors) {
-            Ok(canvas) => canvas,
-            Err(e) => {
-                self.files.error(e);
-                return false;
-            }
-        };
-        match self.files.session.save_as(&path, Current { canvas: &canvas, patch: &self.patch }) {
-            Ok(()) => self.saved(),
-            Err(e) => {
-                self.files.error(format!("show non enregistré : {e}"));
-                false
-            }
+        self.files.session.saved_to(path, snapshot);
+        self.remember(path);
+        self.files.info(format!("Enregistré : {}", path.display()));
+        self.files.checked = None;
+        if let Some(intent) = then {
+            self.carry_out(ctx, intent);
         }
     }
 
-    fn saved(&mut self) -> bool {
-        if let Some(path) = self.files.session.path().map(Path::to_path_buf) {
-            self.remember(&path);
-            self.files.info(format!("Enregistré : {}", path.display()));
+    /// The recovery copy was written at `path` (or could not be). Since it
+    /// was asked for, the show may have been saved, another show put in
+    /// place, or softlight be closing (a save served just before, in the
+    /// same batch): the copy is then nobody's, and is removed once the
+    /// lock is released again (`after_recovery`). A copy that could not be
+    /// written is only told about while it is still wanted.
+    pub(crate) fn finish_recovery(&mut self, path: PathBuf, snapshot: &Snapshot, written: Result<(), String>) {
+        match written {
+            Ok(()) => {
+                if let Some(tidy) = after_recovery(&mut self.files.session, self.files.closing, path, snapshot) {
+                    self.defer(tidy);
+                }
+            }
+            Err(e) if !self.files.closing && path == self.files.session.recovery_path() => self.files.error(format!("copie de secours impossible : {e}")),
+            Err(_) => {}
         }
-        self.files.checked = None;
-        true
     }
 
     fn answer(&mut self, ctx: &egui::Context, question: Question, answer: Answer) {
         match (question, answer) {
-            (Question::Unsaved(intent), Answer::Save) => {
-                if self.save() {
-                    self.carry_out(ctx, intent);
-                }
-            }
+            // The intent is carried out once the show is saved.
+            (Question::Unsaved(intent), Answer::Save) => self.save(Some(intent)),
             (Question::Unsaved(intent), Answer::DontSave) => self.carry_out(ctx, intent),
             (Question::Recovery { copy, show }, Answer::Recover) => self.recover(&copy, show.as_deref()),
             // Cancel, or keep the saved show: nothing to do.
@@ -319,15 +401,12 @@ impl crate::DesignApp {
         }
     }
 
-    /// Each frame: the question on screen, closing, the unsaved-changes
-    /// mark, the recovery copy, the window title.
+    /// Each frame: closing, the question on screen, then the file state.
     pub fn follow_files(&mut self, ctx: &egui::Context) {
-        if ctx.input(|i| i.viewport().close_requested()) && !self.files.closing {
-            ctx.send_viewport_cmd(ViewportCommand::CancelClose);
-            if !self.files.asking() {
-                self.unless_unsaved(ctx, Intent::Quit);
-            }
+        if let Some((text, error)) = take_notice(ctx) {
+            self.files.tell(text, error);
         }
+        self.follow_close_request(ctx);
         if let Some(question) = self.files.question.clone() {
             let title = self.files.session.title();
             if let Some(answer) = crate::dialogs::ask(ctx, &question, &title) {
@@ -335,6 +414,25 @@ impl crate::DesignApp {
                 self.answer(ctx, question, answer);
             }
         }
+        self.check_file_state(ctx);
+    }
+
+    /// A close asked by the system (the window's button, the taskbar)
+    /// waits for the unsaved-changes question, unless it was answered.
+    /// Draws nothing: also called while the window is hidden.
+    pub fn follow_close_request(&mut self, ctx: &egui::Context) {
+        if ctx.input(|i| i.viewport().close_requested()) && !self.files.closing {
+            ctx.send_viewport_cmd(ViewportCommand::CancelClose);
+            if !self.files.asking() {
+                self.unless_unsaved(ctx, Intent::Quit);
+            }
+        }
+    }
+
+    /// Every `CHECK_EVERY`: the unsaved-changes mark, the recovery copy,
+    /// the window title. Draws nothing: also called while the window is
+    /// hidden, so a show playing minimized still gets its recovery copy.
+    pub fn check_file_state(&mut self, ctx: &egui::Context) {
         if self.files.checked.is_some_and(|t| t.elapsed() < CHECK_EVERY) {
             return;
         }
@@ -350,10 +448,15 @@ impl crate::DesignApp {
         let now = Current { canvas: &canvas, patch: &self.patch };
         self.files.modified = self.files.session.is_modified(now);
         if self.files.session.recovery_due(now, Instant::now()) {
-            let written = document::to_saved_text(&self.show, &self.monitors)
-                .and_then(|checked| self.files.session.write_recovery_if_due(Current { canvas: &checked, patch: &self.patch }, Instant::now()).map_err(|e| e.to_string()));
-            if let Err(e) = written {
-                self.files.error(format!("copie de secours impossible : {e}"));
+            // Prepared here, written once the lock is released
+            // (`deferred.rs`); `finish_recovery` then notes it.
+            match document::to_saved_text(&self.show, &self.monitors) {
+                Ok(checked) => {
+                    if let Some((path, snapshot)) = self.files.session.prepare_recovery(Current { canvas: &checked, patch: &self.patch }, Instant::now()) {
+                        self.defer(Deferred::Recovery { path, snapshot });
+                    }
+                }
+                Err(e) => self.files.error(format!("copie de secours impossible : {e}")),
             }
         }
         let title = format!("softlight — {}{}", self.files.session.title(), if self.files.modified { " •" } else { "" });
@@ -363,14 +466,186 @@ impl crate::DesignApp {
         }
     }
 
-    /// A show file dropped on the window, to open.
-    pub fn open_dropped(&mut self, ctx: &egui::Context, path: PathBuf) {
+    /// softlight ends without the close question having been answered (⌘Q
+    /// on a Mac, a logout or a shutdown): the changes that no file or copy
+    /// holds yet go into the recovery copy, offered at the next launch.
+    /// After a confirmed quit nothing is written.
+    pub fn keep_changes_on_exit(&mut self) {
+        if self.files.closing {
+            return;
+        }
+        let written = document::to_saved_text(&self.show, &self.monitors).and_then(|checked| self.files.session.write_recovery_now(Current { canvas: &checked, patch: &self.patch }).map_err(|e| e.to_string()));
+        if let Err(e) = written {
+            // The window is going: the errors file is all that is left.
+            crate::error_report::note(format!("copie de secours impossible à la fermeture : {e}"));
+        }
+    }
+
+    /// A show file picked in the « Ouvrir… » dialog or dropped on the
+    /// window: opened, after the unsaved-changes question if needed.
+    pub fn open_picked(&mut self, ctx: &egui::Context, path: PathBuf) {
         if !self.files.asking() {
             self.unless_unsaved(ctx, Intent::Open(path));
         }
     }
 }
 
+/// Whether a file action opens a file dialog of the system: « Ouvrir… »,
+/// « Enregistrer sous… », and « Enregistrer » for a show that has no file
+/// yet (`has_file`). Live mode refuses those (`DesignApp::dialog_allowed`).
+const fn opens_dialog(action: FileAction, has_file: bool) -> bool {
+    match action {
+        FileAction::Open | FileAction::SaveAs => true,
+        FileAction::Save => !has_file,
+        FileAction::New | FileAction::OpenDemo => false,
+    }
+}
+
+/// What follows a recovery copy written at `path`: nothing when `session`
+/// noted it as its own (`Session::recovery_written_at`); when it is stale,
+/// or softlight is closing (the close was confirmed: no copy is to be
+/// left), the work that removes it.
+fn after_recovery(session: &mut Session, closing: bool, path: PathBuf, snapshot: &Snapshot) -> Option<Deferred> {
+    let kept = !closing && session.recovery_written_at(&path, snapshot);
+    (!kept).then_some(Deferred::DiscardCopy { path })
+}
+
 fn more(count: usize) -> String {
     if count > 1 { format!(" (et {} autre(s))", count - 1) } else { String::new() }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_some_file_actions_open_a_dialog() {
+        for has_file in [false, true] {
+            assert!(opens_dialog(FileAction::Open, has_file));
+            assert!(opens_dialog(FileAction::SaveAs, has_file));
+            assert!(!opens_dialog(FileAction::New, has_file));
+            assert!(!opens_dialog(FileAction::OpenDemo, has_file));
+        }
+        assert!(opens_dialog(FileAction::Save, false), "a show never saved asks where");
+        assert!(!opens_dialog(FileAction::Save, true), "Ctrl+S on a show that has its file: no dialog, allowed in Live");
+    }
+
+    /// Never asked: the work of these tests opens no dialog.
+    struct NoDialog;
+
+    impl crate::deferred::Chooser for NoDialog {
+        fn open(&mut self, _kind: &str, _extensions: &[&str]) -> Option<PathBuf> {
+            None
+        }
+
+        fn save(&mut self, _kind: &str, _extensions: &[&str], _name: &str) -> Option<PathBuf> {
+            None
+        }
+    }
+
+    /// A stand-in for the application's file side: the session, whether
+    /// softlight is closing, and the work recorded.
+    struct Desk {
+        session: Session,
+        closing: bool,
+        deferred: Vec<Deferred>,
+        /// Where an untitled show keeps its recovery copy.
+        data: PathBuf,
+    }
+
+    impl Desk {
+        /// As `DesignApp::apply_outcome` for a save and a recovery copy;
+        /// a show saved « before a new one » is replaced by an empty one.
+        fn apply(&mut self, outcome: crate::deferred::Outcome) {
+            use crate::deferred::Outcome;
+            match outcome {
+                Outcome::Saved { path, snapshot, written, then } => {
+                    assert_eq!(written, Ok(()));
+                    self.session.saved_to(&path, &snapshot);
+                    match then {
+                        Some(Intent::New) => self.session = Session::new(&self.data, Current { canvas: "vide", patch: &sl_show::Show::new() }),
+                        Some(Intent::Quit) => self.closing = true,
+                        _ => {}
+                    }
+                }
+                Outcome::Recovery { path, snapshot, written } => {
+                    assert_eq!(written, Ok(()));
+                    self.deferred.extend(after_recovery(&mut self.session, self.closing, path, &snapshot));
+                }
+                other => panic!("unexpected: {other:?}"),
+            }
+        }
+    }
+
+    /// A show changed a minute ago; in one frame the user asks to save it
+    /// to `file` (before `then`) and its recovery copy falls due: the desk
+    /// with both pieces of work recorded, and where the copy goes.
+    fn save_and_copy_in_one_frame(dir: &Path, file: &Path, then: Option<Intent>) -> (Desk, PathBuf) {
+        let patch = sl_show::Show::new();
+        let mut session = Session::new(dir, Current { canvas: "vide", patch: &patch });
+        let now = Current { canvas: "une surface", patch: &patch };
+        let saved = session.prepare(now);
+        let due = Instant::now() + session::RECOVERY_EVERY + Duration::from_secs(1);
+        let (copy, snapshot) = session.prepare_recovery(now, due).unwrap();
+        let save = Deferred::Save { path: Some(file.to_path_buf()), name: String::new(), snapshot: saved, then };
+        let deferred = vec![save, Deferred::Recovery { path: copy.clone(), snapshot }];
+        (Desk { session, closing: false, deferred, data: dir.to_path_buf() }, copy)
+    }
+
+    /// Serves everything the desk recorded, as the window's shell does.
+    fn serve(desk: Desk) -> Desk {
+        let state = std::sync::Mutex::new(desk);
+        crate::deferred::serve(&state, &mut NoDialog, |desk| std::mem::take(&mut desk.deferred), Desk::apply);
+        state.into_inner().unwrap()
+    }
+
+    #[test]
+    fn a_recovery_copy_written_after_its_show_was_saved_and_replaced_is_removed() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("concert.softlight");
+        // « Enregistrer » before a new show: the copy of the old show is
+        // written once the new, untitled one is in place, where the new
+        // one keeps its own.
+        let (desk, copy) = save_and_copy_in_one_frame(dir.path(), &file, Some(Intent::New));
+        let desk = serve(desk);
+        assert!(file.exists());
+        assert!(!copy.exists(), "the copy of the show just saved is not left behind");
+        assert_eq!(session::pending_recovery(None, dir.path()), None, "no needless question at the next launch");
+        assert!(desk.deferred.is_empty());
+        let patch = sl_show::Show::new();
+        assert!(desk.session.recovery_due(Current { canvas: "autre", patch: &patch }, Instant::now() + session::RECOVERY_EVERY), "and nothing was noted on the new show");
+    }
+
+    #[test]
+    fn a_recovery_copy_written_while_softlight_closes_after_a_save_is_removed() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("concert.softlight");
+        let (desk, _) = save_and_copy_in_one_frame(dir.path(), &file, Some(Intent::Quit));
+        let desk = serve(desk);
+        assert!(desk.closing);
+        assert_eq!(session::pending_recovery(Some(&file), dir.path()), None);
+        assert_eq!(session::pending_recovery(None, dir.path()), None);
+    }
+
+    #[test]
+    fn a_recovery_copy_of_a_show_still_open_and_unsaved_is_kept() {
+        let dir = tempfile::tempdir().unwrap();
+        let patch = sl_show::Show::new();
+        let mut session = Session::new(dir.path(), Current { canvas: "vide", patch: &patch });
+        let due = Instant::now() + session::RECOVERY_EVERY + Duration::from_secs(1);
+        let (copy, snapshot) = session.prepare_recovery(Current { canvas: "une surface", patch: &patch }, due).unwrap();
+        let desk = Desk { session, closing: false, deferred: vec![Deferred::Recovery { path: copy.clone(), snapshot }], data: dir.path().to_path_buf() };
+        serve(desk);
+        assert!(copy.exists());
+        assert_eq!(session::pending_recovery(None, dir.path()), Some(copy), "offered if softlight closes unexpectedly");
+    }
+
+    #[test]
+    fn a_line_left_by_a_view_reaches_the_status_bar_once() {
+        let ctx = egui::Context::default();
+        notify(&ctx, "import SVG impossible", true);
+        notify(&ctx, "Surfaces exportées", false);
+        assert_eq!(take_notice(&ctx), Some(("Surfaces exportées".to_owned(), false)), "the later line wins");
+        assert_eq!(take_notice(&ctx), None);
+    }
 }

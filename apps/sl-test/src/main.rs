@@ -1,19 +1,25 @@
-//! Test-evening tool: checks real DMX hardware before the interface exists.
+//! Test-evening tool: checks real DMX hardware without the interface.
 //!
 //! ```text
 //! sl-test decouvrir                      find Art-Net nodes on the network
 //! sl-test canal --vers 2.0.0.10 --canal 1 --valeur 255
 //! sl-test chenillard --vers diffusion --debut 1 --nombre 8
 //! sl-test canal --sacn --univers 1 --canal 1 --valeur 255
+//! sl-test usb                            list the USB DMX boxes plugged in
+//! sl-test usb-chenillard --boitier 1 --debut 1 --nombre 8
+//! sl-test lire-gdtf fichier.gdtf         show what softlight reads from a GDTF file
 //! ```
 //!
-//! Everything goes through the real output engine (`sl-engine`), at its
-//! real rate, and the tool prints the engine's counters at the end.
+//! Every command that lights something goes through the real output
+//! engine (`sl-engine`), at its real rate, and the tool prints the
+//! engine's counters at the end. Each command runs on the main thread
+//! until it is done (or Ctrl+C), next to the engine's own threads.
 
 // This program's job is to print to the terminal.
 #![allow(clippy::print_stdout)]
 
 mod discover;
+mod usb;
 
 use std::net::Ipv4Addr;
 use std::sync::Arc;
@@ -28,8 +34,13 @@ use sl_engine::{DEFAULT_RATE_HZ, Frames, Output, Route, Target, UniverseFrame};
 /// softlight's universe number used by the tool.
 const UNIVERSE: u16 = 1;
 /// Time each channel of the chase stays on.
-const CHASE_STEP: Duration = Duration::from_millis(250);
+pub(crate) const CHASE_STEP: Duration = Duration::from_millis(250);
 
+// clap turns the `///` texts of the command line's types below into what
+// `--help` prints (in French), so notes for readers are `//` comments.
+// Options without help: `canal` (1..=512), `valeur` (level, 0..=255),
+// `secondes` (how long to send), `debut` and `nombre` (the chase's first
+// channel and how many channels).
 #[derive(Debug, Parser)]
 #[command(name = "sl-test", about = "Teste du vrai matériel DMX avec le moteur de softlight")]
 struct Cli {
@@ -75,6 +86,23 @@ enum Command {
         #[arg(long, default_value_t = 30)]
         secondes: u64,
     },
+    /// Liste les boîtiers DMX USB branchés, numérotés, avec ce qu'il faut faire pour chacun.
+    Usb,
+    /// Chenillard sur un boîtier USB (son numéro dans « sl-test usb »), sur sa première sortie.
+    UsbChenillard {
+        /// Numéro du boîtier, comme « sl-test usb » le donne.
+        #[arg(long, default_value_t = 1)]
+        boitier: usize,
+        /// Pour un adaptateur FTDI qui ne dit pas ce qu'il est : open-dmx ou pro (Eurolite PRO MK2).
+        #[arg(long)]
+        protocole: Option<String>,
+        #[arg(long, default_value_t = 1)]
+        debut: u16,
+        #[arg(long, default_value_t = 8)]
+        nombre: u16,
+        #[arg(long, default_value_t = 30)]
+        secondes: u64,
+    },
 }
 
 /// Where to send.
@@ -104,6 +132,10 @@ fn main() {
             let step = u16::try_from(elapsed.as_millis() / CHASE_STEP.as_millis()).unwrap_or(0) % nombre.max(1);
             vec![(debut.saturating_add(step), 255)]
         })),
+        Command::Usb => usb::list(),
+        Command::UsbChenillard { boitier, protocole, debut, nombre, secondes } => {
+            check_channels(debut, nombre).and_then(|()| usb::chase(boitier, protocole.as_deref(), (debut, nombre), Duration::from_secs(secondes), &stop_on_ctrl_c()))
+        }
     };
     if let Err(e) = result {
         println!("Erreur : {e}");
@@ -153,11 +185,7 @@ fn run_output(sortie: &Sortie, duration: Duration, levels: impl Fn(Duration) -> 
     let route = Route { universe: UNIVERSE, target: target(sortie)? };
     let source = SacnSource::new(random_id(), "softlight sl-test", 100).map_err(|e| e.to_string())?;
     let output = DarkOnExit(Output::start(DEFAULT_RATE_HZ, source, sortie.interface).map_err(|e| format!("réseau : {e}"))?);
-    let stop = Arc::new(AtomicBool::new(false));
-    let flag = Arc::clone(&stop);
-    if let Err(e) = ctrlc::set_handler(move || flag.store(true, Ordering::Release)) {
-        println!("Ctrl+C ne pourra pas arrêter proprement ({e}) : attends la fin.");
-    }
+    let stop = stop_on_ctrl_c();
     output.0.set_routes(vec![route]);
     let card = sortie.interface.map_or_else(|| "carte choisie par le système".to_owned(), |ip| format!("carte {ip}"));
     println!("Envoi vers {} ({card}) pendant {} s… (Ctrl+C pour arrêter)", route.target.socket_address(), duration.as_secs());
@@ -178,18 +206,43 @@ fn run_output(sortie: &Sortie, duration: Duration, levels: impl Fn(Duration) -> 
     Ok(())
 }
 
+/// A switch Ctrl+C turns on, so a run ends cleanly (light cut) instead of
+/// being killed mid-frame.
+fn stop_on_ctrl_c() -> Arc<AtomicBool> {
+    let stop = Arc::new(AtomicBool::new(false));
+    let flag = Arc::clone(&stop);
+    if let Err(e) = ctrlc::set_handler(move || flag.store(true, Ordering::Release)) {
+        println!("Ctrl+C ne pourra pas arrêter proprement ({e}) : attends la fin.");
+    }
+    stop
+}
+
+/// Where `--vers`, `--sacn` and `--univers` say to send: sACN multicast
+/// (universe 1 by default), or Art-Net to a node or broadcast
+/// (Port-Address 0 by default).
 fn target(sortie: &Sortie) -> Result<Target, String> {
     if sortie.sacn {
         let universe = SacnUniverse::new(sortie.univers.unwrap_or(1)).map_err(|e| e.to_string())?;
         return Ok(Target::Sacn { universe, unicast: None });
     }
     let node = if sortie.vers == "diffusion" {
-        Ipv4Addr::BROADCAST
+        // Through the chosen card's own broadcast address when there is one:
+        // macOS can send 255.255.255.255 through the Wi-Fi instead.
+        sortie.interface.and_then(card_broadcast).unwrap_or(Ipv4Addr::BROADCAST)
     } else {
         sortie.vers.parse().map_err(|_| format!("« {} » n'est pas une adresse IP", sortie.vers))?
     };
     let port = PortAddress::new(sortie.univers.unwrap_or(0)).map_err(|e| e.to_string())?;
     Ok(Target::ArtNet { node, port })
+}
+
+/// The broadcast address of the card with address `ip` (2.255.255.255 for
+/// 2.0.0.1/8), as the system reports it.
+fn card_broadcast(ip: Ipv4Addr) -> Option<Ipv4Addr> {
+    if_addrs::get_if_addrs().ok()?.into_iter().find_map(|i| match i.addr {
+        if_addrs::IfAddr::V4(v4) if v4.ip == ip => v4.broadcast,
+        _ => None,
+    })
 }
 
 /// A source id different at each run (sACN asks for one per sender).

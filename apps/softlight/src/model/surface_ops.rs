@@ -1,0 +1,171 @@
+//! Surface operations of the canvas show: adding one as the top layer,
+//! swapping two layers, deleting, duplicating, and playing a media on one.
+//! Everything else knows a surface by its index (settings in the live
+//! state and in every scene and cue, group places, timeline lanes, the
+//! pen drawing a cut-out), so an operation that moves or removes a layer
+//! renumbers all of those with it.
+//!
+//! Called on the user's actions in the panels, on the window's thread.
+
+use super::*;
+
+impl Show {
+    /// Adds a surface as the top layer, fully opaque, and opens it in the
+    /// inspector.
+    pub fn add_surface(&mut self, surface: Surface) {
+        self.surfaces.push(surface);
+        let index = self.surfaces.len() - 1;
+        self.live
+            .set(Setting::SurfaceOpacity(index), Value::Number(1.0));
+        self.focus = Focus::Surface(index);
+        // A new surface is edited in its own tab.
+        self.tab = Tab::Surfaces;
+    }
+
+    /// Swaps two surfaces' layers, moving their settings everywhere with them.
+    pub fn swap_surfaces(&mut self, a: usize, b: usize) {
+        self.surfaces.swap(a, b);
+        let swap = |state: &mut State| swap_surface_settings(state, a, b);
+        swap(&mut self.live);
+        for scene in &mut self.scenes {
+            swap(&mut scene.state);
+        }
+        for cue in &mut self.cues {
+            swap(&mut cue.state);
+        }
+        for member in self.groups.iter_mut().flat_map(|g| g.members.iter_mut()) {
+            match member {
+                Member::Surface(i) if *i == a => *i = b,
+                Member::Surface(i) if *i == b => *i = a,
+                _ => {}
+            }
+        }
+        for lane in self.timelines_mut().flat_map(|t| t.lanes.iter_mut()) {
+            match surface_of(lane.setting) {
+                Some(i) if i == a => lane.setting = rebind_surface(lane.setting, b),
+                Some(i) if i == b => lane.setting = rebind_surface(lane.setting, a),
+                _ => {}
+            }
+        }
+        if let Some(PenTarget::Cutout(i)) = &mut self.aids.pen {
+            *i = if *i == a { b } else if *i == b { a } else { *i };
+        }
+    }
+
+    /// Every scene and cue timeline.
+    fn timelines_mut(&mut self) -> impl Iterator<Item = &mut Timeline> {
+        self.scenes.iter_mut().map(|s| &mut s.timeline).chain(self.cues.iter_mut().map(|c| &mut c.timeline))
+    }
+
+    /// Deletes a surface. The layers above move down one place, carrying
+    /// their settings, group places and timeline lanes; the deleted one's
+    /// go with it.
+    pub fn delete_surface(&mut self, index: usize) {
+        if index >= self.surfaces.len() {
+            return;
+        }
+        let last = self.surfaces.len() - 1;
+        for i in index..last {
+            self.swap_surfaces(i, i + 1);
+        }
+        self.surfaces.pop();
+        let gone = |s: Setting| surface_of(s) != Some(last);
+        self.live = self.live.subset(gone);
+        for scene in &mut self.scenes {
+            scene.state = scene.state.subset(gone);
+        }
+        for cue in &mut self.cues {
+            cue.state = cue.state.subset(gone);
+        }
+        for group in &mut self.groups {
+            group.members.retain(|m| *m != Member::Surface(last));
+        }
+        for timeline in self.timelines_mut() {
+            timeline.lanes.retain(|lane| surface_of(lane.setting) != Some(last));
+        }
+        if matches!(self.aids.pen, Some(PenTarget::Cutout(_))) {
+            self.aids.cancel_pen();
+        }
+        self.focus = Focus::Fixtures;
+    }
+
+    /// Copies a surface as the top layer, shifted by half a metre, playing
+    /// the same in every scene and cue.
+    pub fn duplicate_surface(&mut self, index: usize) {
+        let Some(mut copy) = self.surfaces.get(index).cloned() else {
+            return;
+        };
+        copy.name = format!("{} (copie)", copy.name);
+        copy.shape.translate(Vec2::new(0.5, 0.5));
+        self.surfaces.push(copy);
+        let new = self.surfaces.len() - 1;
+        // The copy plays the same in every scene and cue; it is not spread
+        // over the original's group, which it is not part of.
+        let copy_into = |state: &mut State| {
+            let copied = state.subset(|s| surface_of(s) == Some(index) && !matches!(s, Setting::SurfaceSpan(_)));
+            for (setting, value) in copied.iter() {
+                state.set(rebind_surface(*setting, new), value.clone());
+            }
+        };
+        copy_into(&mut self.live);
+        for scene in &mut self.scenes {
+            copy_into(&mut scene.state);
+        }
+        for cue in &mut self.cues {
+            copy_into(&mut cue.state);
+        }
+        self.focus = Focus::Surface(new);
+    }
+
+    /// Plays a media on a surface (in the live state).
+    pub fn set_surface_media(&mut self, surface: usize, media: usize) {
+        if self
+            .library
+            .get(media)
+            .is_some_and(|m| m.category == Category::Effect)
+        {
+            self.live
+                .edit_effects(Setting::SurfaceEffects(surface), |list| {
+                    list.push(EffectSlot { media, amount: 0.5 })
+                });
+        } else {
+            self.live
+                .set(Setting::SurfaceMedia(surface), Value::Media(Some(media)));
+        }
+    }
+}
+
+/// The same setting for surface `to` instead of its own; a setting that
+/// is not a surface's comes back unchanged.
+const fn rebind_surface(setting: Setting, to: usize) -> Setting {
+    match setting {
+        Setting::SurfaceMedia(_) => Setting::SurfaceMedia(to),
+        Setting::SurfaceEffects(_) => Setting::SurfaceEffects(to),
+        Setting::SurfaceOpacity(_) => Setting::SurfaceOpacity(to),
+        Setting::SurfaceVisible(_) => Setting::SurfaceVisible(to),
+        Setting::SurfaceParam(_, k) => Setting::SurfaceParam(to, k),
+        Setting::SurfaceParamFx(_, k) => Setting::SurfaceParamFx(to, k),
+        Setting::SurfaceSpan(_) => Setting::SurfaceSpan(to),
+        Setting::SurfaceAdjust(_, a) => Setting::SurfaceAdjust(to, a),
+        Setting::SurfaceBlend(_) => Setting::SurfaceBlend(to),
+        Setting::SurfaceOpacityFx(_) => Setting::SurfaceOpacityFx(to),
+        Setting::SurfaceAdjustFx(_, a) => Setting::SurfaceAdjustFx(to, a),
+        other => other,
+    }
+}
+
+/// Exchanges the settings of surfaces `a` and `b` in `state`: each one
+/// takes the other's values.
+fn swap_surface_settings(state: &mut State, a: usize, b: usize) {
+    let moved: Vec<(Setting, Value)> = state
+        .iter()
+        .filter(|(s, _)| matches!(surface_of(**s), Some(i) if i == a || i == b))
+        .map(|(s, v)| (*s, v.clone()))
+        .collect();
+    let mut next = state.subset(|s| !matches!(surface_of(s), Some(i) if i == a || i == b));
+    for (setting, value) in moved {
+        let target = if surface_of(setting) == Some(a) { b } else { a };
+        next.set(rebind_surface(setting, target), value);
+    }
+    *state = next;
+}

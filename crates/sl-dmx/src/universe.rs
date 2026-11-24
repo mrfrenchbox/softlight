@@ -1,4 +1,10 @@
 //! A single DMX512 universe worth of slot values.
+//!
+//! A `DmxFrame` is 512 bytes held inline, never on the heap: copying one
+//! is a plain memory copy and nothing here allocates. The window's thread
+//! fills one per universe on each of its frames (`sl_show::render`); the
+//! output threads read them through shared `Frames` (`sl-engine`) and
+//! pass them to the packet writers and the USB drivers.
 
 /// Number of slots (channels) in one DMX512 universe, as carried in packet headers.
 pub const DMX_SLOT_COUNT: u16 = 512;
@@ -12,10 +18,11 @@ pub const DMX_SLOTS: usize = DMX_SLOT_COUNT as usize;
 /// channels are rejected instead of being silently ignored.
 #[derive(Clone, PartialEq, Eq)]
 pub struct DmxFrame {
+    /// Slot values, index 0 for channel 1.
     slots: [u8; DMX_SLOTS],
 }
 
-/// A channel number outside 1..=512 was used.
+/// A channel number outside 1..=512 was used; it carries that number.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ChannelOutOfRange(pub u16);
 
@@ -27,7 +34,8 @@ impl std::fmt::Display for ChannelOutOfRange {
 
 impl std::error::Error for ChannelOutOfRange {}
 
-/// More than 512 slot values were given for one universe.
+/// More than 512 slot values were given for one universe; it carries how
+/// many were given.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct TooManySlots(pub usize);
 
@@ -77,8 +85,10 @@ impl DmxFrame {
         Ok(next)
     }
 
-    /// Sets a channel in place. Reserved for the output thread, which must
-    /// not allocate; everywhere else prefer [`DmxFrame::with`].
+    /// Sets a channel (1..=512) in place, without copying the frame: for
+    /// code that runs every frame (the renderer on the window's thread,
+    /// the output threads), where a copy per channel would be wasted.
+    /// Elsewhere prefer [`DmxFrame::with`], which leaves the original as it is.
     pub fn set(&mut self, channel: u16, value: u8) -> Result<(), ChannelOutOfRange> {
         let index = Self::index(channel)?;
         self.slots[index] = value;
@@ -91,6 +101,7 @@ impl DmxFrame {
         &self.slots
     }
 
+    /// Where a channel (1..=512) sits in `slots`: channel 1 at index 0.
     fn index(channel: u16) -> Result<usize, ChannelOutOfRange> {
         let index = usize::from(channel)
             .checked_sub(1)
@@ -108,6 +119,7 @@ impl Default for DmxFrame {
 
 impl std::fmt::Debug for DmxFrame {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        // Only a count: 512 numbers would bury logs and test failures.
         let active = self.slots.iter().filter(|v| **v != 0).count();
         f.debug_struct("DmxFrame")
             .field("non_zero_slots", &active)

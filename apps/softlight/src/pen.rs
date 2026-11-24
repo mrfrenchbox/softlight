@@ -1,9 +1,14 @@
 //! The point-by-point drawing tool: click to place points, click the first
 //! point again (or Entrée, double-clic, clic droit) to close. Points snap to
-//! the first point, to the corners of other surfaces and of cut-outs, so
-//! shapes join cleanly; Maj keeps the edge horizontal or vertical. A quad
-//! closes by itself on the fourth click. The outline being drawn is also
-//! shown on the real outputs when "Curseur sur les sorties" is on.
+//! the points already placed, to the corners and warp points of every
+//! surface and to the corners of cut-outs, so shapes join cleanly; Maj
+//! keeps the edge horizontal or vertical. A quad closes by itself on the
+//! fourth click. The outline being drawn is also shown on the real outputs
+//! when "Curseur sur les sorties" is on.
+//!
+//! Driven by the plan (`canvas`), on the window's thread: `interact` every
+//! frame while the tool is on, `draw` every frame. The points placed are
+//! kept in stage metres, in `show.aids.draft`.
 
 use egui::{Align2, Key, Painter, Pos2, Rect, Response, Stroke, Ui, Vec2};
 

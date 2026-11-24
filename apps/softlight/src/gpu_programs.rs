@@ -3,20 +3,28 @@
 //! draws one full-screen triangle into a target texture. A shader that
 //! cannot be built is reported and its target stays black: a mistake in a
 //! hand-written material never stops the show.
+//!
+//! Used by `layers` only: `Layers::update` records every pass of a frame
+//! between `begin_frame` and `finish_frame`, on the window's thread.
+//! Building a program blocks that thread: naga translates the GLSL, the
+//! platform's own compiler builds the pipeline, and the error scopes are
+//! awaited. It happens the first time a shader is drawn and after its file
+//! changes; programs are kept from one show to the next.
 
 use std::borrow::Cow;
 use std::collections::HashMap;
 use std::num::NonZeroU64;
+use std::time::SystemTime;
 
 use eframe::wgpu;
 
 use crate::isf::{self, InputKind};
 use crate::media::{Origin, Params, ShaderSource};
 
-/// Format pictures are computed in (values as shaders write them).
+/// Format pictures are computed in and shown from: 8-bit values exactly as
+/// the shaders write them (gamma-encoded, as in every ISF host), which is
+/// what egui expects.
 pub const FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
-/// Format the interface reads them in, so they show as written.
-pub const DISPLAY_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8UnormSrgb;
 /// Bytes between two passes' settings in the uniform buffer (a multiple of
 /// the 256-byte alignment every graphics card accepts).
 const UNIFORM_STRIDE: u64 = 512;
@@ -46,12 +54,18 @@ fn vs_main(@builtin(vertex_index) i: u32) -> Out {
 /// A texture shaders draw into and read from.
 #[derive(Debug)]
 pub struct Target {
+    /// The texture, in `FORMAT`.
     pub texture: wgpu::Texture,
+    /// Its plain view, in `FORMAT`: passes draw into it and read it, and
+    /// egui shows it as it is.
     pub view: wgpu::TextureView,
+    /// Width and height, in pixels.
     pub size: (u32, u32),
 }
 
 impl Target {
+    /// A picture of `size` pixels (at least 1 × 1) that passes can draw
+    /// into, read and copy.
     #[must_use]
     pub fn new(device: &wgpu::Device, label: &str, size: (u32, u32)) -> Self {
         let size = (size.0.max(1), size.1.max(1));
@@ -66,66 +80,103 @@ impl Target {
                 | wgpu::TextureUsages::TEXTURE_BINDING
                 | wgpu::TextureUsages::COPY_SRC
                 | wgpu::TextureUsages::COPY_DST,
-            view_formats: &[DISPLAY_FORMAT],
+            view_formats: &[],
         });
         let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
         Self { texture, view, size }
-    }
-
-    /// The view the interface draws with.
-    #[must_use]
-    pub fn display_view(&self) -> wgpu::TextureView {
-        self.texture.create_view(&wgpu::TextureViewDescriptor { format: Some(DISPLAY_FORMAT), ..wgpu::TextureViewDescriptor::default() })
     }
 }
 
 /// Time values every shader receives.
 #[derive(Debug, Clone, Copy)]
 pub struct Clock {
+    /// Seconds on egui's clock (the frame's time): TIME.
     pub time: f32,
+    /// Seconds since the previous frame: TIMEDELTA.
     pub delta: f32,
+    /// Frames computed so far: FRAMEINDEX.
     pub frame: u64,
+    /// Beats elapsed at the show's tempo: BEAT.
     pub beat: f32,
+    /// The show's tempo, in beats per minute: BPM.
     pub bpm: f32,
 }
 
 /// One pass to draw.
 pub struct Pass<'a> {
+    /// The shader to run.
     pub source: &'a ShaderSource,
+    /// Its settings, 0..1 as stored; `write_uniforms` maps them to each
+    /// input's range.
     pub params: &'a Params,
     /// One view per image input of the shader, in order.
     pub images: &'a [&'a wgpu::TextureView],
+    /// Where it draws, cleared to black first.
     pub target: &'a Target,
     /// For an effect: how much of it is mixed over the picture below.
     pub mix: f32,
 }
 
+/// A shader built for the graphics card.
 #[derive(Debug)]
 struct Program {
     pipeline: wgpu::RenderPipeline,
+    /// Number of image inputs: picks the layout and the bindings.
     images: usize,
+    /// The shader's inputs, to lay out its settings (`write_uniforms`).
     inputs: Vec<isf::Input>,
 }
 
+/// What building one version of a shader gave.
 #[derive(Debug)]
 struct Compiled {
+    /// The `ShaderSource::version` it was built from.
     version: u64,
+    /// The file's date it was built from (`None` for a built-in).
+    modified: Option<SystemTime>,
+    /// The program, or why it could not be built (`error_of`).
     program: Result<Program, String>,
 }
 
+impl Compiled {
+    /// Whether this program was built from the shader as it is now. The
+    /// file's date counts too: programs outlive a show, and the next show
+    /// numbers its files from 0 again, even a file edited in between.
+    fn fits(&self, source: &ShaderSource) -> bool {
+        self.version == source.version && self.modified == source.modified
+    }
+}
+
+/// Every shader's program, built on first use, and what all passes share.
 #[derive(Debug)]
 pub struct Programs {
+    /// The full-screen triangle every pass draws.
     vertex: wgpu::ShaderModule,
     /// Bind group and pipeline layouts, by number of image inputs.
     layouts: Vec<(wgpu::BindGroupLayout, wgpu::PipelineLayout)>,
+    /// Programs by where their shader comes from.
     cache: HashMap<Origin, Compiled>,
+    /// Linear filtering, shared by every image input.
     sampler: wgpu::Sampler,
+    /// Every pass's settings for the frame, `UNIFORM_STRIDE` bytes apart.
     uniforms: wgpu::Buffer,
+    /// The same settings while the frame is recorded, sent at once by
+    /// `finish_frame`.
     staging: Vec<u8>,
+    /// Bound to an image input the pass gives no picture for.
     blank: Target,
+    /// A pass of this frame was refused for lack of room (`ran_out`).
+    ran_out: bool,
+}
+
+/// Whether one more pass fits in the frame, `staged` bytes of settings
+/// being already written (`UNIFORM_STRIDE` per pass, `MAX_PASSES` at most).
+const fn has_room(staged: u64) -> bool {
+    staged / UNIFORM_STRIDE < MAX_PASSES
 }
 
 impl Programs {
+    /// Makes the shared pieces; shaders are built later, on first use.
     #[must_use]
     pub fn new(device: &wgpu::Device) -> Self {
         let vertex = device.create_shader_module(wgpu::ShaderModuleDescriptor {
@@ -146,12 +197,23 @@ impl Programs {
             mapped_at_creation: false,
         });
         let blank = Target::new(device, "blank", (1, 1));
-        Self { vertex, layouts, cache: HashMap::new(), sampler, uniforms, staging: Vec::new(), blank }
+        Self { vertex, layouts, cache: HashMap::new(), sampler, uniforms, staging: Vec::new(), blank, ran_out: false }
     }
 
     /// Starts a new frame of passes.
     pub fn begin_frame(&mut self) {
         self.staging.clear();
+        self.ran_out = false;
+    }
+
+    /// Whether a pass recorded since `begin_frame` found no room left in
+    /// the frame: its target is black for that reason alone, so what was
+    /// drawn from then on is not the picture its inputs give, and `layers`
+    /// keeps none of it. A shader that cannot run does not count: it gives
+    /// the same black at every frame, until its file changes.
+    #[must_use]
+    pub const fn ran_out(&self) -> bool {
+        self.ran_out
     }
 
     /// Sends this frame's settings to the graphics card. Call before
@@ -169,12 +231,16 @@ impl Programs {
     }
 
     /// Records one pass. If the shader cannot run, or the frame has no room
-    /// left, the target is cleared to black and `false` is returned.
+    /// left, the target is cleared to black and `false` is returned. The
+    /// first pass of a new or changed shader builds its program, which
+    /// blocks (see the module doc).
     pub fn record(&mut self, device: &wgpu::Device, encoder: &mut wgpu::CommandEncoder, pass: &Pass<'_>, clock: &Clock) -> bool {
         self.prepare(device, pass.source);
         let offset = self.staging.len() as u64;
+        let room = has_room(offset);
+        self.ran_out |= !room;
         let program = self.cache.get(&pass.source.origin).and_then(|c| c.program.as_ref().ok());
-        let Some(program) = program.filter(|_| offset / UNIFORM_STRIDE < MAX_PASSES) else {
+        let Some(program) = program.filter(|_| room) else {
             clear(encoder, &pass.target.view);
             return false;
         };
@@ -205,18 +271,20 @@ impl Programs {
 
     /// Builds (or rebuilds after a change) the program of a shader.
     fn prepare(&mut self, device: &wgpu::Device, source: &ShaderSource) {
-        let fresh = self.cache.get(&source.origin).is_some_and(|c| c.version == source.version);
+        let fresh = self.cache.get(&source.origin).is_some_and(|c| c.fits(source));
         if fresh {
             return;
         }
         let program = build(device, &self.vertex, &self.layouts, source);
         if let Err(e) = &program {
-            eprintln!("shader {:?} : {e}", source.origin);
+            crate::error_report::note(format!("shader {:?} : {e}", source.origin));
         }
-        self.cache.insert(source.origin.clone(), Compiled { version: source.version, program });
+        self.cache.insert(source.origin.clone(), Compiled { version: source.version, modified: source.modified, program });
     }
 }
 
+/// Layouts for a shader with `images` image inputs: its settings at
+/// binding 0, the sampler at 1, the images from 2 on.
 fn layout(device: &wgpu::Device, images: usize) -> (wgpu::BindGroupLayout, wgpu::PipelineLayout) {
     let mut entries = vec![
         wgpu::BindGroupLayoutEntry {
@@ -253,33 +321,68 @@ fn layout(device: &wgpu::Device, images: usize) -> (wgpu::BindGroupLayout, wgpu:
     (group, pipeline)
 }
 
+/// Turns a parsed shader into a pipeline: GLSL to naga, then the
+/// platform's compiler. Blocks the calling thread while it works.
 fn build(device: &wgpu::Device, vertex: &wgpu::ShaderModule, layouts: &[(wgpu::BindGroupLayout, wgpu::PipelineLayout)], source: &ShaderSource) -> Result<Program, String> {
     let shader = source.parsed.as_ref().map_err(Clone::clone)?;
-    let module = shader.compile().map_err(|e| e.to_string())?;
+    let module = compile_safely(|| shader.compile())?;
     let images = shader.images().len();
     let layout = &layouts.get(images).ok_or("trop d'images")?.1;
-    let scope = device.push_error_scope(wgpu::ErrorFilter::Validation);
-    let fragment = device.create_shader_module(wgpu::ShaderModuleDescriptor { label: Some("isf"), source: wgpu::ShaderSource::Naga(Cow::Owned(module)) });
-    let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-        label: Some("isf"),
-        layout: Some(layout),
-        vertex: wgpu::VertexState { module: vertex, entry_point: Some("vs_main"), compilation_options: wgpu::PipelineCompilationOptions::default(), buffers: &[] },
-        fragment: Some(wgpu::FragmentState {
-            module: &fragment,
-            entry_point: Some("main"),
-            compilation_options: wgpu::PipelineCompilationOptions::default(),
-            targets: &[Some(FORMAT.into())],
-        }),
-        primitive: wgpu::PrimitiveState::default(),
-        depth_stencil: None,
-        multisample: wgpu::MultisampleState::default(),
-        multiview_mask: None,
-        cache: None,
-    });
-    if let Some(error) = pollster::block_on(scope.pop()) {
-        return Err(error.to_string());
-    }
+    let pipeline = catch_gpu_errors(device, || {
+        let fragment = device.create_shader_module(wgpu::ShaderModuleDescriptor { label: Some("isf"), source: wgpu::ShaderSource::Naga(Cow::Owned(module)) });
+        device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            label: Some("isf"),
+            layout: Some(layout),
+            vertex: wgpu::VertexState { module: vertex, entry_point: Some("vs_main"), compilation_options: wgpu::PipelineCompilationOptions::default(), buffers: &[] },
+            fragment: Some(wgpu::FragmentState {
+                module: &fragment,
+                entry_point: Some("main"),
+                compilation_options: wgpu::PipelineCompilationOptions::default(),
+                targets: &[Some(FORMAT.into())],
+            }),
+            primitive: wgpu::PrimitiveState::default(),
+            depth_stencil: None,
+            multisample: wgpu::MultisampleState::default(),
+            multiview_mask: None,
+            cache: None,
+        })
+    })?;
     Ok(Program { pipeline, images, inputs: shader.inputs.clone() })
+}
+
+/// Runs the shader compiler (naga) on the user's own text: a panic in it
+/// becomes a message instead of ending the show.
+fn compile_safely<T, E: std::fmt::Display>(compile: impl FnOnce() -> Result<T, E> + std::panic::UnwindSafe) -> Result<T, String> {
+    std::panic::catch_unwind(compile)
+        .map_err(|_| "le compilateur de shaders a échoué sur ce fichier".to_owned())?
+        .map_err(|e| e.to_string())
+}
+
+/// Runs `work` with every kind of graphics card error caught and returned
+/// as a message. Validation is not enough: the platform's own shader
+/// compiler (DX12 on Windows, Metal on macOS) reports its refusals as
+/// internal errors, and a full video memory as out of memory.
+fn catch_gpu_errors<T>(device: &wgpu::Device, work: impl FnOnce() -> T) -> Result<T, String> {
+    let out_of_memory = device.push_error_scope(wgpu::ErrorFilter::OutOfMemory);
+    let internal = device.push_error_scope(wgpu::ErrorFilter::Internal);
+    let validation = device.push_error_scope(wgpu::ErrorFilter::Validation);
+    let value = work();
+    // Popped innermost first, as wgpu requires (it panics otherwise).
+    let errors = [validation.pop(), internal.pop(), out_of_memory.pop()].map(pollster::block_on);
+    match errors.into_iter().flatten().next() {
+        Some(error) => Err(error.to_string()),
+        None => Ok(value),
+    }
+}
+
+/// Notes graphics card errors that no error scope caught (console and
+/// errors file, `error_report.rs`), instead of
+/// wgpu's default of ending the program: during a show, the outputs and
+/// the DMX keep running. Installed once, where the device is first reached.
+pub fn report_uncaught_errors(device: &wgpu::Device) {
+    device.on_uncaptured_error(std::sync::Arc::new(|error: wgpu::Error| {
+        crate::error_report::note(format!("carte graphique : {error}"));
+    }));
 }
 
 /// Appends one pass's settings, as the shader's uniform block expects.
@@ -289,6 +392,8 @@ fn write_uniforms(staging: &mut Vec<u8>, program: &Program, pass: &Pass<'_>, clo
     let (w, h, frame) = (pass.target.size.0 as f32, pass.target.size.1 as f32, clock.frame as f32);
     slots[0] = [clock.time, clock.delta, w, h];
     slots[1] = [frame, clock.beat, clock.bpm, pass.mix];
+    // DATE (year, month, day, seconds): a fixed day for now, and TIME in
+    // place of the seconds since midnight.
     slots[2] = [2026.0, 11.0, 14.0, clock.time];
     for (index, input) in program.inputs.iter().enumerate().take(isf::MAX_INPUTS) {
         let value = pass.params.values[index];
@@ -347,6 +452,32 @@ pub fn clear(encoder: &mut wgpu::CommandEncoder, view: &wgpu::TextureView) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_panic_in_the_shader_compiler_becomes_a_message() {
+        let crashed = compile_safely(|| -> Result<(), String> { panic!("naga") });
+        assert_eq!(crashed, Err("le compilateur de shaders a échoué sur ce fichier".to_owned()));
+        let refused = compile_safely(|| Err::<(), _>("ligne 3 : erreur"));
+        assert_eq!(refused, Err("ligne 3 : erreur".to_owned()));
+    }
+
+    #[test]
+    fn a_program_built_from_an_older_copy_of_its_file_is_not_reused() {
+        let saved = SystemTime::UNIX_EPOCH;
+        let edited = saved + std::time::Duration::from_secs(60);
+        let origin = Origin::File("materiaux/plasma.fs".into());
+        let built = Compiled { version: 0, modified: Some(saved), program: Err(String::new()) };
+        assert!(built.fits(&ShaderSource::new(origin.clone(), String::new(), 0, Some(saved))));
+        assert!(!built.fits(&ShaderSource::new(origin, String::new(), 0, Some(edited))));
+    }
+
+    #[test]
+    fn a_frame_has_room_for_a_fixed_number_of_passes() {
+        assert!(has_room(0));
+        assert!(has_room((MAX_PASSES - 1) * UNIFORM_STRIDE), "the last pass that fits");
+        assert!(!has_room(MAX_PASSES * UNIFORM_STRIDE), "the uniform buffer is full");
+        assert!(!has_room((MAX_PASSES + 3) * UNIFORM_STRIDE));
+    }
 
     #[test]
     fn list_values_follow_the_slider() {

@@ -1,6 +1,11 @@
 //! The settings of a media, drawn from its shader's own header: a slider
 //! for a number (with its real unit), a colour button, a switch, a list.
 //! The same rows serve the media's defaults and a surface's own values.
+//!
+//! `input_rows` is called by `inspector::media_panel` (defaults) and
+//! `inspector_surface::media_settings` (one surface's values), every frame
+//! they are shown, on the window's thread. Every value is stored as a
+//! 0..1 number (or a colour) in the live state.
 
 use egui::{Color32, RichText, Ui};
 
@@ -52,10 +57,12 @@ fn format_number(v: f32) -> String {
     }
 }
 
+/// A row's name, in the label column so values line up.
 fn label(ui: &mut Ui, text: &str) {
     ui.add_sized([LABEL_WIDTH, theme::ROW_HEIGHT], egui::Label::new(RichText::new(text).color(theme::TEXT_MUTED)).truncate());
 }
 
+/// An on/off input, stored as 0 or 1 (on above 0.5).
 fn switch_row(ui: &mut Ui, show: &mut Show, text: &str, setting: Setting, default: f32) {
     let mut on = show.live.number(setting, default) > 0.5;
     let changed = ui
@@ -71,6 +78,8 @@ fn switch_row(ui: &mut Ui, show: &mut Show, text: &str, setting: Setting, defaul
     }
 }
 
+/// A choice in a list, stored as 0..1: the first entry 0, the last 1, the
+/// others evenly between.
 fn list_row(ui: &mut Ui, show: &mut Show, text: &str, setting: Setting, default: f32, names: &[String]) {
     if names.is_empty() {
         return;
@@ -97,6 +106,7 @@ fn list_row(ui: &mut Ui, show: &mut Show, text: &str, setting: Setting, default:
     }
 }
 
+/// A colour input, picked without transparency.
 fn color_row(ui: &mut Ui, show: &mut Show, text: &str, setting: Setting, default: [f32; 4]) {
     let [r, g, b, a] = default.map(crate::render::byte);
     let mut color = show.live.color(setting, Color32::from_rgba_unmultiplied(r, g, b, a));

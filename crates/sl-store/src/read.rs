@@ -1,6 +1,9 @@
 //! Reading a show back, refusing anything that does not hold together:
 //! the same patch rules as when patching by hand, no gaps in the numbering
 //! that fixtures rely on, no channel of a mode on top of another.
+//!
+//! Called by `load` (`lib.rs`); the file is opened read-only and read in
+//! full before anything is returned.
 
 use std::collections::HashSet;
 use std::path::Path;
@@ -26,7 +29,7 @@ pub fn load(path: &Path) -> Result<ShowFile, StoreError> {
     if version > SCHEMA_VERSION {
         return Err(StoreError::TooNew(version));
     }
-    read_show(&db).map_err(|e| match e {
+    read_show(&db, version).map_err(|e| match e {
         StoreError::Sqlite(e) => damaged(e),
         other => other,
     })
@@ -62,16 +65,20 @@ fn invalid(message: impl Into<String>) -> StoreError {
     StoreError::Invalid(message.into())
 }
 
-fn read_show(db: &Connection) -> Result<ShowFile, StoreError> {
+/// Reads a show written in format `version` (already checked to be one
+/// this softlight knows).
+fn read_show(db: &Connection, version: i64) -> Result<ShowFile, StoreError> {
     let master = read_master(db)?;
     let patch = read_fixtures(db, read_types(db)?)?;
     let values = read_values(db, &patch)?;
-    let outputs = crate::routes::read(db)?;
+    let outputs = crate::routes::read(db, version)?;
     let mut statement = db.prepare("SELECT name, content FROM parts")?;
     let parts = statement.query_map([], |row| Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?)))?.collect::<Result<_, _>>()?;
     Ok(ShowFile { data: ShowData { patch, values, master, outputs }, parts })
 }
 
+/// The master level from `meta`, brought into 0..=1; missing or not a
+/// number means a damaged show.
 fn read_master(db: &Connection) -> Result<f32, StoreError> {
     let text = db.query_row("SELECT value FROM meta WHERE key = 'master'", [], |row| row.get::<_, String>(0)).optional()?.ok_or_else(|| invalid("niveau général absent"))?;
     match text.parse::<f32>() {
@@ -80,6 +87,8 @@ fn read_master(db: &Connection) -> Result<f32, StoreError> {
     }
 }
 
+/// Fixture types with their modes and channels, each mode checked by the
+/// rule `Mode::check`.
 fn read_types(db: &Connection) -> Result<Vec<FixtureType>, StoreError> {
     let mut types = Vec::new();
     let mut statement = db.prepare("SELECT id, manufacturer, name FROM fixture_types ORDER BY id")?;
@@ -107,6 +116,8 @@ fn read_types(db: &Connection) -> Result<Vec<FixtureType>, StoreError> {
     Ok(types)
 }
 
+/// Fills the modes of `types` with their channels, in stored order; a
+/// channel of an unknown mode, or a gap in the numbering, is refused.
 fn read_channels(db: &Connection, types: &mut [FixtureType]) -> Result<(), StoreError> {
     let mut statement = db.prepare("SELECT type_id, mode, position, attribute, offset, fine, home FROM channels ORDER BY type_id, mode, position")?;
     let rows = statement.query_map([], |row| {
@@ -125,22 +136,14 @@ fn read_channels(db: &Connection, types: &mut [FixtureType]) -> Result<(), Store
     Ok(())
 }
 
-/// A mode fits in a universe and no two of its channels share a DMX slot.
-/// (An attribute may repeat: pixel bars do.)
+/// A mode fits in a universe and no two of its channels share a DMX slot:
+/// the same rule (`Mode::check`) as when a type is added to the show.
 fn check_mode(mode: &Mode) -> Result<(), StoreError> {
-    let mut used = [false; sl_dmx::DMX_SLOT_COUNT as usize];
-    for channel in &mode.channels {
-        for slot in channel.offset..channel.offset.saturating_add(channel.resolution.width()) {
-            let taken = used.get_mut(usize::from(slot)).ok_or_else(|| invalid(format!("le mode « {} » dépasse 512 canaux", mode.name)))?;
-            if *taken {
-                return Err(invalid(format!("deux canaux du mode « {} » se chevauchent", mode.name)));
-            }
-            *taken = true;
-        }
-    }
-    Ok(())
+    mode.check().map_err(|why| invalid(format!("mode « {} » : {why}", mode.name)))
 }
 
+/// The fixtures in their stored order, each checked against those read
+/// before it (numbers, address, overlaps, position).
 fn read_fixtures(db: &Connection, types: Vec<FixtureType>) -> Result<Patch, StoreError> {
     let mut patch = Patch { types, fixtures: Vec::new() };
     let mut ids = HashSet::new();
@@ -172,6 +175,8 @@ fn read_fixtures(db: &Connection, types: Vec<FixtureType>) -> Result<Patch, Stor
     Ok(patch)
 }
 
+/// The values set on fixtures; a value of a fixture not in the patch is
+/// refused.
 fn read_values(db: &Connection, patch: &Patch) -> Result<Values, StoreError> {
     let mut values = Values::default();
     let mut statement = db.prepare("SELECT fixture_id, attribute, value FROM fixture_values")?;

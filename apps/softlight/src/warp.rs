@@ -2,12 +2,20 @@
 //! (a homography), as a flat wall seen by a projector at an angle does, so
 //! straight lines stay straight. On top of that, a fine warp grid lets each
 //! point of a grid be nudged, for curved or uneven surfaces.
+//!
+//! Used by `surfaces` for every point it places or finds, on the window's
+//! thread. `quad_point` runs once per mesh vertex of a quad, in every view
+//! and every frame, and solves the perspective again each time (a few dozen
+//! operations). `solve` costs more: up to 12 Newton steps of five
+//! evaluations each.
 
 use egui::{Pos2, Vec2};
 
 /// A plane-to-plane perspective mapping, from the unit square to a quad.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Homography {
+    /// Rows of the 3 × 3 matrix: (x, y, 1) maps to rows 0 and 1, divided
+    /// by row 2.
     m: [[f32; 3]; 3],
 }
 
@@ -46,6 +54,7 @@ impl Homography {
         self.m[2][0] * p.x + self.m[2][1] * p.y + self.m[2][2]
     }
 
+    /// Maps a point through the perspective.
     #[must_use]
     pub fn apply(&self, p: Pos2) -> Pos2 {
         let w = self.w(p);
@@ -123,8 +132,9 @@ pub fn solve(f: impl Fn(Pos2) -> Pos2, p: Pos2, start: Pos2) -> Pos2 {
 /// corners keeps the fine adjustments.
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct WarpGrid {
-    /// Cells across and down (points are one more).
+    /// Cells across (points are one more).
     pub cols: usize,
+    /// Cells down (points are one more).
     pub rows: usize,
     /// One offset per point, row by row.
     pub offsets: Vec<Vec2>,
@@ -162,7 +172,7 @@ impl WarpGrid {
         top + (bottom - top) * ty
     }
 
-    /// Whether any point was moved.
+    /// Whether no point was moved (every offset is zero).
     #[must_use]
     pub fn is_flat(&self) -> bool {
         self.offsets.iter().all(|o| o.length_sq() < 1e-12)

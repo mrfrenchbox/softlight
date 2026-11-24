@@ -1,0 +1,385 @@
+//! Tests of `Layers::update` on a real graphics card, without any window:
+//! the device is made off screen. They check what the rules of `still.rs`
+//! cannot say alone: that a kept surface records nothing and still has its
+//! texture and its read-back colours, and that it is drawn again each time
+//! something it is made from changes.
+//!
+//! A test that cannot run says so on the error stream and passes without
+//! checking anything: no graphics card to give, or, for the tests that
+//! play a video, no `ffmpeg` or no demonstration video. To be sure they
+//! really ran, set `SOFTLIGHT_REQUIRE_GPU=1`: such a test then fails
+//! instead (`cargo test -q --workspace` with the variable set).
+
+use std::path::Path;
+use std::sync::Arc;
+
+use eframe::egui_wgpu::{RendererOptions, SurfaceConfig};
+use egui::mutex::RwLock;
+
+use super::*;
+use crate::gpu_programs::FORMAT;
+use crate::render::Quality;
+use crate::state::ParamKey;
+use crate::surfaces::{Shape, Surface};
+
+/// The middle of the test surface, on the stage.
+const MIDDLE: Pos2 = Pos2::new(2.0, 1.5);
+/// Frames waited for a read-back copy before giving up.
+const PATIENCE: usize = 20;
+
+/// A show, its pictures and a graphics card reached without a window.
+struct Bench {
+    rs: RenderState,
+    layers: Layers,
+    assets: Assets,
+    show: Show,
+    now: f64,
+    /// Seconds of the show's clock between two frames.
+    step: f64,
+}
+
+/// The environment variable that makes a test that cannot run fail.
+const REQUIRE: &str = "SOFTLIGHT_REQUIRE_GPU";
+
+/// Whether `value`, what `REQUIRE` holds, asks for these tests: anything
+/// but nothing, an empty text or `0`.
+fn asks_for_tests(value: Option<&std::ffi::OsStr>) -> bool {
+    value.is_some_and(|value| !value.is_empty() && value != "0")
+}
+
+/// A test cannot run, for the reason `why` (a few French words): said on
+/// the error stream (`cargo test -- --nocapture` shows it), and the test
+/// then passes without checking anything. With `REQUIRE` set, a failure.
+fn skip(why: &str) {
+    let required = asks_for_tests(std::env::var_os(REQUIRE).as_deref());
+    assert!(!required, "layers::gpu_tests : {why}, alors que {REQUIRE} demande ces tests");
+    eprintln!("layers::gpu_tests : {why}, test sauté");
+}
+
+/// A graphics card reached without a window; `None` when there is none
+/// (`skip`). Says which one.
+fn off_screen() -> Option<RenderState> {
+    let instance = wgpu::Instance::default();
+    let found = pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions::default())).ok().and_then(|adapter| {
+        let device = pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor::default())).ok()?;
+        Some((adapter, device))
+    });
+    let Some((adapter, (device, queue))) = found else {
+        skip("pas de carte graphique");
+        return None;
+    };
+    eprintln!("layers::gpu_tests : {} ({:?})", adapter.get_info().name, adapter.get_info().backend);
+    let renderer = Renderer::new(&device, FORMAT, RendererOptions::default());
+    Some(RenderState {
+        adapter,
+        available_adapters: Vec::new(),
+        instance,
+        device,
+        queue,
+        target_format: FORMAT,
+        renderer: Arc::new(RwLock::new(renderer)),
+        surface_config: SurfaceConfig::LOW_LATENCY,
+    })
+}
+
+impl Bench {
+    /// An empty show with one 4 × 3 m surface that plays library entry
+    /// `media` (found by `pick`), or `None` without a graphics card.
+    fn playing(pick: impl FnOnce(&mut Show) -> usize) -> Option<Self> {
+        let rs = off_screen()?;
+        let mut show = Show::empty(Path::new("pas-de-materiaux"));
+        let quad = Shape::Quad([Pos2::new(0.0, 0.0), Pos2::new(4.0, 0.0), Pos2::new(4.0, 3.0), Pos2::new(0.0, 3.0)]);
+        show.add_surface(Surface::new("Écran", quad));
+        let media = pick(&mut show);
+        show.set_surface_media(0, media);
+        Some(Self { rs, layers: Layers::default(), assets: Assets::default(), show, now: 0.0, step: 1.0 / 60.0 })
+    }
+
+    /// One frame: the show's output, then its pictures, with no complaint
+    /// from the graphics card. Returns what the frame did with the surface.
+    /// The graphics card first finishes the frame before (the program never
+    /// waits for it; here it makes the tests say the same at every run): a
+    /// read-back copy is then taken by the frame after the one that made it.
+    fn frame(&mut self) -> Work {
+        let _ = self.rs.device.poll(wgpu::PollType::wait_indefinitely());
+        self.now += self.step;
+        self.show.update(self.now);
+        let scope = self.rs.device.push_error_scope(wgpu::ErrorFilter::Validation);
+        self.layers.update(&self.rs, &self.show, &mut self.assets, self.now);
+        let error = pollster::block_on(scope.pop());
+        assert!(error.is_none(), "{error:?}");
+        self.layers.work()
+    }
+
+    /// Runs frames until the colour read back under the surface's middle
+    /// is `wanted` (a copy comes back a few frames late); every one of
+    /// those frames must keep the picture.
+    fn kept_until_colour(&mut self, wanted: [u8; 3]) {
+        let near = |c: Color32| c.to_array().iter().zip(wanted).all(|(got, want)| got.abs_diff(want) <= 3);
+        for _ in 0..PATIENCE {
+            assert_eq!(self.frame(), KEPT, "the still picture stays kept while its copy comes back");
+            if self.layers.canvas_color(&self.show, MIDDLE).is_some_and(near) {
+                return;
+            }
+        }
+        panic!("colour {wanted:?} never read back, last: {:?}", self.layers.canvas_color(&self.show, MIDDLE));
+    }
+
+    /// Sets `setting` in the live state.
+    fn set(&mut self, setting: Setting, value: Value) {
+        self.show.live.set(setting, value);
+    }
+}
+
+const DRAWN: Work = Work { drawn: 1, kept: 0 };
+const KEPT: Work = Work { drawn: 0, kept: 1 };
+const NOTHING: Work = Work { drawn: 0, kept: 0 };
+
+/// The library index of the built-in `name`.
+fn built_in(name: &'static str) -> impl FnOnce(&mut Show) -> usize {
+    move |show| show.find_media(name).unwrap()
+}
+
+#[test]
+fn a_still_surface_is_drawn_once_then_kept_with_its_colours() {
+    let Some(mut bench) = Bench::playing(built_in("Couleur unie")) else { return };
+    assert_eq!(bench.frame(), DRAWN);
+    let texture = bench.layers.surface_texture(0);
+    assert!(texture.is_some());
+    // Kept from the second frame on; its colours still come back.
+    bench.kept_until_colour([255, 140, 38]);
+    assert_eq!(bench.layers.surface_texture(0), texture, "the same texture is shown");
+    // A setting changes: drawn once more, then kept with the new colours.
+    bench.set(Setting::SurfaceParam(0, ParamKey::of(1)), Value::Number(0.5));
+    assert_eq!(bench.frame(), DRAWN);
+    bench.kept_until_colour([128, 70, 19]);
+    // The clock alone changes nothing.
+    bench.now += 30.0;
+    assert_eq!(bench.frame(), KEPT);
+}
+
+#[test]
+fn a_surface_that_comes_back_or_is_rebuilt_is_drawn_again() {
+    let Some(mut bench) = Bench::playing(built_in("Couleur unie")) else { return };
+    assert_eq!(bench.frame(), DRAWN);
+    assert_eq!(bench.frame(), KEPT);
+    // Hidden: no picture, as before; drawn again when it comes back.
+    bench.set(Setting::SurfaceVisible(0), Value::Flag(false));
+    assert_eq!(bench.frame(), NOTHING);
+    assert_eq!(bench.layers.surface_texture(0), None);
+    bench.set(Setting::SurfaceVisible(0), Value::Flag(true));
+    assert_eq!(bench.frame(), DRAWN);
+    assert_eq!(bench.frame(), KEPT);
+    // A mask has no picture either.
+    bench.show.surfaces[0].mask = true;
+    assert_eq!(bench.frame(), NOTHING);
+    bench.show.surfaces[0].mask = false;
+    assert_eq!(bench.frame(), DRAWN);
+    assert_eq!(bench.frame(), KEPT);
+    // Another picture size: the textures are made again.
+    bench.show.render_quality = Quality::Draft;
+    assert_eq!(bench.frame(), DRAWN);
+    assert_eq!(bench.frame(), KEPT);
+    // Another show put in place: everything is freed, then drawn.
+    bench.layers.forget_show();
+    assert_eq!(bench.layers.surface_texture(0), None);
+    assert_eq!(bench.frame(), DRAWN);
+    assert_eq!(bench.frame(), KEPT);
+    // A second surface: the first one's picture is still kept.
+    bench.show.add_surface(Surface::new("Autre", Shape::Quad([Pos2::new(5.0, 0.0), Pos2::new(9.0, 0.0), Pos2::new(9.0, 3.0), Pos2::new(5.0, 3.0)])));
+    let plasma = bench.show.find_media("Plasma").unwrap();
+    bench.show.set_surface_media(1, plasma);
+    assert_eq!(bench.frame(), Work { drawn: 1, kept: 1 });
+    // The first surface deleted: the moving one takes its place and is
+    // drawn, never shown as the still picture that was there.
+    bench.show.delete_surface(0);
+    assert_eq!(bench.frame(), DRAWN);
+    assert_eq!(bench.frame(), DRAWN);
+}
+
+#[test]
+fn a_surface_that_moves_is_drawn_every_frame() {
+    let Some(mut bench) = Bench::playing(built_in("Plasma")) else { return };
+    for _ in 0..4 {
+        assert_eq!(bench.frame(), DRAWN);
+    }
+    // A still media under an effect that follows the beat moves too.
+    let solid = bench.show.find_media("Couleur unie").unwrap();
+    let hue = bench.show.find_media("Teinte").unwrap();
+    bench.show.set_surface_media(0, solid);
+    bench.show.set_surface_media(0, hue);
+    for _ in 0..3 {
+        assert_eq!(bench.frame(), DRAWN);
+    }
+    // With a clock-free effect instead, it is still.
+    let invert = bench.show.find_media("Inverser").unwrap();
+    bench.set(Setting::SurfaceEffects(0), Value::Effects(vec![crate::state::EffectSlot { media: invert, amount: 1.0 }]));
+    assert_eq!(bench.frame(), DRAWN);
+    bench.kept_until_colour([0, 115, 217]);
+}
+
+#[test]
+fn a_clock_free_effect_whose_setting_moves_is_drawn_every_frame() {
+    // « Luminosité » reads no clock (« Teinte », above, does): the surface
+    // is still until a tempo effect sweeps the effect's gain.
+    let Some(mut bench) = Bench::playing(built_in("Couleur unie")) else { return };
+    let gain = bench.show.find_media("Luminosité").unwrap();
+    bench.set(Setting::SurfaceEffects(0), Value::Effects(vec![crate::state::EffectSlot { media: gain, amount: 1.0 }]));
+    assert_eq!(bench.frame(), DRAWN);
+    assert_eq!(bench.frame(), KEPT, "nothing moves yet");
+    // From the middle of its ramp, so the gain is not held at an end.
+    let sweep = crate::fixtures::AttributeEffect { wave: crate::fixtures::Wave::Ramp, bars: 4.0, size: 1.0, phase: 0.5 };
+    bench.set(Setting::MediaParamFx(gain, ParamKey::of(1)), Value::Effect(sweep));
+    for _ in 0..4 {
+        assert_eq!(bench.frame(), DRAWN, "its setting moved: another picture");
+    }
+}
+
+#[test]
+fn the_variable_that_requires_these_tests_is_read_plainly() {
+    use std::ffi::OsStr;
+    assert!(asks_for_tests(Some(OsStr::new("1"))));
+    assert!(asks_for_tests(Some(OsStr::new("oui"))));
+    assert!(!asks_for_tests(None), "not set: a test that cannot run passes quietly");
+    assert!(!asks_for_tests(Some(OsStr::new(""))));
+    assert!(!asks_for_tests(Some(OsStr::new("0"))));
+}
+
+/// Whether the thumbnail of library entry `media` holds a kept picture.
+fn thumbnail_kept(bench: &Bench, media: usize) -> bool {
+    bench.layers.gpu.as_ref().and_then(|gpu| gpu.thumbs.get(&media)).is_some_and(|thumb| thumb.kept.is_some())
+}
+
+/// A bench whose library ends with the video file `clip`, the Media tab
+/// open, and that video's index. `None` (`skip`) without `ffmpeg`, that
+/// file or a graphics card; `ffmpeg` runs without a window.
+fn bench_with(clip: &Path) -> Option<(Bench, usize)> {
+    if crate::assets::ffmpeg_missing() || !clip.is_file() {
+        skip("pas de ffmpeg ou pas de vidéo de démo");
+        return None;
+    }
+    let mut bench = Bench::playing(built_in("Couleur unie"))?;
+    bench.show.library.push(crate::media::from_file(clip).unwrap());
+    bench.show.tab = Tab::Media;
+    let video = bench.show.library.len() - 1;
+    Some((bench, video))
+}
+
+/// `bench_with` a video of the demonstration.
+fn bench_with_video() -> Option<(Bench, usize)> {
+    bench_with(&Path::new(env!("CARGO_MANIFEST_DIR")).join("demo").join("Cellules.mp4"))
+}
+
+/// Runs frames, a little real time apart, until the thumbnail of `video`
+/// has its picture.
+fn wait_for_thumbnail(bench: &mut Bench, video: usize) {
+    let give_up = std::time::Instant::now() + std::time::Duration::from_secs(20);
+    while !thumbnail_kept(bench, video) {
+        assert!(std::time::Instant::now() < give_up, "no picture came from ffmpeg");
+        bench.frame();
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+}
+
+#[test]
+fn a_slow_window_still_gets_its_video_thumbnails() {
+    let Some((mut bench, video)) = bench_with_video() else { return };
+    // About one frame per second, as on a computer without a graphics
+    // card: two thumbnail passes are further apart than the pause after
+    // which a video nobody asks for is stopped.
+    bench.step = 0.9;
+    wait_for_thumbnail(&mut bench, video);
+}
+
+#[test]
+fn a_video_s_thumbnail_takes_one_picture_then_lets_the_video_stop() {
+    let Some((mut bench, video)) = bench_with_video() else { return };
+    // Asked for until a first picture came.
+    wait_for_thumbnail(&mut bench, video);
+    assert_eq!(bench.assets.players(), 1, "its player stops only after the pause");
+    // Not asked for any more: the player is retired, and never started
+    // again by a thumbnail pass. (The frame that comes after a long gap
+    // retires nothing: for all it knows, frames are that far apart.)
+    bench.now += 3.0;
+    bench.frame();
+    for _ in 0..9 {
+        bench.frame();
+        assert_eq!(bench.assets.players(), 0);
+    }
+    assert!(thumbnail_kept(&bench, video));
+    // In the preview it plays as before, and the thumbnail stays.
+    bench.show.focus = Focus::Media(video);
+    bench.frame();
+    assert_eq!(bench.assets.players(), 1, "the preview plays it");
+    bench.now += 3.0;
+    for _ in 0..4 {
+        bench.frame();
+    }
+    assert_eq!(bench.assets.players(), 1, "the thumbnail does not stop a video the preview shows");
+    assert!(thumbnail_kept(&bench, video));
+}
+
+#[test]
+fn a_video_that_cannot_be_read_is_left_alone_then_tried_again() {
+    // A file that is no video: `ffmpeg` starts, then gives up.
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("cassée.mp4");
+    std::fs::write(&path, b"pas une video").unwrap();
+    let Some((mut bench, video)) = bench_with(&path) else { return };
+    // Asked for until `ffmpeg` has said it cannot read it.
+    let give_up = std::time::Instant::now() + std::time::Duration::from_secs(20);
+    while !bench.assets.video_failed(&path) {
+        assert!(std::time::Instant::now() < give_up, "ffmpeg never said the file is unreadable");
+        bench.frame();
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+    // A thumbnail pass sees it: from then on the video is left alone.
+    for _ in 0..THUMB_EVERY {
+        bench.frame();
+    }
+    assert_eq!(bench.assets.players(), 1, "the failed player is forgotten only after the pause");
+    // Forgotten (the frame after a long gap retires nothing), and not
+    // started again by the passes that follow.
+    bench.now += 3.0;
+    bench.frame();
+    for _ in 0..9 {
+        bench.frame();
+        assert_eq!(bench.assets.players(), 0, "no thumbnail keeps it, none restarts it");
+    }
+    // Ten seconds after it was seen failing: tried once more.
+    bench.now += still::VIDEO_RETRY_EVERY;
+    for _ in 0..THUMB_EVERY {
+        bench.frame();
+    }
+    assert_eq!(bench.assets.players(), 1, "tried again");
+    assert!(!thumbnail_kept(&bench, video));
+}
+
+#[test]
+fn an_image_file_is_drawn_once_and_its_thumbnail_and_preview_too() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("vert.png");
+    image::RgbaImage::from_pixel(8, 6, image::Rgba([20, 200, 60, 255])).save(&path).unwrap();
+    let pick = |show: &mut Show| {
+        show.library.push(crate::media::from_file(&path).unwrap());
+        show.library.len() - 1
+    };
+    let Some(mut bench) = Bench::playing(pick) else { return };
+    let image = bench.show.library.len() - 1;
+    let (solid, plasma, invert) = (built_in("Couleur unie")(&mut bench.show), built_in("Plasma")(&mut bench.show), built_in("Inverser")(&mut bench.show));
+    bench.show.tab = Tab::Media;
+    bench.show.focus = Focus::Media(image);
+    assert_eq!(bench.frame(), DRAWN);
+    bench.kept_until_colour([20, 200, 60]);
+    let gpu = bench.layers.gpu.as_ref().unwrap();
+    assert!(gpu.thumbs[&image].kept.is_some(), "an image's thumbnail is drawn once");
+    assert!(gpu.thumbs[&solid].kept.is_some(), "a clock-free material's too");
+    assert!(gpu.thumbs[&plasma].kept.is_none(), "a material on the beat is drawn each time");
+    assert!(gpu.thumbs[&invert].kept.is_none(), "an effect is shown on the moving rainbow");
+    assert!(gpu.preview.as_ref().unwrap().kept.is_some(), "the image's preview is kept");
+    assert!((bench.layers.media_aspect(&bench.show.library[image]) - 8.0 / 6.0).abs() < 1e-6, "its shape is still known");
+    // A moving media in focus: its preview is drawn every frame.
+    bench.show.focus = Focus::Media(plasma);
+    bench.frame();
+    assert!(bench.layers.gpu.as_ref().unwrap().preview.as_ref().unwrap().kept.is_none());
+}

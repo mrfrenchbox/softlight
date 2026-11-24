@@ -3,6 +3,12 @@
 //! universe. The master scales the dimmer (or, on a fixture without one,
 //! its colours), and every intensity channel is marked so the emergency
 //! blackout can find them.
+//!
+//! `render` runs on the window's thread on each of its frames
+//! (`apps/softlight/src/patch_bridge.rs`, `frames`), with the values the
+//! canvas gives right now rather than the show's stored ones. Each call
+//! walks every patched fixture's channels and builds new frames (one map,
+//! one `UniverseFrame` per universe): small work for a show's size.
 
 use std::collections::BTreeMap;
 
@@ -14,10 +20,14 @@ use crate::patch::{FixtureId, Patch};
 /// Values set by the user, 0.0..=1.0, per fixture and attribute.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Values {
+    /// Only the values set: an attribute missing here rests at its home
+    /// value. Every value is within 0..=1 (`set` makes sure).
     map: BTreeMap<(FixtureId, Attribute), f32>,
 }
 
 impl Values {
+    /// The value set on one attribute of one fixture; `None` when it rests
+    /// at its home value.
     #[must_use]
     pub fn get(&self, fixture: FixtureId, attribute: &Attribute) -> Option<f32> {
         self.map.get(&(fixture, attribute.clone())).copied()
@@ -101,12 +111,14 @@ fn write_value(universe: &mut UniverseFrame, channel: u16, resolution: Resolutio
     }
 }
 
+/// A 0..=1 value on 8 bits, rounded.
 fn to_u8(v: f32) -> u8 {
     #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)] // clamped to 0..=255
     let b = (v * 255.0).round() as u8;
     b
 }
 
+/// A 0..=1 value on 16 bits, rounded.
 fn to_u16(v: f32) -> u16 {
     #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)] // clamped to 0..=65535
     let w = (v * 65535.0).round() as u16;

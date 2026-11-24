@@ -1,8 +1,11 @@
 //! Attributes as they are written in show files: a stable text name, so a
-//! file stays readable when softlight's code changes.
+//! file stays readable when softlight's code changes. Used by the show
+//! file's writer and reader, for every channel and every stored value.
 
 use sl_show::Attribute;
 
+/// Put before a GDTF name softlight does not know (`Attribute::Other`),
+/// so such a name can never be read back as one of softlight's own.
 const PREFIX_OTHER: &str = "autre:";
 
 /// Stable name of an attribute.

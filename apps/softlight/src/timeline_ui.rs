@@ -1,15 +1,23 @@
-//! Timeline editor for the scene or cue chosen below: a ruler in bars and
-//! beats, one lane per animated setting with its keyframes, and the
-//! playhead. Drag a key to move it in time (and up/down for a number);
-//! double-click a lane to add a key; right-click a key to delete it.
+//! Timeline editor for the scene or cue chosen on the left of the bottom
+//! panel (`show.clip`, set when a scene is launched or a scene or cue is
+//! opened): a ruler in bars and beats, one lane per animated setting with
+//! its keyframes, and the playhead. Drag a key to move it in time (and
+//! up/down for a number); double-click a lane to add a key; right-click a
+//! key to delete it, or a lane to remove it. The header sets looping and
+//! length, and adds a lane (for fixtures, the attributes each one really
+//! has, for the first 8 selected: the menu says so when more are).
+//!
+//! `timeline_editor` is drawn by `scenes_ui::bottom_panel` every frame it
+//! is shown, on the window's thread; it edits the timeline in place
+//! (`Show::clip_timeline_mut`).
 
 use egui::{Align2, Color32, CornerRadius, Pos2, Rect, RichText, Sense, Stroke, Ui, Vec2};
 use egui_phosphor::regular as icon;
 
-use crate::model::{Clip, Show};
+use crate::model::{ANIMATABLE_FIXTURES, Clip, Show};
 use crate::state::Value;
 use crate::theme;
-use crate::timeline::{LENGTHS, Timeline};
+use crate::timeline::{LENGTHS, MAX_LENGTH, Timeline};
 use crate::widgets::choice_button;
 
 /// Width of the lane name column.
@@ -22,7 +30,12 @@ const RULER_HEIGHT: f32 = 18.0;
 const KEY_SIZE: f32 = 5.0;
 /// Beats per bar.
 const BEATS_PER_BAR: f32 = 4.0;
+/// Most beats the ruler marks, one line each: the longest timeline. A
+/// damaged file's length is put right when the show opens; this bound
+/// keeps the ruler a few dozen lines whatever happens.
+const RULER_MAX_BEATS: f32 = MAX_LENGTH;
 
+/// The editor for `show.clip`, or a hint when no scene or cue is chosen.
 pub fn timeline_editor(ui: &mut Ui, show: &mut Show) {
     let Some(clip) = show.clip else {
         ui.label(
@@ -61,6 +74,8 @@ pub fn timeline_editor(ui: &mut Ui, show: &mut Show) {
     lanes(ui, timeline, &labels, playhead);
 }
 
+/// Title, looping, length, and the menu that adds a lane for a setting of
+/// what is in focus, with a key at the playhead.
 fn header(ui: &mut Ui, show: &mut Show, title: &str) {
     let candidates: Vec<(crate::state::Setting, String)> = show
         .animatable_settings()
@@ -68,6 +83,7 @@ fn header(ui: &mut Ui, show: &mut Show, title: &str) {
         .map(|s| (s, show.setting_label(s)))
         .collect();
     let playhead = show.clip_elapsed_beats();
+    let left_out = fixtures_left_out(show);
     let current: Vec<Value> = candidates
         .iter()
         .map(|(s, _)| show.current_value(*s))
@@ -111,6 +127,9 @@ fn header(ui: &mut Ui, show: &mut Show, title: &str) {
                 if candidates.is_empty() {
                     ui.label("Sélectionne d'abord une surface, des projecteurs ou un média.");
                 }
+                if let Some(note) = &left_out {
+                    ui.label(RichText::new(note).small().color(theme::TEXT_FAINT));
+                }
                 for ((setting, label), value) in candidates.iter().zip(&current) {
                     if ui.selectable_label(false, label).clicked() {
                         add_lane(timeline, *setting, value.clone(), beat);
@@ -122,6 +141,14 @@ fn header(ui: &mut Ui, show: &mut Show, title: &str) {
     });
 }
 
+/// The menu's note when more fixtures are selected than it offers
+/// (`ANIMATABLE_FIXTURES`); `None` otherwise.
+fn fixtures_left_out(show: &Show) -> Option<String> {
+    let selected = show.selection.len();
+    (show.focus == crate::model::Focus::Fixtures && selected > ANIMATABLE_FIXTURES)
+        .then(|| format!("Seuls les {ANIMATABLE_FIXTURES} premiers projecteurs de la sélection sont proposés ({selected} sélectionnés)."))
+}
+
 /// Adds a lane holding the current value at the playhead and at the end.
 fn add_lane(timeline: &mut Timeline, setting: crate::state::Setting, value: Value, beat: f32) {
     if !timeline.animates(setting) {
@@ -131,6 +158,8 @@ fn add_lane(timeline: &mut Timeline, setting: crate::state::Setting, value: Valu
     timeline.set_key(setting, beat, value);
 }
 
+/// The ruler, one lane per animated setting (`labels` names them, in
+/// order), and the playhead in beats when the clip is playing.
 fn lanes(ui: &mut Ui, timeline: &mut Timeline, labels: &[String], playhead: Option<f32>) {
     let width = ui.available_width();
     let area_width = (width - NAME_WIDTH).max(100.0);
@@ -196,10 +225,11 @@ fn lanes(ui: &mut Ui, timeline: &mut Timeline, labels: &[String], playhead: Opti
     ui.label(RichText::new("Double-clic dans un couloir : ajouter une clé · Glisser une clé : la déplacer · Clic droit : supprimer").small().color(theme::TEXT_FAINT));
 }
 
+/// A line per beat, full height with its number at each bar.
 fn draw_ruler(ui: &Ui, rect: Rect, left: f32, length: f32, x_of: &impl Fn(f32) -> f32) {
     let painter = ui.painter();
-    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)] // at most 32 beats
-    let beats = length as u32;
+    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)] // 1 to RULER_MAX_BEATS
+    let beats = length.min(RULER_MAX_BEATS) as u32;
     for beat in 0..=beats {
         #[allow(clippy::cast_precision_loss)] // small integer
         let b = beat as f32;
@@ -233,6 +263,7 @@ fn draw_ruler(ui: &Ui, rect: Rect, left: f32, length: f32, x_of: &impl Fn(f32) -
     );
 }
 
+/// A number lane's curve, or a colour lane's band, sampled 64 times.
 fn draw_curve(ui: &Ui, track: Rect, lane: &crate::timeline::Lane, length: f32) {
     let painter = ui.painter_at(track);
     let steps = 64;
@@ -328,6 +359,7 @@ fn edit_keys(
     lane.sort();
 }
 
+/// The corners of a key's diamond around `c`.
 fn diamond(c: Pos2) -> Vec<Pos2> {
     vec![
         c + Vec2::new(0.0, -KEY_SIZE),
@@ -337,10 +369,12 @@ fn diamond(c: Pos2) -> Vec<Pos2> {
     ]
 }
 
+/// Height in a lane of a 0..1 value, 4 points in from top and bottom.
 fn y_from_value(track: Rect, v: f32) -> f32 {
     track.bottom() - 4.0 - v.clamp(0.0, 1.0) * (track.height() - 8.0)
 }
 
+/// The 0..1 value at a height in a lane: `y_from_value` the other way.
 fn value_from_y(track: Rect, y: f32) -> f32 {
     ((track.bottom() - 4.0 - y) / (track.height() - 8.0)).clamp(0.0, 1.0)
 }

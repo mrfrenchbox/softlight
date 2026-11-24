@@ -1,0 +1,360 @@
+//! Playback of the canvas show: scenes (launch, Go, store, update, revert,
+//! delete), cues (made from the selection, started and stopped, deleted),
+//! the clip shown in the timeline editor, the beat clock, and
+//! `Show::update`, which computes each frame's output by the priority
+//! rule (its doc gives the order).
+//!
+//! `update` runs at every tick, under the application's lock: once per
+//! frame on the window's thread (`DesignApp::frame`), and on the playback
+//! thread when the window is slow, hidden or held by a file dialog
+//! (`tick.rs`); the rest runs on the window's thread, on the user's
+//! actions.
+
+use super::*;
+
+impl Show {
+    // ------------------------------------------------------------ scenes
+
+    /// Launches a scene: fades from what is out now to the scene's state.
+    pub fn launch_scene(&mut self, index: usize) {
+        let Some(scene) = self.scenes.get(index) else {
+            return;
+        };
+        // From what is out before tempo effects: they keep running on top
+        // of the fade instead of being counted twice.
+        self.fade = Some((self.base_output.clone(), self.now, scene.fade));
+        self.live = scene.state.clone();
+        self.current_scene = Some(index);
+        self.scene_started = self.beat_clock;
+        self.clip = Some(Clip::Scene(index));
+    }
+
+    /// Go: the next scene in the conductor.
+    pub fn go(&mut self) {
+        let next = self
+            .current_scene
+            .map_or(0, |s| (s + 1) % self.scenes.len().max(1));
+        self.launch_scene(next);
+    }
+
+    /// Saves what is live as a new scene and makes it current.
+    pub fn store_scene(&mut self) {
+        let name = format!("Scène {}", self.scenes.len() + 1);
+        self.scenes.push(Scene {
+            name,
+            state: self.live.clone(),
+            timeline: Timeline::default(),
+            fade: DEFAULT_FADE,
+        });
+        self.current_scene = Some(self.scenes.len() - 1);
+        self.scene_started = self.beat_clock;
+        self.clip = self.current_scene.map(Clip::Scene);
+    }
+
+    /// Writes what is live into the current scene.
+    pub fn update_scene(&mut self) {
+        if let Some(scene) = self.current_scene.and_then(|i| self.scenes.get_mut(i)) {
+            scene.state = self.live.clone();
+        }
+    }
+
+    /// Puts the selected fixtures (or the focused surface) back to what the
+    /// current scene says, dropping changes made since.
+    pub fn revert_selection(&mut self) {
+        let Some(scene) = self.current_scene.and_then(|i| self.scenes.get(i)) else {
+            return;
+        };
+        // Only what the inspector shows: the selected fixtures, or the surface.
+        let fixtures = if self.focus == Focus::Fixtures { self.selection.clone() } else { BTreeSet::new() };
+        let surface = match self.focus {
+            Focus::Surface(i) => Some(i),
+            _ => None,
+        };
+        let concerned = |s: Setting| {
+            fixture_of(s).is_some_and(|f| fixtures.contains(&f))
+                || (surface.is_some() && surface_of(s) == surface)
+        };
+        let saved = scene.state.subset(concerned);
+        self.live = self.live.subset(|s| !concerned(s));
+        self.live.apply(&saved);
+    }
+
+    /// Whether live settings differ from the saved current scene.
+    #[must_use]
+    pub fn scene_modified(&self) -> bool {
+        self.current_scene
+            .and_then(|i| self.scenes.get(i))
+            .is_some_and(|s| s.state != self.live)
+    }
+
+    // ------------------------------------------------------------ cues
+
+    /// A new cue holding the settings of what is selected. A fixture's
+    /// setting for an attribute it does not have (a value stored before
+    /// the inspector followed the real type) is left out.
+    pub fn new_cue_from_selection(&mut self) {
+        let fixtures = if self.focus == Focus::Fixtures { self.selection.clone() } else { BTreeSet::new() };
+        let surface = match self.focus {
+            Focus::Surface(i) => Some(i),
+            _ => None,
+        };
+        let usable = |s: Setting| match s {
+            Setting::Attr(i, a) | Setting::AttrFx(i, a) => self.has_attribute(i, a),
+            _ => true,
+        };
+        let state = self.live.subset(|s| {
+            fixture_of(s).is_some_and(|f| fixtures.contains(&f) && usable(s))
+                || (surface.is_some() && surface_of(s) == surface)
+        });
+        let name = format!("Cue {}", self.cues.len() + 1);
+        self.cues.push(Cue {
+            name,
+            state,
+            timeline: Timeline {
+                looped: false,
+                length_beats: 4.0,
+                lanes: Vec::new(),
+            },
+        });
+        let index = self.cues.len() - 1;
+        self.clip = Some(Clip::Cue(index));
+        self.focus = Focus::Cue(index);
+    }
+
+    /// Starts a cue, or stops it if it is running.
+    pub fn toggle_cue(&mut self, index: usize) {
+        if let Some(pos) = self.active_cues.iter().position(|(i, _)| *i == index) {
+            self.active_cues.remove(pos);
+        } else if index < self.cues.len() {
+            self.active_cues.push((index, self.beat_clock));
+        }
+    }
+
+    /// Deletes a cue; running cues and the timeline editor keep pointing
+    /// at the same cues.
+    pub fn delete_cue(&mut self, index: usize) {
+        if index >= self.cues.len() {
+            return;
+        }
+        self.cues.remove(index);
+        self.active_cues.retain(|(i, _)| *i != index);
+        for (i, _) in &mut self.active_cues {
+            if *i > index {
+                *i -= 1;
+            }
+        }
+        self.clip = match self.clip {
+            Some(Clip::Cue(i)) if i == index => None,
+            Some(Clip::Cue(i)) if i > index => Some(Clip::Cue(i - 1)),
+            other => other,
+        };
+        self.focus = Focus::Fixtures;
+    }
+
+    /// Deletes a scene; the running scene keeps running if it is another.
+    pub fn delete_scene(&mut self, index: usize) {
+        if index >= self.scenes.len() {
+            return;
+        }
+        self.scenes.remove(index);
+        self.current_scene = match self.current_scene {
+            Some(i) if i == index => None,
+            Some(i) if i > index => Some(i - 1),
+            other => other,
+        };
+        self.clip = match self.clip {
+            Some(Clip::Scene(i)) if i == index => None,
+            Some(Clip::Scene(i)) if i > index => Some(Clip::Scene(i - 1)),
+            other => other,
+        };
+        self.focus = Focus::Fixtures;
+    }
+
+    /// Whether cue `index` is running.
+    #[must_use]
+    pub fn cue_running(&self, index: usize) -> bool {
+        self.active_cues.iter().any(|(i, _)| *i == index)
+    }
+
+    /// The scene or cue shown in the timeline editor.
+    pub fn clip_timeline_mut(&mut self) -> Option<&mut Timeline> {
+        match self.clip? {
+            Clip::Scene(i) => self.scenes.get_mut(i).map(|s| &mut s.timeline),
+            Clip::Cue(i) => self.cues.get_mut(i).map(|c| &mut c.timeline),
+        }
+    }
+
+    /// Beats since the clip in the editor started (scene or running cue).
+    #[must_use]
+    pub fn clip_elapsed_beats(&self) -> Option<f32> {
+        let started = match self.clip? {
+            Clip::Scene(i) if self.current_scene == Some(i) => self.scene_started,
+            Clip::Cue(i) => self.active_cues.iter().find(|(c, _)| *c == i)?.1,
+            Clip::Scene(_) => return None,
+        };
+        Some(self.beats_since(started))
+    }
+
+    /// Beats played since `start` (a reading of `beat_clock`), at the tempo
+    /// of each moment in between.
+    fn beats_since(&self, start: f64) -> f32 {
+        #[allow(clippy::cast_possible_truncation)] // a timeline position: a few hundred beats
+        let beats = (self.beat_clock - start).max(0.0) as f32;
+        beats
+    }
+
+    /// Moves the beat clock on by the time since the previous frame, at the
+    /// tempo now. A tempo that is not a number moves it no further.
+    fn advance_beat_clock(&mut self, now: f64) {
+        let bpm = if self.bpm.is_finite() { f64::from(self.bpm.max(0.0)) } else { 0.0 };
+        if let Some(before) = self.clock_time {
+            self.beat_clock += (now - before).max(0.0) * bpm / 60.0;
+        }
+        self.clock_time = Some(now);
+    }
+
+    // ------------------------------------------------------------ output
+
+    /// Computes the output for this tick (priority rule of the spec).
+    /// Called by the window's frame (`DesignApp::frame`) before the
+    /// pictures and the DMX read `output`, and by the playback thread
+    /// (`DesignApp::tick`) when the window has not for a while; always
+    /// under the application's lock.
+    /// In order, each over the one before: `live`; the current scene's
+    /// timeline at its beat; the fade from what was out; each running cue,
+    /// oldest first (its state, then its timeline); then tempo effects
+    /// move their settings around the value found. A one-shot cue whose
+    /// timeline is over stops here. Master and blackout are applied later,
+    /// on the way out. `now` is in seconds; time never goes backwards here:
+    /// an earlier `now` (two clocks a few milliseconds apart, or not a
+    /// number) is taken as the previous one.
+    pub fn update(&mut self, now: f64) {
+        let now = now.max(self.now);
+        self.advance_beat_clock(now);
+        self.now = now;
+        let mut out = self.live.clone();
+        if let Some(scene) = self.current_scene.and_then(|i| self.scenes.get(i)) {
+            let (beat, _) = scene
+                .timeline
+                .position(self.beats_since(self.scene_started));
+            out.apply(&scene.timeline.evaluate(beat));
+        }
+        out = self.apply_fade(out);
+        let mut finished = Vec::new();
+        for (index, started) in &self.active_cues {
+            let Some(cue) = self.cues.get(*index) else {
+                continue;
+            };
+            out.apply(&cue.state);
+            let (beat, done) = cue.timeline.position(self.beats_since(*started));
+            out.apply(&cue.timeline.evaluate(beat));
+            if done && !cue.timeline.lanes.is_empty() {
+                finished.push(*index);
+            }
+        }
+        self.active_cues.retain(|(i, _)| !finished.contains(i));
+        self.base_output = out.clone();
+        self.output = self.apply_attribute_effects(out);
+    }
+
+    /// Runs every attribute effect on top of its base value, on the show's
+    /// beat clock so effects started at different times stay in sync, and a
+    /// tempo change bends them without a jump.
+    fn apply_attribute_effects(&self, mut out: State) -> State {
+        let beats = self.beat_clock;
+        let effects: Vec<(Setting, f32, crate::fixtures::AttributeEffect)> = out
+            .iter()
+            .filter_map(|(s, v)| match v {
+                Value::Effect(fx) => self.effect_target(*s, &out).map(|(target, default)| (target, default, *fx)),
+                _ => None,
+            })
+            .collect();
+        for (setting, default, fx) in effects {
+            let base = out.number(setting, default);
+            out.set(setting, Value::Number(fx.apply(base, beats)));
+        }
+        out
+    }
+
+    /// The setting a tempo effect moves, with that setting's default value
+    /// (a fixture attribute's resting value: `Show::attr_default`).
+    fn effect_target(&self, fx: Setting, out: &State) -> Option<(Setting, f32)> {
+        match fx {
+            Setting::AttrFx(i, a) => Some((attr_setting(i, a), self.attr_default(i, a))),
+            Setting::SurfaceParamFx(i, key) => {
+                let media = out.media(Setting::SurfaceMedia(i)).unwrap_or(0);
+                Some((Setting::SurfaceParam(i, key), self.media_params(media).number(key.index())))
+            }
+            Setting::MediaParamFx(m, key) => {
+                let base = self.library.get(m).map(|media| media.defaults).unwrap_or_default();
+                Some((Setting::MediaParam(m, key), base.number(key.index())))
+            }
+            Setting::SurfaceOpacityFx(i) => Some((Setting::SurfaceOpacity(i), 1.0)),
+            Setting::SurfaceAdjustFx(i, a) => Some((Setting::SurfaceAdjust(i, a), a.neutral())),
+            _ => None,
+        }
+    }
+
+    /// `target` mixed with the output the fade started from, as far as the
+    /// fade has gone; the fade ends once its time is over.
+    fn apply_fade(&mut self, target: State) -> State {
+        let Some((from, started, duration)) = &self.fade else {
+            return target;
+        };
+        #[allow(clippy::cast_possible_truncation)] // a fade fraction
+        let t = ((self.now - started) as f32 / duration.max(0.01)).clamp(0.0, 1.0);
+        if t >= 1.0 {
+            self.fade = None;
+            return target;
+        }
+        // A setting set on one side only fades from or to its resting value
+        // (an intensity missing from the new scene fades to 0, not at once).
+        // A tempo effect has none: it grows from, or shrinks to, the same
+        // effect with no swing, instead of starting or stopping at once.
+        let mut from = from.clone();
+        let mut target = target;
+        let missing_in_target: Vec<Setting> = from.iter().map(|(s, _)| *s).filter(|s| !target.contains(*s)).collect();
+        let missing_in_from: Vec<Setting> = target.iter().map(|(s, _)| *s).filter(|s| !from.contains(*s)).collect();
+        for setting in missing_in_target {
+            if let Some(rest) = self.resting_value(setting).or_else(|| silent(from.get(setting))) {
+                target.set(setting, rest);
+            }
+        }
+        for setting in missing_in_from {
+            if let Some(rest) = self.resting_value(setting).or_else(|| silent(target.get(setting))) {
+                from.set(setting, rest);
+            }
+        }
+        from.blend(&target, t)
+    }
+
+    /// The value a setting has when nothing sets it, for settings that can
+    /// fade; `None` for the others (media, lists), which switch. A fixture
+    /// attribute rests where its real channel does (`Show::attr_default`),
+    /// so a fade to nothing ends where the DMX then stays.
+    fn resting_value(&self, setting: Setting) -> Option<Value> {
+        let number = |v: f32| Some(Value::Number(v));
+        match setting {
+            Setting::FixtureIntensity(_) => number(0.0),
+            Setting::FixtureColor(_) => Some(Value::Color(Color32::WHITE)),
+            Setting::SurfaceOpacity(_) => number(1.0),
+            Setting::SurfaceAdjust(_, a) => number(a.neutral()),
+            Setting::Attr(i, a) => number(self.attr_default(i, a)),
+            Setting::MediaParam(m, key) => self.library.get(m).map(|m| Value::Number(m.defaults.number(key.index()))),
+            Setting::SurfaceParam(s, key) => {
+                let media = self.base_output.media(Setting::SurfaceMedia(s))?;
+                number(self.media_params(media).number(key.index()))
+            }
+            _ => None,
+        }
+    }
+}
+
+/// The same tempo effect with no swing: what an effect fades from when it
+/// appears in a scene, and to when it leaves one. `None` for anything else.
+fn silent(value: Option<&Value>) -> Option<Value> {
+    match value {
+        Some(Value::Effect(fx)) => Some(Value::Effect(crate::fixtures::AttributeEffect { size: 0.0, ..*fx })),
+        _ => None,
+    }
+}

@@ -3,6 +3,15 @@
 //! in the surface's own coordinates; each vertex is then placed through the
 //! perspective and the fine warp, so holes and edges follow every bend.
 //! Soft edges fade the picture near the outline and around holes.
+//!
+//! `surface_draw::surface_mesh` builds it for such a surface once per view
+//! per frame (plan, inspector preview, each output window), on the
+//! window's thread. It is the costliest part of drawing a surface: each
+//! grid cell is clipped against the shape and the holes (`geo` boolean
+//! operations, up to 32 × 32 cells with a soft edge), and with a soft edge
+//! each vertex measures its distance to every edge. A quad skips the
+//! clipping against its shape, and cells away from every hole skip the
+//! holes.
 
 use egui::epaint::Vertex;
 use egui::{Color32, Mesh, Pos2, Rect, TextureId};
@@ -18,7 +27,8 @@ const WARP_GRID: usize = 24;
 const FEATHER_GRID: usize = 32;
 
 /// The surface's mesh, picture coordinates set from the surface's own
-/// coordinates.
+/// coordinates. `t` places stage metres in the view; `tint` colours every
+/// vertex, faded near soft edges.
 #[must_use]
 pub fn build(surface: &Surface, t: Transform, texture: TextureId, tint: Color32) -> Mesh {
     let cells = if surface.feather > 0.0 {
@@ -55,6 +65,7 @@ pub fn build(surface: &Surface, t: Transform, texture: TextureId, tint: Color32)
 
 /// Every edge a soft edge fades along: the outline and the holes.
 struct Edges {
+    /// In surface coordinates (0..1), like the soft edge's width.
     segments: Vec<(Pos2, Pos2)>,
 }
 

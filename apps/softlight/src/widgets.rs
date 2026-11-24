@@ -2,6 +2,11 @@
 //! section headers, icon buttons, option buttons, chips, the "where does
 //! this value come from" chip, and the setting row with its MIDI and tempo
 //! buttons.
+//!
+//! Used by the bars, the sidebar, the inspector, the canvas toolbar and
+//! the bottom panels, every frame they are drawn, on the window's thread.
+//! Nothing here keeps state of its own: values are read from and written
+//! to `Show`.
 
 use egui::{Align2, Color32, CornerRadius, Rect, Response, Sense, Stroke, StrokeKind, Ui, Vec2};
 use egui_phosphor::regular as icon;
@@ -113,6 +118,8 @@ pub fn setting_row_with(ui: &mut Ui, show: &mut Show, label: &str, setting: Sett
     let key = target.key.clone();
     let learning = show.midi_learning(&key);
     let mut value = show.live.number(setting, default);
+    // The slider edits the live value; the number shows what is out now,
+    // which a cue, the timeline or a tempo effect may change.
     let shown = show.output.number(setting, value);
     let fx_setting = effect_setting(setting);
     let fx = fx_setting.and_then(|s| show.live.effect(s));
@@ -187,6 +194,7 @@ pub fn effect_editor(ui: &mut Ui, id: impl std::hash::Hash + std::fmt::Debug, fx
     *fx != before
 }
 
+/// The pulsing outline and hint around a row waiting for a MIDI control.
 fn draw_learning_outline(ui: &Ui, rect: Rect) {
     let pulse = (ui.input(|i| i.time) * 4.0).sin().abs();
     #[allow(clippy::cast_possible_truncation)] // a 0..1 animation factor

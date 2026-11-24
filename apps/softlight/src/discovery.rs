@@ -6,6 +6,12 @@
 //! (MadMapper…) can use it at the same time; if one holds it exclusively,
 //! the search says so and tries again every few seconds, so closing that
 //! program is enough for softlight to find the nodes.
+//!
+//! The search has its own thread, started at launch by `Interfaces::start`.
+//! The window reads what it found every frame (`Discovery::nodes`, without
+//! a copy). `cards` asks the system, which may take a moment: it is called
+//! by the background threads, and by the DMX output when its network part
+//! opens.
 
 use std::net::{IpAddr, Ipv4Addr, SocketAddrV4, UdpSocket};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -23,7 +29,10 @@ const POLL_EVERY: Duration = Duration::from_secs(3);
 const FORGET_AFTER: Duration = Duration::from_secs(12);
 /// Time between two attempts to open the port when it is taken.
 const RETRY_EVERY: Duration = Duration::from_secs(5);
+/// How long a read waits for a packet: the stop request is looked at
+/// between two reads.
 const READ_STEP: Duration = Duration::from_millis(200);
+/// Room for the largest packet read (an Ethernet frame's payload).
 const RECEIVE_BUFFER: usize = 1500;
 /// Most nodes listed (a real network has a handful).
 const MAX_NODES: usize = 256;
@@ -31,15 +40,22 @@ const MAX_NODES: usize = 256;
 /// A node and when it last answered.
 #[derive(Debug, Clone)]
 pub struct Node {
+    /// What it says of itself in its ArtPollReply (names, address, the
+    /// universes it outputs).
     pub info: NodeInfo,
+    /// Not heard from for `FORGET_AFTER`, it leaves the list.
     pub last_seen: Instant,
 }
 
 /// A network card of this computer.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Card {
+    /// The system's name for it.
     pub name: String,
+    /// Its address: what the show keeps when this card is chosen for DMX.
     pub ip: Ipv4Addr,
+    /// Its network's broadcast address, where Art-Net "diffusion" is sent
+    /// when this card is chosen (`dmx_output.rs`).
     pub broadcast: Option<Ipv4Addr>,
 }
 
@@ -55,20 +71,27 @@ pub fn cards() -> Result<Vec<Card>, String> {
         .collect())
 }
 
+/// What the search found, shared between its thread and the window.
 #[derive(Debug, Default)]
 struct Found {
-    nodes: Vec<Node>,
+    /// Shared with the window, which reads it every frame without a copy;
+    /// the search changes it in place (`Arc::make_mut` copies only when the
+    /// window happens to hold it at that moment).
+    nodes: Arc<Vec<Node>>,
     /// Why the search does not run right now (port taken…).
     error: Option<String>,
 }
 
+/// The search for Art-Net nodes, owned by `Interfaces`.
 #[derive(Debug)]
 pub struct Discovery {
     found: Arc<Mutex<Found>>,
+    /// The search thread; `None` if the system refused it (`error` says).
     worker: Option<Worker>,
 }
 
 impl Discovery {
+    /// Starts the search thread.
     #[must_use]
     pub fn start() -> Self {
         let found = Arc::new(Mutex::new(Found::default()));
@@ -82,12 +105,13 @@ impl Discovery {
         }
     }
 
-    /// The nodes heard from recently, by address.
+    /// The nodes heard from recently, by address. Cheap: no copy.
     #[must_use]
-    pub fn nodes(&self) -> Vec<Node> {
-        lock(&self.found).nodes.clone()
+    pub fn nodes(&self) -> Arc<Vec<Node>> {
+        Arc::clone(&lock(&self.found).nodes)
     }
 
+    /// Why the search does not run right now (the port taken…), if so.
     #[must_use]
     pub fn error(&self) -> Option<String> {
         lock(&self.found).error.clone()
@@ -123,6 +147,7 @@ fn search(found: &Mutex<Found>, stop: &AtomicBool) {
     }
 }
 
+/// Waits `duration`, or less if asked to stop meanwhile.
 fn wait(stop: &AtomicBool, duration: Duration) {
     let started = Instant::now();
     while started.elapsed() < duration && !stop.load(Ordering::Acquire) {
@@ -142,6 +167,8 @@ fn open_shared() -> std::io::Result<UdpSocket> {
     Ok(socket.into())
 }
 
+/// Polls every `POLL_EVERY` (forgetting nodes gone silent) and keeps each
+/// reply, until asked to stop.
 fn listen(socket: &UdpSocket, found: &Mutex<Found>, stop: &AtomicBool) {
     let mut poll = [0u8; ART_POLL_LEN];
     write_art_poll(&mut poll);
@@ -151,7 +178,7 @@ fn listen(socket: &UdpSocket, found: &Mutex<Found>, stop: &AtomicBool) {
         if last_poll.is_none_or(|t| t.elapsed() >= POLL_EVERY) {
             send_poll(socket, &poll);
             last_poll = Some(Instant::now());
-            lock(found).nodes.retain(|n| n.last_seen.elapsed() < FORGET_AFTER);
+            Arc::make_mut(&mut lock(found).nodes).retain(|n| n.last_seen.elapsed() < FORGET_AFTER);
         }
         let (len, from) = match socket.recv_from(&mut buf) {
             Ok(received) => received,
@@ -177,13 +204,14 @@ fn listen(socket: &UdpSocket, found: &Mutex<Found>, stop: &AtomicBool) {
 /// Adds or refreshes a node, keeping the list sorted by address.
 fn remember(found: &Mutex<Found>, seen: Node) {
     let mut found = lock(found);
-    let room = found.nodes.len() < MAX_NODES;
-    match found.nodes.iter_mut().find(|n| n.info.ip == seen.info.ip && n.info.outputs == seen.info.outputs) {
+    let nodes = Arc::make_mut(&mut found.nodes);
+    let room = nodes.len() < MAX_NODES;
+    match nodes.iter_mut().find(|n| n.info.ip == seen.info.ip && n.info.outputs == seen.info.outputs) {
         Some(known) => *known = seen,
         // Bounded, whatever the network sends.
         None if room => {
-            found.nodes.push(seen);
-            found.nodes.sort_by_key(|n| n.info.ip);
+            nodes.push(seen);
+            nodes.sort_by_key(|n| n.info.ip);
         }
         None => {}
     }
