@@ -7,4 +7,8 @@
 
 # Built portable zips and the user's own materials: not source
 /release/
-/materiaux/
+/materiaux/*
+!/materiaux/.gitkeep
+
+# Worktrees of the agents
+/.claude/
