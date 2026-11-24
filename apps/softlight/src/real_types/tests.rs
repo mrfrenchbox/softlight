@@ -89,7 +89,7 @@ fn a_patched_lyre_basique_offers_what_its_mode_has() {
 
 #[test]
 fn an_rgbw_head_shows_rgbw_and_lists_its_other_channels() {
-    let (show, _) = rig_of(vec![rgbw_head()], &[builtin::MOVING_HEAD + 1]);
+    let (show, _) = rig_of(vec![rgbw_head()], &[builtin::types().len()]);
     let head = show.real_types.of(0).unwrap();
     assert_eq!(head.color.label(), "RGBW");
     assert_eq!(head.others, ["Blade1A"]);
@@ -111,7 +111,7 @@ fn changes_the_frame(show: &mut Show, patch: &sl_show::Show, attribute: Attribut
 fn what_the_inspector_offers_is_what_reaches_dmx() {
     let shutter_only = synthetic("Test", "Shutter seul", &[(Real::Shutter, Home::FULL), (Real::Pan, Home::HALF)]);
     let types = vec![aura(), rgbw_head(), full_spot(), shutter_only];
-    let first_extra = builtin::MOVING_HEAD + 1;
+    let first_extra = builtin::types().len();
     let all = [builtin::DIMMER, builtin::RGB, builtin::RGBW, builtin::MOVING_HEAD, first_extra, first_extra + 1, first_extra + 2, first_extra + 3];
     for ty in all {
         let (mut show, patch) = rig_of(types.clone(), &[ty]);

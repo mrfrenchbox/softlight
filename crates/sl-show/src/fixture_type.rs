@@ -1,8 +1,9 @@
 //! What a kind of fixture is made of: its modes, and in each mode the
 //! channels in order, each driving one attribute at 8 or 16 bits with a
-//! resting value. Types come from GDTF files (`sl-gdtf`, read when the
-//! user picks one in the add dialog) or are built in for simple fixtures
-//! (dimmer, RGB…, `builtin.rs`).
+//! resting value, for the whole fixture or for one of its cells (the
+//! pixels of a LED bar). Types come from GDTF files (`sl-gdtf`, read when
+//! the user picks one in the add dialog) or are built in for simple
+//! fixtures (dimmer, RGB, LED bars…, `builtin.rs`).
 //!
 //! Read on the window's thread: by the renderer on each frame (offsets,
 //! resolutions, resting values), by the patch's checks, and by the patch
@@ -101,7 +102,14 @@ pub struct Channel {
     /// Value when nothing sets it, 0.0..=1.0 (pan and tilt rest in the
     /// middle, a shutter rests open).
     pub home: Home,
+    /// The part of the fixture it belongs to: 0 for the whole fixture,
+    /// 1 and up for its cells (the pixels of a LED bar, in order along it,
+    /// the heads of a multi-head). At most [`MAX_CELLS`].
+    pub cell: u16,
 }
+
+/// Most cells a mode can have: each needs at least one of the 512 slots.
+pub const MAX_CELLS: u16 = 512;
 
 /// A resting value, kept exact for comparisons: an integer on the 16-bit
 /// scale (0..=65535), which a show file stores and gives back as it is.
@@ -152,6 +160,8 @@ pub enum ModeError {
     BeyondUniverse,
     /// Two channels use this slot (1-based, relative to the fixture).
     Overlap { slot: u16 },
+    /// A channel belongs to a cell numbered beyond [`MAX_CELLS`].
+    TooManyCells { cell: u16 },
 }
 
 impl std::fmt::Display for ModeError {
@@ -159,6 +169,7 @@ impl std::fmt::Display for ModeError {
         match self {
             Self::BeyondUniverse => write!(f, "un canal dépasse le canal 512"),
             Self::Overlap { slot } => write!(f, "deux canaux sur le canal {slot} du projecteur"),
+            Self::TooManyCells { cell } => write!(f, "un canal est sur le pixel {cell} ({MAX_CELLS} au plus)"),
         }
     }
 }
@@ -167,9 +178,13 @@ impl Mode {
     /// The rule every mode follows, checked the same way when a GDTF file
     /// is read, when a type is added to the show (`Command::AddType`) and
     /// when a show file is read back: every slot within the 512 of a
-    /// universe, no slot used by two channels. An attribute may repeat
-    /// (pixel bars do).
+    /// universe, no slot used by two channels, no cell beyond
+    /// [`MAX_CELLS`]. An attribute may repeat (each pixel of a bar has its
+    /// red).
     pub fn check(&self) -> Result<(), ModeError> {
+        if let Some(channel) = self.channels.iter().find(|c| c.cell > MAX_CELLS) {
+            return Err(ModeError::TooManyCells { cell: channel.cell });
+        }
         let mut used = [false; sl_dmx::DMX_SLOTS];
         for channel in &self.channels {
             for slot in channel.offset..channel.offset.saturating_add(channel.resolution.width()) {
@@ -191,10 +206,18 @@ impl Mode {
         self.channels.iter().map(|c| c.offset.saturating_add(c.resolution.width())).max().unwrap_or(0)
     }
 
-    /// The first channel driving `attribute`, if the mode has one.
+    /// The first channel driving `attribute`, if the mode has one, in
+    /// whichever cell.
     #[must_use]
     pub fn channel(&self, attribute: &Attribute) -> Option<&Channel> {
         self.channels.iter().find(|c| &c.attribute == attribute)
+    }
+
+    /// How many cells (pixels) the mode has: the highest cell number of
+    /// its channels, 0 when every channel acts on the whole fixture.
+    #[must_use]
+    pub fn cells(&self) -> u16 {
+        self.channels.iter().map(|c| c.cell).max().unwrap_or(0)
     }
 }
 
@@ -210,18 +233,26 @@ pub struct FixtureType {
 }
 
 /// Builds a mode from attributes in channel order: a fine attribute takes
-/// two channels.
+/// two channels. Every channel acts on the whole fixture.
 #[must_use]
 pub fn mode(name: &str, layout: &[(Attribute, Resolution, Home)]) -> Mode {
-    let mut offset = 0;
-    let channels = layout
-        .iter()
-        .map(|(attribute, resolution, home)| {
-            let channel = Channel { attribute: attribute.clone(), offset, resolution: *resolution, home: *home };
-            offset += resolution.width();
-            channel
-        })
-        .collect();
+    pixel_mode(name, layout, &[], 0)
+}
+
+/// Builds a mode of the whole fixture's channels (`whole`, such as a
+/// master dimmer), then `pixels` cells one after the other, each with the
+/// channels of `pixel`, all in channel order.
+#[must_use]
+pub fn pixel_mode(name: &str, whole: &[(Attribute, Resolution, Home)], pixel: &[(Attribute, Resolution, Home)], pixels: u16) -> Mode {
+    let mut offset: u16 = 0;
+    let mut channels = Vec::with_capacity(whole.len() + pixel.len() * usize::from(pixels));
+    let cells = std::iter::once((0, whole)).chain((1..=pixels).map(|cell| (cell, pixel)));
+    for (cell, layout) in cells {
+        for (attribute, resolution, home) in layout {
+            channels.push(Channel { attribute: attribute.clone(), offset, resolution: *resolution, home: *home, cell });
+            offset = offset.saturating_add(resolution.width());
+        }
+    }
     Mode { name: name.to_owned(), channels }
 }
 
@@ -232,8 +263,8 @@ mod tests {
 
     #[test]
     fn a_mode_must_keep_each_slot_for_one_channel_within_512() {
-        let fine_pan = Channel { attribute: Attribute::Pan, offset: 0, resolution: Fine, home: Home::HALF };
-        let tilt_on_fine_byte = Channel { attribute: Attribute::Tilt, offset: 1, resolution: Coarse, home: Home::HALF };
+        let fine_pan = Channel { attribute: Attribute::Pan, offset: 0, resolution: Fine, home: Home::HALF, cell: 0 };
+        let tilt_on_fine_byte = Channel { attribute: Attribute::Tilt, offset: 1, resolution: Coarse, home: Home::HALF, cell: 0 };
         let overlapping = Mode { name: "M".to_owned(), channels: vec![fine_pan.clone(), tilt_on_fine_byte] };
         assert_eq!(overlapping.check(), Err(ModeError::Overlap { slot: 2 }));
         let past_the_end = Mode { name: "M".to_owned(), channels: vec![Channel { offset: 511, ..fine_pan.clone() }] };
@@ -261,8 +292,30 @@ mod tests {
 
     #[test]
     fn a_footprint_never_wraps_around() {
-        let m = Mode { name: "Cassé".to_owned(), channels: vec![Channel { attribute: Attribute::Pan, offset: u16::MAX - 1, resolution: Fine, home: Home::ZERO }] };
+        let m = Mode { name: "Cassé".to_owned(), channels: vec![Channel { attribute: Attribute::Pan, offset: u16::MAX - 1, resolution: Fine, home: Home::ZERO, cell: 0 }] };
         assert_eq!(m.footprint(), u16::MAX);
+    }
+
+    #[test]
+    fn a_pixel_mode_repeats_one_cell_after_the_whole_fixture_s_channels() {
+        let bar = pixel_mode("Pixels", &[(Attribute::Dimmer, Coarse, Home::ZERO)], &[(Attribute::Red, Coarse, Home::ZERO), (Attribute::Green, Coarse, Home::ZERO), (Attribute::Blue, Fine, Home::ZERO)], 8);
+        assert_eq!(bar.footprint(), 1 + 8 * 4);
+        assert_eq!(bar.cells(), 8);
+        assert_eq!(bar.check(), Ok(()));
+        let at = |cell: u16, attribute: Attribute| bar.channels.iter().find(|c| c.cell == cell && c.attribute == attribute).map(|c| c.offset);
+        assert_eq!(at(0, Attribute::Dimmer), Some(0), "the whole fixture first");
+        assert_eq!(at(1, Attribute::Red), Some(1), "pixel 1 next");
+        assert_eq!(at(2, Attribute::Red), Some(5));
+        assert_eq!(at(8, Attribute::Blue), Some(31), "pixel 8 last, its blue on 16 bits");
+        assert_eq!(mode("Une couleur", &[(Attribute::Red, Coarse, Home::ZERO)]).cells(), 0, "no pixels");
+    }
+
+    #[test]
+    fn a_cell_number_must_fit_a_universe() {
+        let pixel = |cell: u16| Mode { name: "M".to_owned(), channels: vec![Channel { attribute: Attribute::Red, offset: 0, resolution: Coarse, home: Home::ZERO, cell }] };
+        assert_eq!(pixel(MAX_CELLS).check(), Ok(()));
+        assert_eq!(pixel(MAX_CELLS + 1).check(), Err(ModeError::TooManyCells { cell: MAX_CELLS + 1 }));
+        assert!(ModeError::TooManyCells { cell: 600 }.to_string().contains("600"));
     }
 
     #[test]

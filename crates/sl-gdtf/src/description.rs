@@ -4,15 +4,24 @@
 //! missing value takes the standard's default, and anything odd becomes a
 //! warning for the user rather than a refusal of the whole file.
 //!
+//! Pixel modes (an LED bar, a multi-head): the channels of a repeated
+//! geometry describe one cell, placed again by each `GeometryReference`
+//! (`geometry.rs`); the mode lists the whole fixture's channels, then each
+//! cell's, numbered 1, 2… in the references' order.
+//!
 //! Called by `read_bytes` (`lib.rs`) once the text is out of the archive,
 //! on the caller's thread. The whole document is parsed in memory.
 
+use std::collections::HashSet;
+
 use roxmltree::{Document, Node};
-use sl_show::fixture_type::{Channel, Home, Mode, Resolution};
 use sl_show::FixtureType;
+use sl_show::fixture_type::{Channel, Home, MAX_CELLS, Mode, Resolution};
 
 use crate::GdtfError;
 use crate::attributes::attribute;
+use crate::cells::{Cells, ChannelBreak};
+use crate::geometry::Geometries;
 
 /// What a description gave, and what the user should know about it.
 #[derive(Debug, Clone, PartialEq)]
@@ -32,15 +41,13 @@ pub fn parse(xml: &str) -> Result<Description, GdtfError> {
     let manufacturer = fixture.attribute("Manufacturer").unwrap_or("Inconnu").to_owned();
     let mut warnings = Vec::new();
     let mut modes = Vec::new();
-    let repeated = repeated_geometries(fixture);
+    let geometries = Geometries::read(fixture);
     for node in fixture.descendants().filter(|n| n.has_tag_name("DMXMode")) {
-        let mode = read_mode(node, &mut warnings);
+        let mode = read_mode(node, &geometries, &mut warnings);
         // A mode is only offered when it can be patched, saved and opened
         // again exactly: a wrong footprint is worse than a missing mode.
         if mode.channels.is_empty() {
             warnings.push(format!("mode « {} » : aucun canal DMX, il n'est pas proposé", mode.name));
-        } else if uses_repeated_cells(node, &repeated) {
-            warnings.push(format!("mode « {} » : cellules répétées (pixels d'une barre, GeometryReference) pas encore lues, mode non proposé", mode.name));
         } else if let Err(why) = mode.check() {
             warnings.push(format!("mode « {} » : {why} (adresses de canaux que softlight ne lit pas encore), mode non proposé", mode.name));
         } else {
@@ -53,40 +60,52 @@ pub fn parse(xml: &str) -> Result<Description, GdtfError> {
     Ok(Description { fixture_type: FixtureType { manufacturer, name, modes }, warnings })
 }
 
-/// Reads one `DMXMode`: its channels in file order, virtual ones (no DMX
-/// offset) skipped. Channels on a later DMX break or past slot 512 are
-/// left out with a warning; `Overwrite` channels are kept here and judged
-/// by `parse` (`uses_repeated_cells`).
-fn read_mode(mode: Node<'_, '_>, warnings: &mut Vec<String>) -> Mode {
+/// Reads one `DMXMode`: the whole fixture's channels in file order, then
+/// each cell's, placed by the references under the mode's root geometry
+/// (`Cells`). Virtual channels (no DMX offset) are skipped; what cannot be
+/// read is left out with a warning.
+fn read_mode(mode: Node<'_, '_>, geometries: &Geometries<'_, '_>, warnings: &mut Vec<String>) -> Mode {
     let name = mode.attribute("Name").unwrap_or("Mode").to_owned();
-    let mut channels = Vec::new();
-    let mut skipped_breaks = 0;
-    let mut out_of_range = 0;
+    let (references, left_out) = geometries.references(mode.attribute("Geometry"));
+    let repeated: HashSet<&str> = references.iter().map(|r| r.geometry).collect();
+    let mut cells = Cells::new(references.len());
     for channel in mode.descendants().filter(|n| n.has_tag_name("DMXChannel")) {
-        if channel.attribute("DMXBreak").is_some_and(|b| b.trim() != "1" && b.trim() != "Overwrite") {
-            skipped_breaks += 1;
+        let on = ChannelBreak::read(channel.attribute("DMXBreak"));
+        let of_cell = channel.attribute("Geometry").and_then(|g| geometries.repeated_of(g, &repeated));
+        if of_cell.is_none() && !cells.reads_whole(on) {
             continue;
         }
         let Some(offsets) = offsets(channel.attribute("Offset"), &name, warnings) else { continue }; // Virtual channel.
         let read = read_channel(channel, &offsets, &name, warnings);
-        let end = u32::from(read.offset) + u32::from(read.resolution.width());
-        if end > u32::from(sl_dmx::DMX_SLOT_COUNT) {
-            out_of_range += 1;
-            continue;
+        match of_cell {
+            Some(geometry) => cells.repeat(&read, on, geometry, &references),
+            None => cells.add_whole(read),
         }
-        channels.push(read);
     }
-    if skipped_breaks > 0 {
-        warnings.push(format!("mode « {name} » : {skipped_breaks} canal(aux) sur une autre adresse (DMXBreak) ne sont pas encore gérés"));
-    }
-    if out_of_range > 0 {
-        warnings.push(format!("mode « {name} » : {out_of_range} canal(aux) au-delà du canal 512 ignorés"));
-    }
+    report(&name, &cells, left_out, warnings);
+    let channels = cells.finish();
     let repeated = repeated_attributes(&channels);
     if repeated > 0 {
-        warnings.push(format!("mode « {name} » : {repeated} canaux répètent un attribut (pixels, cellules) ; ils prennent la même valeur pour l'instant"));
+        warnings.push(format!("mode « {name} » : {repeated} canaux répètent un attribut de la même cellule ; ils prennent la même valeur"));
     }
     Mode { name, channels }
+}
+
+/// What reading a mode left out, one line per kind. `left_out`: the mode
+/// has more references than a universe can hold cells.
+fn report(name: &str, cells: &Cells, left_out: bool, warnings: &mut Vec<String>) {
+    let cut = cells.cut_cells();
+    let lines = [
+        (cells.other_breaks, format!("{} canal(aux) sur une autre adresse (DMXBreak) ne sont pas encore gérés", cells.other_breaks)),
+        (cells.beyond, format!("{} canal(aux) au-delà du canal 512 ignorés", cells.beyond)),
+        (cut, format!("{cut} pixel(s) au-delà du canal 512 ignorés")),
+        (cells.unplaced, format!("{} canal(aux) de pixel sans adresse (Break de la GeometryReference absent ou illisible) ignorés", cells.unplaced)),
+        (cells.overwrite_alone, format!("{} canal(aux) « Overwrite » hors de toute GeometryReference, lus à l'adresse du projecteur", cells.overwrite_alone)),
+        (usize::from(left_out), format!("plus de {MAX_CELLS} pixels (GeometryReference) : les suivants sont ignorés")),
+    ];
+    for (_, line) in lines.into_iter().filter(|(count, _)| *count > 0) {
+        warnings.push(format!("mode « {name} » : {line}"));
+    }
 }
 
 /// The channel numbers of a DMX channel: "3" (8 bits), "2,3" (16 bits).
@@ -125,7 +144,8 @@ fn read_channel(channel: Node<'_, '_>, offsets: &[u16], mode: &str, warnings: &m
         None => Home::ZERO,
     };
     let offset = offsets.first().map_or(0, |first| first.saturating_sub(1));
-    Channel { attribute: attribute(gdtf_attribute), offset, resolution, home }
+    // A repeated cell's channels get their cell when placed (`Cells`).
+    Channel { attribute: attribute(gdtf_attribute), offset, resolution, home, cell: 0 }
 }
 
 /// The channel function in force at start-up: the one `InitialFunction`
@@ -157,25 +177,11 @@ fn parse_dmx_value(text: &str) -> Option<Home> {
     Some(Home::exact(exact))
 }
 
-/// The geometries a `GeometryReference` repeats (an LED bar's pixel, a
-/// multi-head's head): their channels describe one cell, placed again for
-/// each reference by its `Break`, which softlight does not read yet.
-fn repeated_geometries<'a>(fixture: Node<'a, '_>) -> std::collections::HashSet<&'a str> {
-    fixture.descendants().filter(|n| n.has_tag_name("GeometryReference")).filter_map(|n| n.attribute("Geometry")).collect()
-}
-
-/// Whether a mode has channels of a repeated cell: on a repeated geometry,
-/// or placed by each reference's break ("Overwrite").
-fn uses_repeated_cells(mode: Node<'_, '_>, repeated: &std::collections::HashSet<&str>) -> bool {
-    mode.descendants()
-        .filter(|n| n.has_tag_name("DMXChannel"))
-        .any(|c| c.attribute("DMXBreak").is_some_and(|b| b.trim() == "Overwrite") || c.attribute("Geometry").is_some_and(|g| repeated.contains(g)))
-}
-
-/// How many channels repeat an attribute seen earlier in the mode.
+/// How many channels repeat an attribute seen earlier in the same cell of
+/// the mode.
 fn repeated_attributes(channels: &[Channel]) -> usize {
-    let mut seen = std::collections::HashSet::new();
-    channels.iter().filter(|c| !seen.insert(&c.attribute)).count()
+    let mut seen = HashSet::new();
+    channels.iter().filter(|c| !seen.insert((c.cell, &c.attribute))).count()
 }
 
 #[cfg(test)]
@@ -304,27 +310,153 @@ mod tests {
         assert!(d.warnings.iter().any(|w| w.contains("Ecarte")), "{:?}", d.warnings);
     }
 
-    #[test]
-    fn a_mode_with_repeated_cells_is_not_offered_yet() {
-        // An LED bar: one cell's channels, repeated by GeometryReference.
-        // Read as plain channels its footprint would be one cell's.
-        let xml = r#"<GDTF><FixtureType Name="Barre">
-            <Geometries><Geometry Name="Corps">
-              <GeometryReference Name="Pixel 1" Geometry="Pixel"><Break DMXOffset="1" DMXBreak="1"/></GeometryReference>
-              <GeometryReference Name="Pixel 2" Geometry="Pixel"><Break DMXOffset="4" DMXBreak="1"/></GeometryReference>
-            </Geometry></Geometries>
+    /// An LED bar as GDTF Builder writes them: a master dimmer on the body,
+    /// then one pixel's red, green and blue (on the pixel's beam), repeated
+    /// by a `GeometryReference` per pixel whose `Break` places it. Two
+    /// roots: an 8-pixel mode and a 4-pixel mode (pixels by pairs) whose
+    /// references must not mix; a mode of the whole bar in one colour.
+    fn bar(pixels: u16) -> String {
+        let reference = |root: &str, i: u16, offset: u16| format!(r#"<GeometryReference Name="{root} {i}" Geometry="Pixel" Position="{{1,0,0,0}}"><Break DMXOffset="{offset}" DMXBreak="1"/></GeometryReference>"#);
+        let eight: String = (1..=pixels).map(|i| reference("Pixel", i, 2 + (i - 1) * 3)).collect();
+        let four: String = (1..=pixels / 2).map(|i| reference("Paire", i, 1 + (i - 1) * 3)).collect();
+        format!(
+            r#"<GDTF DataVersion="1.2"><FixtureType Name="Barre" Manufacturer="Exemple">
+            <Geometries>
+              <Geometry Name="Corps">{eight}</Geometry>
+              <Geometry Name="Corps paires">{four}</Geometry>
+              <Geometry Name="Pixel"><Beam Name="Faisceau pixel"/></Geometry>
+            </Geometries>
             <DMXModes>
-            <DMXMode Name="Pixels"><DMXChannels>
+            <DMXMode Name="Pixels" Geometry="Corps"><DMXChannels>
+              <DMXChannel DMXBreak="1" Offset="1" Geometry="Corps"><LogicalChannel Attribute="Dimmer"/></DMXChannel>
+              <DMXChannel DMXBreak="Overwrite" Offset="1" Geometry="Faisceau pixel"><LogicalChannel Attribute="ColorAdd_R"/></DMXChannel>
+              <DMXChannel DMXBreak="Overwrite" Offset="2" Geometry="Faisceau pixel"><LogicalChannel Attribute="ColorAdd_G"/></DMXChannel>
+              <DMXChannel DMXBreak="Overwrite" Offset="3" Geometry="Pixel"><LogicalChannel Attribute="ColorAdd_B"/></DMXChannel>
+            </DMXChannels></DMXMode>
+            <DMXMode Name="Paires" Geometry="Corps paires"><DMXChannels>
               <DMXChannel DMXBreak="Overwrite" Offset="1" Geometry="Pixel"><LogicalChannel Attribute="ColorAdd_R"/></DMXChannel>
               <DMXChannel DMXBreak="Overwrite" Offset="2" Geometry="Pixel"><LogicalChannel Attribute="ColorAdd_G"/></DMXChannel>
+              <DMXChannel DMXBreak="Overwrite" Offset="3" Geometry="Pixel"><LogicalChannel Attribute="ColorAdd_B"/></DMXChannel>
             </DMXChannels></DMXMode>
-            <DMXMode Name="Une couleur"><DMXChannels>
+            <DMXMode Name="Une couleur" Geometry="Corps"><DMXChannels>
               <DMXChannel DMXBreak="1" Offset="1" Geometry="Corps"><LogicalChannel Attribute="ColorAdd_R"/></DMXChannel>
             </DMXChannels></DMXMode>
-        </DMXModes></FixtureType></GDTF>"#;
+        </DMXModes></FixtureType></GDTF>"#
+        )
+    }
+
+    #[test]
+    fn a_pixel_mode_places_each_cell_by_its_reference() {
+        let d = parse(&bar(8)).unwrap();
+        assert!(d.warnings.is_empty(), "{:?}", d.warnings);
+        let names: Vec<&str> = d.fixture_type.modes.iter().map(|m| m.name.as_str()).collect();
+        assert_eq!(names, ["Pixels", "Paires", "Une couleur"]);
+        let pixels = &d.fixture_type.modes[0];
+        assert_eq!((pixels.footprint(), pixels.cells()), (25, 8), "a dimmer and 8 RGB pixels");
+        let at = |cell: u16, attribute: Attribute| pixels.channels.iter().find(|c| c.cell == cell && c.attribute == attribute).map(|c| c.offset);
+        assert_eq!(at(0, Attribute::Dimmer), Some(0));
+        assert_eq!(at(1, Attribute::Red), Some(1), "pixel 1 at its Break's DMXOffset (2), its red first");
+        assert_eq!(at(1, Attribute::Blue), Some(3), "a channel on the referenced geometry itself");
+        assert_eq!(at(8, Attribute::Blue), Some(24));
+        assert_eq!(pixels.channels.iter().map(|c| c.cell).collect::<Vec<_>>()[..5], [0, 1, 1, 1, 2], "the whole bar, then pixel by pixel");
+        let pairs = &d.fixture_type.modes[1];
+        assert_eq!((pairs.footprint(), pairs.cells()), (12, 4), "only the references under its own root");
+        assert_eq!(d.fixture_type.modes[2].cells(), 0);
+    }
+
+    #[test]
+    fn cell_channels_without_an_address_are_reported() {
+        // A reference without Break, one whose Break is unreadable, one on
+        // another DMX break: their pixels are left out, with a warning.
+        let xml = bar(4)
+            .replace(r#"<Break DMXOffset="5" DMXBreak="1"/>"#, "")
+            .replace(r#"<Break DMXOffset="8" DMXBreak="1"/>"#, r#"<Break DMXOffset="huit" DMXBreak="1"/>"#)
+            .replace(r#"<Break DMXOffset="11" DMXBreak="1"/>"#, r#"<Break DMXOffset="11" DMXBreak="2"/>"#);
+        let d = parse(&xml).unwrap();
+        let pixels = &d.fixture_type.modes[0];
+        assert_eq!(pixels.cells(), 1, "pixel 1 alone kept its address");
+        assert!(d.warnings.iter().any(|w| w.contains("Pixels") && w.contains("sans adresse")), "{:?}", d.warnings);
+        assert!(d.warnings.iter().any(|w| w.contains("Pixels") && w.contains("DMXBreak")), "{:?}", d.warnings);
+    }
+
+    #[test]
+    fn dmx_offsets_may_name_a_universe() {
+        use crate::geometry::dmx_address;
+        assert_eq!(dmx_address("7"), Some(7));
+        assert_eq!(dmx_address(" 2.5 "), Some(517), "universe 2, channel 5");
+        assert_eq!(dmx_address("0"), None);
+        assert_eq!(dmx_address("x"), None);
+    }
+
+    #[test]
+    fn pixels_beyond_the_universe_are_left_out_whole_and_quickly() {
+        // 2000 pixels of 3 channels after a dimmer: 170 fit in 512
+        // channels; the 171st would be cut in two, so it goes too.
+        let start = std::time::Instant::now();
+        let d = parse(&bar(2000)).unwrap();
+        assert!(start.elapsed() < std::time::Duration::from_secs(5));
+        let pixels = &d.fixture_type.modes[0];
+        assert_eq!((pixels.cells(), pixels.footprint()), (170, 511));
+        assert!(d.warnings.iter().any(|w| w.contains("Pixels") && w.contains("512")), "{:?}", d.warnings);
+    }
+
+    /// The `description.xml` of a file of the samples, when it is there
+    /// (the samples are not in the repository).
+    fn sample(file: &str) -> Option<String> {
+        use std::io::Read;
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../spikes/gdtf-import/samples").join(file);
+        let mut archive = zip::ZipArchive::new(std::io::Cursor::new(std::fs::read(path).ok()?)).ok()?;
+        let mut text = String::new();
+        archive.by_name("description.xml").ok()?.read_to_string(&mut text).ok()?;
+        Some(text)
+    }
+
+    /// Each mode's name, footprint and cells.
+    fn modes(d: &Description) -> Vec<(&str, u16, u16)> {
+        d.fixture_type.modes.iter().map(|m| (m.name.as_str(), m.footprint(), m.cells())).collect()
+    }
+
+    /// A real tube of the samples: one beam, three RGB modes.
+    const TUBE: &str = "blenderdmx/BlenderDMX@AlpineTubeRGB@version5.gdtf";
+
+    #[test]
+    fn a_real_tube_s_modes_are_read_as_before() {
+        let Some(xml) = sample(TUBE) else { return };
+        let d = parse(&xml).unwrap();
+        assert_eq!(modes(&d), [("RGB Simple", 3, 0), ("RGB Full", 6, 0), ("RGB Full Extra", 9, 0)]);
+        assert!(d.warnings.is_empty(), "{:?}", d.warnings);
+    }
+
+    #[test]
+    fn a_real_tube_made_into_pixels_gives_its_cells() {
+        let Some(xml) = sample(TUBE) else { return };
+        // Ten pixels: a root whose references repeat the tube's beam, and
+        // its first mode copied, its channels placed by the references.
+        let references: String = (0..10)
+            .map(|i| format!(r#"<GeometryReference Geometry="Beam 1" Name="Pixel {i}"><Break DMXBreak="1" DMXOffset="{}"/></GeometryReference>"#, 1 + i * 3))
+            .collect();
+        let start = xml.find(r#"<DMXMode Description="" Geometry="Beam 1" Name="RGB Simple">"#).unwrap();
+        let end = start + xml[start..].find("</DMXMode>").unwrap() + "</DMXMode>".len();
+        let mode = xml[start..end].replace(r#"Geometry="Beam 1" Name="RGB Simple""#, r#"Geometry="Tube" Name="Pixels""#).replace(r#"DMXBreak="1""#, r#"DMXBreak="Overwrite""#);
+        let xml = xml
+            .replace("</Geometries>", &format!(r#"<Geometry Name="Tube">{references}</Geometry></Geometries>"#))
+            .replace("</DMXModes>", &format!("{mode}</DMXModes>"));
+        let d = parse(&xml).unwrap();
+        assert_eq!(modes(&d), [("RGB Simple", 3, 0), ("RGB Full", 6, 0), ("RGB Full Extra", 9, 0), ("Pixels", 30, 10)]);
+        assert!(d.warnings.is_empty(), "{:?}", d.warnings);
+        let pixels = &d.fixture_type.modes[3];
+        let reds: Vec<u16> = pixels.channels.iter().filter(|c| c.attribute == Attribute::Red).map(|c| c.offset).collect();
+        assert_eq!(reds, (0..10).map(|i| i * 3).collect::<Vec<_>>(), "in order along the tube");
+    }
+
+    #[test]
+    fn overwrite_outside_any_reference_is_read_on_the_first_break() {
+        let xml = r#"<GDTF><FixtureType Name="X"><DMXModes><DMXMode Name="M"><DMXChannels>
+            <DMXChannel DMXBreak="Overwrite" Offset="1"><LogicalChannel Attribute="Dimmer"/></DMXChannel>
+        </DMXChannels></DMXMode></DMXModes></FixtureType></GDTF>"#;
         let d = parse(xml).unwrap();
-        assert_eq!(d.fixture_type.modes.iter().map(|m| m.name.as_str()).collect::<Vec<_>>(), ["Une couleur"]);
-        assert!(d.warnings.iter().any(|w| w.contains("Pixels") && w.contains("cellules")), "{:?}", d.warnings);
+        assert_eq!(d.fixture_type.modes[0].footprint(), 1);
+        assert!(d.warnings.iter().any(|w| w.contains("Overwrite")), "{:?}", d.warnings);
     }
 
     #[test]

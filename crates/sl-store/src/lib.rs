@@ -40,10 +40,17 @@ pub struct ShowFile {
 /// 2: adds the USB DMX destinations (`usb_routes`). Format 1 files still
 /// open (they have no USB destination); an older softlight refuses format
 /// 2 files instead of dropping their USB destinations on the next save.
-pub const SCHEMA_VERSION: i64 = 2;
+/// 3: adds the cell (pixel) of each channel and of each value (`cell`
+/// columns). Formats 1 and 2 still open, every channel and value on the
+/// whole fixture (cell 0); an older softlight refuses format 3 files
+/// instead of reading a pixel bar as one cell.
+pub const SCHEMA_VERSION: i64 = 3;
 
 /// The first format with USB destinations.
 pub(crate) const USB_ROUTES_SINCE: i64 = 2;
+
+/// The first format with the cells of channels and values.
+pub(crate) const CELLS_SINCE: i64 = 3;
 
 /// Marks a SQLite file as a softlight show ("SLSH").
 pub const APPLICATION_ID: i32 = 0x534C_5348;
@@ -122,9 +129,11 @@ mod tests {
         let position = Position { x: -2.5, y: 1.25 };
         patch.fixtures.push(Fixture { id: FixtureId(101), name: "Lyre jardin".to_owned(), fixture_type: sl_show::builtin::MOVING_HEAD, mode: 0, address: Some(Address { universe: 1, channel: 1 }), position });
         patch.fixtures.push(Fixture { id: FixtureId(201), name: "Barre".to_owned(), fixture_type: sl_show::builtin::RGB, mode: 0, address: None, position: Position::default() });
+        patch.fixtures.push(Fixture { id: FixtureId(301), name: "Pixels".to_owned(), fixture_type: sl_show::builtin::LED_BAR_RGB_8, mode: 1, address: None, position: Position::default() });
         let mut values = Values::default();
         values.set(FixtureId(101), Attribute::Pan, Some(0.25));
         values.set(FixtureId(201), Attribute::Other("Blade1A".to_owned()), Some(1.0));
+        values.set_cell(FixtureId(301), 3, Attribute::Red, Some(0.5));
         let routes = vec![
             Route { universe: 1, target: Target::ArtNet { node: Ipv4Addr::new(2, 0, 0, 10), port: PortAddress::new(3).unwrap() } },
             Route { universe: 1, target: Target::Sacn { universe: SacnUniverse::new(1).unwrap(), unicast: None } },
@@ -211,7 +220,7 @@ mod tests {
             "DELETE FROM channels WHERE type_id = 3 AND position = 0",
             "UPDATE channels SET offset = 0 WHERE type_id = 3 AND position = 1",
             "UPDATE fixtures SET universe = 'beaucoup' WHERE id = 101",
-            "INSERT INTO fixture_values VALUES (999, 'dimmer', 1.0)",
+            "INSERT INTO fixture_values VALUES (999, 0, 'dimmer', 1.0)",
             "DROP TABLE fixture_values",
             "PRAGMA user_version = -1",
             "UPDATE fixtures SET x = 1e300 WHERE id = 101",
@@ -226,6 +235,10 @@ mod tests {
             "UPDATE usb_routes SET port = 'deux' WHERE position = 0",
             "UPDATE usb_routes SET protocol = 'pigeon' WHERE position = 0",
             "DROP TABLE usb_routes",
+            "UPDATE channels SET cell = 600 WHERE type_id = 4 AND mode = 0 AND position = 0",
+            "UPDATE channels SET cell = -1 WHERE type_id = 4 AND mode = 0 AND position = 0",
+            "UPDATE fixture_values SET cell = 600 WHERE fixture_id = 301",
+            "UPDATE fixture_values SET cell = 'trois' WHERE fixture_id = 301",
         ] {
             let (_dir, path) = saved_then(edit);
             assert!(matches!(load(&path), Err(StoreError::Invalid(_))), "{edit}: {:?}", load(&path));
@@ -239,6 +252,43 @@ mod tests {
         let loaded = load(&path).unwrap();
         assert!(loaded.data.outputs.usb.is_empty());
         assert_eq!(loaded.data.outputs.routes, show().data.outputs.routes, "network destinations kept");
+    }
+
+    /// Turns a saved show into a format 2 file, as softlight wrote them
+    /// before pixel cells: no `cell` column, values of whole fixtures only.
+    const BACK_TO_FORMAT_2: &str = "
+        ALTER TABLE channels DROP COLUMN cell;
+        CREATE TABLE old_values (fixture_id INTEGER NOT NULL, attribute TEXT NOT NULL, value REAL NOT NULL, PRIMARY KEY (fixture_id, attribute));
+        INSERT INTO old_values SELECT fixture_id, attribute, value FROM fixture_values WHERE cell = 0;
+        DROP TABLE fixture_values;
+        ALTER TABLE old_values RENAME TO fixture_values;
+        PRAGMA user_version = 2;";
+
+    #[test]
+    fn a_show_saved_before_pixels_opens_and_sends_exactly_as_before() {
+        // A show of that time: the older built-in types only.
+        let mut old = show();
+        old.data.patch.types.truncate(4);
+        old.data.patch.fixtures.retain(|f| f.fixture_type < 4);
+        old.data.values.clear(FixtureId(301));
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("ancien.softlight");
+        save(&path, &old).unwrap();
+        Connection::open(&path).unwrap().execute_batch(BACK_TO_FORMAT_2).unwrap();
+        let loaded = load(&path).unwrap();
+        assert_eq!(loaded, old, "every channel and value on the whole fixture, as before");
+        let render = |data: &ShowData| sl_show::render::render(&data.patch, &data.values, data.master);
+        assert_eq!(render(&loaded.data), render(&old.data));
+    }
+
+    #[test]
+    fn pixels_lose_their_cells_in_a_format_2_file_but_still_open() {
+        // A file edited by hand into format 2 with a pixel bar in it.
+        let (_dir, path) = saved_then(BACK_TO_FORMAT_2);
+        let loaded = load(&path).unwrap();
+        let bar = &loaded.data.patch.types[sl_show::builtin::LED_BAR_RGB_8].modes[0];
+        assert!(bar.channels.iter().all(|c| c.cell == 0));
+        assert_eq!(bar.footprint(), 24);
     }
 
     #[test]
