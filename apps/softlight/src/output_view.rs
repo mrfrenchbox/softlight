@@ -34,8 +34,12 @@ const AID: Color32 = Color32::from_rgb(0x4C, 0xFF, 0xB4);
 const RAMP_ROW: f32 = 64.0;
 /// Most pieces along a bent soft edge.
 const MAX_RAMP_ROWS: f32 = 32.0;
-/// Radius of a keystone handle, in points.
+/// Smallest and largest radius of a keystone handle, in points: small in
+/// the inspector's preview, large enough to find on a wall.
 pub const HANDLE_RADIUS: f32 = 9.0;
+const HANDLE_RADIUS_MAX: f32 = 30.0;
+/// Handle radii in the height of the view.
+const HANDLES_IN_HEIGHT: f32 = 50.0;
 /// Colours of the keystone handles, the same as the grid pattern's
 /// corners: top-left red, top-right green, bottom-right blue, bottom-left
 /// yellow, so a corner on the wall is found in the inspector.
@@ -76,7 +80,7 @@ pub fn draw_on_black(painter: &Painter, scene: &Scene<'_>, output: &Output, targ
     }
     draw_black_level(&sink, &s, view.picture);
     if aids && output.kind == OutputKind::Projector {
-        draw_keystone_handles(&painter.with_clip_rect(target), output, keystone_corners(output, target), None);
+        draw_keystone_handles(&painter.with_clip_rect(target), output, target, None);
     }
 }
 
@@ -94,23 +98,29 @@ pub fn pixel_scale(output: &Output, picture: Rect) -> Vec2 {
     picture.size() / output.pixels()
 }
 
-/// The keystone handles: the bent picture's outline, a coloured dot on
-/// each corner (`active`: the one being dragged, drawn larger) and how far
-/// it moved, in pixels.
-pub fn draw_keystone_handles(painter: &Painter, output: &Output, corners: [Pos2; 4], active: Option<usize>) {
+/// Radius of the keystone handles in the view `target`: it grows with it.
+fn handle_radius(target: Rect) -> f32 {
+    (target.height() / HANDLES_IN_HEIGHT).clamp(HANDLE_RADIUS, HANDLE_RADIUS_MAX)
+}
+
+/// The keystone handles of `output` in the view `target`: the bent
+/// picture's outline, a coloured dot on each corner (`active`: the one
+/// being dragged, drawn larger) and how far it moved, in pixels.
+pub fn draw_keystone_handles(painter: &Painter, output: &Output, target: Rect, active: Option<usize>) {
+    let corners = keystone_corners(output, target);
+    let size = handle_radius(target);
     painter.add(egui::Shape::closed_line(corners.to_vec(), Stroke::new(1.0, AID)));
     let middle = corners.iter().fold(Vec2::ZERO, |sum, c| sum + c.to_vec2()) / 4.0;
     for (i, (corner, moved)) in corners.iter().zip(output.settings.keystone.corners).enumerate() {
-        let radius = if active == Some(i) { HANDLE_RADIUS * 1.4 } else { HANDLE_RADIUS };
+        let radius = if active == Some(i) { size * 1.4 } else { size };
         painter.circle(*corner, radius, CORNER_COLORS[i], Stroke::new(2.0, Color32::WHITE));
-        let inward = (middle.to_pos2() - *corner).normalized() * (HANDLE_RADIUS * 3.5);
+        let inward = (middle.to_pos2() - *corner).normalized() * (size * 3.5);
         let label = format!("{:+.0} ; {:+.0} px", moved.x, moved.y);
         for (shift, color) in [(Vec2::splat(1.0), Color32::BLACK), (Vec2::ZERO, Color32::WHITE)] {
-            painter.text(*corner + inward + shift, Align2::CENTER_CENTER, &label, FontId::proportional(12.0), color);
+            painter.text(*corner + inward + shift, Align2::CENTER_CENTER, &label, FontId::proportional(size * 1.3), color);
         }
     }
 }
-
 /// One surface as the output sends it. A surface with nothing to play is
 /// pure black, so the projector sends no light there.
 fn output_mesh(scene: &Scene<'_>, view: &OutputMapping, index: usize) -> Mesh {
@@ -375,6 +385,14 @@ mod tests {
         assert!(view.keystone(&o).is_some());
         o.settings.keystone.corners[1] = Vec2::new(-2000.0, 1500.0);
         assert!(OutputMapping::new(&o, target).keystone(&o).is_none(), "an impossible keystone draws the picture straight");
+    }
+
+    #[test]
+    fn keystone_handles_grow_with_the_view() {
+        let view = |height: f32| Rect::from_min_size(Pos2::ZERO, Vec2::new(height * 16.0 / 9.0, height));
+        assert_eq!(handle_radius(view(180.0)), HANDLE_RADIUS, "in the inspector's preview");
+        assert!((handle_radius(view(1080.0)) - 21.6).abs() < 1e-3, "on a Full HD wall");
+        assert_eq!(handle_radius(view(4000.0)), HANDLE_RADIUS_MAX);
     }
 
     #[test]

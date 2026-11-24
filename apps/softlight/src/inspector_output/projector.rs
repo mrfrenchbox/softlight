@@ -71,7 +71,7 @@ fn edges(ui: &mut Ui, s: &mut OutputSettings) {
             label(ui, side.label());
             let mut percent = edge.width * PERCENT;
             if ui
-                .add(egui::Slider::new(&mut percent, 0.0..=MAX_EDGE * PERCENT).suffix(" %").max_decimals(1))
+                .add(egui::Slider::new(&mut percent, 0.0..=MAX_EDGE * PERCENT).clamping(egui::SliderClamping::Edits).suffix(" %").max_decimals(1))
                 .on_hover_text("Largeur du fondu de ce côté, en part de l'image")
                 .changed()
             {
@@ -91,7 +91,7 @@ fn black_level(ui: &mut Ui, s: &mut OutputSettings) {
         label(ui, "Niveau");
         let mut percent = s.black_level * PERCENT;
         if ui
-            .add(egui::Slider::new(&mut percent, 0.0..=MAX_BLACK_LEVEL * PERCENT).suffix(" %").max_decimals(1))
+            .add(egui::Slider::new(&mut percent, 0.0..=MAX_BLACK_LEVEL * PERCENT).clamping(egui::SliderClamping::Edits).suffix(" %").max_decimals(1))
             .on_hover_text("Relève le noir hors des zones de fondu, pour que le recouvrement ne se voie pas sur une image sombre. Le blanc ne change pas.")
             .changed()
         {

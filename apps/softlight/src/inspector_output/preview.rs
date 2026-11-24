@@ -37,48 +37,59 @@ pub(super) fn preview(ui: &mut Ui, show: &mut Show, layers: &Layers, index: usiz
     }
 }
 
-/// The keystone corners over the preview, dragged with the mouse. While a
-/// corner is dragged its values follow in whole pixels; a keystone that
-/// would twist the picture is refused (the corner stays where it was).
-fn keystone_handles(ui: &Ui, show: &mut Show, index: usize, output: &Output, rect: Rect, response: &Response) {
-    let corners = keystone_corners(output, rect);
-    let grabbed = egui::Id::new(("keystone-corner", index));
-    let nearest = |pointer: Pos2| corners.iter().position(|c| c.distance(pointer) <= GRAB);
-    if response.drag_started() {
-        let corner = response.interact_pointer_pos().and_then(nearest);
-        ui.ctx().data_mut(|d| d.insert_temp(grabbed, corner));
-    }
-    let active: Option<usize> = ui.ctx().data(|d| d.get_temp(grabbed)).flatten();
-    if let Some(corner) = active.filter(|_| response.dragged()) {
-        move_corner(show, index, corner, response.drag_delta() / pixel_scale(output, rect));
-    }
-    if response.drag_stopped() {
-        if let Some(corner) = active {
-            round_corner(show, index, corner);
-        }
-        ui.ctx().data_mut(|d| d.insert_temp(grabbed, None::<usize>));
-    }
-    if active.is_none() && response.hover_pos().is_some_and(|p| nearest(p).is_some()) {
-        ui.ctx().set_cursor_icon(CursorIcon::Grab);
-    }
-    let shown = show.outputs.get(index).map_or(corners, |o| keystone_corners(o, rect));
-    let output = show.outputs.get(index).unwrap_or(output);
-    draw_keystone_handles(&ui.painter().with_clip_rect(rect.expand(HANDLE_RADIUS).intersect(ui.clip_rect())), output, shown, active);
+/// A keystone corner being dragged: which one, where it was when it was
+/// grabbed (in pixels) and where the mouse pressed (in points).
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct Grab {
+    corner: usize,
+    start: Vec2,
+    from: Pos2,
 }
 
-/// Moves a corner by `pixels`, unless the picture would then have no
-/// perspective or a corner would go too far.
-fn move_corner(show: &mut Show, index: usize, corner: usize, pixels: Vec2) {
+/// The keystone corners over the preview, dragged with the mouse. A corner
+/// is taken where the button was pressed and follows the mouse from there,
+/// so a fast gesture loses nothing; its values are whole pixels once let
+/// go. A keystone that would twist the picture is refused: the corner
+/// waits at its last good place and comes back under the mouse.
+fn keystone_handles(ui: &Ui, show: &mut Show, index: usize, output: &Output, rect: Rect, response: &Response) {
+    let corners = keystone_corners(output, rect);
+    let id = egui::Id::new(("keystone-corner", index));
+    let nearest = |pointer: Pos2| corners.iter().position(|c| c.distance(pointer) <= GRAB);
+    if response.drag_started() {
+        let pressed = ui.input(|i| i.pointer.press_origin());
+        let grab = pressed.and_then(|from| nearest(from).map(|corner| Grab { corner, start: output.settings.keystone.corners[corner], from }));
+        ui.ctx().data_mut(|d| d.insert_temp(id, grab));
+    }
+    let grab: Option<Grab> = ui.ctx().data(|d| d.get_temp(id)).flatten();
+    if let (Some(grab), Some(pointer)) = (grab.filter(|_| response.dragged()), response.interact_pointer_pos()) {
+        place_corner(show, index, grab.corner, grab.start + (pointer - grab.from) / pixel_scale(output, rect));
+    }
+    if response.drag_stopped() {
+        if let Some(grab) = grab {
+            round_corner(show, index, grab.corner);
+        }
+        ui.ctx().data_mut(|d| d.insert_temp(id, None::<Grab>));
+    }
+    if grab.is_none() && response.hover_pos().is_some_and(|p| nearest(p).is_some()) {
+        ui.ctx().set_cursor_icon(CursorIcon::Grab);
+    }
+    let output = show.outputs.get(index).unwrap_or(output);
+    let painter = ui.painter().with_clip_rect(rect.expand(HANDLE_RADIUS).intersect(ui.clip_rect()));
+    draw_keystone_handles(&painter, output, rect, grab.map(|g| g.corner));
+}
+
+/// Puts a corner at `pixels` from its flat place, unless the picture would
+/// then have no perspective or the corner would go too far.
+fn place_corner(show: &mut Show, index: usize, corner: usize, pixels: Vec2) {
     let Some(output) = show.outputs.get_mut(index) else { return };
     let mut moved = output.settings.keystone;
     if let Some(at) = moved.corners.get_mut(corner) {
-        *at += pixels;
+        *at = pixels;
     }
     if moved.fits(output.pixels()) {
         output.settings.keystone = moved;
     }
 }
-
 /// Rounds a corner's values to whole pixels, once it is dropped.
 fn round_corner(show: &mut Show, index: usize, corner: usize) {
     let Some(output) = show.outputs.get_mut(index) else { return };
@@ -104,11 +115,10 @@ mod tests {
     }
 
     #[test]
-    fn a_dragged_corner_moves_by_its_pixels_and_lands_on_whole_ones() {
+    fn a_dropped_corner_lands_on_whole_pixels() {
         let mut show = show();
-        move_corner(&mut show, 0, 1, Vec2::new(-30.4, 12.2));
-        move_corner(&mut show, 0, 1, Vec2::new(-10.0, 0.0));
-        assert!((show.outputs[0].settings.keystone.corners[1] - Vec2::new(-40.4, 12.2)).length() < 1e-3);
+        place_corner(&mut show, 0, 1, Vec2::new(-40.4, 12.2));
+        assert_eq!(show.outputs[0].settings.keystone.corners[1], Vec2::new(-40.4, 12.2));
         round_corner(&mut show, 0, 1);
         assert_eq!(show.outputs[0].settings.keystone.corners[1], Vec2::new(-40.0, 12.0));
     }
@@ -118,9 +128,66 @@ mod tests {
         let mut show = show();
         let before = show.outputs[0].settings.keystone;
         // Far past the opposite corner.
-        move_corner(&mut show, 0, 0, Vec2::new(1900.0, 1060.0));
+        place_corner(&mut show, 0, 0, Vec2::new(1900.0, 1060.0));
         assert_eq!(show.outputs[0].settings.keystone, before, "refused: the corner stays");
-        move_corner(&mut show, 0, 0, Vec2::new(300.0, 100.0));
+        place_corner(&mut show, 0, 0, Vec2::new(300.0, 100.0));
         assert_eq!(show.outputs[0].settings.keystone.corners[0], Vec2::new(300.0, 100.0));
+    }
+    /// One frame of the preview, 960 × 540 points at the top left of a
+    /// bigger screen (two output pixels per point), with `events`.
+    fn frame(ctx: &egui::Context, show: &mut Show, time: f64, events: Vec<egui::Event>) {
+        let screen = Rect::from_min_size(Pos2::ZERO, Vec2::new(1200.0, 800.0));
+        let input = egui::RawInput { screen_rect: Some(screen), time: Some(time), events, ..Default::default() };
+        let layers = Layers::default();
+        let mut full = ctx.run_ui(input, |ui| {
+            let place = egui::UiBuilder::new().max_rect(Rect::from_min_size(Pos2::new(40.0, 40.0), Vec2::new(960.0, 540.0)));
+            ui.scope_builder(place, |ui| preview(ui, show, &layers, 0));
+        });
+        full.textures_delta.clear();
+    }
+
+    fn button(pos: Pos2, pressed: bool) -> egui::Event {
+        egui::Event::PointerButton { pos, button: egui::PointerButton::Primary, pressed, modifiers: egui::Modifiers::NONE }
+    }
+
+    /// Presses on the top-left corner's handle, goes through `path`, lets go.
+    fn drag_first_corner(show: &mut Show, path: &[Vec2]) {
+        let ctx = egui::Context::default();
+        let corner = Pos2::new(44.0, 43.0); // a little inside (40, 40)
+        frame(&ctx, show, 0.0, vec![egui::Event::PointerMoved(corner)]);
+        frame(&ctx, show, 0.1, vec![button(corner, true)]);
+        let mut time = 0.1;
+        for step in path {
+            time += 0.016;
+            frame(&ctx, show, time, vec![egui::Event::PointerMoved(corner + *step)]);
+        }
+        let last = path.last().copied().unwrap_or_default();
+        frame(&ctx, show, time + 0.016, vec![button(corner + last, false)]);
+    }
+
+    #[test]
+    fn a_corner_follows_the_mouse_even_in_one_fast_flick() {
+        for path in [vec![Vec2::new(100.0, 60.0)], vec![Vec2::new(2.0, 1.0), Vec2::new(30.0, 20.0), Vec2::new(100.0, 60.0)]] {
+            let mut show = show();
+            drag_first_corner(&mut show, &path);
+            assert_eq!(show.outputs[0].settings.keystone.corners[0], Vec2::new(200.0, 120.0), "two pixels per point, {path:?}");
+            assert!(show.outputs[0].settings.keystone.corners[1..].iter().all(|c| *c == Vec2::ZERO));
+        }
+    }
+
+    #[test]
+    fn a_corner_held_back_at_an_impossible_place_comes_back_under_the_mouse() {
+        let mut show = show();
+        // Far past the bottom-right corner, then back to a possible place.
+        drag_first_corner(&mut show, &[Vec2::new(20.0, 10.0), Vec2::new(1100.0, 700.0), Vec2::new(50.0, 25.0)]);
+        assert_eq!(show.outputs[0].settings.keystone.corners[0], Vec2::new(100.0, 50.0));
+    }
+
+    #[test]
+    fn in_live_mode_no_corner_moves() {
+        let mut show = show();
+        show.mode = crate::model::Mode::Live;
+        drag_first_corner(&mut show, &[Vec2::new(20.0, 10.0), Vec2::new(100.0, 60.0)]);
+        assert!(show.outputs[0].settings.keystone.is_flat());
     }
 }

@@ -71,35 +71,22 @@ fn card() -> Option<MutexGuard<'static, (wgpu::Device, wgpu::Queue)>> {
     // A test that failed while it held the card leaves it usable.
     Some(card.lock().unwrap_or_else(PoisonError::into_inner))
 }
-/// `output` drawn at `SIZE`, read back; `None` without a graphics card.
+/// `output` drawn at `SIZE` in an empty show, read back; `None` without
+/// a graphics card.
 fn draw_output(output: &Output) -> Option<Picture> {
+    draw_output_of(&Show::empty(Path::new("pas-de-materiaux")), output)
+}
+
+/// `output` of `show` drawn at `SIZE`, read back; `None` without a
+/// graphics card.
+fn draw_output_of(show: &Show, output: &Output) -> Option<Picture> {
     let card = card()?;
     let (device, queue) = &*card;
     let mut renderer = Renderer::new(device, TARGET, RendererOptions::default());
-    let show = Show::empty(Path::new("pas-de-materiaux"));
-    let layers = Layers::default();
-    let ctx = egui::Context::default();
-    #[allow(clippy::cast_precision_loss)] // a small picture
-    let rect = Rect::from_min_size(Pos2::ZERO, Vec2::new(SIZE.0 as f32, SIZE.1 as f32));
-    let mut jobs = Vec::new();
-    // The first frame loads the fonts, which the second one then draws with.
-    for _ in 0..2 {
-        let input = egui::RawInput { screen_rect: Some(rect), ..Default::default() };
-        let mut full = ctx.run_ui(input, |ui| {
-            let scene = Scene { show: &show, layers: &layers, t: Transform { origin: Pos2::ZERO, zoom: 1.0 }, time: 0.0 };
-            draw(&ui.painter().with_clip_rect(rect), &scene, output, rect);
-        });
-        for (id, deltas) in full.textures_delta.set.drain() {
-            for delta in deltas {
-                renderer.update_texture(device, queue, id, &delta);
-            }
-        }
-        full.textures_delta.clear();
-        jobs = ctx.tessellate(full.shapes, 1.0);
-    }
+    let jobs = paint_jobs(show, output, |id, delta| renderer.update_texture(device, queue, id, delta));
     let target = device.create_texture(&wgpu::TextureDescriptor {
         label: None,
-        size: wgpu::Extent3d { width: SIZE.0, height: SIZE.1, depth_or_array_layers: 1 },
+        size: extent(),
         mip_level_count: 1,
         sample_count: 1,
         dimension: wgpu::TextureDimension::D2,
@@ -107,42 +94,70 @@ fn draw_output(output: &Output) -> Option<Picture> {
         usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
         view_formats: &[],
     });
+    let descriptor = ScreenDescriptor { size_in_pixels: [SIZE.0, SIZE.1], pixels_per_point: 1.0 };
+    let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
+    renderer.update_buffers(device, queue, &mut encoder, &jobs, &descriptor);
     let view = target.create_view(&wgpu::TextureViewDescriptor::default());
+    let pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+        label: None,
+        color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+            view: &view,
+            depth_slice: None,
+            resolve_target: None,
+            ops: wgpu::Operations { load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT), store: wgpu::StoreOp::Store },
+        })],
+        ..Default::default()
+    });
+    renderer.render(&mut pass.forget_lifetime(), &jobs, &descriptor);
+    Some(read_back(device, queue, encoder, &target))
+}
+
+/// What egui draws for `output` of `show`, with each texture it needs
+/// given to `upload` (the fonts: the first frame loads them).
+fn paint_jobs(show: &Show, output: &Output, mut upload: impl FnMut(egui::TextureId, &egui::epaint::ImageDelta)) -> Vec<egui::ClippedPrimitive> {
+    let layers = Layers::default();
+    let ctx = egui::Context::default();
+    #[allow(clippy::cast_precision_loss)] // a small picture
+    let rect = Rect::from_min_size(Pos2::ZERO, Vec2::new(SIZE.0 as f32, SIZE.1 as f32));
+    let mut jobs = Vec::new();
+    for _ in 0..2 {
+        let input = egui::RawInput { screen_rect: Some(rect), ..Default::default() };
+        let mut full = ctx.run_ui(input, |ui| {
+            let scene = Scene { show, layers: &layers, t: Transform { origin: Pos2::ZERO, zoom: 1.0 }, time: 0.0 };
+            draw(&ui.painter().with_clip_rect(rect), &scene, output, rect);
+        });
+        for (id, deltas) in full.textures_delta.set.drain() {
+            for delta in deltas {
+                upload(id, &delta);
+            }
+        }
+        full.textures_delta.clear();
+        jobs = ctx.tessellate(full.shapes, 1.0);
+    }
+    jobs
+}
+
+fn extent() -> wgpu::Extent3d {
+    wgpu::Extent3d { width: SIZE.0, height: SIZE.1, depth_or_array_layers: 1 }
+}
+
+/// Finishes `encoder` with a copy of `target`, and waits for its pixels.
+fn read_back(device: &wgpu::Device, queue: &wgpu::Queue, mut encoder: wgpu::CommandEncoder, target: &wgpu::Texture) -> Picture {
     let buffer = device.create_buffer(&wgpu::BufferDescriptor {
         label: None,
         size: u64::from(SIZE.0 * 4 * SIZE.1),
         usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
         mapped_at_creation: false,
     });
-    let descriptor = ScreenDescriptor { size_in_pixels: [SIZE.0, SIZE.1], pixels_per_point: 1.0 };
-    let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
-    renderer.update_buffers(device, queue, &mut encoder, &jobs, &descriptor);
-    {
-        let pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-            label: None,
-            color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                view: &view,
-                depth_slice: None,
-                resolve_target: None,
-                ops: wgpu::Operations { load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT), store: wgpu::StoreOp::Store },
-            })],
-            ..Default::default()
-        });
-        renderer.render(&mut pass.forget_lifetime(), &jobs, &descriptor);
-    }
-    encoder.copy_texture_to_buffer(
-        target.as_image_copy(),
-        wgpu::TexelCopyBufferInfo { buffer: &buffer, layout: wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(SIZE.0 * 4), rows_per_image: Some(SIZE.1) } },
-        wgpu::Extent3d { width: SIZE.0, height: SIZE.1, depth_or_array_layers: 1 },
-    );
+    let layout = wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(SIZE.0 * 4), rows_per_image: Some(SIZE.1) };
+    encoder.copy_texture_to_buffer(target.as_image_copy(), wgpu::TexelCopyBufferInfo { buffer: &buffer, layout }, extent());
     let submitted = queue.submit(std::iter::once(encoder.finish()));
     buffer.map_async(wgpu::MapMode::Read, .., |result| assert!(result.is_ok()));
     let answered = device.poll(wgpu::PollType::Wait { submission_index: Some(submitted), timeout: Some(PATIENCE) });
     assert!(answered.is_ok(), "the card did not answer in time: {answered:?}");
     let pixels = buffer.slice(..).get_mapped_range().unwrap().as_chunks::<4>().0.to_vec();
-    Some(Picture { pixels })
+    Picture { pixels }
 }
-
 fn projector() -> Output {
     Output::new("VP", OutputKind::Projector, Rect::from_min_size(Pos2::ZERO, Vec2::new(16.0, 9.0)), (1600, 900))
 }
@@ -245,4 +260,67 @@ fn the_cabinets_pattern_puts_each_cabinet_on_its_own_pixels() {
     // A number is written in the middle of each.
     let written = |left: u32| (left + 20..left + 44).any(|x| (61 + 14..61 + 34).any(|y| picture.at(x, y).iter().all(|v| *v > 230)));
     assert!(written(101) && written(101 + 64));
+}
+
+#[test]
+fn the_keystone_handles_show_on_the_projection_with_the_cursor_and_never_in_live() {
+    let mut o = projector();
+    o.settings.keystone.corners[0] = Vec2::new(200.0, 100.0);
+    let mut show = Show::empty(Path::new("pas-de-materiaux"));
+    // Red, the top-left corner's colour, where that corner was moved.
+    let red = |p: &Picture| p.at(64, 32)[0] > 200 && p.at(64, 32)[1] < 60;
+    let Some(without) = draw_output_of(&show, &o) else { return };
+    assert!(!red(&without), "the cursor is not on the outputs");
+    show.aids.on_outputs = true;
+    let Some(with) = draw_output_of(&show, &o) else { return };
+    assert!(red(&with), "{:?}", with.at(64, 32));
+    show.mode = crate::model::Mode::Live;
+    let Some(live) = draw_output_of(&show, &o) else { return };
+    assert!(!red(&live), "never during a show");
+}
+
+/// The light of one sent value on a projector of gamma 2.2.
+fn light(value: i32) -> f32 {
+    #[allow(clippy::cast_precision_loss)] // a byte
+    let v = value as f32 / 255.0;
+    v.powf(2.2)
+}
+
+#[test]
+fn two_overlapping_projectors_add_up_to_even_light() {
+    for curve in [1.0, 2.0, 3.0] {
+        // They overlap on half their width: the right half of one and the
+        // left half of the other show the same 256 pixels of the wall.
+        let (mut left, mut right) = (projector(), projector());
+        for (o, side) in [(&mut left, Side::Right), (&mut right, Side::Left)] {
+            o.settings.pattern = Pattern::White;
+            *o.settings.edges.get_mut(side) = Edge { width: 0.5, curve };
+        }
+        let (Some(a), Some(b)) = (draw_output(&left), draw_output(&right)) else { return };
+        let (a, b) = (a.row(150), b.row(150));
+        for k in 0..256 {
+            let sum = light(a[256 + k]) + light(b[k]);
+            // 8-bit values: near black a step is a small part of the light.
+            assert!((sum - 1.0).abs() < 0.02, "curve {curve}, pixel {k}: {sum}");
+        }
+    }
+}
+
+#[test]
+fn a_bent_soft_edge_has_no_crack() {
+    let mut o = projector();
+    o.settings.pattern = Pattern::White;
+    o.settings.edges.left = Edge { width: 0.5, curve: 2.0 };
+    // A strong keystone: the ramp is cut finely to follow it.
+    o.settings.keystone.corners = [Vec2::new(300.0, 120.0), Vec2::new(-80.0, 0.0), Vec2::ZERO, Vec2::new(60.0, -40.0)];
+    let Some(picture) = draw_output(&o) else { return };
+    for y in 60..230 {
+        let row = picture.row(y);
+        // Inside the bent picture the light only grows from left to right:
+        // a gap between two triangles would leave a bright pixel behind.
+        let Some(first) = (0..480).find(|x| row[*x] > 0) else { panic!("row {y} is empty") };
+        for x in first + 2..250 {
+            assert!(row[x] <= row[x + 1] + 4, "a bright pixel at ({x}, {y}): {:?}", &row[x - 2..x + 4]);
+        }
+    }
 }

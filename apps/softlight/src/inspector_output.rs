@@ -234,9 +234,9 @@ fn resolution(ui: &mut Ui, o: &mut Output, monitors: &[Monitor]) {
     });
     ui.horizontal(|ui| {
         label(ui, "Sur mesure");
-        ui.add(egui::DragValue::new(&mut chosen.0).range(16..=16384).suffix(" px"));
+        ui.add(egui::DragValue::new(&mut chosen.0).range(16..=16384).clamp_existing_to_range(false).suffix(" px"));
         ui.label("×");
-        ui.add(egui::DragValue::new(&mut chosen.1).range(16..=16384).suffix(" px"));
+        ui.add(egui::DragValue::new(&mut chosen.1).range(16..=16384).clamp_existing_to_range(false).suffix(" px"));
     });
     if chosen != o.resolution {
         o.set_resolution(chosen);
@@ -288,7 +288,7 @@ fn calibration(ui: &mut Ui, o: &mut Output, reshapable: bool) {
     slider(ui, "Luminosité", &mut s.brightness, 0.0..=1.0, "Pour égaliser des projecteurs de puissances différentes");
     ui.horizontal(|ui| {
         label(ui, "Retard");
-        ui.add(egui::DragValue::new(&mut s.latency_ms).range(0..=500).suffix(" ms"))
+        ui.add(egui::DragValue::new(&mut s.latency_ms).range(0..=500).clamp_existing_to_range(false).suffix(" ms"))
             .on_hover_text("Pour caler cette sortie sur une autre plus lente (processeur LED…). Pas encore appliqué.");
     });
     if turned {
@@ -296,11 +296,12 @@ fn calibration(ui: &mut Ui, o: &mut Output, reshapable: bool) {
     }
 }
 
-/// A labelled slider, for the calibration sections.
+/// A labelled slider, for the calibration sections. A value past its ends
+/// (an older or a hand-edited file) is shown, and changed only by the user.
 fn slider(ui: &mut Ui, name: &str, value: &mut f32, range: std::ops::RangeInclusive<f32>, tip: &str) {
     ui.horizontal(|ui| {
         label(ui, name);
-        ui.add(egui::Slider::new(value, range).max_decimals(2)).on_hover_text(tip);
+        ui.add(egui::Slider::new(value, range).clamping(egui::SliderClamping::Edits).max_decimals(2)).on_hover_text(tip);
     });
 }
 
@@ -348,5 +349,46 @@ mod tests {
         let mut locked = projector();
         choose_destination(&mut locked, Destination::Monitor(0), &screen(), false);
         assert_eq!(locked.resolution, (1400, 1050));
+    }
+
+    /// The panel of every output drawn a few frames, as when the user
+    /// clicks through them, without touching anything.
+    fn look_at_every_output(show: &mut Show, monitors: &[Monitor]) {
+        let (ctx, layers) = (egui::Context::default(), Layers::default());
+        for index in 0..show.outputs.len() {
+            for _ in 0..3 {
+                let input = egui::RawInput { screen_rect: Some(Rect::from_min_size(Pos2::ZERO, Vec2::new(360.0, 1600.0))), ..Default::default() };
+                let mut full = ctx.run_ui(input, |ui| output_panel(ui, show, index, &layers, monitors));
+                // No graphics card here: the font atlas is never uploaded.
+                full.textures_delta.clear();
+            }
+        }
+    }
+
+    #[test]
+    fn opening_an_output_s_inspector_never_changes_the_show() {
+        let mut show = Show::demo(std::path::Path::new("pas-de-medias"), std::path::Path::new("pas-de-materiaux"));
+        // Every sort of output: an older LED screen on a processor's screen
+        // and too big for a cabinet, a new wall, and values past the fields'
+        // ranges, as an older or a hand-edited file may hold.
+        show.outputs[0].destination = Destination::Monitor(0);
+        show.outputs.push(Output::new_led_wall("Mur", Pos2::new(4.0, 4.0)));
+        let mut odd = Output::new("VP", OutputKind::Projector, Rect::from_min_size(Pos2::ZERO, Vec2::new(4.0, 3.0)), (8, 20_000));
+        odd.settings.edges.left = crate::outputs::Edge { width: 0.8, curve: 9.0 };
+        odd.settings.blend_gamma = 6.0;
+        odd.settings.black_level = 0.9;
+        odd.settings.brightness = 1.4;
+        odd.settings.latency_ms = 900;
+        show.outputs.push(odd);
+        let mut wide_pitch = Output::new_led_wall("Grand mur", Pos2::new(4.0, 4.0));
+        wide_pitch.led = Some(crate::outputs::LedWall { columns: 200, cabinet: (8, 4096), pitch_mm: 80.0, position: (50_000, 0), ..wide_pitch.wall() });
+        show.outputs.push(wide_pitch);
+        for mode in [crate::model::Mode::Edit, crate::model::Mode::Live] {
+            show.mode = mode;
+            let before = crate::document::to_text(&show, &screen()).unwrap();
+            look_at_every_output(&mut show, &screen());
+            let after = crate::document::to_text(&show, &screen()).unwrap();
+            assert!(before == after, "{mode:?} mode: looking changed the show\nbefore {before}\nafter  {after}");
+        }
     }
 }
