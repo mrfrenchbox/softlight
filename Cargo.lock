@@ -4055,6 +4055,7 @@ dependencies = [
  "sl-dmx",
  "sl-engine",
  "sl-gdtf",
+ "sl-midi",
  "sl-show",
  "sl-store",
  "sl-usbdmx",

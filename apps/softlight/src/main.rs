@@ -31,7 +31,8 @@
 //! the wait for the frame slot (the cap on frames per second,
 //! `frame_pace.rs`). Then: the blackout key; the review scenario; file
 //! shortcuts and dropped files; what the patch says each fixture is
-//! (`real_types::sync`, only when the patch changed); the canvas' output
+//! (`real_types::sync`, only when the patch changed); what the MIDI
+//! controllers sent (`midi.rs`); the canvas' output
 //! (`Show::update`); the pictures, on the graphics card
 //! (`Layers::update`); the shortcuts (`keys.rs`) and the panels; the
 //! actions asked; files (the question, the unsaved mark, the recovery
@@ -81,12 +82,15 @@ mod inspector_output;
 mod inspector_stage;
 mod inspector_surface;
 mod interfaces;
+mod interfaces_midi;
 mod interfaces_view;
 mod isf;
 mod keys;
 mod layers;
 mod main_window;
 mod media;
+mod midi;
+mod midi_list;
 mod model;
 mod output_view;
 mod output_window;
@@ -190,6 +194,8 @@ struct DesignApp {
     files: files::Files,
     /// Network cards, Art-Net nodes and USB boxes, watched in the background.
     interfaces: interfaces::Interfaces,
+    /// The MIDI controllers, their ports followed in the background.
+    midi: midi::Midi,
     /// The real patch: fixture types, fixtures, addresses, destinations.
     patch: sl_show::Show,
     /// The DMX output: off at launch and whenever another show is put in
@@ -295,6 +301,8 @@ impl DesignApp {
         let monitors = output_window::monitors();
         let patch = sl_show::Show::new();
         let files = files::Files::new(&show, &patch, &monitors);
+        // A review picture never takes the controllers from other programs.
+        let midi = if capture.active() { midi::Midi::without_devices() } else { midi::Midi::start() };
         Self {
             show,
             canvas: CanvasState::default(),
@@ -309,6 +317,7 @@ impl DesignApp {
             monitors_checked: std::time::Instant::now(),
             files,
             interfaces: interfaces::Interfaces::start(),
+            midi,
             patch,
             dmx: dmx_output::DmxOutput::default(),
             frames: sl_engine::Frames::default(),
@@ -348,6 +357,7 @@ impl DesignApp {
         self.panels = PanelState::default();
         self.assets = Assets::default();
         self.layers.forget_show();
+        self.midi.show_replaced();
     }
 
     /// Carries out an action asked by a shortcut or the palette. In Live
@@ -368,6 +378,7 @@ impl DesignApp {
             Action::StoreScene => show.store_scene(),
             Action::UpdateScene => show.update_scene(),
             Action::ToggleCue(cue) => show.toggle_cue(cue),
+            Action::Tap => show.tap(show.now),
             Action::ToggleBlackout => show.blackout = !show.blackout,
             Action::ToggleVideo => show.video_on = !show.video_on,
             Action::SetMode(mode) => show.mode = mode,
@@ -487,6 +498,9 @@ impl DesignApp {
 
     /// The status bar, the sidebar, the inspector and the bottom panel.
     fn side_panels(&mut self, ui: &mut egui::Ui, links: &bars::Links) {
+        for (text, error) in self.midi.take_messages() {
+            self.files.tell(text, error);
+        }
         egui::Panel::bottom("status").exact_size(28.0).frame(panel_frame().inner_margin(egui::Margin::symmetric(12, 4))).show(ui, |ui| {
             let (text, color) = self.files.status();
             self.perf_view.open |= bars::status_bar(ui, &self.show, self.fps(), &mut self.fps_limit, (&text, color), links);
@@ -524,9 +538,9 @@ impl DesignApp {
                 View::Outputs => {
                     // Built only here: one line per box, while the view is open.
                     let usb_lines = self.dmx.usb_lines();
-                    let seen = interfaces_view::Seen { monitors: &self.monitors, watched: around.watched, nodes: around.nodes, discovery_error: around.discovery_error, usb_lines: &usb_lines };
+                    let seen = interfaces_view::Seen { monitors: &self.monitors, watched: around.watched, nodes: around.nodes, discovery_error: around.discovery_error, usb_lines: &usb_lines, midi: &self.midi };
                     let dmx = interfaces_view::DmxSeen { status: around.dmx_status, on: self.dmx.is_on(), network_down: self.dmx.network_down(), usb_error: self.dmx.usb_error() };
-                    interfaces_view::interfaces(ui, &self.show, &seen, &mut self.patch, dmx)
+                    interfaces_view::interfaces(ui, &mut self.show, &seen, &mut self.patch, dmx)
                 }
             })
             .inner
@@ -571,6 +585,7 @@ impl DesignApp {
         }
         // The mirror of the patch, before anything reads it this frame.
         real_types::sync(&mut self.show, &self.patch);
+        self.midi.input(&mut self.show, now);
         self.show.update(now);
         self.timings.lap(perf::Part::Prepare);
         if let Some(render_state) = frame.wgpu_render_state() {

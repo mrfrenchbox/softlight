@@ -70,6 +70,8 @@ pub enum Action {
     UpdateScene,
     /// Starts or stops a cue: index in `show.cues`.
     ToggleCue(usize),
+    /// Tap tempo (T).
+    Tap,
 }
 
 /// Whether the palette and the help sheet are open, and what the palette
@@ -89,8 +91,9 @@ pub struct PaletteState {
 }
 
 /// The actions every show has: action, label, shortcut.
-const GENERAL: [(Action, &str, &str); 19] = [
+const GENERAL: [(Action, &str, &str); 20] = [
     (Action::NextScene, "Go : scène suivante", "G"),
+    (Action::Tap, "Tap tempo", "T"),
     (Action::StoreScene, "Enregistrer une nouvelle scène", "Ctrl+Alt+S"),
     (Action::UpdateScene, "Mettre à jour la scène en cours", "Ctrl+U"),
     (Action::ToggleBlackout, "Noir général", "Ctrl+B"),

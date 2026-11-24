@@ -1,9 +1,10 @@
 //! The "Interfaces" view: everything plugged in or reachable, each with
 //! its state: the DMX output and where each universe goes, screens (and
 //! the outputs on them), network cards, Art-Net nodes found, USB DMX
-//! boxes. It answers "does softlight see my equipment?" before anything
-//! is sent. Drawn every frame while open; the lists come from background
-//! threads (`interfaces.rs`), so drawing never waits.
+//! boxes, MIDI controllers (`interfaces_midi.rs`). It answers "does
+//! softlight see my equipment?" before anything is sent. Drawn every
+//! frame while open; the lists come from background threads
+//! (`interfaces.rs`, `sl_midi::hub`), so drawing never waits.
 //!
 //! `interfaces` is called by `DesignApp::central_view` (`main.rs`) while
 //! the Interfaces view is shown, on the window's thread. Its DMX section
@@ -43,6 +44,8 @@ pub struct Seen<'a> {
     pub discovery_error: Option<&'a str>,
     /// The USB boxes the DMX output is sending to, and how they are doing.
     pub usb_lines: &'a [UsbLine],
+    /// The MIDI controllers.
+    pub midi: &'a crate::midi::Midi,
 }
 
 /// The DMX output as the view shows it.
@@ -60,7 +63,7 @@ pub struct DmxSeen<'a> {
 }
 
 /// The view. Returns what the DMX output's buttons asked, if anything.
-pub fn interfaces(ui: &mut Ui, show: &Show, seen: &Seen<'_>, patch: &mut sl_show::Show, dmx: DmxSeen<'_>) -> Option<DmxAction> {
+pub fn interfaces(ui: &mut Ui, show: &mut Show, seen: &Seen<'_>, patch: &mut sl_show::Show, dmx: DmxSeen<'_>) -> Option<DmxAction> {
     let mut action = None;
     egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
         ui.add_space(theme::UNIT * 2.0);
@@ -84,6 +87,7 @@ pub fn interfaces(ui: &mut Ui, show: &Show, seen: &Seen<'_>, patch: &mut sl_show
                 network(ui, &seen.watched.cards);
                 nodes(ui, seen.nodes, seen.discovery_error);
                 usb_boxes(ui, &seen.watched.usb, &patch.outputs().usb, seen.usb_lines);
+                crate::interfaces_midi::midi_section(ui, show, seen.midi);
             });
         });
     });
@@ -91,7 +95,7 @@ pub fn interfaces(ui: &mut Ui, show: &Show, seen: &Seen<'_>, patch: &mut sl_show
 }
 
 /// A section title with its count, and a line under it.
-fn heading(ui: &mut Ui, glyph: &str, title: &str, count: usize) {
+pub(crate) fn heading(ui: &mut Ui, glyph: &str, title: &str, count: usize) {
     ui.add_space(theme::UNIT * 2.0);
     ui.label(RichText::new(format!("{glyph}  {title} · {count}")).heading());
     ui.separator();
@@ -123,7 +127,7 @@ fn is_virtual(card: &crate::discovery::Card) -> bool {
     by_name || macos
 }
 
-fn hint(ui: &mut Ui, text: &str) {
+pub(crate) fn hint(ui: &mut Ui, text: &str) {
     ui.label(RichText::new(text).small().color(theme::TEXT_FAINT));
 }
 

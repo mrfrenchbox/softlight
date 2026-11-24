@@ -16,7 +16,8 @@
 use egui::{Align, Color32, CornerRadius, Layout, RichText, Sense, Ui, Vec2};
 use egui_phosphor::regular as icon;
 
-use crate::model::{Mode, Show, View};
+use crate::midi_list::assign_menu;
+use crate::model::{BPM_RANGE, MidiTarget, Mode, Show, View};
 use crate::theme;
 use crate::widgets::icon_button;
 
@@ -165,9 +166,11 @@ fn video_button(ui: &mut Ui, show: &mut Show) {
         (true, _) => (format!("{} Vidéo envoyée", icon::PROJECTOR_SCREEN), theme::OK, theme::BG_CANVAS, "Les sorties sont affichées sur leurs écrans. Cliquer pour les retirer des écrans (Échap sur une sortie retire celle-ci seulement)."),
     };
     let hint = if show.video_on && shown > 0 { format!("{hint}\n{shown} sortie(s) affichée(s).") } else { hint.to_owned() };
-    if ui.add(egui::Button::new(RichText::new(text).color(color)).fill(fill)).on_hover_text(hint).clicked() {
+    let button = ui.add(egui::Button::new(RichText::new(text).color(color)).fill(fill)).on_hover_text(hint);
+    if button.clicked() {
         show.video_on = !show.video_on;
     }
+    assign_menu(&button, show, MidiTarget::video);
 }
 
 fn mode_switch(ui: &mut Ui, show: &mut Show) {
@@ -244,19 +247,16 @@ fn segmented<T: Copy + PartialEq>(ui: &mut Ui, current: &mut T, options: &[(T, &
         });
 }
 
-/// The tempo: Tap, four beat dots, the BPM. For now a tap only adds
-/// 0.5 BPM (up to 200): real tap tempo is not written yet, and no key
-/// answers to T, whatever the tooltip says.
+/// The tempo: Tap (also the T key, or a MIDI pad), four beat dots, the
+/// BPM, typed or dragged (20 to 300); read-only while a MIDI clock sets it.
 fn tempo(ui: &mut Ui, show: &mut Show) {
-    // Placeholder from the mock-up: no real tap tempo yet (spec 4.6); each
-    // click adds half a beat per minute.
-    if ui
+    let tap = ui
         .button("Tap")
-        .on_hover_text("Pour l'instant, chaque clic ajoute 0,5 BPM (le vrai tap tempo viendra)")
-        .clicked()
-    {
-        show.bpm = (show.bpm + 0.5).min(200.0);
+        .on_hover_text("Tape en rythme (touche T) : le tempo suit tes 8 derniers appuis, le dernier est le premier temps de la mesure. Clic droit : l'assigner à un pad MIDI.");
+    if tap.clicked() {
+        show.tap(show.now);
     }
+    assign_menu(&tap, show, MidiTarget::tap);
     let beat = beat_index(show.beat_clock);
     for dot in (0..4).rev() {
         let (rect, _) = ui.allocate_exact_size(Vec2::splat(8.0), Sense::hover());
@@ -267,12 +267,18 @@ fn tempo(ui: &mut Ui, show: &mut Show) {
         };
         ui.painter().circle_filled(rect.center(), 3.5, color);
     }
-    ui.label(
-        RichText::new(format!("{:.1} BPM", show.bpm))
-            .monospace()
-            .color(theme::TEXT),
-    )
-    .on_hover_text("Tempo de référence des effets et des lancements calés");
+    if show.tempo.clock_followed {
+        ui.label(RichText::new(format!("{:.1} BPM · horloge", show.bpm)).monospace().color(theme::OK))
+            .on_hover_text("Le tempo suit l'horloge MIDI (vue Interfaces). Le Tap reprend la main dès qu'elle s'arrête.");
+        return;
+    }
+    let mut bpm = show.bpm;
+    let typed = ui
+        .add(egui::DragValue::new(&mut bpm).range(BPM_RANGE).speed(0.1).fixed_decimals(1).suffix(" BPM"))
+        .on_hover_text("Tempo de référence des effets et des lancements calés : clique pour le taper (20 à 300), glisse pour l'ajuster");
+    if typed.changed() {
+        show.set_bpm(bpm);
+    }
 }
 
 /// Which of the four beats of the bar is current, on the show's beat clock
@@ -291,8 +297,10 @@ fn master_fader(ui: &mut Ui, show: &mut Show) {
             .color(theme::TEXT),
     );
     ui.spacing_mut().slider_width = MASTER_WIDTH;
-    ui.add(egui::Slider::new(&mut show.master, 0.0..=1.0).show_value(false))
-        .on_hover_text("Master général (CC 7)");
+    let fader = ui
+        .add(egui::Slider::new(&mut show.master, 0.0..=1.0).show_value(false))
+        .on_hover_text(show.midi_for("master").map_or_else(|| "Master général (clic droit : l'assigner au MIDI)".to_owned(), |c| format!("Master général · {c}")));
+    assign_menu(&fader, show, MidiTarget::master);
     ui.label(RichText::new("Master").color(theme::TEXT_MUTED));
 }
 
@@ -311,13 +319,11 @@ fn blackout_button(ui: &mut Ui, show: &mut Show) {
         )
     };
     let button = egui::Button::new(text).fill(fill).min_size(BLACKOUT_SIZE);
-    if ui
-        .add(button)
-        .on_hover_text("Noir général, passe avant tout (Ctrl+B)")
-        .clicked()
-    {
+    let button = ui.add(button).on_hover_text("Noir général, passe avant tout (Ctrl+B)");
+    if button.clicked() {
         show.blackout = !show.blackout;
     }
+    assign_menu(&button, show, MidiTarget::blackout);
 }
 
 /// Frame-rate caps offered; None follows the screen.

@@ -6,9 +6,10 @@
 //! a copy of it and can carry a timeline; cues hold a few settings (or an
 //! animation) and play on top. Geometry is shared by all scenes.
 //!
-//! Priority rule, strongest first: blackout and master, then cues (most
-//! recent wins), then the scene and its timeline. `Show::update` computes
-//! `Show::output` (cues over the scene) every frame; blackout and master
+//! Priority rule, strongest first: blackout and master, then what a MIDI
+//! controller holds (`by_hand.rs`), then cues (most recent wins), then
+//! the scene and its timeline. `Show::update` computes `Show::output`
+//! (held settings over cues over the scene) every frame; blackout and master
 //! are applied on the way out (`fixture_level`, `surface_draw`,
 //! `patch_bridge::frames`, the DMX output's blackout), so they act at once.
 //!
@@ -39,16 +40,22 @@ use crate::timeline::Timeline;
 // `playback.rs` (scenes, cues, the beat clock and `update`), `settings.rs`
 // (what the panels show of a setting, MIDI assignments) and
 // `surface_ops.rs` (adding, swapping, deleting and duplicating surfaces),
-// `stage.rs` (the stage size and resizing it around a fixed point).
+// `stage.rs` (the stage size and resizing it around a fixed point),
+// `by_hand.rs` (what a controller holds over the cues), `tempo.rs` (tap
+// tempo, typed BPM, downbeat).
 // This file keeps the types, building a show, groups and the selection,
 // surface geometry, and the helpers that read a `Setting`.
+mod by_hand;
 mod playback;
 mod settings;
 mod stage;
 mod surface_ops;
+mod tempo;
 
+pub use crate::midi::MidiTarget;
 pub use settings::ANIMATABLE_FIXTURES;
 pub use stage::{Anchor, Stage, StageEdit};
+pub use tempo::{BPM_RANGE, Tempo};
 
 /// Default fade time when a scene is launched, in seconds.
 pub const DEFAULT_FADE: f32 = 1.5;
@@ -156,6 +163,8 @@ pub enum Origin {
     Effect,
     /// Set by a running cue, by its name.
     Cue(String),
+    /// Held by a MIDI controller, over the cues and the scene.
+    ByHand,
 }
 
 /// A group of any objects, in a chosen order (the order effects follow).
@@ -360,11 +369,15 @@ pub struct Show {
     pub mode: Mode,
     /// What the central area shows: the plan, the patch or Interfaces.
     pub view: View,
-    /// The target waiting for a MIDI control to be moved (MIDI learn).
-    /// Simulated for now: the M key gives it a made-up control.
+    /// The target waiting for a MIDI control to be moved (MIDI learn),
+    /// taken by the tick that reads the controllers (`crate::midi`).
     pub midi_learn: Option<MidiTarget>,
-    /// Controls assigned so far: what they drive, and the control.
-    pub midi_map: Vec<(MidiTarget, String)>,
+    /// The controls assigned, and the controllers' settings.
+    pub midi_map: crate::midi::MidiMap,
+    /// The settings a controller holds over the cues (`by_hand.rs`).
+    by_hand: BTreeSet<Setting>,
+    /// Tap tempo, and whether a MIDI clock sets the tempo.
+    pub tempo: Tempo,
     /// Current time, kept so scene and cue actions can be called anywhere.
     /// In seconds: egui's clock at the last frame, carried on by the real
     /// time since (`DesignApp::clock`); it never goes backwards.
@@ -440,7 +453,9 @@ impl Show {
             mode: Mode::Edit,
             view: View::Canvas,
             midi_learn: None,
-            midi_map: vec![(MidiTarget::named("master", "Master"), "CC 7".to_owned())],
+            midi_map: crate::midi::MidiMap::default(),
+            by_hand: BTreeSet::new(),
+            tempo: Tempo::default(),
             now: 0.0,
             aids: EditAids::default(),
             render_quality: crate::render::Quality::Sharp,
@@ -650,32 +665,6 @@ impl Show {
     }
 }
 
-/// What a MIDI control drives. The key stays the same when things are
-/// renamed, so an assignment never gets lost.
-#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
-pub struct MidiTarget {
-    /// What assignments are found by (`Show::midi_for`).
-    pub key: String,
-    /// Name at the time of assignment, for targets that are not one setting.
-    pub label: String,
-    /// The setting it drives, if it is one: its name then follows renames
-    /// (`Show::midi_label`).
-    pub setting: Option<Setting>,
-}
-
-impl MidiTarget {
-    /// The target of one setting, keyed by the setting itself.
-    #[must_use]
-    pub fn of(setting: Setting) -> Self {
-        Self { key: format!("{setting:?}"), label: String::new(), setting: Some(setting) }
-    }
-
-    /// A target that is not one setting (the master…), with its own key.
-    #[must_use]
-    pub fn named(key: &str, label: &str) -> Self {
-        Self { key: key.to_owned(), label: label.to_owned(), setting: None }
-    }
-}
 /// The surface a setting belongs to, if any.
 #[must_use]
 pub const fn surface_of(setting: Setting) -> Option<usize> {

@@ -24,6 +24,8 @@ impl Show {
         // of the fade instead of being counted twice.
         self.fade = Some((self.base_output.clone(), self.now, scene.fade));
         self.live = scene.state.clone();
+        // What a controller held is let go: the scene takes over.
+        self.release_by_hand(|_| true);
         self.current_scene = Some(index);
         self.scene_started = self.beat_clock;
         self.clip = Some(Clip::Scene(index));
@@ -61,9 +63,6 @@ impl Show {
     /// Puts the selected fixtures (or the focused surface) back to what the
     /// current scene says, dropping changes made since.
     pub fn revert_selection(&mut self) {
-        let Some(scene) = self.current_scene.and_then(|i| self.scenes.get(i)) else {
-            return;
-        };
         // Only what the inspector shows: the selected fixtures, or the surface.
         let fixtures = if self.focus == Focus::Fixtures { self.selection.clone() } else { BTreeSet::new() };
         let surface = match self.focus {
@@ -73,6 +72,11 @@ impl Show {
         let concerned = |s: Setting| {
             fixture_of(s).is_some_and(|f| fixtures.contains(&f))
                 || (surface.is_some() && surface_of(s) == surface)
+        };
+        // What a controller holds is let go, scene or not.
+        self.release_by_hand(concerned);
+        let Some(scene) = self.current_scene.and_then(|i| self.scenes.get(i)) else {
+            return;
         };
         let saved = scene.state.subset(concerned);
         self.live = self.live.subset(|s| !concerned(s));
@@ -137,6 +141,7 @@ impl Show {
             return;
         }
         self.cues.remove(index);
+        self.midi_map.cue_deleted(index);
         self.active_cues.retain(|(i, _)| *i != index);
         for (i, _) in &mut self.active_cues {
             if *i > index {
@@ -157,6 +162,7 @@ impl Show {
             return;
         }
         self.scenes.remove(index);
+        self.midi_map.scene_deleted(index);
         self.current_scene = match self.current_scene {
             Some(i) if i == index => None,
             Some(i) if i > index => Some(i - 1),
@@ -222,7 +228,8 @@ impl Show {
     /// under the application's lock.
     /// In order, each over the one before: `live`; the current scene's
     /// timeline at its beat; the fade from what was out; each running cue,
-    /// oldest first (its state, then its timeline); then tempo effects
+    /// oldest first (its state, then its timeline); what a controller
+    /// holds (`by_hand.rs`); then tempo effects
     /// move their settings around the value found. A one-shot cue whose
     /// timeline is over stops here. Master and blackout are applied later,
     /// on the way out. `now` is in seconds; time never goes backwards here:
@@ -253,6 +260,7 @@ impl Show {
             }
         }
         self.active_cues.retain(|(i, _)| !finished.contains(i));
+        self.apply_by_hand(&mut out);
         self.base_output = out.clone();
         self.output = self.apply_attribute_effects(out);
     }

@@ -356,7 +356,7 @@ fn scene_panel(ui: &mut Ui, show: &mut Show, index: usize) {
         ui,
         "Une scène mémorise tous les réglages : médias et effets des surfaces, couleurs, intensités, mouvements, pixel mapping. Les formes et positions restent communes à toutes les scènes.",
     );
-    ui.add(egui::Slider::new(&mut scene.fade, 0.0..=10.0).text("Fondu (s)"));
+    let fade = ui.add(egui::Slider::new(&mut scene.fade, 0.0..=crate::midi::targets::MAX_FADE).text("Fondu (s)")).on_hover_text("Clic droit : l'assigner au MIDI");
     hint(
         ui,
         &format!(
@@ -365,6 +365,8 @@ fn scene_panel(ui: &mut Ui, show: &mut Show, index: usize) {
             scene.timeline.lanes.len()
         ),
     );
+    crate::midi_list::assign_menu(&fade, show, || crate::model::MidiTarget::scene_fade(index));
+    crate::midi_list::entries(ui, show, &crate::model::MidiTarget::scene(index));
     ui.horizontal(|ui| {
         if ui.button(format!("{}  Lancer", icon::PLAY)).clicked() {
             show.launch_scene(index);

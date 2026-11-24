@@ -88,7 +88,7 @@ pub fn midi_target(show: &Show, row: &Row) -> MidiTarget {
     ids.sort_unstable();
     let names: Vec<&str> = row.having.iter().take(2).filter_map(|i| show.elements.get(*i)).map(|e| e.name.as_str()).collect();
     let label = format!("{}… ({}) · {}", names.join(", "), row.having.len(), attribute.label().to_lowercase());
-    MidiTarget::named(&format!("{attribute:?}:{ids:?}"), &label)
+    MidiTarget::attribute(attribute, ids, &label)
 }
 
 /// A position preset: pan on the fixtures that have pan, tilt on those

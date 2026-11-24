@@ -4,8 +4,8 @@
 //! labels for timeline lanes and chips, the settings a timeline can
 //! animate, a setting's current value, and MIDI assignments.
 //!
-//! Read by the panels and the drawing code on the window's thread; only
-//! `finish_midi_learn` changes the show.
+//! Read by the panels and the drawing code on the window's thread, and
+//! by the MIDI feedback in the tick; nothing here changes the show.
 
 use super::*;
 
@@ -17,6 +17,9 @@ impl Show {
     /// Where the value of a setting comes from, for the inspector chips.
     #[must_use]
     pub fn origin(&self, setting: Setting) -> Origin {
+        if self.held_by_hand(setting) {
+            return Origin::ByHand;
+        }
         if let Some((index, _)) = self.active_cues.iter().rev().find(|(i, _)| {
             self.cues
                 .get(*i)
@@ -206,10 +209,12 @@ impl Show {
         }
     }
 
-    /// The MIDI control assigned to a target (by its key), if any.
+    /// The MIDI control assigned to a target (by its key), if any, and
+    /// what it does: « X-Touch · CC 7 · canal 1 · prise au passage ».
     #[must_use]
-    pub fn midi_for(&self, key: &str) -> Option<&str> {
-        self.midi_map.iter().find(|(t, _)| t.key == key).map(|(_, c)| c.as_str())
+    pub fn midi_for(&self, key: &str) -> Option<String> {
+        let assignment = self.midi_map.for_target(key)?;
+        Some(format!("{} · {}", assignment.control.label(), assignment.behaviour.label().to_lowercase()))
     }
 
     /// Whether `key` is waiting for a control to be moved.
@@ -221,15 +226,14 @@ impl Show {
     /// Name of what a MIDI assignment drives, as it is called now.
     #[must_use]
     pub fn midi_label(&self, target: &MidiTarget) -> String {
-        target.setting.map_or_else(|| target.label.clone(), |s| self.setting_label(s))
-    }
-
-    /// Completes a MIDI learn with a simulated control number.
-    pub fn finish_midi_learn(&mut self) {
-        if let Some(target) = self.midi_learn.take() {
-            let control = format!("CC {}", 20 + self.midi_map.len());
-            self.midi_map.retain(|(t, _)| t.key != target.key);
-            self.midi_map.push((target, control));
+        use crate::midi::Drives;
+        let scene = |index: usize| self.scenes.get(index).map_or_else(|| "?".to_owned(), |s| s.name.clone());
+        match &target.drives {
+            Drives::Setting(setting) => self.setting_label(*setting),
+            Drives::Scene(index) => format!("Scène « {} »", scene(*index)),
+            Drives::SceneFade(index) => format!("Fondu de « {} »", scene(*index)),
+            Drives::Cue(index) => self.cues.get(*index).map_or_else(|| "Cue ?".to_owned(), |c| format!("Cue « {} »", c.name)),
+            _ => target.label.clone(),
         }
     }
 }
