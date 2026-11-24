@@ -6,12 +6,23 @@
 //! The Outputs tab (`output_list`, from `sidebar`) and the plan (`canvas`:
 //! frames, corners, drags) use this module every frame, on the window's
 //! thread. What an output sends is drawn by `output_view`; its window is
-//! opened by `output_window`.
+//! opened by `output_window`. Its calibration is in `calibration`, an LED
+//! wall's cabinets and placement in `led_wall`, deleting, duplicating and
+//! changing the type in `ops`.
+
+mod calibration;
+mod led_wall;
+pub mod ops;
 
 use egui::{
     Align2, Color32, CornerRadius, Painter, Pos2, Rect, RichText, Stroke, StrokeKind, Ui, Vec2,
 };
 use egui_phosphor::regular as icon;
+
+pub use calibration::{CURVES, GAMMAS, Keystone, MAX_BLACK_LEVEL, MAX_EDGE, OutputSettings, Side, ramp_stops, sent_side};
+#[cfg(test)]
+pub use calibration::{Edge, multiplier};
+pub use led_wall::{CABINET_PIXELS, LedWall, MAX_CABINETS, MAX_SIDE, PITCHES, input_frame};
 
 use crate::canvas_draw::Transform;
 use crate::model::{Focus, Show};
@@ -62,11 +73,19 @@ pub enum Pattern {
     White,
     /// Eight colour bars.
     Bars,
+    /// An LED wall's cabinets, each numbered, to check the cabling.
+    Cabinets,
 }
 
 impl Pattern {
-    /// Every pattern, in the order offered.
-    pub const ALL: [Self; 4] = [Self::Off, Self::Grid, Self::White, Self::Bars];
+    /// The patterns offered for an output of `kind`, in order.
+    #[must_use]
+    pub const fn offered(kind: OutputKind) -> &'static [Self] {
+        match kind {
+            OutputKind::Projector => &[Self::Off, Self::Grid, Self::White, Self::Bars],
+            OutputKind::LedScreen => &[Self::Off, Self::Grid, Self::White, Self::Bars, Self::Cabinets],
+        }
+    }
 
     /// Name shown to the user.
     #[must_use]
@@ -76,52 +95,14 @@ impl Pattern {
             Self::Grid => "Grille",
             Self::White => "Blanc",
             Self::Bars => "Couleurs",
+            Self::Cabinets => "Dalles",
         }
     }
 }
 
-/// Calibration of one output, shared by every scene like the geometry.
-#[derive(Debug, Clone, Copy, PartialEq, serde::Serialize, serde::Deserialize)]
-pub struct OutputSettings {
-    /// Overall level (0..1), to match projectors of different power.
-    pub brightness: f32,
-    /// Quarter turns clockwise (0..=3), for a projector hung on its side.
-    pub quarter_turns: u8,
-    /// Mirrored left to right.
-    pub flip_h: bool,
-    /// Mirrored top to bottom.
-    pub flip_v: bool,
-    /// Test pattern shown instead of the content.
-    pub pattern: Pattern,
-    /// Width of the soft edge on each side, as a part of the width (0..0.5),
-    /// where two projectors overlap.
-    pub blend_left: f32,
-    /// The same, on the right side.
-    pub blend_right: f32,
-    /// Gamma of the soft edge curve, to match the projector.
-    pub blend_gamma: f32,
-    /// Delay meant to line this output up with slower ones, in ms. Not
-    /// applied yet: only kept and shown in the inspector.
-    pub latency_ms: u32,
-}
-
-impl Default for OutputSettings {
-    fn default() -> Self {
-        Self {
-            brightness: 1.0,
-            quarter_turns: 0,
-            flip_h: false,
-            flip_v: false,
-            pattern: Pattern::Off,
-            blend_left: 0.0,
-            blend_right: 0.0,
-            blend_gamma: 2.2,
-            latency_ms: 0,
-        }
-    }
-}
-
-/// What an output feeds; only its name and icon change with it.
+/// What an output feeds: a projector has keystone, soft edges and black
+/// level; an LED wall has cabinets, a pitch and a place in its processor's
+/// picture.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum OutputKind {
     /// An LED wall, through its processor.
@@ -131,6 +112,9 @@ pub enum OutputKind {
 }
 
 impl OutputKind {
+    /// Both kinds, in the order offered.
+    pub const ALL: [Self; 2] = [Self::Projector, Self::LedScreen];
+
     /// Name shown to the user.
     #[must_use]
     pub const fn label(self) -> &'static str {
@@ -180,6 +164,12 @@ pub struct Output {
     pub locked: bool,
     /// Calibration: turns, flips, soft edges, level, test pattern.
     pub settings: OutputSettings,
+    /// An LED wall's cabinets, pitch and place in its processor's picture.
+    /// `None` for a projector, and for an LED screen saved before
+    /// 24 November 2026 until one of these is set (`wall` then gives one
+    /// cabinet the size of the picture, scaled as before).
+    #[serde(default)]
+    pub led: Option<LedWall>,
 }
 
 impl Output {
@@ -197,9 +187,78 @@ impl Output {
             enabled: true,
             locked: false,
             settings: OutputSettings::default(),
+            led: None,
         };
         output.fit_region_to_aspect();
         output
+    }
+
+    /// A new LED wall of the usual size (`LedWall::new_default`), its zone
+    /// centred on `center` at its real size.
+    #[must_use]
+    pub fn new_led_wall(name: &str, center: Pos2) -> Self {
+        let mut output = Self::new(name, OutputKind::LedScreen, Rect::from_center_size(center, Vec2::splat(1.0)), (1920, 1080));
+        output.set_wall(LedWall::new_default());
+        output
+    }
+
+    /// The LED wall this output feeds, its values within bounds: its own,
+    /// or one cabinet the size of its picture.
+    #[must_use]
+    pub fn wall(&self) -> LedWall {
+        self.led.map_or_else(|| LedWall::from_picture(self.resolution), LedWall::repaired)
+    }
+
+    /// Gives the output an LED wall: its picture takes the wall's size, its
+    /// zone the wall's real size when the pitch is given.
+    pub fn set_wall(&mut self, wall: LedWall) {
+        let wall = wall.repaired();
+        self.led = Some(wall);
+        self.set_resolution(wall.size());
+    }
+
+    /// Whether the LED wall is sent pixel for pixel into its processor's
+    /// picture (only an LED screen whose wall says so).
+    #[must_use]
+    pub fn pixel_exact(&self) -> bool {
+        self.kind == OutputKind::LedScreen && self.led.is_some_and(|w| w.pixel_exact)
+    }
+
+    /// The zone's size on the plan set by an LED wall's pitch (turned as
+    /// the picture), if any: the zone can then be moved, not resized.
+    #[must_use]
+    pub fn real_size(&self) -> Option<Vec2> {
+        if self.kind != OutputKind::LedScreen {
+            return None;
+        }
+        let size = self.led?.repaired().real_size()?;
+        Some(if self.settings.quarter_turns % 2 == 1 { Vec2::new(size.y, size.x) } else { size })
+    }
+
+    /// Width / height of the inspector's preview: the processor's whole
+    /// picture for a wall sent pixel for pixel, the screen otherwise.
+    #[must_use]
+    pub fn preview_aspect(&self) -> f32 {
+        if self.pixel_exact() {
+            let (w, h) = self.wall().input;
+            #[allow(clippy::cast_precision_loss)] // picture sizes
+            let aspect = w.max(1) as f32 / h.max(1) as f32;
+            return aspect;
+        }
+        self.screen_aspect()
+    }
+
+    /// Where the picture lands in `target` when its place is fixed (an LED
+    /// wall sent pixel for pixel); `None`: fitted whole and centred. Like a
+    /// projector's, the picture sent is the resolution (the wall's pixels
+    /// as its processor sees them); a quarter turn turns the zone on the
+    /// plan, not the picture.
+    #[must_use]
+    pub fn placed_picture(&self, target: Rect) -> Option<Rect> {
+        self.pixel_exact().then(|| {
+            let wall = self.wall();
+            led_wall::placed(target, wall.input, wall.position, self.resolution)
+        })
     }
 
     /// Width / height of the picture as it lies on the canvas (a projector
@@ -219,15 +278,78 @@ impl Output {
         aspect
     }
 
-    /// Gives the zone the output's shape, keeping its width and centre.
+    /// Gives the zone the output's shape, keeping its width and centre; an
+    /// LED wall with a pitch takes its real size.
     pub fn fit_region_to_aspect(&mut self) {
-        let size = Vec2::new(self.region.width(), self.region.width() / self.aspect());
+        let size = self.real_size().unwrap_or_else(|| Vec2::new(self.region.width(), self.region.width() / self.aspect()));
         self.region = Rect::from_center_size(self.region.center(), size);
     }
 
-    /// Changes the picture size and reshapes the zone to match.
+    /// The output is sent to a screen of `size` pixels: an LED wall's
+    /// processor receives a picture of that size, its wall unchanged.
+    pub fn screen_is(&mut self, size: (u32, u32)) {
+        if self.kind == OutputKind::LedScreen
+            && let Some(wall) = &mut self.led
+        {
+            wall.input = (size.0.clamp(1, MAX_SIDE), size.1.clamp(1, MAX_SIDE));
+        }
+    }
+
+    /// Changes what the output feeds. The zone, the picture size and every
+    /// setting stay. An LED screen gets a wall (one cabinet the size of the
+    /// picture, sent pixel for pixel), or the one it had before, with its
+    /// pixels and its real size; a pattern the new kind does not offer goes
+    /// back to the content.
+    pub fn set_kind(&mut self, kind: OutputKind) {
+        if kind == self.kind {
+            return;
+        }
+        self.kind = kind;
+        if kind == OutputKind::LedScreen {
+            self.set_wall(self.led.unwrap_or(LedWall { pixel_exact: true, ..LedWall::from_picture(self.resolution) }));
+        }
+        if !Pattern::offered(kind).contains(&self.settings.pattern) {
+            self.settings.pattern = Pattern::Off;
+        }
+        self.fit_region_to_aspect();
+    }
+
+    /// Brings what a show file holds within what can be drawn: the picture
+    /// size, an LED wall and its agreement with the picture, a keystone
+    /// with no perspective (put flat: it could be neither drawn nor
+    /// dragged). Returns what the user should know, if something changed.
+    pub fn repair(&mut self) -> Option<String> {
+        let before = (self.resolution, self.led, self.settings.keystone);
+        self.led = self.led.map(LedWall::repaired);
+        self.resolution = match self.led {
+            Some(wall) if self.kind == OutputKind::LedScreen => wall.size(),
+            _ => (self.resolution.0.clamp(1, MAX_SIDE), self.resolution.1.clamp(1, MAX_SIDE)),
+        };
+        if !self.settings.keystone.fits(self.pixels()) {
+            self.settings.keystone = Keystone::default();
+        }
+        let changed = before != (self.resolution, self.led, self.settings.keystone);
+        changed.then(|| format!("sortie « {} » : taille, mur LED ou trapèze impossible, ramené à une valeur correcte", self.name))
+    }
+
+    /// The picture's size in pixels, as a vector.
+    #[must_use]
+    pub fn pixels(&self) -> Vec2 {
+        let (w, h) = self.resolution;
+        #[allow(clippy::cast_precision_loss)] // picture sizes
+        let pixels = Vec2::new(w.max(1) as f32, h.max(1) as f32);
+        pixels
+    }
+
+    /// Changes the picture size and reshapes the zone to match. The
+    /// keystone keeps its shape: its corners move in proportion.
     pub fn set_resolution(&mut self, resolution: (u32, u32)) {
+        let before = self.pixels();
         self.resolution = (resolution.0.max(1), resolution.1.max(1));
+        let ratio = self.pixels() / before;
+        for corner in &mut self.settings.keystone.corners {
+            *corner = *corner * ratio;
+        }
         self.fit_region_to_aspect();
     }
 }
@@ -274,7 +396,8 @@ pub fn draw_frames(painter: &Painter, show: &Show, t: Transform) {
             theme::small_font(),
             stroke.color,
         );
-        if selected {
+        // An LED wall with a pitch has its real size: no corner handles.
+        if selected && output.real_size().is_none() {
             for corner in [
                 rect.left_top(),
                 rect.right_top(),
@@ -304,9 +427,13 @@ fn dashed_rect(painter: &Painter, rect: Rect, stroke: Stroke) {
     }
 }
 
-/// Corner of the selected output under the pointer (0..4, clockwise from top-left).
+/// Corner of the selected output under the pointer (0..4, clockwise from
+/// top-left); never on an LED wall sized by its pitch.
 #[must_use]
 pub fn corner_at(output: &Output, t: Transform, pointer: Pos2) -> Option<usize> {
+    if output.real_size().is_some() {
+        return None;
+    }
     let r = output.region;
     [
         r.left_top(),
@@ -329,8 +456,12 @@ pub fn frame_at(show: &Show, t: Transform, pointer: Pos2) -> Option<usize> {
 }
 
 /// Moves one corner of an output zone, keeping the opposite corner fixed
-/// and the zone's shape (it always matches the output's picture).
+/// and the zone's shape (it always matches the output's picture). An LED
+/// wall sized by its pitch keeps its real size.
 pub fn drag_corner(output: &mut Output, corner: usize, to: Pos2) {
+    if output.real_size().is_some() {
+        return;
+    }
     let r = output.region;
     let opposite = [r.right_bottom(), r.left_bottom(), r.left_top(), r.right_top()][corner % 4];
     let aspect = output.aspect();
@@ -353,13 +484,20 @@ pub fn output_list(ui: &mut Ui, show: &mut Show) {
     let video_on = show.video_on;
     let focus = show.focus;
     let mut chosen = None;
+    let mut asked = None;
     for (index, output) in show.outputs.iter_mut().enumerate() {
-        if output_row(ui, output, focus == Focus::Output(index), video_on) {
+        let row = output_row(ui, output, focus == Focus::Output(index), video_on);
+        if row.clicked() {
             chosen = Some(index);
         }
+        // Right-click: the same actions as at the bottom of its inspector.
+        row.context_menu(|ui| asked = ops::output_menu(ui, index));
     }
     if let Some(index) = chosen {
         show.focus = Focus::Output(index);
+    }
+    if let Some(action) = asked {
+        ops::run(ui.ctx(), show, action);
     }
     let editable = show.layout_editable();
     ui.add_enabled_ui(editable, |ui| ui.horizontal(|ui| {
@@ -375,12 +513,13 @@ pub fn output_list(ui: &mut Ui, show: &mut Show) {
     }));
 }
 
-/// One output of the list: its name (a click chooses it, returned), its
-/// screen (highlighted while shown there), its switch and padlock.
-fn output_row(ui: &mut Ui, o: &mut Output, selected: bool, video_on: bool) -> bool {
+/// One output of the list: its name (a click chooses it; the button's
+/// answer is returned), its screen (highlighted while shown there), its
+/// switch and padlock.
+fn output_row(ui: &mut Ui, o: &mut Output, selected: bool, video_on: bool) -> egui::Response {
     ui.horizontal(|ui| {
         let text = RichText::new(format!("{}  {}", o.kind.icon(), o.name)).color(if selected { theme::ACCENT } else { theme::TEXT });
-        let clicked = ui.add(egui::Button::selectable(selected, text)).clicked();
+        let name = ui.add(egui::Button::selectable(selected, text)).on_hover_text("Clic droit : dupliquer, supprimer, changer de type");
         let sending = video_on && o.enabled && o.destination != Destination::Preview;
         ui.label(RichText::new(o.destination.label()).small().color(if sending { FRAME } else { theme::TEXT_FAINT }));
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
@@ -390,17 +529,23 @@ fn output_row(ui: &mut Ui, o: &mut Output, selected: bool, video_on: bool) -> bo
             }
             crate::widgets::lock_button(ui, &mut o.locked);
         });
-        clicked
+        name
     })
     .inner
 }
 
 /// A new output of `kind`, its zone in the middle of the plan's view
-/// (`Show::new_item_center`), 5.3 m wide whatever the stage; selected.
+/// (`Show::new_item_center`); selected. A projector's zone is 5.3 m wide
+/// whatever the stage; an LED wall has its real size (`new_led_wall`).
 fn add_output(show: &mut Show, kind: OutputKind) {
     let number = show.outputs.len() + 1;
-    let region = Rect::from_center_size(show.new_item_center(), Vec2::new(5.3, 3.0));
-    show.outputs.push(Output::new(&format!("{} {number}", kind.label()), kind, region, (1920, 1080)));
+    let name = format!("{} {number}", kind.label());
+    let center = show.new_item_center();
+    let output = match kind {
+        OutputKind::LedScreen => Output::new_led_wall(&name, center),
+        OutputKind::Projector => Output::new(&name, kind, Rect::from_center_size(center, Vec2::new(5.3, 3.0)), (1920, 1080)),
+    };
+    show.outputs.push(output);
     show.focus = Focus::Output(show.outputs.len() - 1);
 }
 
@@ -415,69 +560,4 @@ pub fn preview_frame(painter: &Painter, rect: Rect) {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn wide() -> Output {
-        Output::new("A", OutputKind::Projector, Rect::from_min_size(Pos2::ZERO, Vec2::new(16.0, 4.0)), (1600, 900))
-    }
-
-    #[test]
-    fn only_enabled_outputs_given_a_screen_count_as_shown() {
-        let mut show = crate::model::Show::demo(std::path::Path::new("x"), std::path::Path::new("x"));
-        assert_eq!(outputs_on_screens(&show), 0, "the demo starts in preview");
-        show.outputs[0].destination = Destination::Monitor(1);
-        show.outputs[1].destination = Destination::Window;
-        show.outputs[1].enabled = false;
-        assert_eq!(outputs_on_screens(&show), 1);
-        assert!(!show.video_on, "nothing goes to a screen before the Vidéo button");
-    }
-
-    #[test]
-    fn a_new_output_lands_in_the_middle_of_the_view() {
-        let mut show = crate::model::Show::empty(std::path::Path::new("x"));
-        show.stage = crate::model::Stage::new(40.0, 20.0);
-        add_output(&mut show, OutputKind::Projector);
-        assert!(show.outputs[0].region.center().distance(Pos2::new(20.0, 10.0)) < 1e-4, "no view yet: the stage's middle");
-        show.aids.view_center = Some(Pos2::new(-12.0, 33.0));
-        add_output(&mut show, OutputKind::LedScreen);
-        assert!(show.outputs[1].region.center().distance(Pos2::new(-12.0, 33.0)) < 1e-4);
-        assert!((show.outputs[1].region.width() - 5.3).abs() < 1e-4);
-        assert_eq!(show.focus, Focus::Output(1));
-    }
-
-    #[test]
-    fn a_new_zone_takes_the_shape_of_the_picture() {
-        let o = wide();
-        assert!((o.region.height() - 9.0).abs() < 1e-4);
-        assert_eq!(o.region.center(), Pos2::new(8.0, 2.0));
-    }
-
-    #[test]
-    fn dragging_a_corner_keeps_the_opposite_one_and_the_shape() {
-        let mut o = wide();
-        let fixed = o.region.left_top();
-        drag_corner(&mut o, 2, fixed + Vec2::new(32.0, 3.0));
-        assert_eq!(o.region.left_top(), fixed);
-        assert!((o.region.width() - 32.0).abs() < 1e-4);
-        assert!((o.aspect() - o.region.width() / o.region.height()).abs() < 1e-4);
-    }
-
-    #[test]
-    fn a_zone_cannot_collapse() {
-        let mut o = wide();
-        let fixed = o.region.left_top();
-        drag_corner(&mut o, 2, fixed + Vec2::new(0.1, 0.1));
-        assert!((o.region.width() - 16.0).abs() < 1e-4);
-    }
-
-    #[test]
-    fn turning_the_projector_reshapes_the_zone() {
-        let mut o = wide();
-        o.settings.quarter_turns = 1;
-        o.fit_region_to_aspect();
-        assert!((o.region.height() - 16.0 * 16.0 / 9.0).abs() < 1e-3);
-        o.set_resolution((1000, 1000));
-        assert!((o.region.height() - 16.0).abs() < 1e-3);
-    }
-}
+mod tests;

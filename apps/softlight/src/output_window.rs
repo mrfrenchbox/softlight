@@ -15,7 +15,8 @@
 //! after the main window's frame, on the window's thread. Each output
 //! window is an immediate viewport: egui draws it and shows it inside that
 //! call. The application's lock is held to draw it (its surface meshes:
-//! well under a millisecond), not while it is shown: showing is quick when
+//! well under a millisecond, or under one with a keystone,
+//! `output_warp`), not while it is shown: showing is quick when
 //! softlight is the program in front and the card keeps up (measured on an
 //! RTX 3070 at a cap of 60 frames per second: 0.4, 0.7 and 1.1 ms for 1, 2
 //! and 3 test windows; with two outputs full screen on 60 Hz screens, one
@@ -208,6 +209,10 @@ pub fn place_outputs(wanted: &[Option<ScreenId>], monitors: &[Monitor], outputs:
             Some(index) => {
                 output.destination = Destination::Monitor(index);
                 output.awaited_screen = None;
+                // An LED processor's picture is its screen's size.
+                if let Some(m) = monitors.get(index) {
+                    output.screen_is((m.width, m.height));
+                }
             }
             None => {
                 output.destination = Destination::Preview;

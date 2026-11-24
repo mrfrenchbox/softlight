@@ -128,7 +128,26 @@ Ces pilotes sont écrits d'après le code libre d'OLA et de QLC+ et les document
 4. Une sortie qui s'ouvre ne prend pas le clavier : les raccourcis de la fenêtre principale continuent de marcher.
 5. Une surface qui ne joue rien est noire sur les sorties : le projecteur n'envoie pas de lumière à cet endroit.
 6. Dans le calage d'une sortie, « Miroir vertical » retourne l'image de haut en bas. Un vidéoprojecteur accroché à l'envers demande « Rotation » 180°, pas un miroir ; 90° et 270° servent pour un vidéoprojecteur posé sur le côté. Les infobulles le rappellent.
-7. Une sortie est un « Écran LED » ou un « Vidéoprojecteur ». Aujourd'hui les deux ont le même calage ; chacun aura ses réglages propres plus tard.
+7. Une sortie est un **« Vidéoprojecteur »** ou un **« Écran LED »**. Le type se change en haut de son inspecteur, sans perdre ni la zone ni les réglages.
+8. **Dupliquer**, **supprimer** et changer de type : clic droit sur la sortie dans la liste ou sur son cadre, en bas de son inspecteur, ou dans la palette (Ctrl+K) quand elle est ouverte dans l'inspecteur. La copie reste en aperçu : un écran ne montre qu'une sortie. Une sortie verrouillée ne se supprime pas, et rien ne change en Live.
+
+### Vidéoprojecteur
+
+- **Trapèze** : dans l'aperçu, glisse un coin (rouge en haut à gauche, vert en haut à droite, bleu en bas à droite, jaune en bas à gauche : les mêmes couleurs que les coins de la mire « Grille »). L'image se déforme en vraie perspective. Les valeurs en pixels sont à côté, à taper aussi ; « Remettre à plat » les efface. Avec **Curseur sur les sorties** (touche C), les coins et leurs valeurs se voient sur la vraie projection.
+- **Fondu de bord** : un fondu par côté (gauche, droite, haut, bas), avec sa largeur en part de l'image et sa courbe (1 : rampe droite ; 2 : douce aux deux bouts, conseillée). Le **Gamma** est celui du vidéoprojecteur, commun aux quatre côtés : règle-le pour que la bande de recouvrement ne se voie plus. Les côtés sont ceux de l'image envoyée, donc de l'aperçu : un vidéoprojecteur accroché à l'envers a son « gauche » à droite sur le mur.
+- **Calculer depuis le recouvrement** : place les cadres des vidéoprojecteurs sur le plan avec leur recouvrement, puis clique. Chaque côté qui recouvre un autre vidéoprojecteur prend la largeur du recouvrement ; les autres côtés n'ont plus de fondu. Les écrans LED ne comptent pas.
+- **Niveau de noir** : sur une image sombre, le recouvrement de deux vidéoprojecteurs est plus clair que le reste. « Niveau de noir » relève le noir partout sauf dans les fondus. Le blanc ne change pas. À régler à l'œil, sur une image noire.
+
+### Écran LED
+
+- **Dalles** : colonnes × rangées, et pixels par dalle. Elles donnent la taille du mur en pixels.
+- **Pas de pixel** (en millimètres) : donne la taille réelle de la zone sur le plan. Avec un pas, le cadre se déplace mais ne se redimensionne pas. 0 : pas donné, le cadre se règle sur le plan.
+- **Entrée du processeur** : la taille de l'image que le processeur reçoit. Choisir l'écran du processeur comme destination ne change **plus** la taille du mur : l'écran devient l'entrée.
+- **Pixel pour pixel** : le mur est posé à la position x, y de l'entrée, sans mise à l'échelle, avec du noir autour. Un mur trop grand est coupé, et l'inspecteur le dit. Les murs des shows d'avant le 24 novembre 2026 restent mis à l'échelle (la même image qu'avant) tant que tu n'as pas coché la case ou choisi un écran.
+- Mire **« Dalles »** : chaque dalle numérotée, rangée par rangée depuis le haut à gauche, pour vérifier le câblage.
+- Un mur qui était un vidéoprojecteur garde son trapèze, son fondu et son niveau de noir : ils restent appliqués, et un bouton « Les retirer » les enlève.
+
+Pas encore : gamma, contraste et température de couleur par sortie, et le retard (réglable mais pas appliqué).
 
 Sur Mac, un écran « inaccessible » (en recopie, ou derrière certains docks) reste dans la liste mais ne reçoit jamais de sortie : passe-le en écran étendu.
 

@@ -235,6 +235,7 @@ fn saved_screen(output: &Output, monitors: &[Monitor]) -> SavedScreen {
 
 /// Each output back on its screen, found by name, size and rank, one
 /// output per screen; an output whose screen is absent waits in preview.
+/// Values that cannot be drawn are put right first (`Output::repair`).
 fn restored_outputs(saved: Vec<SavedOutput>, monitors: &[Monitor], warnings: &mut Vec<String>) -> Vec<Output> {
     let wanted: Vec<Option<ScreenId>> = saved.iter().map(|s| if let SavedScreen::Screen(id) = &s.screen { Some(id.clone()) } else { None }).collect();
     let mut outputs: Vec<Output> = saved
@@ -244,6 +245,7 @@ fn restored_outputs(saved: Vec<SavedOutput>, monitors: &[Monitor], warnings: &mu
             Output { destination, awaited_screen: None, ..s.output }
         })
         .collect();
+    warnings.extend(outputs.iter_mut().filter_map(Output::repair));
     warnings.extend(output_window::place_outputs(&wanted, monitors, &mut outputs));
     outputs
 }

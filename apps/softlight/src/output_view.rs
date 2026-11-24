@@ -1,28 +1,49 @@
 //! What one output sends, drawn into a rectangle: its zone of the canvas
-//! with every surface in it, then the output's calibration — rotation and
-//! flips, soft edges where projectors overlap, level — or a test pattern.
-//! The same drawing is used for the inspector preview and for the real
-//! full-screen output, so what you see is what is projected.
+//! with every surface in it (or a test pattern), then the output's
+//! calibration — rotation and flips, soft edges on four sides where
+//! projectors overlap, level, black level — and last the keystone, which
+//! bends all of it in perspective (`output_warp`). An LED wall sent pixel
+//! for pixel sits at its place in its processor's picture, unscaled. The
+//! same drawing is used for the inspector preview and for the real
+//! full-screen output, so what you see is what is projected. Why plain
+//! egui blending is exact for the soft edges and the black level:
+//! `outputs::calibration`.
 //!
 //! Called once per frame for each view of an output, on the window's
 //! thread: the output inspector's preview (`inspector_output`) and each
 //! output window (`output_window::show_windows`). Each call builds the
-//! mesh of every visible surface again (`surface_draw::surface_mesh`).
+//! mesh of every visible surface again (`surface_draw::surface_mesh`),
+//! and cuts it finer when a keystone bends the picture.
+
+#[cfg(test)]
+mod gpu_tests;
+mod patterns;
 
 use egui::epaint::Vertex;
-use egui::{Align2, Color32, CornerRadius, FontId, Mesh, Painter, Pos2, Rect, Shape, Stroke, Vec2};
+use egui::{Align2, Color32, CornerRadius, FontId, Mesh, Painter, Pos2, Rect, Stroke, Vec2};
 
 use crate::canvas_draw::{Scene, Transform};
 use crate::layers::surface_visible;
-use crate::outputs::{Output, OutputSettings, Pattern};
+use crate::output_warp::{Keystoned, Sink};
+use crate::outputs::{Output, OutputKind, OutputSettings, Pattern, Side, ramp_stops};
 use crate::surface_draw::surface_mesh;
 
-/// Slices used to draw a soft edge.
-const BLEND_STEPS: usize = 32;
-/// Cells across the grid test pattern.
-const GRID_CELLS: usize = 16;
 /// Colour of editing aids on the projection: visible on any content.
 const AID: Color32 = Color32::from_rgb(0x4C, 0xFF, 0xB4);
+/// Tallest piece of a soft edge along its side once bent, in points.
+const RAMP_ROW: f32 = 64.0;
+/// Most pieces along a bent soft edge.
+const MAX_RAMP_ROWS: f32 = 32.0;
+/// Smallest and largest radius of a keystone handle, in points: small in
+/// the inspector's preview, large enough to find on a wall.
+pub const HANDLE_RADIUS: f32 = 9.0;
+const HANDLE_RADIUS_MAX: f32 = 30.0;
+/// Handle radii in the height of the view.
+const HANDLES_IN_HEIGHT: f32 = 50.0;
+/// Colours of the keystone handles, the same as the grid pattern's
+/// corners: top-left red, top-right green, bottom-right blue, bottom-left
+/// yellow, so a corner on the wall is found in the inspector.
+pub const CORNER_COLORS: [Color32; 4] = [Color32::RED, Color32::GREEN, Color32::BLUE, Color32::YELLOW];
 
 /// Draws output `output` into `target`, on black painted first: for the
 /// preview box, or any place that is not black already.
@@ -39,26 +60,67 @@ pub fn draw_on_black(painter: &Painter, scene: &Scene<'_>, output: &Output, targ
     let view = OutputMapping::new(output, target);
     // Only the output's picture is drawn: nothing from outside its zone
     // shows in the black bars when the screen has another shape.
-    let picture = view.picture.intersect(target);
-    let painter = painter.with_clip_rect(picture);
+    let mut sink = Sink::new(painter, target, view.picture, view.keystone(output));
     let s = output.settings;
+    let aids = scene.show.aids.on_outputs && scene.show.layout_editable();
     if s.pattern == Pattern::Off {
         for index in (0..scene.show.surfaces.len()).filter(|i| surface_visible(scene.show, *i)) {
-            painter.add(Shape::mesh(output_mesh(scene, &view, index)));
+            sink.mesh(output_mesh(scene, &view, index));
         }
         // Never on the real projection during a show (Live mode).
-        if scene.show.aids.on_outputs && scene.show.layout_editable() {
-            draw_aids(&painter, scene, &view);
+        if aids {
+            draw_aids(&sink, scene, &view);
         }
     } else {
-        draw_pattern(&painter, output, picture);
+        patterns::draw(&sink, output, view.picture);
     }
-    draw_soft_edges(&painter, &s, picture);
+    draw_soft_edges(&mut sink, &s, view.picture);
     if s.brightness < 1.0 {
-        painter.rect_filled(picture, CornerRadius::ZERO, Color32::from_black_alpha(alpha(1.0 - s.brightness)));
+        sink.rect_filled(view.picture, Color32::from_black_alpha(alpha(1.0 - s.brightness)));
+    }
+    draw_black_level(&sink, &s, view.picture);
+    if aids && output.kind == OutputKind::Projector {
+        draw_keystone_handles(&painter.with_clip_rect(target), output, target, None);
     }
 }
 
+/// Where the corners of `output`'s picture land in `target` with its
+/// keystone (top-left, top-right, bottom-right, bottom-left).
+#[must_use]
+pub fn keystone_corners(output: &Output, target: Rect) -> [Pos2; 4] {
+    let view = OutputMapping::new(output, target);
+    output.settings.keystone.quad(view.picture, pixel_scale(output, view.picture))
+}
+
+/// Points per output pixel in `picture`, across and down.
+#[must_use]
+pub fn pixel_scale(output: &Output, picture: Rect) -> Vec2 {
+    picture.size() / output.pixels()
+}
+
+/// Radius of the keystone handles in the view `target`: it grows with it.
+fn handle_radius(target: Rect) -> f32 {
+    (target.height() / HANDLES_IN_HEIGHT).clamp(HANDLE_RADIUS, HANDLE_RADIUS_MAX)
+}
+
+/// The keystone handles of `output` in the view `target`: the bent
+/// picture's outline, a coloured dot on each corner (`active`: the one
+/// being dragged, drawn larger) and how far it moved, in pixels.
+pub fn draw_keystone_handles(painter: &Painter, output: &Output, target: Rect, active: Option<usize>) {
+    let corners = keystone_corners(output, target);
+    let size = handle_radius(target);
+    painter.add(egui::Shape::closed_line(corners.to_vec(), Stroke::new(1.0, AID)));
+    let middle = corners.iter().fold(Vec2::ZERO, |sum, c| sum + c.to_vec2()) / 4.0;
+    for (i, (corner, moved)) in corners.iter().zip(output.settings.keystone.corners).enumerate() {
+        let radius = if active == Some(i) { size * 1.4 } else { size };
+        painter.circle(*corner, radius, CORNER_COLORS[i], Stroke::new(2.0, Color32::WHITE));
+        let inward = (middle.to_pos2() - *corner).normalized() * (size * 3.5);
+        let label = format!("{:+.0} ; {:+.0} px", moved.x, moved.y);
+        for (shift, color) in [(Vec2::splat(1.0), Color32::BLACK), (Vec2::ZERO, Color32::WHITE)] {
+            painter.text(*corner + inward + shift, Align2::CENTER_CENTER, &label, FontId::proportional(size * 1.3), color);
+        }
+    }
+}
 /// One surface as the output sends it. A surface with nothing to play is
 /// pure black, so the projector sends no light there.
 fn output_mesh(scene: &Scene<'_>, view: &OutputMapping, index: usize) -> Mesh {
@@ -68,12 +130,13 @@ fn output_mesh(scene: &Scene<'_>, view: &OutputMapping, index: usize) -> Mesh {
 }
 
 /// From stage metres to the output's pixels: the zone fitted into the
-/// target, then turned and flipped as the projector is hung.
+/// target (or into an LED wall's place in its processor's picture), then
+/// turned and flipped as the projector is hung.
 struct OutputMapping {
     /// Stage metres to target points before turning: the zone fitted whole
     /// and centred.
     t: Transform,
-    /// The target's centre: turns and flips pivot around it.
+    /// Where the picture is centred: turns and flips pivot around it.
     center: Pos2,
     /// The output's calibration; its turns and flips are used here.
     settings: OutputSettings,
@@ -84,15 +147,28 @@ struct OutputMapping {
 impl OutputMapping {
     fn new(output: &Output, target: Rect) -> Self {
         let turned = output.settings.quarter_turns % 2 == 1;
-        let size = if turned { Vec2::new(target.height(), target.width()) } else { target.size() };
+        let place = output.placed_picture(target).unwrap_or(target);
+        let size = if turned { Vec2::new(place.height(), place.width()) } else { place.size() };
         let zone = output.region;
         let zoom = (size.x / zone.width()).min(size.y / zone.height());
         let drawn = zone.size() * zoom;
-        let origin = target.center() - drawn / 2.0 - zone.min.to_vec2() * zoom;
-        let mut mapping = Self { t: Transform { origin, zoom }, center: target.center(), settings: output.settings, picture: target };
-        let unturned = Rect::from_center_size(target.center(), drawn);
+        let center = place.center();
+        let origin = center - drawn / 2.0 - zone.min.to_vec2() * zoom;
+        let mut mapping = Self { t: Transform { origin, zoom }, center, settings: output.settings, picture: target };
+        let unturned = Rect::from_center_size(center, drawn);
         mapping.picture = Rect::from_two_pos(mapping.orient(unturned.min), mapping.orient(unturned.max));
         mapping
+    }
+
+    /// The keystone of this view, when the corners moved and still make a
+    /// true perspective.
+    fn keystone(&self, output: &Output) -> Option<Keystoned> {
+        let keystone = output.settings.keystone;
+        if keystone.is_flat() || !keystone.fits(output.pixels()) {
+
+            return None;
+        }
+        Keystoned::new(self.picture, keystone.quad(self.picture, pixel_scale(output, self.picture)))
     }
 
     /// Screen position of a point drawn with `t`, after rotation and flips.
@@ -124,22 +200,22 @@ impl OutputMapping {
 
 /// The pointer, the selected surface and the outline being drawn, so the
 /// operator sees on the real projection what is being cut out.
-fn draw_aids(painter: &Painter, scene: &Scene<'_>, view: &OutputMapping) {
+fn draw_aids(sink: &Sink, scene: &Scene<'_>, view: &OutputMapping) {
     let show = scene.show;
     if let crate::model::Focus::Surface(index) = show.focus
         && let Some(surface) = show.surfaces.get(index)
     {
         let outline: Vec<Pos2> = surface.stage_outline().iter().map(|p| view.stage_to_output(*p)).collect();
-        painter.add(Shape::closed_line(outline, Stroke::new(2.0, AID)));
+        sink.closed_line(&outline, Stroke::new(2.0, AID));
         for handle in surface.shape.handles() {
-            painter.circle_stroke(view.stage_to_output(handle), 6.0, Stroke::new(2.0, AID));
+            sink.circle_stroke(view.stage_to_output(handle), 6.0, Stroke::new(2.0, AID));
         }
         for point in surface.warp_points() {
-            painter.circle_stroke(view.stage_to_output(point), 4.0, Stroke::new(1.5, crate::surface_draw::WARP));
+            sink.circle_stroke(view.stage_to_output(point), 4.0, Stroke::new(1.5, crate::surface_draw::WARP));
         }
         for cutout in surface.cutout_outlines() {
             let outline: Vec<Pos2> = cutout.iter().map(|p| view.stage_to_output(*p)).collect();
-            painter.add(Shape::closed_line(outline, Stroke::new(2.0, crate::surface_draw::CUTOUT)));
+            sink.closed_line(&outline, Stroke::new(2.0, crate::surface_draw::CUTOUT));
         }
     }
     let draft: Vec<Pos2> = show.aids.draft.iter().map(|p| view.stage_to_output(*p)).collect();
@@ -148,110 +224,86 @@ fn draw_aids(painter: &Painter, scene: &Scene<'_>, view: &OutputMapping) {
         if let Some(pointer) = show.aids.pointer {
             line.push(view.stage_to_output(pointer));
         }
-        painter.add(Shape::line(line, Stroke::new(2.0, AID)));
+        sink.line(&line, Stroke::new(2.0, AID));
         for p in &draft {
-            painter.circle_filled(*p, 4.0, AID);
+            sink.circle_filled(*p, 4.0, AID);
         }
     }
     if let Some(pointer) = show.aids.pointer {
-        draw_crosshair(painter, view.stage_to_output(pointer));
+        draw_crosshair(sink, view.stage_to_output(pointer));
     }
 }
 
-fn draw_crosshair(painter: &Painter, at: Pos2) {
+fn draw_crosshair(sink: &Sink, at: Pos2) {
     const ARM: f32 = 22.0;
     for stroke in [Stroke::new(4.0, Color32::BLACK), Stroke::new(2.0, Color32::WHITE)] {
-        painter.line_segment([at - Vec2::X * ARM, at + Vec2::X * ARM], stroke);
-        painter.line_segment([at - Vec2::Y * ARM, at + Vec2::Y * ARM], stroke);
-        painter.circle_stroke(at, ARM * 0.45, stroke);
+        sink.line(&[at - Vec2::X * ARM, at + Vec2::X * ARM], stroke);
+        sink.line(&[at - Vec2::Y * ARM, at + Vec2::Y * ARM], stroke);
+        sink.circle_stroke(at, ARM * 0.45, stroke);
     }
 }
 
-/// Black ramps on the overlapping sides, shaped by the gamma so the sum of
-/// two projectors looks even.
-fn draw_soft_edges(painter: &Painter, s: &OutputSettings, r: Rect) {
-    let gamma = s.blend_gamma.max(0.1);
-    for (width, from_left) in [(s.blend_left, true), (s.blend_right, false)] {
-        if width <= 0.0 {
+/// Black ramps on the sides that overlap another projector, shaped by
+/// each side's curve and the projector's gamma so the sum of two
+/// projectors looks even (`outputs::calibration`).
+fn draw_soft_edges(sink: &mut Sink, s: &OutputSettings, r: Rect) {
+    let gamma = s.drawn_gamma();
+    for side in Side::ALL {
+        let edge = s.edges.get(side);
+        let part = edge.drawn_width();
+        if part <= 0.0 {
             continue;
         }
-        let w = r.width() * width.min(0.5);
-        let mut mesh = Mesh::default();
-        for step in 0..=BLEND_STEPS {
-            #[allow(clippy::cast_precision_loss)] // small step counts
-            let t = step as f32 / BLEND_STEPS as f32;
-            let x = if from_left { r.left() + w * t } else { r.right() - w * t };
-            let color = Color32::from_black_alpha(alpha(1.0 - t.powf(1.0 / gamma)));
-            mesh.vertices.push(Vertex { pos: Pos2::new(x, r.top()), uv: egui::epaint::WHITE_UV, color });
-            mesh.vertices.push(Vertex { pos: Pos2::new(x, r.bottom()), uv: egui::epaint::WHITE_UV, color });
-        }
-        for i in 0..u32::try_from(BLEND_STEPS).unwrap_or(0) {
-            let a = i * 2;
-            mesh.add_triangle(a, a + 1, a + 2);
-            mesh.add_triangle(a + 1, a + 3, a + 2);
-        }
-        painter.add(Shape::mesh(mesh));
+        let (depth, length) = if side.is_vertical() { (r.width() * part, r.height()) } else { (r.height() * part, r.width()) };
+        let stops = ramp_stops(depth, edge, gamma);
+        // Bent, a ramp is cut along its side too, so it can follow the
+        // perspective; straight, one piece is exact.
+        #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)] // 1..=32
+        let rows = if sink.is_bent() { (length / RAMP_ROW).ceil().clamp(1.0, MAX_RAMP_ROWS) as usize } else { 1 };
+        sink.mesh(ramp_mesh(r, side, depth, &stops, rows));
     }
 }
 
-fn draw_pattern(painter: &Painter, output: &Output, r: Rect) {
-    match output.settings.pattern {
-        Pattern::White => {
-            painter.rect_filled(r, CornerRadius::ZERO, Color32::WHITE);
+/// The mesh of one side's ramp: black, its alpha `1 − multiplier` at each
+/// stop (`ramp_stops`), from the picture's edge inwards.
+fn ramp_mesh(r: Rect, side: Side, depth: f32, stops: &[(f32, f32)], rows: usize) -> Mesh {
+    let at = |t: f32, f: f32| match side {
+        Side::Left => Pos2::new(r.left() + depth * t, r.top() + r.height() * f),
+        Side::Right => Pos2::new(r.right() - depth * t, r.top() + r.height() * f),
+        Side::Top => Pos2::new(r.left() + r.width() * f, r.top() + depth * t),
+        Side::Bottom => Pos2::new(r.left() + r.width() * f, r.bottom() - depth * t),
+    };
+    let mut mesh = Mesh::default();
+    for &(t, multiplier) in stops {
+        let color = Color32::from_black_alpha(alpha(1.0 - multiplier));
+        for row in 0..=rows {
+            #[allow(clippy::cast_precision_loss)] // at most 32 rows
+            let f = row as f32 / rows as f32;
+            mesh.vertices.push(Vertex { pos: at(t, f), uv: egui::epaint::WHITE_UV, color });
         }
-        Pattern::Bars => {
-            const BARS: [Color32; 8] = [
-                Color32::WHITE,
-                Color32::YELLOW,
-                Color32::from_rgb(0, 255, 255),
-                Color32::GREEN,
-                Color32::from_rgb(255, 0, 255),
-                Color32::RED,
-                Color32::BLUE,
-                Color32::BLACK,
-            ];
-            #[allow(clippy::cast_precision_loss)] // 8 bars
-            let w = r.width() / BARS.len() as f32;
-            for (i, color) in BARS.iter().enumerate() {
-                #[allow(clippy::cast_precision_loss)] // 8 bars
-                let left = r.left() + w * i as f32;
-                painter.rect_filled(Rect::from_min_size(Pos2::new(left, r.top()), Vec2::new(w + 1.0, r.height())), CornerRadius::ZERO, *color);
-            }
-        }
-        Pattern::Grid => draw_grid(painter, output, r),
-        Pattern::Off => {}
     }
+    let stride = u32::try_from(rows + 1).unwrap_or(u32::MAX);
+    let (columns, rows) = (u32::try_from(stops.len().saturating_sub(1)).unwrap_or(0), u32::try_from(rows).unwrap_or(0));
+    for column in 0..columns {
+        for row in 0..rows {
+            let a = column * stride + row;
+            mesh.add_triangle(a, a + stride, a + 1);
+            mesh.add_triangle(a + 1, a + stride, a + stride + 1);
+        }
+    }
+    mesh
 }
 
-/// Grid, circle, diagonals and centre cross: shows keystone, focus and
-/// overlap at a glance.
-fn draw_grid(painter: &Painter, output: &Output, r: Rect) {
-    let thin = Stroke::new(1.0, Color32::from_gray(200));
-    let thick = Stroke::new(3.0, Color32::WHITE);
-    for i in 0..=GRID_CELLS {
-        #[allow(clippy::cast_precision_loss)] // 16 cells
-        let f = i as f32 / GRID_CELLS as f32;
-        let x = r.left() + r.width() * f;
-        let y = r.top() + r.height() * f;
-        painter.line_segment([Pos2::new(x, r.top()), Pos2::new(x, r.bottom())], thin);
-        painter.line_segment([Pos2::new(r.left(), y), Pos2::new(r.right(), y)], thin);
+/// White at the black level's alpha outside the soft edges: black rises
+/// to that level, white stays white (`outputs::calibration`).
+fn draw_black_level(sink: &Sink, s: &OutputSettings, picture: Rect) {
+    let level = s.drawn_black_level();
+    if level <= 0.0 {
+        return;
     }
-    painter.line_segment([r.left_top(), r.right_bottom()], thin);
-    painter.line_segment([r.right_top(), r.left_bottom()], thin);
-    painter.line_segment([r.center_top(), r.center_bottom()], thick);
-    painter.line_segment([r.left_center(), r.right_center()], thick);
-    painter.circle_stroke(r.center(), r.height().min(r.width()) * 0.45, thick);
-    painter.rect_stroke(r.shrink(1.5), CornerRadius::ZERO, thick, egui::StrokeKind::Inside);
-    let corners = [(r.left_top(), Color32::RED), (r.right_top(), Color32::GREEN), (r.right_bottom(), Color32::BLUE), (r.left_bottom(), Color32::YELLOW)];
-    let side = r.height() / GRID_CELLS as f32;
-    for (corner, color) in corners {
-        let cell = Rect::from_center_size(corner, Vec2::splat(side * 2.0)).intersect(r);
-        painter.rect_filled(cell, CornerRadius::ZERO, color);
+    if let Some(inner) = s.edges.inner(picture) {
+        sink.rect_filled(inner, Color32::from_white_alpha(alpha(level)));
     }
-    let (w, h) = output.resolution;
-    let size = (r.height() / 18.0).max(10.0);
-    let label = format!("{}\n{w} × {h}", output.name);
-    painter.text(r.center() + Vec2::new(0.0, r.height() * 0.2), Align2::CENTER_CENTER, label, FontId::proportional(size), Color32::WHITE);
 }
 
 /// 0..1 to a byte, for alpha.
@@ -264,7 +316,7 @@ mod tests {
     use super::*;
     use crate::layers::Layers;
     use crate::model::Show;
-    use crate::outputs::OutputKind;
+    use crate::outputs::{LedWall, OutputKind};
     use crate::surfaces::{Shape, Surface};
     use std::path::Path;
 
@@ -297,6 +349,64 @@ mod tests {
         let target = Rect::from_min_size(Pos2::ZERO, Vec2::new(1600.0, 900.0));
         let view = OutputMapping::new(&o, target);
         assert!(view.stage_to_output(Pos2::ZERO).distance(Pos2::new(1600.0, 0.0)) < 1e-2);
+    }
+
+    #[test]
+    fn an_led_wall_sits_pixel_for_pixel_in_its_processor_s_picture() {
+        let mut o = Output::new_led_wall("Mur", Pos2::new(10.0, 3.0));
+        o.set_wall(LedWall { position: (200, 100), ..LedWall::new_default() });
+        // Its window fills the processor's 1920 × 1080 screen.
+        let screen = Rect::from_min_size(Pos2::ZERO, Vec2::new(1920.0, 1080.0));
+        let view = OutputMapping::new(&o, screen);
+        assert!((view.picture.min - Pos2::new(200.0, 100.0)).length() < 1e-3);
+        assert!((view.picture.size() - Vec2::new(1536.0, 768.0)).length() < 1e-3, "no scaling");
+        assert!(view.stage_to_output(o.region.min).distance(Pos2::new(200.0, 100.0)) < 1e-2);
+        assert!(view.stage_to_output(o.region.max).distance(Pos2::new(1736.0, 868.0)) < 1e-2);
+    }
+
+    #[test]
+    fn an_older_led_screen_is_still_scaled_into_its_screen() {
+        let o = Output::new("Mur", OutputKind::LedScreen, Rect::from_min_size(Pos2::ZERO, Vec2::new(9.6, 4.0)), (960, 400));
+        let screen = Rect::from_min_size(Pos2::ZERO, Vec2::new(1920.0, 1080.0));
+        let view = OutputMapping::new(&o, screen);
+        assert!((view.picture.width() - 1920.0).abs() < 1e-3 && (view.picture.height() - 800.0).abs() < 1e-3);
+    }
+
+    #[test]
+    fn keystone_corners_move_by_their_pixels() {
+        let mut o = output();
+        o.settings.keystone.corners[1] = Vec2::new(-40.0, 20.0);
+        // A preview half the output's size: 0.5 point per pixel.
+        let target = Rect::from_min_size(Pos2::new(10.0, 10.0), Vec2::new(800.0, 450.0));
+        let corners = keystone_corners(&o, target);
+        assert!(corners[1].distance(Pos2::new(790.0, 20.0)) < 1e-3);
+        assert!(corners[0].distance(Pos2::new(10.0, 10.0)) < 1e-3);
+        let view = OutputMapping::new(&o, target);
+        assert!(view.keystone(&o).is_some());
+        o.settings.keystone.corners[1] = Vec2::new(-2000.0, 1500.0);
+        assert!(OutputMapping::new(&o, target).keystone(&o).is_none(), "an impossible keystone draws the picture straight");
+    }
+
+    #[test]
+    fn keystone_handles_grow_with_the_view() {
+        let view = |height: f32| Rect::from_min_size(Pos2::ZERO, Vec2::new(height * 16.0 / 9.0, height));
+        assert_eq!(handle_radius(view(180.0)), HANDLE_RADIUS, "in the inspector's preview");
+        assert!((handle_radius(view(1080.0)) - 21.6).abs() < 1e-3, "on a Full HD wall");
+        assert_eq!(handle_radius(view(4000.0)), HANDLE_RADIUS_MAX);
+    }
+
+    #[test]
+    fn a_ramp_mesh_runs_from_black_at_the_edge_to_clear_inside() {
+        let r = Rect::from_min_size(Pos2::ZERO, Vec2::new(1000.0, 500.0));
+        let edge = crate::outputs::Edge { width: 0.2, curve: 2.0 };
+        let stops = ramp_stops(200.0, edge, 2.2);
+        let mesh = ramp_mesh(r, Side::Right, 200.0, &stops, 3);
+        assert_eq!(mesh.vertices.len(), stops.len() * 4);
+        let first = mesh.vertices[0];
+        assert_eq!((first.pos, first.color.a()), (Pos2::new(1000.0, 0.0), 255), "black on the picture's edge");
+        let last = mesh.vertices[mesh.vertices.len() - 1];
+        assert_eq!((last.pos, last.color.a()), (Pos2::new(800.0, 500.0), 0), "clear where the edge ends");
+        assert_eq!(mesh.indices.len(), (stops.len() - 1) * 3 * 6);
     }
 
     #[test]

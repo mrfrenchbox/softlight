@@ -61,7 +61,7 @@ impl crate::DesignApp {
     fn capture_output(&mut self) {
         if let Some(output) = self.show.outputs.get_mut(1) {
             output.settings.pattern = outputs::Pattern::Grid;
-            output.settings.blend_right = 0.15;
+            output.settings.edges.right.width = 0.15;
         }
         self.show.focus = Focus::Output(1);
         self.show.tab = Tab::Outputs;

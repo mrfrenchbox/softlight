@@ -1,22 +1,30 @@
-//! Inspector of one output: where it is sent (a display of this computer,
-//! full screen, or a test window), its resolution, and its calibration —
-//! test pattern, rotation and flips, soft edges between projectors, level
-//! and delay. The preview at the top is exactly what is sent. At the
-//! bottom, the picture quality of every surface, for the whole show.
+//! Inspector of one output: its type, where it is sent (a display of this
+//! computer, full screen, or a test window), its picture size, and its
+//! calibration — test pattern, rotation and flips, level, delay; for a
+//! projector, keystone, soft edges and black level (`projector`); for an
+//! LED wall, its cabinets, pitch and place in its processor's picture
+//! (`led`). The preview at the top is exactly what is sent; a projector's
+//! keystone corners are dragged there (`preview`). At the bottom, the
+//! actions on the whole output, then the picture quality of every surface,
+//! for the whole show.
 //!
 //! `output_panel` is drawn by `inspector::inspector` while an output has
 //! the focus (`Focus::Output`), every frame, on the window's thread. Its
 //! preview draws the output's whole picture each frame, with the same
 //! code as the output windows (`output_view::draw`).
 
-use egui::{RichText, Sense, Ui, Vec2};
+mod led;
+mod preview;
+mod projector;
+
+use egui::{RichText, Ui};
 use egui_phosphor::regular as icon;
 
-use crate::canvas_draw::{Scene, Transform};
 use crate::layers::Layers;
 use crate::model::Show;
 use crate::output_window::Monitor;
-use crate::outputs::{Destination, Output, Pattern, RESOLUTIONS};
+use crate::outputs::ops::{self, OutputAction};
+use crate::outputs::{Destination, Output, OutputKind, Pattern, RESOLUTIONS};
 use crate::theme;
 use crate::widgets::{choice_button, section_header};
 
@@ -29,8 +37,9 @@ pub fn output_panel(ui: &mut Ui, show: &mut Show, index: usize, layers: &Layers,
     let Some(output) = show.outputs.get(index).cloned() else { return };
     ui.label(RichText::new(format!("{}  {}", output.kind.icon(), output.kind.label())).heading());
     hint(ui, "Une sortie diffuse la zone du plan encadrée en bleu, avec toutes les surfaces qui s'y trouvent. Déplace ou redimensionne le cadre sur le plan.");
-    preview(ui, show, layers, &output);
     let editable = show.layout_editable();
+    kind_choice(ui, show, index, output.kind);
+    preview::preview(ui, show, layers, index);
     let video_on = show.video_on;
     // The zone keeps its shape in Live mode and while its frame is locked:
     // resolution and rotation would reshape it, and a newly chosen screen
@@ -40,12 +49,66 @@ pub fn output_panel(ui: &mut Ui, show: &mut Show, index: usize, layers: &Layers,
     ui.add(egui::TextEdit::singleline(&mut o.name).desired_width(f32::INFINITY));
     ui.checkbox(&mut o.locked, "Verrouiller le cadre sur le plan");
     destination(ui, o, monitors, video_on, reshapable);
-    // Resolution and calibration stay fixed during a show (Live mode).
+    // Sizes and calibration stay fixed during a show (Live mode).
     ui.add_enabled_ui(editable, |ui| {
-        ui.add_enabled_ui(reshapable, |ui| resolution(ui, o, monitors));
+        match o.kind {
+            OutputKind::Projector => {
+                ui.add_enabled_ui(reshapable, |ui| resolution(ui, o, monitors));
+            }
+            OutputKind::LedScreen => led::wall(ui, o, monitors, reshapable),
+        }
         calibration(ui, o, reshapable);
     });
+    ui.add_enabled_ui(editable, |ui| match show.outputs.get(index).map(|o| o.kind) {
+        Some(OutputKind::Projector) => projector::calibration(ui, show, index),
+        Some(OutputKind::LedScreen) => led::projector_leftovers(ui, show, index),
+        None => {}
+    });
+    actions(ui, show, index);
     quality(ui, show);
+}
+
+/// « Vidéoprojecteur » or « Écran LED »: changes the type, keeping the
+/// zone, the picture size and every setting.
+fn kind_choice(ui: &mut Ui, show: &mut Show, index: usize, current: OutputKind) {
+    let mut chosen = None;
+    ui.add_enabled_ui(show.layout_editable(), |ui| {
+        ui.horizontal(|ui| {
+            ui.label(RichText::new("Type").color(theme::TEXT_MUTED));
+            for kind in OutputKind::ALL {
+                if ui.add(choice_button(kind == current, &format!("{}  {}", kind.icon(), kind.label()))).clicked() {
+                    chosen = Some(kind);
+                }
+            }
+        });
+    });
+    if let Some(kind) = chosen.filter(|k| *k != current) {
+        ops::run(ui.ctx(), show, OutputAction::SetKind(index, kind));
+    }
+}
+
+/// Duplicate and delete, as in the list's right-click menu.
+fn actions(ui: &mut Ui, show: &mut Show, index: usize) {
+    section_header(ui, "Sortie", None);
+    let mut chosen = None;
+    ui.horizontal(|ui| {
+        let duplicate = OutputAction::Duplicate(index);
+        if ui.add_enabled(ops::refusal(show, duplicate).is_none(), egui::Button::new(format!("{}  Dupliquer", icon::COPY))).clicked() {
+            chosen = Some(duplicate);
+        }
+        let delete = OutputAction::Delete(index);
+        let refused = ops::refusal(show, delete);
+        if ui
+            .add_enabled(refused.is_none(), egui::Button::new(RichText::new(format!("{}  Supprimer", icon::TRASH)).color(theme::DANGER)))
+            .on_disabled_hover_text(refused.unwrap_or_default())
+            .clicked()
+        {
+            chosen = Some(delete);
+        }
+    });
+    if let Some(action) = chosen {
+        ops::run(ui.ctx(), show, action);
+    }
 }
 
 /// How finely surface pictures are computed, for the whole show
@@ -68,19 +131,11 @@ fn hint(ui: &mut Ui, text: &str) {
     ui.label(RichText::new(text).small().color(theme::TEXT_FAINT));
 }
 
-/// The output's picture at the panel's width, in its screen's proportions.
-fn preview(ui: &mut Ui, show: &Show, layers: &Layers, output: &Output) {
-    let width = ui.available_width();
-    let (rect, _) = ui.allocate_exact_size(Vec2::new(width, width / output.screen_aspect().max(0.1)), Sense::hover());
-    let scene = Scene { show, layers, t: Transform { origin: egui::Pos2::ZERO, zoom: 1.0 }, time: ui.input(|i| i.time) };
-    crate::output_view::draw(ui.painter(), &scene, output, rect);
-    crate::outputs::preview_frame(ui.painter(), rect);
-}
-
 /// The screen the output goes to. It is shown there only while the
 /// "Vidéo" button of the top bar is on (`video_on`). `reshapable`: whether
-/// a chosen screen may give the output its resolution (and so reshape the
-/// zone); not in Live mode nor on a locked frame.
+/// a chosen screen may give a projector its resolution (and so reshape the
+/// zone); not in Live mode nor on a locked frame. An LED wall keeps its
+/// size: the screen is its processor's picture.
 fn destination(ui: &mut Ui, o: &mut Output, monitors: &[Monitor], video_on: bool, reshapable: bool) {
     section_header(ui, "Diffusion", None);
     let label = |d: Destination| match d {
@@ -111,17 +166,7 @@ fn destination(ui: &mut Ui, o: &mut Output, monitors: &[Monitor], video_on: bool
         ui.label(egui::RichText::new(format!("En attente de l'écran « {} » : elle y retourne dès qu'il est branché.", awaited.name)).color(theme::WARN));
     }
     if chosen != o.destination {
-        o.destination = chosen;
-        o.awaited_screen = None;
-        o.enabled = true;
-        // A screen shows its own number of pixels: the output takes it,
-        // unless its zone may not change shape now (`reshapable`).
-        if let Destination::Monitor(i) = chosen
-            && let Some(m) = monitors.get(i)
-            && reshapable
-        {
-            o.set_resolution((m.width, m.height));
-        }
+        choose_destination(o, chosen, monitors, reshapable);
     }
     let (text, color) = sending_state(o, video_on);
     ui.label(RichText::new(text).small().color(color));
@@ -131,6 +176,30 @@ fn destination(ui: &mut Ui, o: &mut Output, monitors: &[Monitor], video_on: bool
         ui.label(RichText::new("Attention : c'est l'écran principal, la sortie va recouvrir l'interface. Échap pour la fermer.").small().color(theme::DANGER));
     }
     ui.checkbox(&mut o.enabled, "Sortie active");
+}
+
+/// Sends the output to `chosen`. A projector takes its screen's own number
+/// of pixels, unless its zone may not change shape now (`reshapable`); an
+/// LED wall never changes size: the screen becomes its processor's
+/// picture.
+fn choose_destination(o: &mut Output, chosen: Destination, monitors: &[Monitor], reshapable: bool) {
+    o.destination = chosen;
+    o.awaited_screen = None;
+    o.enabled = true;
+    let Destination::Monitor(i) = chosen else { return };
+    let Some(m) = monitors.get(i) else { return };
+    match o.kind {
+        OutputKind::Projector if reshapable => o.set_resolution((m.width, m.height)),
+        OutputKind::Projector => {}
+        OutputKind::LedScreen => {
+            // A wall the user chose to scale stays scaled; one from an
+            // older show is placed pixel for pixel from now on.
+            if o.led.is_none() {
+                o.set_wall(crate::outputs::LedWall { pixel_exact: true, ..o.wall() });
+            }
+            o.screen_is((m.width, m.height));
+        }
+    }
 }
 
 /// What the output does now, and its colour: shown on its screen, ready
@@ -144,8 +213,8 @@ fn sending_state(o: &Output, video_on: bool) -> (String, egui::Color32) {
     }
 }
 
-/// The output's size in pixels: its screen's own, a common one, or typed
-/// (an LED wall). The zone on the plan keeps the picture's proportions.
+/// A projector's size in pixels: its screen's own, a common one, or typed.
+/// The zone on the plan keeps the picture's proportions.
 fn resolution(ui: &mut Ui, o: &mut Output, monitors: &[Monitor]) {
     let native = match o.destination {
         Destination::Monitor(i) => monitors.get(i).map(|m| (m.width, m.height)),
@@ -153,7 +222,7 @@ fn resolution(ui: &mut Ui, o: &mut Output, monitors: &[Monitor]) {
     };
     let mut chosen = o.resolution;
     ui.horizontal(|ui| {
-        ui.add_sized([crate::widgets::LABEL_WIDTH, theme::ROW_HEIGHT], egui::Label::new(RichText::new("Résolution").color(theme::TEXT_MUTED)));
+        label(ui, "Résolution");
         let text = |(w, h): (u32, u32)| if Some((w, h)) == native { format!("{w} × {h} · écran") } else { format!("{w} × {h}") };
         egui::ComboBox::from_id_salt("resolution")
             .selected_text(text(o.resolution))
@@ -164,11 +233,10 @@ fn resolution(ui: &mut Ui, o: &mut Output, monitors: &[Monitor]) {
             });
     });
     ui.horizontal(|ui| {
-        ui.add_sized([crate::widgets::LABEL_WIDTH, theme::ROW_HEIGHT], egui::Label::new(RichText::new("Sur mesure").color(theme::TEXT_MUTED)))
-            .on_hover_text("Pour un mur LED : sa taille en pixels (par exemple 2304 × 800)");
-        ui.add(egui::DragValue::new(&mut chosen.0).range(16..=16384).suffix(" px"));
+        label(ui, "Sur mesure");
+        ui.add(egui::DragValue::new(&mut chosen.0).range(16..=16384).clamp_existing_to_range(false).suffix(" px"));
         ui.label("×");
-        ui.add(egui::DragValue::new(&mut chosen.1).range(16..=16384).suffix(" px"));
+        ui.add(egui::DragValue::new(&mut chosen.1).range(16..=16384).clamp_existing_to_range(false).suffix(" px"));
     });
     if chosen != o.resolution {
         o.set_resolution(chosen);
@@ -178,19 +246,26 @@ fn resolution(ui: &mut Ui, o: &mut Output, monitors: &[Monitor]) {
     }
     hint(ui, &format!("Zone diffusée : {:.1} × {:.1} m, toujours de la même forme que l'image.", o.region.width(), o.region.height()));
 }
-/// Test pattern, rotation, mirrors, brightness, soft edges and delay. A
-/// quarter turn reshapes the zone to the turned picture's proportions, so
-/// the rotation changes only when `reshapable` (not in Live mode nor on
-/// a locked frame).
+
+/// A row's name, in the inspector's label column.
+fn label(ui: &mut Ui, text: &str) -> egui::Response {
+    ui.add_sized([crate::widgets::LABEL_WIDTH, theme::ROW_HEIGHT], egui::Label::new(RichText::new(text).color(theme::TEXT_MUTED)))
+}
+
+/// Test pattern, rotation, mirrors, brightness and delay, for both kinds.
+/// A quarter turn reshapes the zone to the turned picture's proportions,
+/// so the rotation changes only when `reshapable` (not in Live mode nor
+/// on a locked frame).
 fn calibration(ui: &mut Ui, o: &mut Output, reshapable: bool) {
     let mut turned = false;
+    let kind = o.kind;
     let s = &mut o.settings;
     section_header(ui, "Calage", None);
     ui.horizontal_wrapped(|ui| {
         ui.label(RichText::new("Mire").color(theme::TEXT_MUTED));
-        for pattern in Pattern::ALL {
-            if ui.add(choice_button(s.pattern == pattern, pattern.label())).clicked() {
-                s.pattern = pattern;
+        for pattern in Pattern::offered(kind) {
+            if ui.add(choice_button(s.pattern == *pattern, pattern.label())).clicked() {
+                s.pattern = *pattern;
             }
         }
     });
@@ -211,24 +286,109 @@ fn calibration(ui: &mut Ui, o: &mut Output, reshapable: bool) {
         ui.checkbox(&mut s.flip_v, "Miroir vertical").on_hover_text("Image retournée de haut en bas. Projecteur accroché à l'envers : Rotation 180°, pas un miroir.");
     });
     slider(ui, "Luminosité", &mut s.brightness, 0.0..=1.0, "Pour égaliser des projecteurs de puissances différentes");
-    section_header(ui, "Fondu de bord (recouvrement)", None);
-    hint(ui, "Là où deux projecteurs se recouvrent, chacun s'estompe pour que la somme reste uniforme.");
-    slider(ui, "Gauche", &mut s.blend_left, 0.0..=0.5, "Largeur du fondu à gauche, en part de l'image");
-    slider(ui, "Droite", &mut s.blend_right, 0.0..=0.5, "Largeur du fondu à droite, en part de l'image");
-    slider(ui, "Gamma", &mut s.blend_gamma, 1.0..=3.0, "Courbe du fondu : à régler pour qu'on ne voie plus la bande de recouvrement");
     ui.horizontal(|ui| {
-        ui.add_sized([crate::widgets::LABEL_WIDTH, theme::ROW_HEIGHT], egui::Label::new(RichText::new("Retard").color(theme::TEXT_MUTED)));
-        ui.add(egui::DragValue::new(&mut s.latency_ms).range(0..=500).suffix(" ms"))
-            .on_hover_text("Pour caler cette sortie sur une autre plus lente (processeur LED…). Pas encore appliqué dans la maquette.");
+        label(ui, "Retard");
+        ui.add(egui::DragValue::new(&mut s.latency_ms).range(0..=500).clamp_existing_to_range(false).suffix(" ms"))
+            .on_hover_text("Pour caler cette sortie sur une autre plus lente (processeur LED…). Pas encore appliqué.");
     });
     if turned {
         o.fit_region_to_aspect();
     }
 }
 
-fn slider(ui: &mut Ui, label: &str, value: &mut f32, range: std::ops::RangeInclusive<f32>, tip: &str) {
+/// A labelled slider, for the calibration sections. A value past its ends
+/// (an older or a hand-edited file) is shown, and changed only by the user.
+fn slider(ui: &mut Ui, name: &str, value: &mut f32, range: std::ops::RangeInclusive<f32>, tip: &str) {
     ui.horizontal(|ui| {
-        ui.add_sized([crate::widgets::LABEL_WIDTH, theme::ROW_HEIGHT], egui::Label::new(RichText::new(label).color(theme::TEXT_MUTED)));
-        ui.add(egui::Slider::new(value, range).max_decimals(2)).on_hover_text(tip);
+        label(ui, name);
+        ui.add(egui::Slider::new(value, range).clamping(egui::SliderClamping::Edits).max_decimals(2)).on_hover_text(tip);
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use egui::{Pos2, Rect, Vec2};
+
+    fn screen() -> Vec<Monitor> {
+        vec![Monitor { name: "Processeur".to_owned(), width: 1920, height: 1080, primary: false, refresh_hz: 60.0 }]
+    }
+
+    #[test]
+    fn choosing_a_screen_never_changes_an_led_wall_s_pixels() {
+        let mut o = Output::new_led_wall("Mur", Pos2::new(10.0, 5.0));
+        let (size, zone) = (o.resolution, o.region);
+        choose_destination(&mut o, Destination::Monitor(0), &screen(), true);
+        assert_eq!((o.resolution, o.region), (size, zone));
+        assert_eq!(o.wall().input, (1920, 1080), "the screen is the processor's picture");
+        assert!(o.pixel_exact());
+    }
+
+    #[test]
+    fn a_wall_the_user_wants_scaled_stays_scaled_on_another_screen() {
+        let mut o = Output::new_led_wall("Mur", Pos2::new(10.0, 5.0));
+        o.set_wall(crate::outputs::LedWall { pixel_exact: false, ..o.wall() });
+        choose_destination(&mut o, Destination::Monitor(0), &screen(), true);
+        assert!(!o.pixel_exact(), "« Pixel pour pixel » was unticked by hand");
+    }
+
+    #[test]
+    fn an_older_wall_is_placed_pixel_for_pixel_once_given_its_processor_s_screen() {
+        let mut o = Output::new("Mur", OutputKind::LedScreen, Rect::from_min_size(Pos2::ZERO, Vec2::new(9.6, 4.0)), (960, 400));
+        choose_destination(&mut o, Destination::Monitor(0), &screen(), true);
+        assert!(o.pixel_exact());
+        assert_eq!((o.resolution, o.wall().input), ((960, 400), (1920, 1080)));
+    }
+
+    #[test]
+    fn a_projector_takes_its_screen_s_pixels_unless_its_zone_may_not_change() {
+        let projector = || Output::new("VP", OutputKind::Projector, Rect::from_min_size(Pos2::ZERO, Vec2::new(4.0, 3.0)), (1400, 1050));
+        let mut o = projector();
+        choose_destination(&mut o, Destination::Monitor(0), &screen(), true);
+        assert_eq!(o.resolution, (1920, 1080));
+        let mut locked = projector();
+        choose_destination(&mut locked, Destination::Monitor(0), &screen(), false);
+        assert_eq!(locked.resolution, (1400, 1050));
+    }
+
+    /// The panel of every output drawn a few frames, as when the user
+    /// clicks through them, without touching anything.
+    fn look_at_every_output(show: &mut Show, monitors: &[Monitor]) {
+        let (ctx, layers) = (egui::Context::default(), Layers::default());
+        for index in 0..show.outputs.len() {
+            for _ in 0..3 {
+                let input = egui::RawInput { screen_rect: Some(Rect::from_min_size(Pos2::ZERO, Vec2::new(360.0, 1600.0))), ..Default::default() };
+                let mut full = ctx.run_ui(input, |ui| output_panel(ui, show, index, &layers, monitors));
+                // No graphics card here: the font atlas is never uploaded.
+                full.textures_delta.clear();
+            }
+        }
+    }
+
+    #[test]
+    fn opening_an_output_s_inspector_never_changes_the_show() {
+        let mut show = Show::demo(std::path::Path::new("pas-de-medias"), std::path::Path::new("pas-de-materiaux"));
+        // Every sort of output: an older LED screen on a processor's screen
+        // and too big for a cabinet, a new wall, and values past the fields'
+        // ranges, as an older or a hand-edited file may hold.
+        show.outputs[0].destination = Destination::Monitor(0);
+        show.outputs.push(Output::new_led_wall("Mur", Pos2::new(4.0, 4.0)));
+        let mut odd = Output::new("VP", OutputKind::Projector, Rect::from_min_size(Pos2::ZERO, Vec2::new(4.0, 3.0)), (8, 20_000));
+        odd.settings.edges.left = crate::outputs::Edge { width: 0.8, curve: 9.0 };
+        odd.settings.blend_gamma = 6.0;
+        odd.settings.black_level = 0.9;
+        odd.settings.brightness = 1.4;
+        odd.settings.latency_ms = 900;
+        show.outputs.push(odd);
+        let mut wide_pitch = Output::new_led_wall("Grand mur", Pos2::new(4.0, 4.0));
+        wide_pitch.led = Some(crate::outputs::LedWall { columns: 200, cabinet: (8, 4096), pitch_mm: 80.0, position: (50_000, 0), ..wide_pitch.wall() });
+        show.outputs.push(wide_pitch);
+        for mode in [crate::model::Mode::Edit, crate::model::Mode::Live] {
+            show.mode = mode;
+            let before = crate::document::to_text(&show, &screen()).unwrap();
+            look_at_every_output(&mut show, &screen());
+            let after = crate::document::to_text(&show, &screen()).unwrap();
+            assert!(before == after, "{mode:?} mode: looking changed the show\nbefore {before}\nafter  {after}");
+        }
+    }
 }

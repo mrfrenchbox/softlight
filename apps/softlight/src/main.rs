@@ -89,6 +89,7 @@ mod main_window;
 mod media;
 mod model;
 mod output_view;
+mod output_warp;
 mod output_window;
 mod outputs;
 mod palette;
@@ -402,6 +403,7 @@ impl DesignApp {
             Action::ToggleOutputCursor => show.aids.on_outputs = !show.aids.on_outputs,
             Action::ImportSvg => svg::import_with_dialog(ctx),
             Action::ExportSvg => svg::export_with_dialog(ctx),
+            Action::Output(action) => outputs::ops::run(ctx, show, action),
         }
     }
 

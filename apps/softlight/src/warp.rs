@@ -54,6 +54,14 @@ impl Homography {
         self.m[2][0] * p.x + self.m[2][1] * p.y + self.m[2][2]
     }
 
+    /// Whether `p` lies in front of the "eye" (on the drawable side of
+    /// the horizon), where `apply` gives a meaningful point. Always true
+    /// inside the unit square of a perspective from `square_to_quad`.
+    #[must_use]
+    pub fn in_front(&self, p: Pos2) -> bool {
+        self.w(p) > 1e-4
+    }
+
     /// Maps a point through the perspective.
     #[must_use]
     pub fn apply(&self, p: Pos2) -> Pos2 {
