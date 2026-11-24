@@ -66,7 +66,7 @@ Tout le code a été relu (audit par domaine, revue des changements du jour, rev
 - **Lecture** : changer le tempo ne fait plus sauter les effets ni les timelines (horloge des temps continue) ; un effet qui apparaît ou disparaît avec une scène suit le fondu au lieu de démarrer ou s'arrêter d'un coup.
 - **Verrous** : une forme verrouillée (sa surface ou son groupe) n'est plus changée par les boutons « Ajuster » ni par l'inspecteur ; le cadre verrouillé d'une sortie garde sa forme.
 
-Limite connue : le pixel mapping (barres et wash qui prennent l'image des surfaces) ne se voit pour l'instant que sur le plan ; en DMX, chaque projecteur reçoit une seule couleur.
+Depuis le 25 novembre 2026 (lot C de [fiche-suite-a-e.md](fiche-suite-a-e.md)), le pixel mapping part en DMX, pixel par pixel pour les barres LED.
 
 Reste à décider avec toi (changements de comportement) : la règle de priorité entre réglage à la main, cues et timeline ; le glisser d'une clé de timeline par-dessus une autre ; le double-clic sur une scène ou une cue, qui la lance d'abord ; le déplacement des membres d'un groupe dans l'onglet Groupes ; le vrai tap tempo ; à plus long terme, des fenêtres de sortie indépendantes (voir ci-dessous) et des boîtes de dialogue de fichier qui ne figent plus les sorties vidéo.
 

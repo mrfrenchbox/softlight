@@ -32,7 +32,7 @@ Au lancement, softlight rouvre le dernier show. **Rien ne part tant que tu ne le
 ## Ajouter des projecteurs
 
 1. Dans l'onglet Lyres ou Fixes : **Ajouter des projecteurs** (ou vue Patch → Ajouter).
-2. Le type : intégré (gradateur, LED RGB, RGBW, lyre basique) ou **Fichier GDTF…** (le fichier du fabricant, sur gdtf-share.com).
+2. Le type : intégré (gradateur, LED RGB, RGBW, lyre basique, barres LED de 8, 16 ou 32 pixels) ou **Fichier GDTF…** (le fichier du fabricant, sur gdtf-share.com). Dans un show enregistré avant les barres LED, elles sont à la fin de la liste : en choisir une l'ajoute au patch.
 3. Mode, onglet du canevas, nombre, premier numéro, nom, adresse de départ (« Première libre » trouve la place). Ils sont adressés à la suite et passent à l'univers suivant quand l'un est plein.
 4. **Onglet du canevas** (« Lyres » ou « Fixes ») suit le type choisi : un type avec pan ou tilt va dans Lyres ; sans pan ni tilt (PAR LED, gradateur, blinder, strobe), dans Fixes. Un clic sur l'autre bouton le fixe. Depuis la vue Patch aussi.
 5. **Groupe** : par défaut un nouveau groupe portant le nom des projecteurs. Si l'onglet a déjà un groupe de ce nom, ils le rejoignent. Tu peux aussi choisir un autre groupe de l'onglet, ou « Aucun groupe ». La ligne sous le formulaire dit où ils iront avant que tu cliques.
@@ -46,7 +46,7 @@ En Live, le patch est verrouillé comme le plan : ni ajout, ni retrait, ni chang
 - Un show s'ouvre ainsi cadré. La vue se recadre tant que la fenêtre prend sa taille, jusqu'à ton premier zoom ou déplacement.
 - Le zoom : **100 % = le plateau remplit la vue**. La molette dézoome jusqu'à ce que tout le plan ne fasse plus qu'un quart de la vue, en largeur comme en hauteur. Elle zoome aussi près que « Zoomer sur la surface ». Pas de saut après « Tout voir ».
 - La grille s'adapte au zoom, de 10 cm à 100 m et plus. Son pas est écrit dans la barre du plan, à côté du pourcentage (« 100 % · grille 1 m »), et dans la légende sous le plan : « Plateau 20 × 12 m · grille 1 m · public en bas · cadres bleus pointillés : zones diffusées par les sorties ». Quand des éléments dépassent du plateau, la légende ajoute « · 3 éléments hors plateau ».
-- De loin, une barre LED devient un trait d'une seule couleur, et chaque projecteur reste un point visible et cliquable.
+- Une barre LED pixel par pixel est dessinée avec ses pixels, chacun de sa couleur. De plus loin, ils se touchent ; de très loin, la barre devient un trait d'une seule couleur, et chaque projecteur reste un point visible et cliquable.
 - **Sur Windows** : la molette zoome (souris comme pavé tactile) ; Espace + glisser ou la molette enfoncée déplacent la vue.
 - **Sur Mac** : deux doigts sur le trackpad déplacent le plan, pincer zoome. Une molette de souris zoome, Espace + glisser déplace. Une Magic Mouse, et certains pilotes de souris à défilement doux, déplacent le plan au lieu de zoomer. Ctrl (ou ⌘) + molette zoome toujours.
 
@@ -84,11 +84,31 @@ Avec des projecteurs de modèles différents :
 Pour tous :
 
 - Les familles (Dimmer, Position, Couleur, Gobo, Faisceau, Focus) se replient, et gardent leur état.
-- La ligne **Couleur** nomme le vrai système : RGB, RGBW, RGBA, RGBWA, CMY, CMY + roue, Roue de couleurs, Blanc, Pas de couleur. Les pastilles de couleur ne partent en DMX que vers le rouge, le vert, le bleu et le blanc. Une note le dit quand un projecteur ne peut pas les suivre (roue seule, CMY, pas de couleur), quand l'ambre reste à sa valeur de repos, et qu'avec le pixel mapping le projecteur reçoit la couleur choisie, pas l'image.
+- La ligne **Couleur** nomme le vrai système : RGB, RGBW, RGBA, RGBWA, CMY, CMY + roue, Roue de couleurs, Blanc, Pas de couleur. Les pastilles de couleur ne partent en DMX que vers le rouge, le vert, le bleu et le blanc. Une note le dit quand un projecteur ne peut pas les suivre (roue seule, CMY, pas de couleur) et quand l'ambre reste à sa valeur de repos.
 - **Autres canaux**, replié au départ, liste par leur nom GDTF les canaux que softlight ne sait pas encore régler (shutter, CMY, ambre, couteaux…).
 - Un réglage jamais touché part de la valeur de repos du projecteur : le zoom d'une « Lyre basique » affiche 50 %, sa vitesse P/T 0 %. L'intensité repose toujours à 0. Un réglage que plus aucune scène ni cue ne pilote revient à sa valeur de repos.
 - Sur le plan, un projecteur du patch ne clignote pas et ne montre ni prisme, ni frost, ni iris, ni gobo qu'il n'a pas. Les valeurs réglées avant restent dans le fichier. Un iris que rien ne règle est dessiné ouvert.
 - Dans une timeline, **Animer un réglage** propose les vrais réglages de chaque projecteur, pour les 8 premiers de la sélection seulement : le menu le dit. Une nouvelle cue ne garde aucun réglage qu'un projecteur ne peut pas utiliser.
+
+## Pixel mapping et barres LED
+
+Avec la case **Pixel mapping** de l'inspecteur (section Couleur), un projecteur prend la couleur de l'image sous lui. **Ce que le plan montre est ce qui part en DMX** : les deux lisent la même couleur, au même endroit.
+
+- Son intensité reste un master pour lui : couleur de l'image × intensité. Là où aucune surface ne joue, il est éteint.
+- Ce que prend chaque type :
+
+| Projecteur | En pixel mapping |
+|---|---|
+| RGB, RGBW (une lyre RGB comprise) | La couleur de l'image |
+| Gradateur seul, blanc seul | La luminosité de l'image |
+| Lyre à roue de couleurs, ou CMY | Rien pour l'instant : elle garde sa couleur. Seul le plan montre l'image, et l'inspecteur le dit |
+
+- **Barres LED intégrées** : 8, 16 ou 32 pixels, en RGB ou RGBW. Quatre modes : « Pixels », « Gradateur + pixels » (un canal de gradateur pour toute la barre, en premier), « Une couleur », « Gradateur + une couleur ». Choisis celui qui est réglé sur ta barre.
+- **Barres en GDTF** : les modes « pixels » du fichier sont proposés, avec leur vrai nombre de canaux. Une lyre à plusieurs têtes est lue de la même façon. L'inspecteur écrit le nombre de pixels après le nombre de canaux. Un pixel qui dépasserait le canal 512 n'est pas pris, et une note le dit à l'ajout.
+- Sur le plan, une barre est couchée de gauche à droite : le pixel 1 est à gauche. Elle mesure toujours 1,10 m, et ne tourne pas encore.
+- Sans pixel mapping, tous les pixels prennent la couleur du projecteur.
+- Quand la fenêtre de softlight est **réduite**, la carte graphique ne dessine plus : les couleurs lues dans l'image restent celles de la dernière image. La lumière continue, avec ces couleurs. Les fondus d'intensité, eux, continuent.
+- Le pixel mapping lit la surface du dessus seulement, sans tenir compte des bords adoucis, de la fusion Addition ni du mélange avec la surface du dessous.
 
 ## Envoyer le DMX
 
@@ -173,6 +193,7 @@ Les couleurs des images, vidéos et matériaux sont maintenant affichées telles
 - Enregistrer n'arrête plus la lumière pendant que le disque écrit (ni la copie de secours de chaque minute).
 - Tout est dans le fichier : canevas, taille du plateau, scènes, cues, groupes, **notes** (panneau du bas), patch, destinations réseau et USB.
 - Depuis le 15 novembre 2026, le canevas est au **format 3** (un seul onglet Lyres, taille du plateau). Un softlight plus ancien refuse un show enregistré par cette version, avec le message « canevas d'une version plus récente de softlight (format 3) : mets softlight à jour ». Il ne relit pas non plus sa copie de secours, et l'efface dès que tu enregistres ou fermes ce show. **Mets donc à jour le PC et le Mac ensemble.**
+- Depuis le 25 novembre 2026, le patch est aussi au **format 3** (les pixels des barres LED). Tes anciens shows s'ouvrent et envoient exactement le même DMX qu'avant. Un softlight plus ancien refuse un show enregistré par cette version (« ce show vient d'une version plus récente de softlight (format 3) »).
 - Les shows plus anciens s'ouvrent normalement : spots et wash arrivent dans Lyres, avec leur profil, et le plateau fait 20 × 12 m.
 - Un show abîmé ou modifié à la main est remis d'aplomb à l'ouverture (timeline trop longue, clé de timeline impossible, groupe absent, taille de plateau impossible, projecteur à une position impossible ramené à 0, profil inconnu lu comme spot hybride), et un message dit ce qui a été corrigé.
 

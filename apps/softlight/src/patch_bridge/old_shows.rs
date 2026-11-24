@@ -1,8 +1,10 @@
 //! Proof that a show made before pixel cells existed sends exactly the
 //! same DMX as before: a patch of every older built-in type and a GDTF
-//! type, saved as a show file of the older format, opened again, then
-//! played from the canvas. The expected frames were captured with
-//! softlight as it was before cells (commit c0324b0).
+//! type, saved, opened again, then played from the canvas. The expected
+//! frames were captured with softlight as it was before cells (commit
+//! c0324b0). That a file of the older format (2) opens to the very same
+//! patch is tested in `sl-store`
+//! (`a_show_saved_before_pixels_opens_and_sends_exactly_as_before`).
 //!
 //! Test only: run by `cargo test`, never by the program.
 
