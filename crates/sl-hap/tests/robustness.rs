@@ -128,22 +128,33 @@ fn random_frames_never_panic() {
 }
 
 #[test]
-fn a_clip_cut_anywhere_gives_an_error_and_says_why() {
+fn a_clip_cut_anywhere_plays_up_to_the_cut_or_says_why_not() {
     for name in CLIPS {
         let whole = read_data(name);
         assert_eq!(read_all(&whole), Ok(4), "{name}");
+        let mut partial = 0;
         for len in 0..whole.len() {
-            let error = read_all(&whole[..len]).unwrap_err();
-            check_wording(&error);
-            // Past the first atom, a cut movie is named as such (or, with
-            // the index not reached at all, as missing its index).
-            if len >= 64 {
-                assert!(!error.wants_ffmpeg(), "{name} cut at {len}: {error}");
+            match HapReader::new(Cursor::new(&whole[..len])) {
+                Ok(video) => {
+                    let info = video.info();
+                    assert!(info.missing_frames > 0, "{name} cut at {len}");
+                    assert_eq!(info.frame_count + info.missing_frames, 4);
+                    assert_eq!(read_all(&whole[..len]), Ok(info.frame_count));
+                    partial += 1;
+                }
+                Err(error) => {
+                    check_wording(&error);
+                    // Past the first atom, a cut movie is named as such
+                    // (or, with the index not reached, as missing it).
+                    let named = len < 64 || !error.wants_ffmpeg();
+                    assert!(named, "{name} cut at {len}: {error}");
+                }
             }
         }
+        // Only a clip whose index comes first can be played in part.
+        assert_eq!(partial > 0, name == "hap-faststart.mov", "{name}");
     }
 }
-
 #[test]
 fn clips_with_flipped_bytes_never_panic() {
     let mut random = Random(0x5EED_0003);

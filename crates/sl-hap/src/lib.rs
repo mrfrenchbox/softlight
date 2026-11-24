@@ -16,7 +16,27 @@
 //! is used: `Hap1` (HAP), `Hap5` (HAP Alpha), `HapY` (HAP Q), `HapM`
 //! (HAP Q Alpha), `HapA` (HAP Alpha seule), `Hap7` (HAP R). Any other
 //! file gives an error whose [`HapError::wants_ffmpeg`] is true: the
-//! player hands such files to ffmpeg.
+//! player hands such files to ffmpeg. So does a HAP file whose layout is
+//! not followed here: compressed index (`cmov`), fragmented MP4 (`mvex`),
+//! compact size table (`stz2`). HAP HDR (`HapH`) is refused by its name;
+//! ffmpeg 9 does not read it, nor HAP R.
+//!
+//! What a file may do besides, and what comes of it:
+//!
+//! - **Cut short** (interrupted copy or recording, index at the start):
+//!   the frames before the cut play, [`VideoInfo::missing_frames`] counts
+//!   the others. Refused when not one whole frame is left.
+//! - **Edit list** (`elst`) that moves the start, delays it, changes the
+//!   speed or cuts the video in parts: not applied, the whole track plays
+//!   from its first frame; [`VideoInfo::edit_list_ignored`] says so. A
+//!   list that only shortens the end is neither applied nor noticed.
+//! - **Frames without a duration**: given the average of the others (1
+//!   tick when none has one), so every frame is shown in its turn.
+//! - **A frame that cannot be decoded**, or of size 0 (dropped by the
+//!   recorder): an error for that frame only; the player holds the
+//!   previous picture.
+//! - Track rotation, pixel aspect and data kept in another file are
+//!   ignored; sound is not read.
 //!
 //! # Use
 //!
@@ -103,6 +123,7 @@
 mod atoms;
 mod codec;
 mod container;
+mod edit_list;
 mod error;
 mod frame;
 mod index;

@@ -185,3 +185,32 @@ fn a_damaged_frame_is_an_error_for_that_frame_only() {
     );
     assert!(video.read_frame(2).is_ok());
 }
+
+#[test]
+fn a_dropped_frame_of_size_0_fails_alone_and_leaves_nothing_to_upload() {
+    let mut frames = packets("hap-snappy.mov");
+    frames[1].clear();
+    let mut video = reader(movie(b"Hap1", 64, 48, &frames, Layout::default()));
+    assert_eq!(video.info().frame_count, 4);
+    let mut shown = video.read_frame(0).unwrap();
+    let error = video.read_frame_into(1, &mut shown).unwrap_err();
+    assert!(matches!(error, HapError::BadFrame(_)), "{error}");
+    assert!(shown.is_empty() && shown.textures().is_empty());
+    video.read_frame_into(2, &mut shown).unwrap();
+    assert!(!shown.is_empty());
+}
+
+#[test]
+fn a_movie_whose_frames_have_no_duration_shows_each_in_its_turn() {
+    let frames = packets("hap-snappy.mov");
+    let layout = Layout {
+        frame_ticks: 0,
+        ..Layout::default()
+    };
+    let video = reader(movie(b"Hap1", 64, 48, &frames, layout));
+    for i in 0..4 {
+        let start = video.index().frame_start(i).unwrap();
+        assert_eq!(video.index().frame_at(start), i);
+    }
+    assert!(!video.info().duration.is_zero());
+}

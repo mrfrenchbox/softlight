@@ -96,9 +96,16 @@ impl Frame {
         self.height.next_multiple_of(crate::codec::BLOCK_SIDE)
     }
 
-    /// The textures, in the order [`Codec::textures`] lists them.
+    /// True for a frame that holds no picture: never decoded, or emptied
+    /// by an error. Show the previous picture instead.
+    pub fn is_empty(&self) -> bool {
+        self.width == 0 || self.height == 0
+    }
+
+    /// The textures, in the order [`Codec::textures`] lists them. None for
+    /// an empty frame: whoever ignores a decoding error uploads nothing.
     pub fn textures(&self) -> &[Texture] {
-        &self.textures
+        if self.is_empty() { &[] } else { &self.textures }
     }
 
     /// Empties the frame but keeps its buffers for the next frame.
@@ -126,7 +133,7 @@ pub fn decode_frame(
 }
 
 /// As [`decode_frame`], into `frame`, whose buffers are reused. On error
-/// the frame is left empty (size 0, no texture data).
+/// the frame is left empty ([`Frame::is_empty`]).
 pub fn decode_frame_into(
     packet: &[u8],
     codec: Codec,
