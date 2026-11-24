@@ -2,20 +2,22 @@
 //! in the file and when it starts. Built once from the track's sample
 //! tables (`stsz` sizes, `stts` durations, `stsc` samples per chunk,
 //! `stco`/`co64` chunk offsets), every count checked against the bytes
-//! that hold it and every frame checked to lie inside the file. Then a
-//! frame is found by number or by time without reading the file again
-//! (a binary search on the start times).
+//! that hold it. A file cut short keeps the frames before the cut; a
+//! frame without duration is given one. Then a frame is found by number
+//! or by time without reading the file again (a binary search on the
+//! start times, which always increase).
 //!
 //! Built by `HapReader::new` on the player's thread; read by the player
 //! (any thread, it is plain data) every time it picks a frame.
 
+use std::iter::zip;
 use std::time::Duration;
 
 use crate::atoms::{be_u32, be_u64};
 use crate::container::{ChunkOffsets, Track};
 use crate::{HapError, MAX_FRAME_BYTES, MAX_FRAMES};
 
-const NANOS_PER_SECOND: u128 = 1_000_000_000;
+const NANOS_PER_SECOND: u64 = 1_000_000_000;
 /// Bytes of version, flags and entry count before a table's entries.
 const TABLE_HEADER: usize = 8;
 /// Bytes of version, flags, common size and count at the start of `stsz`.
@@ -41,39 +43,44 @@ pub struct FrameIndex {
     frames: Vec<FrameEntry>,
     timescale: u32,
     end: u64,
+    missing: usize,
 }
 
 impl FrameIndex {
     /// Reads the track's tables. `file_len` is the size of the whole file:
-    /// a frame past it means the file is truncated.
+    /// from the first frame past it on, frames are left out and counted.
     pub(crate) fn build(track: &Track<'_>, file_len: u64) -> Result<Self, HapError> {
         let sizes = frame_sizes(track.sizes)?;
-        let (starts, end) = frame_starts(track.durations, sizes.len())?;
+        let durations = frame_durations(track.durations, sizes.len())?;
+        let (starts, whole_end) = frame_starts(&durations);
         let offsets = frame_offsets(track, &sizes)?;
-        let mut frames = Vec::with_capacity(sizes.len());
-        for ((offset, size), start) in offsets.into_iter().zip(sizes).zip(starts) {
-            let frame_end = offset
-                .checked_add(u64::from(size))
-                .ok_or(HapError::Truncated)?;
-            if frame_end > file_len {
-                return Err(HapError::Truncated);
-            }
-            frames.push(FrameEntry {
+        let frames: Vec<FrameEntry> = zip(zip(offsets, &sizes), &starts)
+            .map(|((offset, &size), &start)| FrameEntry {
                 offset,
                 size,
                 start,
-            });
+            })
+            .take_while(|frame| frame.fits_in(file_len))
+            .collect();
+        if frames.is_empty() {
+            return Err(HapError::Truncated);
         }
         Ok(Self {
-            frames,
+            end: starts.get(frames.len()).copied().unwrap_or(whole_end),
+            missing: sizes.len() - frames.len(),
             timescale: track.timescale,
-            end,
+            frames,
         })
     }
-
-    /// Number of frames (at least one).
+    /// Number of frames that can be read (at least one).
     pub fn len(&self) -> usize {
         self.frames.len()
+    }
+
+    /// Frames lost because the file stops before their end; 0 for a whole
+    /// file. They are not part of the index.
+    pub fn missing_frames(&self) -> usize {
+        self.missing
     }
 
     /// Never true for an index built from a file; there for completeness.
@@ -131,7 +138,7 @@ impl FrameIndex {
 
     /// The frame on screen at `time`, as [`FrameIndex::frame_at_ticks`].
     pub fn frame_at(&self, time: Duration) -> usize {
-        let ticks = time.as_nanos() * u128::from(self.timescale) / NANOS_PER_SECOND;
+        let ticks = time.as_nanos() * u128::from(self.timescale) / u128::from(NANOS_PER_SECOND);
         self.frame_at_ticks(u64::try_from(ticks).unwrap_or(u64::MAX))
     }
 
@@ -141,14 +148,23 @@ impl FrameIndex {
     }
 
     /// Ticks to time, rounded up so that the frame found back at that
-    /// time is the frame starting at those ticks.
+    /// time is the frame starting at those ticks: true for every time
+    /// scale up to a nanosecond (`container.rs` refuses finer ones).
     fn to_duration(&self, ticks: u64) -> Duration {
-        let nanos =
-            (u128::from(ticks) * NANOS_PER_SECOND).div_ceil(u128::from(self.timescale.max(1)));
-        Duration::from_nanos(u64::try_from(nanos).unwrap_or(u64::MAX))
+        let scale = u64::from(self.timescale.max(1));
+        let nanos = (ticks % scale * NANOS_PER_SECOND).div_ceil(scale);
+        Duration::from_secs(ticks / scale).saturating_add(Duration::from_nanos(nanos))
     }
 }
 
+impl FrameEntry {
+    /// True when the frame's last byte is inside a file of this size.
+    fn fits_in(self, file_len: u64) -> bool {
+        self.offset
+            .checked_add(u64::from(self.size))
+            .is_some_and(|end| end <= file_len)
+    }
+}
 /// Size of every frame (`stsz`): a common size, or one per frame.
 fn frame_sizes(stsz: &[u8]) -> Result<Vec<u32>, HapError> {
     let header = stsz.get(..SIZES_HEADER).ok_or_else(|| cut("stsz"))?;
@@ -182,31 +198,52 @@ fn frame_sizes(stsz: &[u8]) -> Result<Vec<u32>, HapError> {
     Ok(sizes)
 }
 
-/// Start of each of `count` frames, and the end of the last (`stts`:
-/// runs of frames of the same duration). A table covering too few frames
-/// is continued with its last duration.
-fn frame_starts(stts: &[u8], count: usize) -> Result<(Vec<u64>, u64), HapError> {
+/// Duration of each of `count` frames, in ticks, never 0 (`stts`: runs of
+/// frames of the same duration). A table covering too few frames is
+/// continued with its last duration.
+fn frame_durations(stts: &[u8], count: usize) -> Result<Vec<u32>, HapError> {
     let entries = counted_entries(stts, DURATION_ENTRY, "stts")?;
-    if entries.is_empty() {
+    let runs = entries.as_chunks::<DURATION_ENTRY>().0;
+    let Some(last) = runs.last() else {
         return Err(cut("stts"));
+    };
+    let mut durations = Vec::with_capacity(count);
+    for run in runs {
+        let length = usize::try_from(be_u32(&run[..4])).unwrap_or(usize::MAX);
+        let room = count - durations.len();
+        durations.resize(durations.len() + length.min(room), be_u32(&run[4..]));
     }
-    let mut starts = Vec::with_capacity(count);
-    let (mut time, mut duration) = (0u64, 0u64);
-    for entry in entries.as_chunks::<DURATION_ENTRY>().0 {
-        let run = usize::try_from(be_u32(&entry[..4])).unwrap_or(usize::MAX);
-        duration = u64::from(be_u32(&entry[4..]));
-        for _ in 0..run.min(count - starts.len()) {
-            starts.push(time);
-            time = time.saturating_add(duration);
-        }
-    }
-    while starts.len() < count {
-        starts.push(time);
-        time = time.saturating_add(duration);
-    }
-    Ok((starts, time))
+    durations.resize(count, be_u32(&last[4..]));
+    Ok(without_zeros(durations))
 }
 
+/// Durations where each 0 (two frames at the same time: the first would
+/// never be found) becomes the average of the others, or 1 tick when no
+/// frame has a duration.
+fn without_zeros(durations: Vec<u32>) -> Vec<u32> {
+    let known = durations.iter().filter(|d| **d > 0).map(|d| u64::from(*d));
+    let (sum, count) = known.fold((0u64, 0u64), |(sum, count), d| (sum + d, count + 1));
+    if count == u64::try_from(durations.len()).unwrap_or(u64::MAX) {
+        return durations;
+    }
+    let average = (sum + count / 2).checked_div(count).unwrap_or(1);
+    let replacement = u32::try_from(average).unwrap_or(u32::MAX);
+    let fill = |d: u32| if d == 0 { replacement } else { d };
+    durations.into_iter().map(fill).collect()
+}
+
+/// Start of each frame, and the end of the last. At most `MAX_FRAMES`
+/// durations of 32 bits: the sum always fits.
+fn frame_starts(durations: &[u32]) -> (Vec<u64>, u64) {
+    let mut time = 0u64;
+    let starts = durations.iter().map(|duration| {
+        let start = time;
+        time += u64::from(*duration);
+        start
+    });
+    let starts = starts.collect();
+    (starts, time)
+}
 /// Offset of each frame: chunks (`stco`/`co64`) hold runs of frames one
 /// after the other (`stsc`: from which chunk on, how many per chunk).
 fn frame_offsets(track: &Track<'_>, sizes: &[u32]) -> Result<Vec<u64>, HapError> {
@@ -221,13 +258,11 @@ fn frame_offsets(track: &Track<'_>, sizes: &[u32]) -> Result<Vec<u64>, HapError>
             Some(next_run) => chunk_number(be_u32(&next_run[..4]))?,
             None => chunks.len(),
         };
-        if next <= first {
-            return Err(HapError::damaged("table des morceaux (stsc) en désordre"));
-        }
+        check_run(k, first, next, chunks.len())?;
         let per_chunk = usize::try_from(be_u32(&run[4..8])).unwrap_or(usize::MAX);
         for chunk in first..next.min(chunks.len()) {
             let start = chunks.offset(chunk).ok_or_else(|| cut("stco"))?;
-            fill_chunk(start, per_chunk, sizes, &mut offsets)?;
+            fill_chunk(start, per_chunk, sizes, &mut offsets);
             if offsets.len() == sizes.len() {
                 return Ok(offsets);
             }
@@ -238,23 +273,30 @@ fn frame_offsets(track: &Track<'_>, sizes: &[u32]) -> Result<Vec<u64>, HapError>
     ))
 }
 
-/// Places up to `per_chunk` frames one after the other from `start`.
-fn fill_chunk(
-    start: u64,
-    per_chunk: usize,
-    sizes: &[u32],
-    offsets: &mut Vec<u64>,
-) -> Result<(), HapError> {
+/// Run `k` of `stsc` goes from chunk `first` to the one before `next`, in
+/// a movie of `chunks` chunks (all counted from 0).
+fn check_run(k: usize, first: usize, next: usize, chunks: usize) -> Result<(), HapError> {
+    let problem = if k == 0 && first != 0 {
+        "la table des morceaux (stsc) ne commence pas au premier morceau"
+    } else if first >= chunks {
+        "la table des morceaux (stsc) désigne un morceau qui n'existe pas"
+    } else if next <= first {
+        "table des morceaux (stsc) en désordre"
+    } else {
+        return Ok(());
+    };
+    Err(HapError::damaged(problem))
+}
+
+/// Places up to `per_chunk` frames one after the other from `start`. A
+/// place that overflows is past the end of any file.
+fn fill_chunk(start: u64, per_chunk: usize, sizes: &[u32], offsets: &mut Vec<u64>) {
     let mut position = start;
     for &size in sizes.iter().skip(offsets.len()).take(per_chunk) {
         offsets.push(position);
-        position = position
-            .checked_add(u64::from(size))
-            .ok_or(HapError::Truncated)?;
+        position = position.saturating_add(u64::from(size));
     }
-    Ok(())
 }
-
 /// A 1-based chunk number of `stsc`, as an index from 0.
 fn chunk_number(first_chunk: u32) -> Result<usize, HapError> {
     let number = usize::try_from(first_chunk).unwrap_or(usize::MAX);
@@ -268,8 +310,9 @@ fn check_description(track: &Track<'_>, number: u32) -> Result<(), HapError> {
     let index = usize::try_from(number).ok().and_then(|n| n.checked_sub(1));
     match index.and_then(|i| track.descriptions.get(i)) {
         Some(code) if *code == track.codec.fourcc() => Ok(()),
-        Some(_) => Err(HapError::Unsupported(
-            "une piste qui mélange plusieurs formats".to_owned(),
+        Some(_) => Err(HapError::unsupported(
+            "une piste qui mélange plusieurs formats",
+            false,
         )),
         None => Err(HapError::damaged("description d'images introuvable")),
     }

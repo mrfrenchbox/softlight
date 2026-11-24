@@ -278,16 +278,26 @@ fn too_many_chunks_are_refused() {
 fn a_reused_frame_is_emptied_by_an_error_and_refilled_by_success() {
     let raw = texture_bytes(TextureFormat::Bc1.texture_bytes(8, 8));
     let mut frame = Frame::default();
+    assert!(frame.is_empty() && frame.textures().is_empty());
     decode_frame_into(&section(0xAB, &raw), Codec::Hap, 8, 8, &mut frame).unwrap();
+    assert!(!frame.is_empty());
     assert_eq!(frame.textures()[0].data().len(), raw.len());
-    assert!(decode_frame_into(&[1, 2, 3], Codec::Hap, 8, 8, &mut frame).is_err());
-    assert_eq!((frame.width(), frame.height()), (0, 0));
-    assert!(
-        frame
-            .textures()
-            .iter()
-            .all(|t| t.data().is_empty() && t.block_rows() == 0)
-    );
+    // Refused before, during and after the first texture: whoever ignores
+    // the error finds nothing to upload.
+    let good = section(0xAF, &texture_bytes(TextureFormat::Bc3.texture_bytes(8, 8)));
+    let half = [good.clone(), section(0xA1, &[1, 2, 3])].concat();
+    let refused = [
+        (vec![1, 2, 3], Codec::Hap),
+        (section(0xAB, &raw[1..]), Codec::Hap),
+        (section(section::MULTIPLE_IMAGES, &half), Codec::HapQAlpha),
+    ];
+    for (packet, codec) in refused {
+        decode_frame_into(&section(0xAB, &raw), Codec::Hap, 8, 8, &mut frame).unwrap();
+        assert!(decode_frame_into(&packet, codec, 8, 8, &mut frame).is_err());
+        assert!(frame.is_empty() && frame.textures().is_empty());
+        assert_eq!((frame.width(), frame.height()), (0, 0));
+        assert!(frame.to_rgba().is_empty());
+    }
     let alpha = texture_bytes(TextureFormat::Bc4.texture_bytes(8, 4));
     decode_frame_into(
         &section(0xA1, &alpha),
@@ -297,10 +307,10 @@ fn a_reused_frame_is_emptied_by_an_error_and_refilled_by_success() {
         &mut frame,
     )
     .unwrap();
+    assert_eq!(frame.textures().len(), 1);
     assert_eq!(frame.textures()[0].data(), &alpha[..]);
     assert_eq!(frame.codec(), Codec::HapAlphaOnly);
 }
-
 #[test]
 fn a_texture_bigger_than_its_bytes_can_hold_is_refused_without_allocating_it() {
     // A Snappy header announcing the 64 MB of an 8192 x 8192 BC3 texture,

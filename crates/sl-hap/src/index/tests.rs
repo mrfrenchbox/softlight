@@ -61,6 +61,7 @@ impl Tables {
             durations: &self.stts,
             samples_per_chunk: &self.stsc,
             sizes: &self.stsz,
+            edit_list_ignored: false,
             chunk_offsets: if self.long {
                 ChunkOffsets::Long(&self.stco)
             } else {
@@ -108,16 +109,65 @@ fn a_time_gives_the_frame_on_screen_then() {
 
 #[test]
 fn frame_starts_find_their_frame_back_at_awkward_rates() {
-    // 29.97 images/s: 1001 ticks of 1/30000 s.
+    // Ticks per second and per frame: 29.97 images/s, a prime scale, the
+    // finest scale allowed, and frames of years on the coarsest scale.
+    let rates = [
+        (30_000, 1001),
+        (999_999_937, 7),
+        (1_000_000_000, 1),
+        (1, u32::MAX),
+        (3, 1),
+    ];
+    for (timescale, duration) in rates {
+        let mut tables = Tables::ffmpeg_like();
+        tables.timescale = timescale;
+        tables.stts = table(&[&[4, duration]]);
+        let index = tables.build(2503).unwrap();
+        for frame in 0..4 {
+            let start = index.frame_start(frame).unwrap();
+            assert_eq!(index.frame_at(start), frame, "{timescale} {duration}");
+        }
+    }
+}
+
+#[test]
+fn a_video_whose_frames_have_no_duration_still_plays() {
     let mut tables = Tables::ffmpeg_like();
-    tables.timescale = 30_000;
-    tables.stts = table(&[&[4, 1001]]);
+    tables.stts = table(&[&[4, 0]]);
     let index = tables.build(2503).unwrap();
+    let starts: Vec<u64> = (0..4)
+        .map(|i| index.frame_start_ticks(i).unwrap())
+        .collect();
+    assert_eq!(starts, vec![0, 1, 2, 3]);
+    assert_eq!(index.duration_ticks(), 4);
     for frame in 0..4 {
         assert_eq!(index.frame_at(index.frame_start(frame).unwrap()), frame);
     }
 }
 
+#[test]
+fn a_frame_without_duration_takes_the_average_of_the_others() {
+    let mut tables = Tables::ffmpeg_like();
+    tables.stts = table(&[&[2, 60], &[1, 0], &[1, 121]]);
+    let index = tables.build(2503).unwrap();
+    let starts: Vec<u64> = (0..4)
+        .map(|i| index.frame_start_ticks(i).unwrap())
+        .collect();
+    // (60 + 60 + 121) / 3, to the nearest tick: 80.
+    assert_eq!(starts, vec![0, 60, 120, 200]);
+    assert_eq!(index.duration_ticks(), 321);
+    // Some encoders write the last frame without a duration.
+    tables.stts = table(&[&[3, 60], &[1, 0]]);
+    let index = tables.build(2503).unwrap();
+    assert_eq!(index.duration_ticks(), 240);
+    assert_eq!(index.frame_at(ms(350)), 3);
+    // The frames beyond the table continue it, so they count as without
+    // duration too; the durations of frames that do not exist are not used.
+    tables.stts = table(&[&[1, 50], &[1, 0]]);
+    assert_eq!(tables.build(2503).unwrap().duration_ticks(), 200);
+    tables.stts = table(&[&[3, 10], &[1, 0], &[9, 9000]]);
+    assert_eq!(tables.build(2503).unwrap().duration_ticks(), 40);
+}
 #[test]
 fn chunks_holding_several_frames_place_them_one_after_the_other() {
     let tables = Tables {
@@ -152,10 +202,44 @@ fn a_common_size_and_64_bit_offsets_are_read() {
 }
 
 #[test]
-fn a_frame_past_the_end_of_the_file_means_a_truncated_file() {
-    assert_eq!(Tables::ffmpeg_like().build(2502), Err(HapError::Truncated));
+fn frames_past_the_end_of_the_file_are_left_out_and_counted() {
+    let whole = Tables::ffmpeg_like().build(2503).unwrap();
+    assert_eq!((whole.len(), whole.missing_frames()), (4, 0));
+    // One byte short: the last frame is lost, and the video ends where it
+    // would have started.
+    let index = Tables::ffmpeg_like().build(2502).unwrap();
+    assert_eq!((index.len(), index.missing_frames()), (3, 1));
+    assert_eq!((index.duration_ticks(), index.duration()), (240, ms(400)));
+    assert_eq!(index.frame_duration(2), Some(ms(200)));
+    assert_eq!(index.frame_at(ms(450)), 2);
+    assert_eq!(index.location(3), None);
+    let index = Tables::ffmpeg_like().build(645).unwrap();
+    assert_eq!((index.len(), index.missing_frames()), (1, 3));
 }
 
+#[test]
+fn a_file_with_no_whole_frame_left_is_refused() {
+    assert_eq!(Tables::ffmpeg_like().build(644), Err(HapError::Truncated));
+}
+
+#[test]
+fn everything_after_the_first_frame_past_the_end_is_left_out() {
+    // The second frame points far past the end; the others are inside.
+    let mut tables = Tables::ffmpeg_like();
+    tables.stco = table(&[&[36], &[u32::MAX], &[1282], &[1904]]);
+    let index = tables.build(2503).unwrap();
+    assert_eq!((index.len(), index.missing_frames()), (1, 3));
+    // Places that overflow are past the end too: in the first frame (609
+    // bytes), or only in the next one.
+    for before_overflow in [100, 700] {
+        let mut stco = vec![0, 0, 0, 0, 0, 0, 0, 1];
+        stco.extend((u64::MAX - before_overflow).to_be_bytes());
+        tables.stco = stco;
+        tables.long = true;
+        tables.stsc = table(&[&[1, 4, 1]]);
+        assert_eq!(tables.build(2503), Err(HapError::Truncated));
+    }
+}
 #[test]
 fn frame_counts_and_sizes_are_bounded() {
     let mut tables = Tables::ffmpeg_like();
@@ -197,7 +281,7 @@ fn broken_chunk_tables_are_damaged() {
     assert!(matches!(tables.build(2503), Err(HapError::Damaged(_))));
     // Runs out of order, or starting at chunk 0.
     tables.stco = table(&[&[36], &[645], &[1282], &[1904]]);
-    tables.stsc = table(&[&[2, 1, 1], &[1, 1, 1]]);
+    tables.stsc = table(&[&[1, 1, 1], &[3, 1, 1], &[2, 1, 1]]);
     assert!(matches!(tables.build(2503), Err(HapError::Damaged(_))));
     tables.stsc = table(&[&[0, 1, 1]]);
     assert!(matches!(tables.build(2503), Err(HapError::Damaged(_))));
@@ -208,10 +292,35 @@ fn broken_chunk_tables_are_damaged() {
 }
 
 #[test]
+fn the_chunk_runs_must_start_at_the_first_chunk() {
+    let mut tables = Tables::ffmpeg_like();
+    tables.stsc = table(&[&[2, 2, 1]]);
+    let error = tables.build(2503).unwrap_err();
+    assert!(matches!(error, HapError::Damaged(_)), "{error}");
+    assert!(error.to_string().contains("premier morceau"), "{error}");
+}
+
+#[test]
+fn a_chunk_run_past_the_chunk_table_says_so() {
+    let mut tables = Tables::ffmpeg_like();
+    tables.stco = table(&[&[36], &[645]]);
+    tables.stsc = table(&[&[1, 1, 1], &[3, 1, 1]]);
+    let error = tables.build(2503).unwrap_err();
+    assert!(matches!(error, HapError::Damaged(_)), "{error}");
+    assert!(error.to_string().contains("n'existe pas"), "{error}");
+    // Harmless when every frame is already placed.
+    tables = Tables::ffmpeg_like();
+    tables.stsc = table(&[&[1, 1, 1], &[9, 1, 1]]);
+    assert_eq!(tables.build(2503).unwrap().len(), 4);
+}
+#[test]
 fn frames_must_use_a_hap_description_of_the_track() {
     let mut tables = Tables::ffmpeg_like();
     tables.stsc = table(&[&[1, 1, 2]]);
-    assert!(matches!(tables.build(2503), Err(HapError::Unsupported(_))));
+    assert!(matches!(
+        tables.build(2503),
+        Err(HapError::Unsupported { .. })
+    ));
     tables.stsc = table(&[&[1, 1, 3]]);
     assert!(matches!(tables.build(2503), Err(HapError::Damaged(_))));
     tables.stsc = table(&[&[1, 1, 0]]);

@@ -113,6 +113,11 @@ New-Clip "hap-q-chunks-128x96.mov" $Large "" @("-format", "hap_q", "-chunks", "4
 # writes it), and uneven frame durations on a 1/600 s time scale.
 New-Clip "hap-faststart.mov" $Small "" @("-format", "hap", "-movflags", "+faststart")
 New-Clip "hap-isom.mp4" $Small "" @("-format", "hap", "-f", "mov", "-brand", "isom")
+
+# Layouts the crate does not play as they are: frames in fragments (left
+# to ffmpeg), and an edit list that delays the start (said, not applied).
+New-Clip "hap-fragmented.mov" $Small "" @("-format", "hap", "-movflags", "+frag_keyframe+empty_moov")
+Invoke-Ffmpeg @("-itsoffset", "0.2", "-i", "hap-snappy.mov", "-c", "copy", "hap-delayed.mov")
 New-Clip "hap-uneven.mov" $Small $Uneven @("-format", "hap", "-fps_mode", "passthrough", "-video_track_timescale", "600")
 
 Get-ChildItem -File | Where-Object { $_.Extension -ne ".ps1" -and $_.Name -ne ".gitattributes" } |

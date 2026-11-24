@@ -2,15 +2,15 @@
 //! sample description is a HAP code, with its picture size, its time
 //! scale and its sample tables (still as bytes; `index.rs` reads them).
 //! Path followed: `moov` → `trak` → `mdia` → (`hdlr`, `mdhd`, `minf` →
-//! `stbl` → `stsd`, `stts`, `stsc`, `stsz`, `stco` or `co64`): the depth
-//! is fixed by this path, never by the file.
+//! `stbl` → `stsd`, `stts`, `stsc`, `stsz`, `stco` or `co64`), and `trak`
+//! → `edts` → `elst`: the depth is fixed by this path, never by the file.
 //!
 //! Called once per video opened (`HapReader::new`), on the player's
 //! thread, on the index already read into memory.
 
 use crate::atoms::{self, Atom, Budget, be_u32};
 use crate::codec::{Codec, unsupported_hap};
-use crate::{HapError, check_size};
+use crate::{HapError, check_size, edit_list};
 
 /// Sample descriptions read in one track (real files have one).
 const MAX_DESCRIPTIONS: usize = 16;
@@ -22,6 +22,9 @@ const COUNTED_TABLE: usize = 8;
 const WIDTH_AT: usize = 24;
 /// Bytes of a video sample description's body up to its height.
 const DIMENSIONS_END: usize = 28;
+/// Finest time scale read: frame times are whole nanoseconds, a finer
+/// scale could not tell two frames apart.
+const MAX_TIMESCALE: u32 = 1_000_000_000;
 
 /// Where a track's samples are: one table of chunk offsets, 32 or 64 bits.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -48,6 +51,8 @@ pub(crate) struct Track<'a> {
     pub samples_per_chunk: &'a [u8],
     pub sizes: &'a [u8],
     pub chunk_offsets: ChunkOffsets<'a>,
+    /// The track has an edit list that changes what is seen; not applied.
+    pub edit_list_ignored: bool,
 }
 
 /// What a track turned out to be.
@@ -60,12 +65,18 @@ enum Found<'a> {
 
 /// The first HAP track of the index.
 pub(crate) fn find_track<'a>(moov: &'a [u8], budget: &mut Budget) -> Result<Track<'a>, HapError> {
+    let atoms = atoms::children(moov, budget)?;
+    let has = |kind: &[u8; 4]| atoms.iter().any(|a| &a.kind == kind);
+    if has(b"cmov") {
+        return Err(HapError::unsupported(
+            "un index d'images compressé (cmov)",
+            true,
+        ));
+    }
+    let fragmented = has(b"mvex");
     let mut first_video = None;
-    for trak in atoms::children(moov, budget)?
-        .into_iter()
-        .filter(|a| &a.kind == b"trak")
-    {
-        match look_at_track(trak.body, budget)? {
+    for trak in atoms.iter().filter(|a| &a.kind == b"trak") {
+        match look_at_track(trak.body, fragmented, budget)? {
             Found::Hap(track) => return Ok(track),
             Found::OtherVideo(code) => {
                 first_video.get_or_insert(code);
@@ -80,48 +91,89 @@ pub(crate) fn find_track<'a>(moov: &'a [u8], budget: &mut Budget) -> Result<Trac
 
 /// Handler and first sample description of a track; the whole track when
 /// it is HAP. Tracks that are not HAP are only glanced at: their errors
-/// do not matter.
-fn look_at_track<'a>(trak: &'a [u8], budget: &mut Budget) -> Result<Found<'a>, HapError> {
-    let Some(mdia) = atoms::child(trak, b"mdia", budget).ok().flatten() else {
+/// do not matter. The frames of a fragmented movie are not in its index.
+fn look_at_track<'a>(
+    trak: &'a [u8],
+    fragmented: bool,
+    budget: &mut Budget,
+) -> Result<Found<'a>, HapError> {
+    let Some(mdia) = glance(trak, b"mdia", budget)? else {
         return Ok(Found::Other);
     };
-    let Some(stbl) = sample_table(mdia.body, budget) else {
+    let Some(stbl) = sample_table(mdia, budget)? else {
         return Ok(Found::Other);
     };
-    let Some(descriptions) = atoms::child(stbl, b"stsd", budget).ok().flatten() else {
+    let Some(stsd) = glance(stbl, b"stsd", budget)? else {
         return Ok(Found::Other);
     };
-    let Ok(entries) = descriptions_of(descriptions.body, budget) else {
+    let Some(entries) = forgive(descriptions_of(stsd, budget))? else {
         return Ok(Found::Other);
     };
     let Some(first) = entries.first() else {
         return Ok(Found::Other);
     };
     if let Some(name) = unsupported_hap(first.kind) {
-        return Err(HapError::Unsupported(name.to_owned()));
+        return Err(HapError::unsupported(name, false));
     }
     match Codec::from_fourcc(first.kind) {
-        Some(codec) => Ok(Found::Hap(hap_track(
-            codec, mdia.body, stbl, &entries, budget,
-        )?)),
-        None if handler(mdia.body, budget) == Some(*b"vide") => Ok(Found::OtherVideo(first.kind)),
+        Some(_) if fragmented => Err(HapError::unsupported(
+            "une vidéo enregistrée en fragments (MP4 fragmenté)",
+            true,
+        )),
+        Some(codec) => Ok(Found::Hap(Track {
+            edit_list_ignored: has_edit_list(trak, budget)?,
+            ..hap_track(codec, mdia, stbl, &entries, budget)?
+        })),
+        None if handler(mdia, budget)? == Some(*b"vide") => Ok(Found::OtherVideo(first.kind)),
         None => Ok(Found::Other),
     }
 }
 
+/// The body of a child looked for in a track that may be anything: what
+/// is damaged there is taken as absent.
+fn glance<'a>(
+    parent: &'a [u8],
+    kind: &[u8; 4],
+    budget: &mut Budget,
+) -> Result<Option<&'a [u8]>, HapError> {
+    let found = forgive(atoms::child(parent, kind, budget))?;
+    Ok(found.flatten().map(|atom| atom.body))
+}
+
+/// An error in a track that may not be HAP is no reason to refuse the
+/// movie, except running out of the budget: the rest is then unknown.
+fn forgive<T>(result: Result<T, HapError>) -> Result<Option<T>, HapError> {
+    match result {
+        Ok(value) => Ok(Some(value)),
+        Err(error @ HapError::TooLarge(_)) => Err(error),
+        Err(_) => Ok(None),
+    }
+}
+
 /// `minf` → `stbl` of a `mdia` body.
-fn sample_table<'a>(mdia: &'a [u8], budget: &mut Budget) -> Option<&'a [u8]> {
-    let minf = atoms::child(mdia, b"minf", budget).ok()??;
-    Some(atoms::child(minf.body, b"stbl", budget).ok()??.body)
+fn sample_table<'a>(mdia: &'a [u8], budget: &mut Budget) -> Result<Option<&'a [u8]>, HapError> {
+    match glance(mdia, b"minf", budget)? {
+        Some(minf) => glance(minf, b"stbl", budget),
+        None => Ok(None),
+    }
 }
 
 /// The handler type of a `mdia` body (`vide` for video).
-fn handler(mdia: &[u8], budget: &mut Budget) -> Option<[u8; 4]> {
-    let hdlr = atoms::child(mdia, b"hdlr", budget).ok()??;
-    let kind = hdlr.body.get(8..12)?;
-    Some([kind[0], kind[1], kind[2], kind[3]])
+fn handler(mdia: &[u8], budget: &mut Budget) -> Result<Option<[u8; 4]>, HapError> {
+    let hdlr = glance(mdia, b"hdlr", budget)?;
+    Ok(hdlr
+        .and_then(|body| body.get(8..12))
+        .map(|kind| [kind[0], kind[1], kind[2], kind[3]]))
 }
 
+/// Whether the track has an edit list that changes what is seen.
+fn has_edit_list(trak: &[u8], budget: &mut Budget) -> Result<bool, HapError> {
+    let Some(edts) = glance(trak, b"edts", budget)? else {
+        return Ok(false);
+    };
+    let elst = glance(edts, b"elst", budget)?;
+    Ok(elst.is_some_and(edit_list::changes_the_video))
+}
 /// The sample descriptions of an `stsd` body.
 fn descriptions_of<'a>(stsd: &'a [u8], budget: &mut Budget) -> Result<Vec<Atom<'a>>, HapError> {
     let entries = stsd.get(COUNTED_TABLE..).ok_or_else(|| missing("stsd"))?;
@@ -146,8 +198,9 @@ fn hap_track<'a>(
     let sizes = match table(b"stsz") {
         Some(sizes) => sizes,
         None if table(b"stz2").is_some() => {
-            return Err(HapError::Unsupported(
-                "la table de tailles compacte (stz2)".to_owned(),
+            return Err(HapError::unsupported(
+                "la table de tailles compacte (stz2)",
+                true,
             ));
         }
         None => return Err(missing("stsz")),
@@ -167,6 +220,7 @@ fn hap_track<'a>(
         samples_per_chunk: table(b"stsc").ok_or_else(|| missing("stsc"))?,
         sizes,
         chunk_offsets,
+        edit_list_ignored: false,
     })
 }
 
@@ -187,8 +241,10 @@ fn timescale(mdhd: &[u8]) -> Result<u32, HapError> {
     let at = if mdhd.first() == Some(&1) { 20 } else { 12 };
     let bytes = mdhd.get(at..at + 4).ok_or_else(|| missing("mdhd"))?;
     match be_u32(bytes) {
-        0 => Err(HapError::damaged("échelle de temps nulle")),
-        scale => Ok(scale),
+        scale @ 1..=MAX_TIMESCALE => Ok(scale),
+        scale => Err(HapError::Damaged(format!(
+            "échelle de temps impossible ({scale} par seconde)"
+        ))),
     }
 }
 
@@ -292,10 +348,77 @@ mod tests {
             &mut Budget::new(1000),
         )
         .unwrap_err();
-        assert!(
-            matches!(&error, HapError::Unsupported(what) if what.contains("HDR")),
-            "{error}"
-        );
+        assert!(error.to_string().contains("HDR"), "{error}");
+        // ffmpeg does not read it either.
+        assert!(!error.wants_ffmpeg());
+    }
+
+    #[test]
+    fn a_compressed_or_fragmented_index_is_left_to_ffmpeg_and_says_why() {
+        let error = find_track(&atom(b"cmov", &[0; 8]), &mut Budget::new(1000)).unwrap_err();
+        assert!(error.to_string().contains("compressé"), "{error}");
+        assert!(error.wants_ffmpeg());
+        // Fragmented: the frames are not in the index, whatever its tables
+        // say (here they are not even there).
+        let hap = [
+            track(b"vide", b"Hap1", &[]),
+            atom(b"mvex", &atom(b"trex", &[0; 24])),
+        ]
+        .concat();
+        let error = find_track(&hap, &mut Budget::new(1000)).unwrap_err();
+        assert!(error.to_string().contains("fragments"), "{error}");
+        assert!(error.wants_ffmpeg());
+        // A fragmented movie that is not HAP is first of all not HAP.
+        let h264 = [track(b"vide", b"avc1", &[]), atom(b"mvex", &[])].concat();
+        let error = find_track(&h264, &mut Budget::new(1000)).unwrap_err();
+        assert!(matches!(error, HapError::NotHap { .. }), "{error}");
+    }
+
+    #[test]
+    fn running_out_of_atoms_is_not_taken_for_another_format() {
+        let moov = track(b"vide", b"Hap1", &all_tables());
+        let needed = (1..1000)
+            .find(|atoms| find_track(&moov, &mut Budget::new(*atoms)).is_ok())
+            .unwrap();
+        for atoms in 0..needed {
+            let error = find_track(&moov, &mut Budget::new(atoms)).unwrap_err();
+            assert!(matches!(error, HapError::TooLarge(_)), "{atoms}: {error}");
+        }
+    }
+
+    #[test]
+    fn a_damaged_track_that_is_not_hap_does_not_hide_the_hap_track() {
+        let mut broken = atom(b"trak", &atom(b"mdia", &[0xFF; 20]));
+        broken.extend(track(b"vide", b"Hap1", &all_tables()));
+        let found = find_track(&broken, &mut Budget::new(1000)).unwrap();
+        assert_eq!(found.codec, Codec::Hap);
+    }
+
+    /// A HAP track with an edit list of this body.
+    fn edited(elst: &[u8]) -> Vec<u8> {
+        let plain = track(b"vide", b"Hap1", &all_tables());
+        let mdia = &plain[8..];
+        let edts = atom(b"edts", &atom(b"elst", elst));
+        atom(b"trak", &[&edts[..], mdia].concat())
+    }
+
+    #[test]
+    fn an_edit_list_that_changes_the_video_is_noticed() {
+        let notice = |moov: &[u8]| {
+            let found = find_track(moov, &mut Budget::new(1000)).unwrap();
+            found.edit_list_ignored
+        };
+        assert!(!notice(&track(b"vide", b"Hap1", &all_tables())));
+        // One edit, whole video at normal speed: nothing to notice.
+        let mut elst = vec![
+            0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 1, 0x90, 0, 0, 0, 0, 0, 1, 0, 0,
+        ];
+        assert!(!notice(&edited(&elst)));
+        // The same, starting 5 ticks into the video.
+        elst[15] = 5;
+        assert!(notice(&edited(&elst)));
+        // Damaged: what it says is unknown.
+        assert!(notice(&edited(&elst[..14])));
     }
 
     #[test]
@@ -309,7 +432,8 @@ mod tests {
         tables[2] = atom(b"stz2", &[0; 12]);
         let error =
             find_track(&track(b"vide", b"Hap1", &tables), &mut Budget::new(1000)).unwrap_err();
-        assert!(matches!(error, HapError::Unsupported(_)), "{error}");
+        assert!(error.to_string().contains("stz2"), "{error}");
+        assert!(error.wants_ffmpeg());
         let mut tables = all_tables();
         tables[3] = atom(b"co64", &[0; 8]);
         let moov = track(b"vide", b"Hap1", &tables);
@@ -325,5 +449,16 @@ mod tests {
         assert_eq!(timescale(&mdhd), Ok(30000));
         assert!(timescale(&[0u8; 24]).is_err());
         assert!(timescale(&[0u8; 10]).is_err());
+    }
+
+    #[test]
+    fn a_time_scale_finer_than_a_nanosecond_is_refused() {
+        let mut mdhd = vec![0u8; 24];
+        mdhd[12..16].copy_from_slice(&1_000_000_000u32.to_be_bytes());
+        assert_eq!(timescale(&mdhd), Ok(1_000_000_000));
+        mdhd[12..16].copy_from_slice(&1_000_000_001u32.to_be_bytes());
+        let error = timescale(&mdhd).unwrap_err();
+        assert!(matches!(error, HapError::Damaged(_)), "{error}");
+        assert!(error.to_string().contains("échelle de temps"), "{error}");
     }
 }

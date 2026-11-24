@@ -234,6 +234,58 @@ fn frame_times_follow_the_file() {
 }
 
 #[test]
+fn a_clip_cut_in_its_data_plays_up_to_the_cut() {
+    let whole = read_data("hap-faststart.mov");
+    let expected = all_frames("hap-faststart.mov");
+    let bytes_of = |frame: usize| {
+        let bytes = open("hap-faststart.mov").index().frame_bytes(frame);
+        usize::try_from(bytes.unwrap()).unwrap()
+    };
+    // The frames end the file: where the second one ends.
+    let second_end = whole.len() - bytes_of(2) - bytes_of(3);
+    for (len, readable) in [(second_end, 2), (second_end - 1, 1)] {
+        let mut video = HapReader::new(std::io::Cursor::new(&whole[..len])).unwrap();
+        let info = video.info().clone();
+        assert_eq!(
+            (info.frame_count, info.missing_frames),
+            (readable, 4 - readable)
+        );
+        let shown = Duration::from_millis(100 * u64::try_from(readable).unwrap());
+        assert_eq!(info.duration, shown);
+        assert_eq!(video.index().frame_at(Duration::from_secs(9)), readable - 1);
+        for (i, wanted) in expected.iter().take(readable).enumerate() {
+            assert_eq!(video.read_frame(i).as_ref(), Ok(wanted));
+        }
+        assert!(video.read_frame(readable).is_err());
+    }
+    let first_end = second_end - bytes_of(1);
+    let none_left = HapReader::new(std::io::Cursor::new(&whole[..first_end - 1]));
+    assert_eq!(none_left.unwrap_err(), sl_hap::HapError::Truncated);
+}
+
+#[test]
+fn a_fragmented_clip_is_left_to_ffmpeg() {
+    let error = HapReader::open(data("hap-fragmented.mov")).unwrap_err();
+    assert!(error.wants_ffmpeg());
+    assert_eq!(
+        error.to_string(),
+        "une vidéo enregistrée en fragments (MP4 fragmenté) : pas pris en charge"
+    );
+}
+
+#[test]
+fn an_edit_list_is_noticed_and_the_whole_clip_plays() {
+    assert!(open("hap-delayed.mov").info().edit_list_ignored);
+    assert_eq!(all_frames("hap-delayed.mov"), all_frames("hap-snappy.mov"));
+    // ffmpeg writes a list that changes nothing in its other clips.
+    for name in ["hap-snappy.mov", "hap-uneven.mov", "hap-isom.mp4"] {
+        let info = open(name).info().clone();
+        assert!(!info.edit_list_ignored, "{name}");
+        assert_eq!(info.missing_frames, 0, "{name}");
+    }
+}
+
+#[test]
 fn frames_are_read_in_any_order() {
     let in_order = all_frames("hap-q-chunks-128x96.mov");
     let mut video = open("hap-q-chunks-128x96.mov");

@@ -21,9 +21,15 @@ pub enum HapError {
         /// The four-letter code of the first video track, when there is one.
         codec: Option<String>,
     },
-    /// A HAP flavour this crate does not read (HAP HDR), or a file layout
-    /// it does not follow (one track mixing several formats).
-    Unsupported(String),
+    /// A HAP flavour this crate does not read (HAP HDR, which ffmpeg does
+    /// not read either), or a file layout it does not follow (compressed
+    /// index, fragmented file, one track mixing several formats…).
+    Unsupported {
+        /// What is not supported, in French.
+        what: String,
+        /// True when ffmpeg may read the file: the player should try.
+        try_ffmpeg: bool,
+    },
     /// Width or height of zero, or above [`crate::MAX_DIMENSION`].
     BadSize {
         /// Width written in the file.
@@ -37,8 +43,9 @@ pub enum HapError {
     /// The file's structure is broken: inconsistent index tables, an atom
     /// that overflows its parent… The text gives the detail.
     Damaged(String),
-    /// Frames lie past the end of the file: an interrupted copy or
-    /// recording.
+    /// The file stops before its index or before the end of its first
+    /// frame: an interrupted copy or recording. (A file cut later opens,
+    /// and [`crate::VideoInfo::missing_frames`] counts what is lost.)
     Truncated,
     /// A frame number past the last frame.
     NoSuchFrame {
@@ -52,10 +59,26 @@ pub enum HapError {
 }
 
 impl HapError {
-    /// True when the file is simply not a HAP movie: the player should
-    /// play it with ffmpeg instead of showing an error.
+    /// True when the player should try the file with ffmpeg instead of
+    /// showing the error: it is not a HAP movie, or it is one whose layout
+    /// this crate does not follow and ffmpeg may.
     pub fn wants_ffmpeg(&self) -> bool {
-        matches!(self, Self::NotAMovie | Self::NotHap { .. })
+        matches!(
+            self,
+            Self::NotAMovie
+                | Self::NotHap { .. }
+                | Self::Unsupported {
+                    try_ffmpeg: true,
+                    ..
+                }
+        )
+    }
+
+    pub(crate) fn unsupported(what: &str, try_ffmpeg: bool) -> Self {
+        Self::Unsupported {
+            what: what.to_owned(),
+            try_ffmpeg,
+        }
     }
 
     pub(crate) fn io(error: &std::io::Error) -> Self {
@@ -84,7 +107,7 @@ impl fmt::Display for HapError {
                 write!(f, "cette vidéo n'est pas en HAP (format « {codec} »)")
             }
             Self::NotHap { codec: None } => write!(f, "ce fichier ne contient aucune piste vidéo"),
-            Self::Unsupported(what) => write!(f, "{what} : pas pris en charge"),
+            Self::Unsupported { what, .. } => write!(f, "{what} : pas pris en charge"),
             Self::BadSize { width, height } => write!(
                 f,
                 "taille d'image non prise en charge : {width} × {height} \
@@ -124,7 +147,14 @@ mod tests {
         assert!(HapError::NotHap { codec: None }.wants_ffmpeg());
         assert!(!HapError::Truncated.wants_ffmpeg());
         assert!(!HapError::damaged("x").wants_ffmpeg());
-        assert!(!HapError::Unsupported("le HAP HDR".into()).wants_ffmpeg());
+        // ffmpeg reads the layouts this crate leaves aside, not HAP HDR.
+        let layout = HapError::unsupported("un index compressé", true);
+        assert!(layout.wants_ffmpeg());
+        assert!(!HapError::unsupported("le HAP HDR", false).wants_ffmpeg());
+        assert_eq!(
+            layout.to_string(),
+            "un index compressé : pas pris en charge"
+        );
     }
 
     #[test]
