@@ -23,14 +23,19 @@ use crate::state::Setting;
 
 /// Size of the copy of a surface's picture read back for pixel mapping.
 ///
-/// 256 columns put 35 of them under a 1.1 m bar over an 8 m wide picture
-/// (one per pixel of a 32-pixel bar, and some): each pixel gets its own
-/// colour; `sample` interpolates between columns, so a smooth picture stays
-/// smooth under an even wider one. 16:9, as the pictures are drawn, and a
-/// row of 1024 bytes, a multiple of the 256 the graphics card's copies
-/// need. Read back: 147 456 bytes per moving surface and per frame; the
-/// shrink itself is one pass of as many pixels. `layers/gpu_tests.rs`
-/// measures both.
+/// A smooth picture needs few columns: `sample` interpolates between them,
+/// so 64 already gave a 32-pixel bar its 32 different steps. Detail is what
+/// asks for more: 256 columns put 35 of them under a 1.1 m bar over an 8 m
+/// wide picture, about one per pixel. « Bandes » at its finest there (a band
+/// every 20 cm) reaches the bar as it is; at 64 or 128 columns it does not
+/// (`layers/sample_tests.rs`, tried at each size). 512 would only add detail
+/// finer than the pixels of such a bar, for four times the bytes.
+///
+/// Cost at this size, per surface that moves and per frame, measured off
+/// screen on an RTX 3070: 3 to 5 µs to take the 147 456 bytes out of the
+/// mapped buffer, 1 µs to publish them, plus one pass of as many pixels on
+/// the graphics card. 16:9, as pictures are drawn, and a row of 1024 bytes,
+/// a multiple of the 256 the card's copies need.
 pub const SAMPLE_W: u32 = 256;
 /// Rows of the copy (`SAMPLE_W`).
 pub const SAMPLE_H: u32 = 144;

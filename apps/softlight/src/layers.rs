@@ -42,6 +42,8 @@
 #[cfg(test)]
 mod gpu_tests;
 mod passes;
+#[cfg(test)]
+mod sample_tests;
 mod still;
 
 use std::collections::HashMap;
