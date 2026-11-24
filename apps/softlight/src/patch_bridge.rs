@@ -59,6 +59,10 @@ pub const ATTRIBUTES: [(Canvas, Real); 14] = [
 /// Where added fixtures land: rows across the stage (`rows::place`).
 mod rows;
 
+/// A show made before pixel cells sends the same DMX as before.
+#[cfg(test)]
+mod old_shows;
+
 /// The patch attribute a canvas attribute drives (`ATTRIBUTES`); `None`
 /// for the dimmer (the intensity, handled with the colour) and the strobe
 /// (never sent).
