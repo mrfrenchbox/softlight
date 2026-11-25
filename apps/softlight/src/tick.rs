@@ -205,7 +205,7 @@ mod tests {
         show.live.set(Setting::FixturePixelMap(0), Value::Flag(true));
         show.live.set(Setting::FixtureIntensity(0), Value::Number(1.0));
         let mut sampled = Sampled::default();
-        sampled.publish([ReadBack { shown: true, serial: 1, size: (1, 1), colors: &[[0, 200, 100, 255]] }].into_iter());
+        sampled.publish(std::iter::once(ReadBack::shown(show.surfaces[0].id, 1, (1, 1), &[[0, 200, 100, 255]])));
         let (mut dmx, mut frames, mut ticks) = (DmxOutput::default(), sl_engine::Frames::default(), TickLog::default());
         let launched = Instant::now();
         // Two ticks far apart, no picture in between: the window is hidden.

@@ -16,7 +16,7 @@ use crate::canvas_draw::element_body;
 use crate::model::Kind;
 use crate::patch_bridge::{self, GroupChoice};
 use crate::state::ParamKey;
-use crate::surfaces::Shape;
+use crate::surfaces::{Shape, Surface};
 
 /// « Dégradé »'s settings: its scrolling speed, and its angle. A setting is
 /// a place within its range, 0..=1: the angle's is a whole turn.
@@ -140,6 +140,45 @@ fn colours_stay_while_the_window_is_not_drawn() {
     assert_eq!(bench.middle(), None);
 }
 
+#[test]
+fn colours_stay_their_surface_s_when_the_layers_move() {
+    // Two surfaces side by side, of two colours.
+    let Some(mut bench) = Bench::playing(built_in("Couleur unie")) else { return };
+    let quad = |x: f32| Shape::Quad([Pos2::new(x, 0.0), Pos2::new(x + 4.0, 0.0), Pos2::new(x + 4.0, 3.0), Pos2::new(x, 3.0)]);
+    bench.show.add_surface(Surface::new("Autre", quad(5.0)));
+    let solid = bench.show.find_media("Couleur unie").unwrap();
+    bench.show.set_surface_media(1, solid);
+    bench.set(Setting::SurfaceParam(1, ParamKey::of(1)), Value::Number(0.5));
+    settle(&mut bench);
+    let at = |bench: &Bench, x: f32| pixel_map::color_at(&bench.show, bench.layers.sampled(), Pos2::new(x, 1.5)).map(|c| c.r());
+    let (first, second) = (at(&bench, 2.0), at(&bench, 7.0));
+    assert!(first.is_some() && second.is_some() && first != second, "{first:?} {second:?}");
+    // Swapped: each keeps its colour at once, and in the frames after.
+    bench.show.swap_surfaces(0, 1);
+    for frame in 0..4 {
+        assert_eq!((at(&bench, 2.0), at(&bench, 7.0)), (first, second), "frame {frame}");
+        bench.frame();
+    }
+    // The first one deleted (now layer 1): the other keeps its colour, the
+    // place it covered shows nothing, whatever comes back from its place.
+    bench.show.delete_surface(1);
+    for frame in 0..4 {
+        assert_eq!((at(&bench, 2.0), at(&bench, 7.0)), (None, second), "frame {frame}");
+        bench.frame();
+    }
+    // Another surface made over the freed place, on the same place of the
+    // graphics card: nothing until its own colours came back, then those.
+    bench.show.add_surface(Surface::new("Neuve", quad(0.0)));
+    bench.show.set_surface_media(1, solid);
+    bench.set(Setting::SurfaceParam(1, ParamKey::of(1)), Value::Number(0.25));
+    let mut seen = Vec::new();
+    for _ in 0..PATIENCE {
+        bench.frame();
+        seen.extend(at(&bench, 2.0));
+    }
+    assert!(!seen.is_empty() && seen.iter().all(|r| *r < first.unwrap().min(second.unwrap())), "only its own: {seen:?}");
+}
+
 /// The shortest of a few dozen runs of `work`: the machine's other work
 /// aside.
 fn shortest(mut work: impl FnMut() -> Duration) -> Duration {
@@ -193,12 +232,12 @@ fn the_read_back_stays_cheap_at_the_size_chosen() {
     }
     // Publishing a new picture: one more copy, into `Sampled`.
     let colors = vec![[7u8; 4]; (SAMPLE_W * SAMPLE_H) as usize];
-    let mut sampled = Sampled::default();
+    let (mut sampled, surface) = (Sampled::default(), SurfaceId::fresh());
     let mut serial = 0;
     let published = shortest(|| {
         serial += 1;
         let start = Instant::now();
-        sampled.publish([pixel_map::ReadBack { shown: true, serial, size: (SAMPLE_W, SAMPLE_H), colors: &colors }].into_iter());
+        sampled.publish(std::iter::once(pixel_map::ReadBack::shown(surface, serial, (SAMPLE_W, SAMPLE_H), &colors)));
         start.elapsed()
     });
     eprintln!("publication {SAMPLE_W} × {SAMPLE_H} : {published:?}");

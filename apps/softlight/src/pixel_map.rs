@@ -21,110 +21,10 @@ use crate::model::Show;
 use crate::render;
 use crate::state::Setting;
 
-/// Size of the copy of a surface's picture read back for pixel mapping.
-///
-/// A smooth picture needs few columns: `sample` interpolates between them,
-/// so 64 already gave a 32-pixel bar its 32 different steps. Detail is what
-/// asks for more: 256 columns put 35 of them under a 1.1 m bar over an 8 m
-/// wide picture, about one per pixel. « Bandes » at its finest there (a band
-/// every 20 cm) reaches the bar as it is; at 64 or 128 columns it does not
-/// (`layers/sample_tests.rs`, tried at each size). 512 would only add detail
-/// finer than the pixels of such a bar, for four times the bytes.
-///
-/// Cost at this size, per surface that moves and per frame, measured off
-/// screen on an RTX 3070: 3 to 5 µs to take the 147 456 bytes out of the
-/// mapped buffer, 1 µs to publish them, plus one pass of as many pixels on
-/// the graphics card. 16:9, as pictures are drawn, and a row of 1024 bytes,
-/// a multiple of the 256 the card's copies need.
-pub const SAMPLE_W: u32 = 256;
-/// Rows of the copy (`SAMPLE_W`).
-pub const SAMPLE_H: u32 = 144;
+/// The small pictures read back, by surface.
+mod sampled;
 
-/// The latest picture of one surface as read back, small.
-#[derive(Debug, Default)]
-struct Picture {
-    /// Whether the surface had a picture in the last frame drawn.
-    shown: bool,
-    /// The frame the copy in `colors` was made in (0: none yet).
-    serial: u64,
-    /// Columns and rows of `colors`.
-    size: (usize, usize),
-    /// RGBA, top row first.
-    colors: Vec<[u8; 4]>,
-}
-
-/// The latest picture of every surface, small: what pixel mapping reads.
-#[derive(Debug, Default)]
-pub struct Sampled {
-    /// In the show's order of surfaces.
-    surfaces: Vec<Picture>,
-}
-
-/// One surface's picture as read back, to publish.
-#[derive(Debug, Clone, Copy)]
-pub struct ReadBack<'a> {
-    /// Whether the surface has a picture in this frame.
-    pub shown: bool,
-    /// The frame `colors` was made in: copied only when it changed.
-    pub serial: u64,
-    /// Columns and rows of `colors`.
-    pub size: (u32, u32),
-    /// RGBA, top row first.
-    pub colors: &'a [[u8; 4]],
-}
-
-impl Sampled {
-    /// Takes every surface's latest picture. A picture that has not
-    /// changed is not copied again; copies reuse their memory.
-    pub fn publish<'a>(&mut self, surfaces: impl ExactSizeIterator<Item = ReadBack<'a>>) {
-        self.surfaces.resize_with(surfaces.len(), Picture::default);
-        for (picture, read) in self.surfaces.iter_mut().zip(surfaces) {
-            picture.shown = read.shown;
-            if picture.serial == read.serial && picture.colors.len() == read.colors.len() {
-                continue;
-            }
-            picture.serial = read.serial;
-            picture.size = (read.size.0 as usize, read.size.1 as usize);
-            picture.colors.clear();
-            picture.colors.extend_from_slice(read.colors);
-        }
-    }
-
-    /// Forgets every picture (another show is put in place).
-    pub fn clear(&mut self) {
-        self.surfaces.clear();
-    }
-}
-
-impl Picture {
-    /// The colour at `uv` (0..1, top row first), between the four nearest
-    /// texels; at the edges, the edge's own.
-    fn sample(&self, uv: Pos2) -> Option<[u8; 4]> {
-        let (width, height) = self.size;
-        if width == 0 || height == 0 || self.colors.len() < width * height {
-            return None;
-        }
-        // Texel centres are at half a texel: position 0.5 is texel 0.
-        let at = |t: f32, count: usize| {
-            #[allow(clippy::cast_precision_loss)] // a few hundred texels
-            let position = (t.clamp(0.0, 1.0) * count as f32 - 0.5).clamp(0.0, (count - 1) as f32);
-            let low = position.floor();
-            #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)] // within the texels
-            let low_index = low as usize;
-            (low_index, (low_index + 1).min(count - 1), position - low)
-        };
-        let ((x0, x1, fx), (y0, y1, fy)) = (at(uv.x, width), at(uv.y, height));
-        let texel = |x: usize, y: usize| self.colors.get(y * width + x).copied().unwrap_or_default();
-        let (top, bottom) = ((texel(x0, y0), texel(x1, y0)), (texel(x0, y1), texel(x1, y1)));
-        Some(std::array::from_fn(|c| {
-            let row = |(a, b): ([u8; 4], [u8; 4])| f32::from(a[c]) + (f32::from(b[c]) - f32::from(a[c])) * fx;
-            let value = row(top) + (row(bottom) - row(top)) * fy;
-            #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)] // between two bytes
-            let byte = value.round() as u8;
-            byte
-        }))
-    }
-}
+pub use sampled::{CopyRead, ReadBack, SAMPLE_H, SAMPLE_W, Sampled};
 
 /// Colour of the canvas at a stage point: the topmost visible surface
 /// there (its opacity applied), black under a mask, `None` where no
@@ -137,7 +37,7 @@ pub fn color_at(show: &Show, sampled: &Sampled, pos: Pos2) -> Option<Color32> {
     if surface.mask {
         return Some(Color32::BLACK);
     }
-    let picture = sampled.surfaces.get(index).filter(|p| p.shown)?;
+    let picture = sampled.picture_of(surface.id)?;
     // Same order as the drawn mesh: spread over the group, then the frame.
     let uv = if show.output.index(Setting::SurfaceSpan(index)).is_some() {
         let bounds = show.picture_bounds(index);
@@ -201,7 +101,7 @@ mod tests {
         let mut show = Show::empty(Path::new("pas-de-materiaux"));
         show.add_surface(Surface::new("Écran", Shape::Quad([Pos2::new(0.0, 0.0), Pos2::new(4.0, 0.0), Pos2::new(4.0, 2.0), Pos2::new(0.0, 2.0)])));
         let mut sampled = Sampled::default();
-        sampled.publish([ReadBack { shown: true, serial: 1, size, colors }].into_iter());
+        sampled.publish(std::iter::once(ReadBack::shown(show.surfaces[0].id, 1, size, colors)));
         (show, sampled)
     }
 
@@ -246,9 +146,10 @@ mod tests {
         show.output.set(Setting::FixturePixelMap(0), Value::Flag(true));
         assert_eq!(fixture_color(&show, &sampled, 0, pos), Color32::from_rgb(200, 0, 0));
         // The surface has no picture this frame: black, as where none is.
-        sampled.publish([ReadBack { shown: false, serial: 1, size: (1, 1), colors: &[red(200)] }].into_iter());
+        let id = show.surfaces[0].id;
+        sampled.publish(std::iter::once(ReadBack { surface: id, shown: false, copy: None }));
         assert_eq!(fixture_color(&show, &sampled, 0, pos), Color32::BLACK);
-        sampled.publish([ReadBack { shown: true, serial: 2, size: (1, 1), colors: &[red(90)] }].into_iter());
+        sampled.publish(std::iter::once(ReadBack::shown(id, 2, (1, 1), &[red(90)])));
         assert_eq!(fixture_color(&show, &sampled, 0, pos), Color32::from_rgb(90, 0, 0), "a new picture came");
         sampled.clear();
         assert_eq!(fixture_color(&show, &sampled, 0, pos), Color32::BLACK, "another show");

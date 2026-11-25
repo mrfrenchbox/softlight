@@ -17,6 +17,7 @@ use egui::{Pos2, RichText, Ui, Vec2};
 use egui_phosphor::regular as icon;
 
 use crate::model::{Focus, Show};
+use crate::surface_id::SurfaceId;
 use crate::warp::{self, WarpGrid};
 
 /// How close, in metres, a found surface position must land on the point.
@@ -51,6 +52,9 @@ pub enum Shape {
 /// frame. Shared by every scene; what it plays is in the scenes' settings.
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct Surface {
+    /// What tells it from the others while softlight runs (never saved).
+    #[serde(skip)]
+    pub id: SurfaceId,
     /// Name shown to the user.
     pub name: String,
     /// The outline, in stage metres.
@@ -327,6 +331,7 @@ impl Surface {
     #[must_use]
     pub fn new(name: &str, shape: Shape) -> Self {
         Self {
+            id: SurfaceId::fresh(),
             name: name.to_owned(),
             shape,
             mask: false,

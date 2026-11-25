@@ -112,6 +112,7 @@ mod sidebar;
 mod state;
 mod surface_draw;
 mod surface_fit_ui;
+mod surface_id;
 mod surfaces;
 mod svg;
 mod theme;

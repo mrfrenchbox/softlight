@@ -253,7 +253,7 @@ mod tests {
         crate::real_types::sync(&mut show, &patch);
         let colors: Vec<[u8; 4]> = (0..256u16).map(|c| [u8::try_from(c).unwrap_or(255), 0, 0, 255]).collect();
         let mut sampled = Sampled::default();
-        sampled.publish([ReadBack { shown: true, serial: 1, size: (256, 1), colors: &colors }].into_iter());
+        sampled.publish(std::iter::once(ReadBack::shown(show.surfaces[0].id, 1, (256, 1), &colors)));
         (show, patch, sampled)
     }
 
