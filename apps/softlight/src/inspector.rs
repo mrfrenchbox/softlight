@@ -426,6 +426,7 @@ fn cue_panel(ui: &mut Ui, show: &mut Show, index: usize) {
     if let Some(setting) = remove {
         cue.state = cue.state.subset(|s| s != setting);
     }
+    crate::midi_list::entries(ui, show, &crate::model::MidiTarget::cue(index));
     ui.horizontal(|ui| {
         let label = if running {
             format!("{}  Arrêter", icon::STOP)

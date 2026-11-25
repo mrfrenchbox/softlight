@@ -1,8 +1,9 @@
 //! When to send a value back to a control (`Gate`), so feedback helps
 //! instead of fighting the hand or flooding the device:
 //! - only when what it should show changed (or a full refresh asks);
-//! - at most `MAX_PER_SECOND` updates per control: what changes faster
-//!   waits for the next allowed moment and is sent then, latest first;
+//! - at most `MAX_PER_SECOND` messages per control (a 14-bit value is
+//!   two, an NRPN up to four): what changes faster waits for the next
+//!   allowed moment and is sent then, latest first;
 //! - nothing to a control for `ECHO_HOLD` after its own input, so a
 //!   motor fader never pulls against the hand that moves it;
 //! - nothing to a Mackie fader while it is touched;
@@ -18,14 +19,14 @@
 
 use std::time::{Duration, Instant};
 
-/// The most updates sent to one control per second.
+/// The most messages sent to one control per second.
 pub const MAX_PER_SECOND: u32 = 30;
 /// No feedback to a control for this long after it moved.
 pub const ECHO_HOLD: Duration = Duration::from_millis(300);
 /// A value coming back this soon after it was sent is the device's echo.
 pub const ECHO_WINDOW: Duration = Duration::from_millis(500);
 
-/// The shortest time between two updates of one control.
+/// The shortest time between two messages to one control.
 #[must_use]
 pub fn min_interval() -> Duration {
     Duration::from_secs(1) / MAX_PER_SECOND
@@ -53,6 +54,8 @@ pub enum Led {
 pub struct Gate {
     /// The last code sent and when.
     sent: Option<(u64, Instant)>,
+    /// How long that update keeps the control busy.
+    rest: Duration,
     /// When the control last moved.
     moved_at: Option<Instant>,
     /// Held by the hand (a Mackie fader's touch).
@@ -60,16 +63,18 @@ pub struct Gate {
 }
 
 impl Gate {
-    /// Whether `code` should be sent now. When it may, it counts as sent.
-    pub fn allows(&mut self, code: u64, now: Instant) -> bool {
+    /// Whether `code`, an update of `messages` MIDI messages, should be
+    /// sent now. When it may, it counts as sent.
+    pub fn allows(&mut self, code: u64, messages: u32, now: Instant) -> bool {
         if self.touched || self.moved_at.is_some_and(|at| now.saturating_duration_since(at) < ECHO_HOLD) {
             return false;
         }
         match self.sent {
             Some((last, _)) if last == code => false,
-            Some((_, at)) if now.saturating_duration_since(at) < min_interval() => false,
+            Some((_, at)) if now.saturating_duration_since(at) < self.rest => false,
             _ => {
                 self.sent = Some((code, now));
+                self.rest = min_interval() * messages.max(1);
                 true
             }
         }
@@ -124,9 +129,9 @@ mod tests {
     fn a_change_is_sent_once() {
         let start = Instant::now();
         let mut gate = Gate::default();
-        assert!(gate.allows(64, start));
-        assert!(!gate.allows(64, later(start, 100)), "nothing changed");
-        assert!(gate.allows(65, later(start, 200)));
+        assert!(gate.allows(64, 1, start));
+        assert!(!gate.allows(64, 1, later(start, 100)), "nothing changed");
+        assert!(gate.allows(65, 1, later(start, 200)));
     }
 
     #[test]
@@ -136,7 +141,7 @@ mod tests {
         let mut sent = Vec::new();
         // A timeline sweeping a value every 5 ms for one second.
         for ms in (0..1000).step_by(5) {
-            if gate.allows(ms, later(start, ms)) {
+            if gate.allows(ms, 1, later(start, ms)) {
                 sent.push(ms);
             }
         }
@@ -145,31 +150,40 @@ mod tests {
     }
 
     #[test]
+    fn an_update_of_several_messages_counts_for_as_many() {
+        let start = Instant::now();
+        let mut gate = Gate::default();
+        // An NRPN is four messages: seven updates a second at most.
+        let sent = (0..1000u64).step_by(5).filter(|ms| gate.allows(*ms, 4, later(start, *ms))).count();
+        assert!((6..=8).contains(&sent), "{sent} updates of four messages");
+    }
+
+    #[test]
     fn nothing_goes_to_a_control_while_the_hand_moves_it() {
         let start = Instant::now();
         let mut gate = Gate::default();
         gate.moved(start);
-        assert!(!gate.allows(10, later(start, 100)));
-        assert!(!gate.allows(10, later(start, 299)));
-        assert!(gate.allows(10, later(start, 300)), "300 ms after the last move");
+        assert!(!gate.allows(10, 1, later(start, 100)));
+        assert!(!gate.allows(10, 1, later(start, 299)));
+        assert!(gate.allows(10, 1, later(start, 300)), "300 ms after the last move");
     }
 
     #[test]
     fn a_touched_fader_gets_nothing_and_its_value_once_let_go() {
         let start = Instant::now();
         let mut gate = Gate::default();
-        assert!(gate.allows(100, start));
+        assert!(gate.allows(100, 1, start));
         gate.touch(true);
-        assert!(!gate.allows(200, later(start, 100)));
+        assert!(!gate.allows(200, 1, later(start, 100)));
         gate.touch(false);
-        assert!(gate.allows(100, later(start, 200)), "the same value is sent again after the release");
+        assert!(gate.allows(100, 1, later(start, 200)), "the same value is sent again after the release");
     }
 
     #[test]
     fn an_echo_is_known_for_a_moment() {
         let start = Instant::now();
         let mut gate = Gate::default();
-        assert!(gate.allows(77, start));
+        assert!(gate.allows(77, 1, start));
         assert!(gate.is_echo(77, later(start, 20)));
         assert!(!gate.is_echo(78, later(start, 20)));
         assert!(!gate.is_echo(77, later(start, 600)));
@@ -179,9 +193,9 @@ mod tests {
     fn a_full_refresh_sends_again() {
         let start = Instant::now();
         let mut gate = Gate::default();
-        assert!(gate.allows(5, start));
+        assert!(gate.allows(5, 1, start));
         gate.forget();
-        assert!(!gate.allows(5, later(start, 10)), "the rate still holds");
-        assert!(gate.allows(5, later(start, 40)));
+        assert!(!gate.allows(5, 1, later(start, 10)), "the rate still holds");
+        assert!(gate.allows(5, 1, later(start, 40)));
     }
 }

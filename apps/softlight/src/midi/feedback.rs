@@ -43,6 +43,11 @@ pub fn code_of(bytes: &[u8]) -> u64 {
     hasher.finish()
 }
 
+/// How many messages `bytes` holds (an update of a 14-bit control is two).
+fn count(bytes: &[u8]) -> u32 {
+    u32::try_from(sl_midi::message::split(bytes).count()).unwrap_or(u32::MAX)
+}
+
 /// What feedback reads, the same for every device of a tick.
 #[derive(Debug, Clone, Copy)]
 struct Now<'a> {
@@ -155,7 +160,7 @@ impl Answer<'_> {
             return;
         }
         let gate = self.state.gates.entry(key.same_at_any_resolution()).or_default();
-        if gate.allows(code_of(&bytes), at) && !self.link.send(self.name, bytes) {
+        if gate.allows(code_of(&bytes), count(&bytes), at) && !self.link.send(self.name, bytes) {
             // The queue is full: tried again at the next change of gate.
             gate.forget();
         }
@@ -186,7 +191,8 @@ impl Answer<'_> {
             let text = now.show.midi_map.for_control(self.name, control.key).next().map_or_else(String::new, |a| now.show.midi_label(&a.target));
             let rows = encode::lcd_bytes(lcd, strip, &text);
             let gate = self.state.strips.entry(strip).or_default();
-            if gate.allows(code_of(&rows.concat()), now.at) && rows.into_iter().any(|row| !self.link.send(self.name, row)) {
+            let bytes = rows.concat();
+            if gate.allows(code_of(&bytes), count(&bytes), now.at) && !self.link.send(self.name, bytes) {
                 gate.forget();
             }
         }

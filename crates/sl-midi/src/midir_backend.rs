@@ -8,7 +8,7 @@
 
 use midir::{Ignore, MidiIO, MidiInput, MidiInputConnection, MidiInputPort, MidiOutput, MidiOutputConnection, MidiOutputPort};
 
-use crate::backend::{Backend, InputPort, OutputPort, Sink};
+use crate::backend::{Backend, InputPort, OutputPort, Port, Sink};
 
 /// The name softlight gives its MIDI clients.
 const CLIENT: &str = "softlight";
@@ -38,28 +38,32 @@ fn refused(what: &str, why: impl std::fmt::Display) -> String {
     format!("{what} : {why}")
 }
 
-/// The names of `io`'s ports, with the ports themselves.
-fn listed<IO: MidiIO>(io: &IO) -> Vec<(String, IO::Port)> {
+/// `io`'s ports, described (`id` gives what the system knows one by),
+/// with the ports themselves. One that vanishes meanwhile is left out.
+fn listed<IO: MidiIO>(io: &IO, id: impl Fn(&IO::Port) -> String) -> (Vec<Port>, Vec<IO::Port>) {
     io.ports()
         .into_iter()
-        .filter_map(|port| io.port_name(&port).ok().map(|name| (name, port)))
-        .collect()
+        .filter_map(|port| {
+            let name = io.port_name(&port).ok()?;
+            Some((Port { name, id: id(&port) }, port))
+        })
+        .unzip()
 }
 
 impl Backend for MidirBackend {
-    fn inputs(&mut self) -> Result<Vec<String>, String> {
+    fn inputs(&mut self) -> Result<Vec<Port>, String> {
         let mut midi = MidiInput::new(CLIENT).map_err(|e| refused("entrées MIDI inaccessibles", e))?;
         midi.ignore(Ignore::ActiveSense);
-        let (names, ports): (Vec<String>, Vec<MidiInputPort>) = listed(&midi).into_iter().unzip();
+        let (described, ports) = listed(&midi, MidiInputPort::id);
         self.inputs = ports;
-        Ok(names)
+        Ok(described)
     }
 
-    fn outputs(&mut self) -> Result<Vec<String>, String> {
+    fn outputs(&mut self) -> Result<Vec<Port>, String> {
         let midi = MidiOutput::new(CLIENT).map_err(|e| refused("sorties MIDI inaccessibles", e))?;
-        let (names, ports): (Vec<String>, Vec<MidiOutputPort>) = listed(&midi).into_iter().unzip();
+        let (described, ports) = listed(&midi, MidiOutputPort::id);
         self.outputs = ports;
-        Ok(names)
+        Ok(described)
     }
 
     fn open_input(&mut self, index: usize, name: &str, sink: Sink) -> Result<Box<dyn InputPort>, String> {

@@ -8,15 +8,17 @@
 //!
 //! Called by the scanning thread of `hub.rs` at each listing.
 
+use crate::backend::Port;
+
 /// The names of `listed`, made unique: the second « X » is « X #2 ».
 #[must_use]
-pub fn unique_names(listed: &[String]) -> Vec<String> {
+pub fn unique_names(listed: &[Port]) -> Vec<String> {
     listed
         .iter()
         .enumerate()
-        .map(|(index, name)| {
-            let nth = listed.iter().take(index).filter(|n| *n == name).count();
-            if nth == 0 { name.clone() } else { format!("{name} #{}", nth + 1) }
+        .map(|(index, port)| {
+            let nth = listed.iter().take(index).filter(|p| p.name == port.name).count();
+            if nth == 0 { port.name.clone() } else { format!("{} #{}", port.name, nth + 1) }
         })
         .collect()
 }
@@ -63,7 +65,8 @@ mod tests {
 
     #[test]
     fn two_ports_of_the_same_name_get_their_own() {
-        assert_eq!(unique_names(&names(&["nanoKONTROL2", "X", "nanoKONTROL2"])), ["nanoKONTROL2", "X", "nanoKONTROL2 #2"]);
+        let ports: Vec<Port> = names(&["nanoKONTROL2", "X", "nanoKONTROL2"]).into_iter().enumerate().map(|(i, name)| Port { name, id: i.to_string() }).collect();
+        assert_eq!(unique_names(&ports), ["nanoKONTROL2", "X", "nanoKONTROL2 #2"]);
     }
 
     #[test]

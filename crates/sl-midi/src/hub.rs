@@ -26,8 +26,8 @@ use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
 use crate::assemble::{Assembler, Input};
-use crate::backend::{Backend, InputPort, OutputPort};
-use crate::message::Parser;
+use crate::backend::{Backend, InputPort, OutputPort, Port};
+use crate::message::{self, Parser};
 use crate::ports::{pair_outputs, unique_names};
 
 /// Time between two listings of the ports.
@@ -108,6 +108,8 @@ struct Shared {
     outputs: Mutex<HashMap<Arc<str>, Box<dyn OutputPort>>>,
     /// Why a device's output stopped, until it opens again.
     output_errors: Mutex<HashMap<Arc<str>, String>>,
+    /// Devices whose output failed since the last listing.
+    lost: Mutex<BTreeSet<Arc<str>>>,
     stop: AtomicBool,
     dropped_in: AtomicU64,
     dropped_out: AtomicU64,
@@ -158,6 +160,7 @@ impl Hub {
             off: Mutex::new(BTreeSet::new()),
             outputs: Mutex::new(HashMap::new()),
             output_errors: Mutex::new(HashMap::new()),
+            lost: Mutex::new(BTreeSet::new()),
             stop: AtomicBool::new(false),
             dropped_in: AtomicU64::new(0),
             dropped_out: AtomicU64::new(0),
@@ -244,17 +247,20 @@ fn spawn(name: &str, body: impl FnOnce() + Send + 'static) -> Result<JoinHandle<
 }
 
 /// The output thread: sends what is queued on the open outputs. An
-/// output that fails is closed (the device was unplugged); the scanning
-/// thread opens it again when it is back.
+/// output that fails is closed (the device was unplugged, even for less
+/// time than between two listings); the scanning thread opens the device
+/// again, input too, when it is back.
 fn send_all(shared: &Shared, queue: &Receiver<Outgoing>) {
     loop {
         match queue.recv_timeout(STOP_CHECK) {
             Ok(Outgoing { device, bytes }) => {
                 let mut outputs = lock(&shared.outputs);
-                let failed = outputs.get_mut(&device).and_then(|port| port.send(&bytes).err());
+                // A port takes one message at a time.
+                let failed = outputs.get_mut(&device).and_then(|port| message::split(&bytes).find_map(|message| port.send(message).err()));
                 if let Some(e) = failed {
                     outputs.remove(&device);
-                    lock(&shared.output_errors).insert(device, format!("envoi impossible : {e}"));
+                    lock(&shared.output_errors).insert(Arc::clone(&device), format!("envoi impossible : {e}"));
+                    lock(&shared.lost).insert(device);
                 }
             }
             Err(RecvTimeoutError::Timeout) if shared.stop.load(Ordering::Relaxed) => return,
@@ -265,15 +271,44 @@ fn send_all(shared: &Shared, queue: &Receiver<Outgoing>) {
 }
 
 /// One device the scanning thread holds open.
+#[derive(Default)]
 struct Open {
     input: Option<Box<dyn InputPort>>,
     output: bool,
+    /// The ports' ids when they were opened: another id under the same
+    /// name is another device (one of two identical controllers was
+    /// unplugged), or the same one plugged elsewhere.
+    input_id: String,
+    output_id: String,
     error: Option<String>,
     connection: u64,
 }
 
+/// A device as just listed: each port with its place in the listing.
+struct Listed<'a> {
+    /// Its name, unique.
+    name: &'a str,
+    input: (usize, &'a Port),
+    /// With its unique name.
+    output: Option<(usize, &'a Port, &'a str)>,
+}
+
 /// Which profile a port name asks for (its place in the profile list).
 type Fits = Box<dyn Fn(&str) -> Option<usize> + Send>;
+
+impl Listed<'_> {
+    /// The device with nothing open.
+    fn closed(&self) -> Device {
+        Device {
+            name: Arc::from(self.name),
+            output: self.output.map(|(_, _, name)| Arc::from(name)),
+            input_open: false,
+            output_open: false,
+            error: None,
+            connection: 0,
+        }
+    }
+}
 
 /// The scanning thread's state.
 struct Scanner {
@@ -317,64 +352,79 @@ impl Scanner {
         let outputs = unique_names(&raw_outputs);
         let pairs = pair_outputs(&inputs, &outputs, &self.fits);
         let off = lock(&self.shared.off).clone();
+        self.drop_the_lost();
         self.open.retain(|name, _| inputs.contains(name) && !off.contains(name));
         self.close_missing_outputs();
         let mut list = Vec::with_capacity(inputs.len());
-        for (index, name) in inputs.iter().enumerate() {
-            let output = pairs.get(index).copied().flatten();
-            let device = if off.contains(name) {
-                let output = output.and_then(|o| outputs.get(o)).map(|o| Arc::from(o.as_str()));
-                Device { name: Arc::from(name.as_str()), output, input_open: false, output_open: false, error: None, connection: 0 }
-            } else {
-                let output = output.and_then(|o| Some((o, raw_outputs.get(o)?.as_str(), outputs.get(o)?.as_str())));
-                let raw = raw_inputs.get(index).map_or(name.as_str(), String::as_str);
-                self.device((index, raw, name), output)
-            };
-            list.push(device);
+        for (index, (name, port)) in inputs.iter().zip(&raw_inputs).enumerate() {
+            let output = pairs.get(index).copied().flatten().and_then(|o| Some((o, raw_outputs.get(o)?, outputs.get(o)?.as_str())));
+            let listed = Listed { name, input: (index, port), output };
+            list.push(if off.contains(name) { listed.closed() } else { self.device(&listed) });
         }
         Devices { list, error: None, scanned: true }
     }
 
-    /// Opens what is missing of a device switched on (`input`: its place,
-    /// raw name and unique name; `output` the same), and describes it.
-    fn device(&mut self, (index, raw, name): (usize, &str, &str), output: Option<(usize, &str, &str)>) -> Device {
-        let device: Arc<str> = Arc::from(name);
-        let mut open = self.open.remove(name).unwrap_or(Open { input: None, output: false, error: None, connection: 0 });
+    /// Devices whose output failed are closed whole: they were unplugged
+    /// between two listings, and their input is dead too.
+    fn drop_the_lost(&mut self) {
+        for device in std::mem::take(&mut *lock(&self.shared.lost)) {
+            self.open.remove(&*device);
+        }
+    }
+
+    /// Opens what is missing of a device switched on, and describes it.
+    fn device(&mut self, listed: &Listed<'_>) -> Device {
+        let device: Arc<str> = Arc::from(listed.name);
+        let mut open = self.open.remove(listed.name).unwrap_or_default();
+        if open.input.is_some() && open.input_id != listed.input.1.id {
+            // The name is another port's now.
+            open = Open::default();
+            lock(&self.shared.outputs).remove(&device);
+        }
         open.error = None;
         if open.input.is_none() {
-            match self.open_input(index, raw, &device) {
-                Ok(port) => {
-                    open.input = Some(port);
-                    self.connections += 1;
-                    open.connection = self.connections;
-                }
-                Err(e) => open.error = Some(e),
-            }
+            self.connect_input(&mut open, listed, &device);
+        }
+        let output_id = listed.output.map_or("", |(_, port, _)| port.id.as_str());
+        if open.output && open.output_id != output_id {
+            lock(&self.shared.outputs).remove(&device);
         }
         open.output = lock(&self.shared.outputs).contains_key(&device);
-        if let (Some((out_index, out_raw, _)), false) = (output, open.output) {
-            match self.backend.open_output(out_index, out_raw) {
-                Ok(port) => {
-                    lock(&self.shared.outputs).insert(Arc::clone(&device), port);
-                    lock(&self.shared.output_errors).remove(&device);
-                    open.output = true;
-                    self.connections += 1;
-                    open.connection = self.connections;
-                }
-                Err(e) => open.error = open.error.take().or(Some(e)),
-            }
+        if !open.output {
+            self.connect_output(&mut open, listed, &device);
         }
         let error = open.error.clone().or_else(|| lock(&self.shared.output_errors).get(&device).cloned());
-        let described = Device {
-            name: device,
-            output: output.map(|(_, _, o)| Arc::from(o)),
-            input_open: open.input.is_some(),
-            output_open: open.output,
-            error,
-            connection: open.connection,
-        };
-        self.open.insert(name.to_owned(), open);
+        let described = Device { input_open: open.input.is_some(), output_open: open.output, error, connection: open.connection, ..listed.closed() };
+        self.open.insert(listed.name.to_owned(), open);
         described
+    }
+
+    fn connect_input(&mut self, open: &mut Open, listed: &Listed<'_>, device: &Arc<str>) {
+        let (index, port) = listed.input;
+        match self.open_input(index, &port.name, device) {
+            Ok(opened) => {
+                open.input = Some(opened);
+                open.input_id.clone_from(&port.id);
+                self.connections += 1;
+                open.connection = self.connections;
+            }
+            Err(e) => open.error = Some(e),
+        }
+    }
+
+    fn connect_output(&mut self, open: &mut Open, listed: &Listed<'_>, device: &Arc<str>) {
+        let Some((index, port, _)) = listed.output else { return };
+        match self.backend.open_output(index, &port.name) {
+            Ok(opened) => {
+                lock(&self.shared.outputs).insert(Arc::clone(device), opened);
+                lock(&self.shared.output_errors).remove(device);
+                open.output = true;
+                open.output_id.clone_from(&port.id);
+                self.connections += 1;
+                open.connection = self.connections;
+            }
+            Err(e) => open.error = open.error.take().or(Some(e)),
+        }
     }
 
     /// Opens an input; its callback parses, assembles and queues.
@@ -426,8 +476,8 @@ mod tests {
     /// A computer whose ports and devices the test decides.
     #[derive(Default)]
     struct Desk {
-        inputs: Vec<String>,
-        outputs: Vec<String>,
+        inputs: Vec<Port>,
+        outputs: Vec<Port>,
         sinks: HashMap<String, Sink>,
         sent: Vec<(String, Vec<u8>)>,
         refuse: BTreeSet<String>,
@@ -463,10 +513,10 @@ mod tests {
     }
 
     impl Backend for Fake {
-        fn inputs(&mut self) -> Result<Vec<String>, String> {
+        fn inputs(&mut self) -> Result<Vec<Port>, String> {
             Ok(lock(&self.0).inputs.clone())
         }
-        fn outputs(&mut self) -> Result<Vec<String>, String> {
+        fn outputs(&mut self) -> Result<Vec<Port>, String> {
             Ok(lock(&self.0).outputs.clone())
         }
         fn open_input(&mut self, index: usize, name: &str, sink: Sink) -> Result<Box<dyn InputPort>, String> {
@@ -474,24 +524,44 @@ mod tests {
             if desk.refuse.contains(name) {
                 return Err(format!("{name} pris par un autre logiciel"));
             }
-            assert_eq!(desk.inputs.get(index).map(String::as_str), Some(name));
+            if desk.inputs.get(index).is_none_or(|p| p.name != name) {
+                return Err("liste des ports changée".to_owned());
+            }
             desk.opened.push(format!("entrée {name}"));
             desk.sinks.insert(format!("{name}#{index}"), sink);
             Ok(Box::new(FakeInput))
         }
         fn open_output(&mut self, index: usize, name: &str) -> Result<Box<dyn OutputPort>, String> {
             let mut desk = lock(&self.0);
-            assert_eq!(desk.outputs.get(index).map(String::as_str), Some(name));
+            if desk.outputs.get(index).is_none_or(|p| p.name != name) {
+                return Err("liste des ports changée".to_owned());
+            }
             desk.opened.push(format!("sortie {name}"));
             Ok(Box::new(FakeOutput { desk: Arc::clone(&self.0), name: name.to_owned() }))
         }
     }
 
+    /// Ports written « name » or « name@id »; without an id, the same name
+    /// in the same rank is the same port.
+    fn ports(written: &[&str]) -> Vec<Port> {
+        written
+            .iter()
+            .enumerate()
+            .map(|(index, text)| match text.split_once('@') {
+                Some((name, id)) => Port { name: name.to_owned(), id: id.to_owned() },
+                None => {
+                    let rank = written.iter().take(index).filter(|other| *other == text).count();
+                    Port { name: (*text).to_owned(), id: format!("{text}/{rank}") }
+                }
+            })
+            .collect()
+    }
+
     impl Fake {
         fn plug(&self, inputs: &[&str], outputs: &[&str]) {
             let mut desk = lock(&self.0);
-            desk.inputs = inputs.iter().map(|n| (*n).to_owned()).collect();
-            desk.outputs = outputs.iter().map(|n| (*n).to_owned()).collect();
+            desk.inputs = ports(inputs);
+            desk.outputs = ports(outputs);
         }
         fn inject(&self, port: &str, bytes: &[u8]) {
             let mut sink = lock(&self.0).sinks.remove(port).expect("no such open input");
@@ -573,6 +643,10 @@ mod tests {
         assert!(hub.send(&device, vec![0x90, 1, 2]));
         wait(|| !lock(&fake.0).sent.is_empty());
         assert_eq!(lock(&fake.0).sent[0], ("APC".to_owned(), vec![0x90, 1, 2]));
+        // A 14-bit value is two messages: each is sent on its own.
+        hub.send(&device, vec![0xB0, 1, 64, 0xB0, 33, 12]);
+        wait(|| lock(&fake.0).sent.len() == 3);
+        assert_eq!(lock(&fake.0).sent[2].1, [0xB0, 33, 12]);
         // Nothing is opened for this device: queued, then dropped quietly.
         assert!(hub.send(&Arc::from("absent"), vec![0x90, 1, 2]));
     }
@@ -621,6 +695,28 @@ mod tests {
         wait(|| hub.devices().get("APC").is_some_and(|d| d.output_open));
         hub.send(&Arc::from("APC"), vec![0xB0, 7, 2]);
         wait(|| lock(&fake.0).sent.iter().any(|(_, b)| b == &[0xB0, 7, 2]));
+        // Unplugged for less time than between two listings: the input
+        // was dead too, and is opened again.
+        assert!(lock(&fake.0).opened.iter().filter(|o| *o == "entrée APC").count() >= 2);
+    }
+
+    #[test]
+    fn unplugging_the_first_of_two_identical_controllers_keeps_the_other() {
+        let fake = Fake::default();
+        fake.plug(&["Pad@gauche", "Pad@droite"], &["Pad@gauche", "Pad@droite"]);
+        let hub = hub(&fake);
+        wait(|| hub.devices().list.len() == 2 && hub.devices().list.iter().all(|d| d.input_open && d.output_open));
+        let before = hub.devices().get("Pad").unwrap().connection;
+        fake.plug(&["Pad@droite"], &["Pad@droite"]);
+        // The one left is « Pad » now: opened again under that name.
+        wait(|| hub.devices().list.len() == 1 && hub.devices().get("Pad").is_some_and(|d| d.input_open && d.output_open && d.connection > before));
+        fake.inject("Pad#0", &[0x90, 5, 1]);
+        let mut all = Vec::new();
+        wait(|| {
+            all.extend(received(&hub));
+            !all.is_empty()
+        });
+        assert_eq!(all[0].device.as_ref(), "Pad");
     }
 
     #[test]

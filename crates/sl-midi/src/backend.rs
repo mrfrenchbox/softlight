@@ -18,14 +18,24 @@ pub trait OutputPort: Send + std::fmt::Debug {
     fn send(&mut self, bytes: &[u8]) -> Result<(), String>;
 }
 
+/// A port as the system lists it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Port {
+    /// Its name; two controllers of the same model share it.
+    pub name: String,
+    /// What the system knows it by: two ports never share it, and the
+    /// same device plugged elsewhere has another one.
+    pub id: String,
+}
+
 /// The MIDI ports of a computer. Errors are in French, for the
 /// Interfaces view.
 pub trait Backend: Send {
-    /// The names of the input ports now, in the system's order.
-    fn inputs(&mut self) -> Result<Vec<String>, String>;
+    /// The input ports now, in the system's order.
+    fn inputs(&mut self) -> Result<Vec<Port>, String>;
 
-    /// The names of the output ports now, in the system's order.
-    fn outputs(&mut self) -> Result<Vec<String>, String>;
+    /// The output ports now, in the system's order.
+    fn outputs(&mut self) -> Result<Vec<Port>, String>;
 
     /// Opens input number `index` of the last `inputs` listing, which was
     /// called `name`; `sink` receives what it sends.

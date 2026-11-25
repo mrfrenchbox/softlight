@@ -59,6 +59,24 @@ const STOP: u8 = 0xFC;
 /// First real-time status byte: these may come between any two bytes.
 const REAL_TIME: u8 = 0xF8;
 
+/// The messages in `bytes`, one after the other, to send: each from its
+/// status byte up to the next one (a system-exclusive message keeps its
+/// end). Ports take one message at a time. Data before any status byte
+/// is left out.
+pub fn split(bytes: &[u8]) -> impl Iterator<Item = &[u8]> {
+    let is_start = |byte: &u8| *byte >= 0x80 && *byte != SYSEX_END;
+    let mut rest = bytes.iter().position(is_start).map_or(&[][..], |first| &bytes[first..]);
+    std::iter::from_fn(move || {
+        if rest.is_empty() {
+            return None;
+        }
+        let next = rest.iter().skip(1).position(is_start).map_or(rest.len(), |i| i + 1);
+        let (message, after) = rest.split_at(next);
+        rest = after;
+        Some(message)
+    })
+}
+
 /// Where the parser is inside the stream.
 #[derive(Debug, Default)]
 enum Inside {
@@ -245,6 +263,19 @@ mod tests {
     fn real_time_bytes_slip_into_other_messages() {
         let found = parse(&[&[0xB0, 0xF8, 7, 0xFE, 99, 0xFA, 0xFC, 0xFB]]);
         assert_eq!(found, [Message::Clock, Message::ControlChange { channel: 1, control: 7, value: 99 }, Message::Start, Message::Stop, Message::Continue]);
+    }
+
+    #[test]
+    fn bytes_to_send_are_cut_into_whole_messages() {
+        let nrpn = [0xB0, 99, 2, 0xB0, 98, 44, 0xB0, 6, 7, 0xB0, 38, 104];
+        let cut: Vec<&[u8]> = split(&nrpn).collect();
+        assert_eq!(cut, [&nrpn[0..3], &nrpn[3..6], &nrpn[6..9], &nrpn[9..12]]);
+        let mixed = [0xF0, 1, 2, 0xF7, 0xC0, 5, 0x90, 1, 127];
+        let cut: Vec<&[u8]> = split(&mixed).collect();
+        assert_eq!(cut, [&mixed[0..4], &mixed[4..6], &mixed[6..9]]);
+        assert_eq!(split(&[]).count(), 0);
+        assert_eq!(split(&[0xF0, 1, 0x90]).count(), 2, "a system exclusive without its end is cut by what follows");
+        assert_eq!(split(&[1, 2, 0x90, 3, 4]).collect::<Vec<_>>(), [&[0x90, 3, 4][..]], "data without a status is dropped");
     }
 
     #[test]

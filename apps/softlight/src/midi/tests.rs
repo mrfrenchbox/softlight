@@ -350,6 +350,20 @@ fn an_older_show_s_assignment_answers_any_controller() {
 }
 
 #[test]
+fn a_tick_of_the_playback_thread_applies_and_answers_the_controllers() {
+    let mut bench = Bench::new(&[X_TOUCH]);
+    bench.assign(intensity(0), X_TOUCH, bend(1), Behaviour::Direct);
+    bench.fake.moves(X_TOUCH, bend(1), Raw::fourteen(8192));
+    let patch = sl_show::Show::new();
+    let (mut dmx, mut frames, mut ticks) = (crate::dmx_output::DmxOutput::default(), sl_engine::Frames::default(), crate::perf::TickLog::default());
+    let frame = Some((bench.now, Instant::now()));
+    let mut ticking = crate::tick::Ticking { patch: &patch, dmx: &mut dmx, frames: &mut frames, ticks: &mut ticks, midi: &mut bench.midi, frame };
+    ticking.tick(&mut bench.show, Instant::now(), crate::perf::Ticker::Thread);
+    assert!((bench.intensity(0) - 8192.0 / 16383.0).abs() < 1e-3, "the window hidden, the fader still drives the light");
+    assert!(!bench.fake.sent(X_TOUCH).is_empty(), "and the controller is answered");
+}
+
+#[test]
 fn a_device_unknown_or_gone_is_ignored() {
     let mut bench = Bench::new(&[NANO]);
     bench.assign(MidiTarget::master(), "Fantôme", cc(7), Behaviour::Direct);
@@ -409,12 +423,12 @@ fn the_tempo_follows_the_midi_clock_until_it_stops() {
 fn a_value_changed_elsewhere_goes_back_to_the_fader() {
     let mut bench = Bench::new(&[X_TOUCH]);
     bench.assign(MidiTarget::master(), X_TOUCH, bend(1), Behaviour::Direct);
-    Bench::pause(40);
+    Bench::pause(80);
     bench.fake.sent(X_TOUCH);
     bench.tick();
     bench.fake.sent(X_TOUCH);
     bench.show.master = 0.5;
-    Bench::pause(40);
+    Bench::pause(80);
     bench.tick();
     assert_eq!(bench.fake.sent(X_TOUCH), [vec![0xE0, 0x00, 0x40]]);
     bench.tick();
@@ -425,7 +439,7 @@ fn a_value_changed_elsewhere_goes_back_to_the_fader() {
 fn a_fader_being_moved_gets_no_feedback_and_its_echo_is_not_a_hand() {
     let mut bench = Bench::new(&[X_TOUCH]);
     bench.assign(MidiTarget::master(), X_TOUCH, bend(1), Behaviour::Direct);
-    Bench::pause(40);
+    Bench::pause(80);
     bench.tick();
     bench.fake.sent(X_TOUCH);
     bench.fake.moves(X_TOUCH, bend(1), Raw::fourteen(4096));
@@ -451,17 +465,17 @@ fn a_fader_being_moved_gets_no_feedback_and_its_echo_is_not_a_hand() {
 fn a_touched_mackie_fader_waits_for_the_hand_to_let_go() {
     let mut bench = Bench::new(&[X_TOUCH]);
     bench.assign(MidiTarget::master(), X_TOUCH, bend(1), Behaviour::Direct);
-    Bench::pause(40);
+    Bench::pause(80);
     bench.tick();
     bench.fake.sent(X_TOUCH);
     bench.fake.moves(X_TOUCH, note(104), Raw::seven(127));
     bench.show.master = 0.2;
     bench.tick();
-    Bench::pause(40);
+    Bench::pause(80);
     bench.tick();
     assert!(bench.fake.sent(X_TOUCH).iter().all(|b| b[0] != 0xE0), "held: not a message to its motor");
     bench.fake.moves(X_TOUCH, note(104), Raw::seven(0));
-    Bench::pause(40);
+    Bench::pause(80);
     bench.tick();
     let expected = sl_midi::control::encode(bend(1), sl_midi::control::scaled(0.2, 16383), 16383);
     assert!(bench.fake.sent(X_TOUCH).contains(&expected), "put in place once let go");
@@ -476,7 +490,7 @@ fn scene_pads_show_available_running_and_fading() {
     bench.assign(MidiTarget::scene(1), APC, note(1), Behaviour::Trigger);
     bench.assign(MidiTarget::scene(99), APC, note(2), Behaviour::Trigger);
     bench.fake.sent(APC);
-    Bench::pause(40);
+    Bench::pause(80);
     bench.tick();
     let sent = bench.fake.sent(APC);
     assert!(sent.contains(&vec![0x92, 0, 9]), "scene 1 available: {sent:?}");
@@ -484,15 +498,15 @@ fn scene_pads_show_available_running_and_fading() {
     assert!(!sent.iter().any(|b| b[1] == 2 && b[2] == 9), "no scene 100: nothing to show");
     bench.show.scenes[0].fade = 60.0;
     bench.show.launch_scene(0);
-    Bench::pause(40);
+    Bench::pause(80);
     bench.tick();
     assert!(bench.fake.sent(APC).contains(&vec![0x9E, 0, 21]), "blinking while it fades in");
     bench.show.scenes[0].fade = 0.0;
     bench.show.launch_scene(0);
     bench.now += 1.0;
-    Bench::pause(40);
+    Bench::pause(80);
     bench.tick();
-    Bench::pause(40);
+    Bench::pause(80);
     bench.tick();
     assert!(bench.fake.sent(APC).contains(&vec![0x96, 0, 21]), "running");
 }
@@ -502,19 +516,19 @@ fn a_pad_s_light_follows_at_once_and_is_said_again_on_release() {
     let mut bench = Bench::new(&[APC]);
     bench.show.scenes[0].fade = 0.0;
     bench.assign(MidiTarget::scene(0), APC, note(0), Behaviour::Trigger);
-    Bench::pause(40);
+    Bench::pause(80);
     bench.tick();
     bench.fake.sent(APC);
-    Bench::pause(40);
+    Bench::pause(80);
     bench.fake.moves(APC, note(0), Raw::seven(127));
     bench.tick();
     assert!(!bench.fake.sent(APC).is_empty(), "not 300 ms later: there is no motor to fight");
     // Many pads put their own light out when released: it is said again.
     bench.now += 1.0;
-    Bench::pause(40);
+    Bench::pause(80);
     bench.tick();
     bench.fake.sent(APC);
-    Bench::pause(40);
+    Bench::pause(80);
     bench.fake.moves(APC, note(0), Raw::seven(0));
     bench.tick();
     assert!(bench.fake.sent(APC).contains(&vec![0x96, 0, 21]), "running");
@@ -525,10 +539,10 @@ fn a_mackie_ring_follows_the_turn_at_once() {
     let mut bench = Bench::new(&[X_TOUCH]);
     bench.assign(MidiTarget::master(), X_TOUCH, cc(16), Behaviour::Relative(Encoding::SignBit));
     bench.show.master = 0.5;
-    Bench::pause(40);
+    Bench::pause(80);
     bench.tick();
     bench.fake.sent(X_TOUCH);
-    Bench::pause(40);
+    Bench::pause(80);
     for _ in 0..10 {
         bench.fake.moves(X_TOUCH, cc(16), Raw::seven(5));
     }
@@ -544,13 +558,13 @@ fn a_device_plugged_in_is_greeted_then_shown_everything() {
     assert_eq!(sent[0], [0xF0, 0x00, 0x20, 0x29, 0x02, 0x0C, 0x0E, 0x01, 0xF7], "programmer mode first");
     assert!(sent.contains(&vec![0x90, 88, 0]), "pads that drive nothing are put out");
     bench.show.blackout = true;
-    Bench::pause(40);
+    Bench::pause(80);
     bench.tick();
     let white = vec![0xF0, 0x00, 0x20, 0x29, 0x02, 0x0C, 0x03, 0x03, 11, 127, 127, 127, 0xF7];
     assert!(bench.fake.sent(LAUNCHPAD).contains(&white));
     // Unplugged and back: greeted and told everything again.
     bench.fake.desk().devices[0].connection = 9;
-    Bench::pause(40);
+    Bench::pause(80);
     bench.tick();
     let again = bench.fake.sent(LAUNCHPAD);
     assert_eq!(again[0][0], 0xF0);
@@ -563,13 +577,13 @@ fn a_control_that_drives_nothing_any_more_is_put_out() {
     bench.assign(MidiTarget::master(), APC, note(5), Behaviour::Toggle);
     bench.assign(MidiTarget::video(), "Clavier", note(40), Behaviour::Toggle);
     bench.show.video_on = true;
-    Bench::pause(40);
+    Bench::pause(80);
     bench.tick();
     assert!(bench.fake.sent("Clavier").contains(&vec![0x90, 40, 127]));
     bench.fake.sent(APC);
     bench.show.midi_map.remove("master");
     bench.show.midi_map.remove("video");
-    Bench::pause(40);
+    Bench::pause(80);
     bench.tick();
     assert!(bench.fake.sent(APC).contains(&vec![0x90, 5, 0]));
     assert!(bench.fake.sent("Clavier").contains(&vec![0x90, 40, 0]));
@@ -584,7 +598,7 @@ fn a_fader_unplugged_while_touched_is_free_once_back() {
     bench.fake.desk().devices[0].connection = 7;
     bench.show.master = 0.25;
     bench.fake.sent(X_TOUCH);
-    Bench::pause(40);
+    Bench::pause(80);
     bench.tick();
     let expected = sl_midi::control::encode(bend(1), sl_midi::control::scaled(0.25, 16383), 16383);
     assert!(bench.fake.sent(X_TOUCH).contains(&expected));
@@ -594,10 +608,10 @@ fn a_fader_unplugged_while_touched_is_free_once_back() {
 fn switching_between_edit_and_live_refreshes_everything() {
     let mut bench = Bench::new(&[NANO]);
     bench.assign(MidiTarget::blackout(), NANO, cc(32), Behaviour::Toggle);
-    Bench::pause(40);
+    Bench::pause(80);
     bench.tick();
     bench.fake.sent(NANO);
-    Bench::pause(40);
+    Bench::pause(80);
     bench.show.mode = Mode::Live;
     bench.tick();
     assert!(bench.fake.sent(NANO).contains(&vec![0xB0, 32, 0]), "sent again though nothing changed");
@@ -607,10 +621,10 @@ fn switching_between_edit_and_live_refreshes_everything() {
 fn another_show_refreshes_everything() {
     let mut bench = Bench::new(&[NANO]);
     bench.assign(MidiTarget::blackout(), NANO, cc(32), Behaviour::Toggle);
-    Bench::pause(40);
+    Bench::pause(80);
     bench.tick();
     bench.fake.sent(NANO);
-    Bench::pause(40);
+    Bench::pause(80);
     bench.midi.show_replaced();
     bench.tick();
     assert!(bench.fake.sent(NANO).contains(&vec![0xB0, 32, 0]));
@@ -620,26 +634,26 @@ fn another_show_refreshes_everything() {
 fn mackie_strips_show_what_their_faders_drive() {
     let mut bench = Bench::new(&[X_TOUCH]);
     bench.assign(intensity(0), X_TOUCH, bend(2), Behaviour::Direct);
-    Bench::pause(40);
+    Bench::pause(80);
     bench.tick();
     let sent = bench.fake.sent(X_TOUCH);
     let strip = [0xF0, 0x00, 0x00, 0x66, 0x14, 0x12, 7, b'S', b'p', b'o', b't', b' ', b'1', b' ', 0xF7];
-    assert!(sent.iter().any(|b| b == &strip), "second strip: {sent:?}");
+    assert!(sent.iter().any(|b| b.starts_with(&strip)), "second strip: {sent:?}");
 }
 
 #[test]
 fn a_full_queue_is_tried_again() {
     let mut bench = Bench::new(&[NANO]);
     bench.assign(MidiTarget::blackout(), NANO, cc(32), Behaviour::Toggle);
-    Bench::pause(40);
+    Bench::pause(80);
     bench.tick();
     bench.fake.sent(NANO);
-    Bench::pause(40);
+    Bench::pause(80);
     bench.fake.desk().full = true;
     bench.show.blackout = true;
     bench.tick();
     bench.fake.desk().full = false;
-    Bench::pause(40);
+    Bench::pause(80);
     bench.tick();
     assert!(bench.fake.sent(NANO).contains(&vec![0xB0, 32, 127]));
 }
