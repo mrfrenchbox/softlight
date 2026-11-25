@@ -3,8 +3,10 @@
 //! fixture and for each of its cells (the pixels of an LED bar).
 //!
 //! The rules, for one cell whose channels are `Emitters`:
-//! - a dimmer channel takes the intensity; without one, the colour (or the
-//!   white) carries it;
+//! - the intensity is counted once, where `sl_show::dimmers` says (as the
+//!   master is, in `render`): on the whole fixture's dimmer, else on each
+//!   cell's, else in the colours (or the white). The channels it does not
+//!   act on are open;
 //! - red, green and blue take the colour; the white the three share goes
 //!   to the white emitter (all of it when there are no colours);
 //! - with pixel mapping, a fixture that only has a dimmer or a white
@@ -12,11 +14,10 @@
 //!   a colour wheel or CMY flags follows neither yet (it keeps its own
 //!   colour, as without pixel mapping).
 //!
-//! A fixture with cells: the channels of the whole (a master dimmer) take
-//! the intensity; each cell takes the colour at its own point
-//! (`pixel_map::cell_point`), its intensity being the master's when there
-//! is one (1 then, the fixture's intensity otherwise). Without pixel
-//! mapping, every cell takes the fixture's colour.
+//! A fixture with cells: each takes the colour at its own point
+//! (`pixel_map::cell_point`); cells that only dim the one colour of the
+//! whole fixture leave it the colour at its centre. Without pixel mapping,
+//! every cell takes the fixture's colour.
 //!
 //! What a mode has (`Layout`) is worked out once per type, in the mirror of
 //! the patch (`real_types`). `light_values` runs under the application's
@@ -24,6 +25,7 @@
 //! frames and the playback thread's. It allocates nothing but the values.
 
 use egui::Color32;
+use sl_show::dimmers::Dimmers;
 use sl_show::{Attribute as Real, FixtureId, Mode, Values};
 
 use super::Emitters;
@@ -45,14 +47,14 @@ pub enum Follows {
 }
 
 /// Where a mode's light goes, kept per type (`real_types::RealType::light`).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Layout {
     /// The whole fixture's channels (cell 0).
     pub whole: Emitters,
-    /// Its cells' channels, together.
-    pub cell: Emitters,
-    /// How many cells it has (`Mode::cells`); 0: none.
-    pub pixels: u16,
+    /// Each of its cells' channels, cell 1 first; none: no pixels.
+    pub cells: Vec<Emitters>,
+    /// Which of them the intensity dims, as the master does in `render`.
+    pub dimmers: Dimmers,
     /// What pixel mapping gives it.
     pub follows: Follows,
 }
@@ -68,14 +70,21 @@ impl Layout {
             Mixing::White | Mixing::None if color.wheel => Follows::Nothing,
             Mixing::White | Mixing::None => Follows::Luminance,
         };
-        Self { whole: Emitters::of_cells(mode, |cell| cell == 0), cell: Emitters::of_cells(mode, |cell| cell > 0), pixels: mode.cells(), follows }
+        Self { whole: Emitters::of_cells(mode, |cell| cell == 0), cells: Emitters::per_cell(mode), dimmers: Dimmers::of(mode), follows }
     }
 
-    /// Whether the whole fixture and its cells have a kind of channel in
-    /// common (a master dimmer over pixels with their own dimmer).
-    const fn shares(&self) -> bool {
-        let (whole, cell) = (self.whole, self.cell);
-        (whole.dimmer && cell.dimmer) || (whole.white && cell.white) || (whole.rgb && cell.rgb)
+    /// How many cells (pixels) the mode has.
+    #[must_use]
+    pub fn pixels(&self) -> u16 {
+        u16::try_from(self.cells.len()).unwrap_or(u16::MAX)
+    }
+
+    /// How many pixels show a colour or a brightness of their own: all of
+    /// them, or 0 when the cells only dim the one colour of the whole.
+    #[must_use]
+    pub fn distinct(&self) -> u16 {
+        let of_its_own = |cell: &Emitters| if self.follows == Follows::Color { cell.rgb || cell.white } else { cell.any() };
+        if self.cells.iter().any(of_its_own) { self.pixels() } else { 0 }
     }
 }
 
@@ -88,22 +97,21 @@ struct CellLight {
     rgb: Option<[f32; 3]>,
 }
 
-/// The light of one cell whose channels are `emitters`, at `level`: its
-/// `color`, or that colour's luminance when it has no colour (`luminance`,
-/// pixel mapping on a dimmer or white fixture).
-fn cell_light(emitters: Emitters, level: f32, color: Color32, luminance: bool) -> CellLight {
-    let dimmer = emitters.dimmer.then_some(level);
-    // Without a dimmer channel, the colour carries the intensity.
-    let scale = if emitters.dimmer { 1.0 } else { level };
+/// The light of one cell whose channels are `emitters`, its dimmer at the
+/// first level and its colours at the second: its `color`, or that colour's
+/// luminance when it has no colour (`luminance`, pixel mapping on a dimmer
+/// or white fixture).
+fn cell_light(emitters: Emitters, (dimmer, scale): (f32, f32), color: Color32, luminance: bool) -> CellLight {
     let channels = [color.r(), color.g(), color.b()].map(|c| f32::from(c) / 255.0);
     if luminance {
         let brightness = pixel_map::luminance(channels);
         return if emitters.white {
-            CellLight { dimmer, white: Some(brightness * scale), rgb: None }
+            CellLight { dimmer: emitters.dimmer.then_some(dimmer), white: Some(brightness * scale), rgb: None }
         } else {
-            CellLight { dimmer: emitters.dimmer.then_some(level * brightness), white: None, rgb: None }
+            CellLight { dimmer: emitters.dimmer.then_some(dimmer * brightness), white: None, rgb: None }
         };
     }
+    let dimmer = emitters.dimmer.then_some(dimmer);
     let [mut r, mut g, mut b] = channels.map(|c| c * scale);
     // The white the three colours share goes to the white LED (all of it
     // on a fixture that only has white).
@@ -139,7 +147,7 @@ fn cell_color(show: &Show, sampled: &Sampled, (index, element): (usize, &Element
         return show.fixture_color(index);
     }
     let body = element_body(element, show.fixture_look(index));
-    let point = pixel_map::cell_point(body, element.kind == Kind::LedBar, layout.pixels, cell);
+    let point = pixel_map::cell_point(body, element.kind == Kind::LedBar, layout.pixels(), cell);
     pixel_map::fixture_color(show, sampled, index, point)
 }
 
@@ -154,19 +162,21 @@ fn follows_picture(show: &Show, index: usize, layout: &Layout) -> bool {
 pub(super) fn light_values(show: &Show, sampled: &Sampled, fixture: (usize, &Element), (id, layout): (FixtureId, &Layout), values: &mut Values) {
     let (index, _) = fixture;
     let level = show.output.number(Setting::FixtureIntensity(index), 0.0);
+    // The intensity is counted once: on the channels `Dimmers` tells, the
+    // others open.
+    let levels = |cell: u16| {
+        let carried = |by_it: bool| if by_it { level } else { 1.0 };
+        (carried(layout.dimmers.dims_dimmer(cell)), carried(layout.dimmers.dims_colors(cell)))
+    };
     let luminance = follows_picture(show, index, layout) && layout.follows == Follows::Luminance;
-    let whole = cell_light(layout.whole, level, cell_color(show, sampled, fixture, layout, 0), luminance && layout.pixels == 0);
-    give(values, id, 0, whole);
-    let pixel_level = if layout.whole.dimmer { 1.0 } else { level };
-    if layout.pixels > 0 && !follows_picture(show, index, layout) && !layout.shares() {
-        // Every cell alike: given once, to the whole fixture, which is
-        // where a cell without a value of its own takes it (`render`).
-        give(values, id, 0, cell_light(layout.cell, pixel_level, show.fixture_color(index), false));
-        return;
-    }
-    for cell in 1..=layout.pixels {
+    // The brightness of the picture goes to the cells when they light up;
+    // the whole fixture is then open behind them.
+    let in_cells = luminance && layout.cells.iter().any(|cell| cell.any());
+    let color = if in_cells { Color32::WHITE } else { cell_color(show, sampled, fixture, layout, 0) };
+    give(values, id, 0, cell_light(layout.whole, levels(0), color, luminance && !in_cells));
+    for (cell, emitters) in (1u16..).zip(&layout.cells) {
         let color = cell_color(show, sampled, fixture, layout, cell);
-        give(values, id, cell, cell_light(layout.cell, pixel_level, color, luminance));
+        give(values, id, cell, cell_light(*emitters, levels(cell), color, luminance));
     }
 }
 
@@ -197,16 +207,16 @@ mod tests {
     fn one_cell_s_channels_take_its_light() {
         let orange = Color32::from_rgb(255, 128, 0);
         let light = |e, l| thousandths(cell_light(e, l, orange, false));
-        assert_eq!(light(RGB, 0.5), (None, None, Some([500, 251, 0])), "no dimmer: the colour carries the intensity");
-        assert_eq!(light(Emitters { dimmer: true, ..RGB }, 0.5), (Some(500), None, Some([1000, 502, 0])), "with one, the colour stays full");
+        assert_eq!(light(RGB, (1.0, 0.5)), (None, None, Some([500, 251, 0])), "no dimmer: the colour carries the intensity");
+        assert_eq!(light(Emitters { dimmer: true, ..RGB }, (0.5, 1.0)), (Some(500), None, Some([1000, 502, 0])), "with one, the colour stays full");
         let grey = Color32::from_rgb(128, 128, 255);
-        let rgbw = thousandths(cell_light(Emitters { white: true, ..RGB }, 1.0, grey, false));
+        let rgbw = thousandths(cell_light(Emitters { white: true, ..RGB }, (1.0, 1.0), grey, false));
         assert_eq!(rgbw, (None, Some(502), Some([0, 0, 498])), "the shared white goes to the white LED");
         // The picture's luminance instead of its colour.
         let luminance = |e, l| thousandths(cell_light(e, l, grey, true));
-        assert_eq!(luminance(DIMMER, 0.5), (Some(269), None, None), "0.5 × 0.538");
-        assert_eq!(luminance(WHITE, 0.5), (None, Some(269), None));
-        assert_eq!(luminance(Emitters { dimmer: true, ..WHITE }, 0.5), (Some(500), Some(538), None), "the dimmer keeps the intensity");
+        assert_eq!(luminance(DIMMER, (0.5, 1.0)), (Some(269), None, None), "0.5 × 0.538");
+        assert_eq!(luminance(WHITE, (1.0, 0.5)), (None, Some(269), None));
+        assert_eq!(luminance(Emitters { dimmer: true, ..WHITE }, (0.5, 1.0)), (Some(500), Some(538), None), "the dimmer keeps the intensity");
     }
 
     #[test]
@@ -216,7 +226,10 @@ mod tests {
         assert_eq!(follows(builtin::DIMMER), Follows::Luminance);
         assert_eq!(follows(builtin::MOVING_HEAD), Follows::Nothing, "a colour wheel");
         let bar = Layout::of(&builtin::types()[builtin::LED_BAR_RGBW_16].modes[1]);
-        assert_eq!((bar.pixels, bar.whole, bar.cell, bar.follows), (16, DIMMER, Emitters { dimmer: false, white: true, rgb: true }, Follows::Color));
+        assert_eq!((bar.pixels(), bar.whole, bar.follows), (16, DIMMER, Follows::Color));
+        assert!(bar.cells.iter().all(|cell| *cell == Emitters { dimmer: false, white: true, rgb: true }));
+        assert_eq!(bar.distinct(), 16);
+        assert_eq!(Layout::of(&builtin::types()[builtin::LED_BAR_RGB_8].modes[2]).distinct(), 0, "« Une couleur »");
     }
 
     /// A canvas with one fixture of `ty` (its `mode`) patched at channel 1,
@@ -335,6 +348,43 @@ mod tests {
         let mapped = sent(&show, &patch, &sampled, (1, 5));
         assert_eq!(mapped[0], 128);
         assert!(mapped[1..].windows(2).all(|w| w[0] < w[1]), "{mapped:?}");
+    }
+
+    #[test]
+    fn one_colour_seen_through_the_cells_dimmers_is_dimmed_once() {
+        // Red, green and blue for the whole fixture, a dimmer per cell.
+        let (patch, ty) = patch_with(&[Real::Red, Real::Green, Real::Blue], &[Real::Dimmer], 2);
+        let (mut show, patch, sampled) = rig_in(patch, ty, 0, Kind::LedBar);
+        show.output.set(Setting::FixtureIntensity(0), Value::Number(0.5));
+        assert_eq!(sent(&show, &patch, &sampled, (1, 5)), [0, 0, 255, 128, 128], "the colour open, the dimmers at half");
+        map(&mut show, true);
+        assert_eq!(sent(&show, &patch, &sampled, (1, 5)), [128, 0, 0, 128, 128], "the picture's colour at its centre, dimmed once");
+        assert_eq!(show.real_types.of(0).map(|t| (t.light.pixels(), t.light.distinct())), Some((2, 0)), "drawn in one colour");
+        // The master too is counted once.
+        show.master = 0.5;
+        assert_eq!(sent(&show, &patch, &sampled, (1, 5)), [128, 0, 0, 64, 64]);
+        // The same with a white: the brightness under each cell, once.
+        let (patch, ty) = patch_with(&[Real::White], &[Real::Dimmer], 2);
+        let (mut show, patch, sampled) = rig_in(patch, ty, 0, Kind::LedBar);
+        show.output.set(Setting::FixtureIntensity(0), Value::Number(0.5));
+        map(&mut show, true);
+        let mapped = sent(&show, &patch, &sampled, (1, 3));
+        assert_eq!(mapped[0], 255, "open");
+        assert!(mapped[1] < mapped[2] && mapped[2] < 28, "0.5 × 0.2126 × 255 at most: {mapped:?}");
+    }
+
+    #[test]
+    fn cells_that_differ_each_follow_their_own_dimmer() {
+        use sl_show::fixture_type::{Channel, Home, Mode, Resolution};
+        // Cell 1: a dimmer and a red, green, blue; cell 2: colours alone.
+        let layout = [(1, Real::Dimmer), (1, Real::Red), (1, Real::Green), (1, Real::Blue), (2, Real::Red), (2, Real::Green), (2, Real::Blue)];
+        let channels = (0u16..).zip(layout).map(|(offset, (cell, attribute))| Channel { attribute, offset, resolution: Resolution::Coarse, home: Home::ZERO, cell }).collect();
+        let mut patch = sl_show::Show::new();
+        patch.apply(sl_show::Command::AddType(sl_show::FixtureType { manufacturer: "Test".to_owned(), name: "T".to_owned(), modes: vec![Mode { name: "M".to_owned(), channels }] })).unwrap();
+        let ty = patch.patch().types.len() - 1;
+        let (mut show, patch, sampled) = rig_in(patch, ty, 0, Kind::LedBar);
+        show.output.set(Setting::FixtureIntensity(0), Value::Number(0.5));
+        assert_eq!(sent(&show, &patch, &sampled, (1, 7)), [128, 0, 0, 255, 0, 0, 128], "each dimmed once");
     }
 
     #[test]

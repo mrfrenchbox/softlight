@@ -12,6 +12,7 @@
 
 pub mod builtin;
 pub mod command;
+pub mod dimmers;
 pub mod fixture_type;
 pub mod outputs;
 pub mod patch;

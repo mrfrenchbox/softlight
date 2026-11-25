@@ -111,6 +111,33 @@ impl Emitters {
         let has = |a: Real| mode.channels.iter().any(|c| keep(c.cell) && c.attribute == a);
         Self { dimmer: has(Real::Dimmer), white: has(Real::White), rgb: has(Real::Red) && has(Real::Green) && has(Real::Blue) }
     }
+
+    /// The emitters of each of a mode's cells, cell 1 first. One walk of
+    /// the channels: the mirror of the patch asks it for every fixture.
+    #[must_use]
+    pub fn per_cell(mode: &sl_show::Mode) -> Vec<Self> {
+        let mut found = vec![[false; 5]; usize::from(mode.cells())];
+        for channel in mode.channels.iter().filter(|c| c.cell > 0) {
+            let kind = match channel.attribute {
+                Real::Dimmer => 0,
+                Real::White => 1,
+                Real::Red => 2,
+                Real::Green => 3,
+                Real::Blue => 4,
+                _ => continue,
+            };
+            if let Some(cell) = found.get_mut(usize::from(channel.cell) - 1) {
+                cell[kind] = true;
+            }
+        }
+        found.into_iter().map(|[dimmer, white, red, green, blue]| Self { dimmer, white, rgb: red && green && blue }).collect()
+    }
+
+    /// Whether any light can be given there.
+    #[must_use]
+    pub const fn any(self) -> bool {
+        self.dimmer || self.white || self.rgb
+    }
 }
 
 /// The values every patched fixture is given right now. Reads the mirror

@@ -202,11 +202,11 @@ pub fn fixture_rect(show: &Show, index: usize, t: Transform) -> Rect {
 }
 
 /// The pixels of the fixture `index` drawn as a bar: its type's, 0 for a
-/// patched bar of one colour (an RGB par, a bar in « une couleur »), the
-/// demo's ten « hors patch ».
+/// patched bar of one colour (an RGB par, a bar in « une couleur », cells
+/// that only dim the one colour of the whole), the demo's ten « hors patch ».
 #[must_use]
 fn bar_pixels(show: &Show, index: usize) -> u16 {
-    show.real_types.of(index).map_or(UNPATCHED_BAR_PIXELS, |real| real.light.pixels)
+    show.real_types.of(index).map_or(UNPATCHED_BAR_PIXELS, |real| real.light.distinct())
 }
 
 /// How a bar `width` points long with `pixels` pixels is drawn: in how

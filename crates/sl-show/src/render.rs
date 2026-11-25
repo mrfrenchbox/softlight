@@ -1,9 +1,9 @@
 //! Turns the show into DMX: every patched fixture's attributes, at their
 //! set value or their resting value, written at 8 or 16 bits into its
 //! universe. A pixel (a channel's cell, 1 and up) takes its own value, or
-//! else the whole fixture's. The master scales the dimmer (or, on a
-//! fixture without one, its colours), and every intensity channel is
-//! marked so the emergency blackout can find them.
+//! else the whole fixture's. The master scales the dimmer (or the cells'
+//! dimmers, or, without any, the colours: `Dimmers`), and every intensity
+//! channel is marked so the emergency blackout can find them.
 //!
 //! `render` runs on the window's thread on each of its frames
 //! (`apps/softlight/src/patch_bridge.rs`, `frames`), with the values the
@@ -15,6 +15,7 @@ use std::collections::BTreeMap;
 
 use sl_engine::{Frames, UniverseFrame};
 
+use crate::dimmers::Dimmers;
 use crate::fixture_type::{Attribute, Resolution};
 use crate::patch::{FixtureId, Patch};
 
@@ -87,9 +88,9 @@ pub fn render(patch: &Patch, values: &Values, master: f32) -> Frames {
     for fixture in &patch.fixtures {
         let (Some(address), Ok(mode)) = (fixture.address, patch.mode_of(fixture)) else { continue };
         let universe = universes.entry(address.universe).or_insert_with(|| UniverseFrame::new(address.universe));
-        // With a dimmer, the master acts on it alone: scaling the colours
-        // too would count it twice (half the master, a quarter the light).
-        let has_dimmer = mode.channel(&Attribute::Dimmer).is_some();
+        // Whatever the dimmers, the master is counted once (a dimmer and
+        // the colours behind it, both at half, give a quarter the light).
+        let dimmers = Dimmers::of(mode);
         for channel in &mode.channels {
             // `patch` is public, so the checks made at patch time cannot
             // be relied on here: compute without any chance of wrapping.
@@ -98,7 +99,7 @@ pub fn render(patch: &Patch, values: &Values, master: f32) -> Frames {
             let own = values.get_cell(fixture.id, channel.cell, &channel.attribute);
             let whole = || if channel.cell == 0 { None } else { values.get(fixture.id, &channel.attribute) };
             let mut value = own.or_else(whole).unwrap_or_else(|| channel.home.unit());
-            if channel.attribute.is_intensity() && (!has_dimmer || channel.attribute == Attribute::Dimmer) {
+            if dimmers.dims(channel) {
                 value *= master;
             }
             write_value(universe, first, channel.resolution, value);
@@ -229,6 +230,42 @@ mod tests {
         assert_eq!(pixel(3), [255, 0, 128]);
         assert!((2..=13).all(|c| u.intensities.contains(c)), "the blackout cuts every pixel");
         assert_eq!(values.get_cell(FixtureId(7), 0, &Attribute::Red), values.get(FixtureId(7), &Attribute::Red), "cell 0 is the whole fixture");
+    }
+
+    /// The bytes sent at half master by a fixture of these whole channels
+    /// then these cells, every channel 8 bits and at full.
+    fn at_half_master(whole: &[Attribute], cells: &[&[Attribute]]) -> Vec<u8> {
+        use crate::fixture_type::{Channel, FixtureType, Home, Mode};
+        let layouts = std::iter::once(whole).chain(cells.iter().copied());
+        let flat = (0u16..).zip(layouts).flat_map(|(cell, layout)| layout.iter().map(move |a| (cell, a.clone())));
+        let channels: Vec<Channel> = (0u16..).zip(flat).map(|(offset, (cell, attribute))| Channel { attribute, offset, resolution: Resolution::Coarse, home: Home::FULL, cell }).collect();
+        let count = u16::try_from(channels.len()).unwrap();
+        let ty = FixtureType { manufacturer: String::new(), name: "Test".to_owned(), modes: vec![Mode { name: "M".to_owned(), channels }] };
+        let fixture = Fixture { id: FixtureId(1), name: String::new(), fixture_type: 0, mode: 0, address: Some(Address { universe: 1, channel: 1 }), position: Position::default() };
+        let u = render(&Patch { types: vec![ty], fixtures: vec![fixture] }, &Values::default(), 0.5).universes.remove(0);
+        (1..=count).map(|c| u.levels.get(c).unwrap()).collect()
+    }
+
+    #[test]
+    fn the_master_is_counted_once_however_the_dimmers_are_laid() {
+        use Attribute::{Blue as B, Dimmer as D, Green as G, Pan, Red as R, White as W};
+        let rgb = [R, G, B];
+        // A dimmer for the whole fixture: on it alone.
+        assert_eq!(at_half_master(&[D], &[&[D, R, G, B], &[D, R, G, B]]), [128, 255, 255, 255, 255, 255, 255, 255, 255], "not on the pixels' own dimmers too");
+        assert_eq!(at_half_master(&[D], &[&rgb, &rgb]), [128, 255, 255, 255, 255, 255, 255]);
+        // Pixels with their own dimmers: on each of them, not their colours.
+        assert_eq!(at_half_master(&[], &[&[D, R, G, B]]), [128, 255, 255, 255]);
+        assert_eq!(at_half_master(&[], &[&[D], &[D]]), [128, 128]);
+        // No dimmer anywhere: on the colours.
+        assert_eq!(at_half_master(&[], &[&rgb]), [128, 128, 128]);
+        assert_eq!(at_half_master(&[R, G, B, Pan], &[]), [128, 128, 128, 255]);
+        // A pixel with a dimmer next to one without.
+        assert_eq!(at_half_master(&[], &[&[D, R], &[R]]), [128, 255, 128]);
+        // One colour for the whole, seen through each cell's dimmer.
+        assert_eq!(at_half_master(&rgb, &[&[D], &[D]]), [255, 255, 255, 128, 128], "once, on the cells' dimmers");
+        assert_eq!(at_half_master(&[W], &[&[D]]), [255, 128]);
+        // Cells with their own colours: the whole's is another light.
+        assert_eq!(at_half_master(&rgb, &[&[D, R, G, B]]), [128, 128, 128, 128, 255, 255, 255]);
     }
 
     #[test]

@@ -105,7 +105,7 @@ fn frames(show: &Show, patch: &sl_show::Show) -> sl_engine::Frames {
 #[test]
 fn a_bar_s_type_names_its_pixels() {
     let (show, _) = rig_of(Vec::new(), &[builtin::RGB, builtin::LED_BAR_RGB_16]);
-    assert_eq!(show.real_types.of(1).map(|t| t.light.pixels), Some(16));
+    assert_eq!(show.real_types.of(1).map(|t| t.light.pixels()), Some(16));
     assert_eq!(show.type_line(1), "Générique · Barre LED RGB 16 pixels · Pixels · 48 canaux · 16 pixels");
     assert_eq!(show.type_line(0), "Générique · LED RGB · 3 canaux · 3 canaux", "no pixels: as before");
     assert_eq!(show.color_label(1), "RGB");
