@@ -190,16 +190,12 @@ fn choose_destination(o: &mut Output, chosen: Destination, monitors: &[Monitor],
     let Some(m) = monitors.get(i) else { return };
     match o.kind {
         OutputKind::Projector if reshapable => o.set_resolution((m.width, m.height)),
-        OutputKind::Projector => {}
-        OutputKind::LedScreen => {
-            // A wall the user chose to scale stays scaled; one from an
-            // older show is placed pixel for pixel from now on.
-            if o.led.is_none() {
-                o.set_wall(crate::outputs::LedWall { pixel_exact: true, ..o.wall() });
-            }
-            o.screen_is((m.width, m.height));
-        }
+        // A wall the user chose to scale stays scaled; one from an older
+        // show is placed pixel for pixel from now on.
+        OutputKind::LedScreen if o.led.is_none() => o.set_wall(crate::outputs::LedWall { pixel_exact: true, ..o.wall() }),
+        _ => {}
     }
+    o.screen_is((m.width, m.height));
 }
 
 /// What the output does now, and its colour: shown on its screen, ready

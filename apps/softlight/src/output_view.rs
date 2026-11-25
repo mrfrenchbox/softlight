@@ -1,7 +1,7 @@
 //! What one output sends, drawn into a rectangle: its zone of the canvas
 //! with every surface in it (or a test pattern), then the output's
 //! calibration — rotation and flips, soft edges on four sides where
-//! projectors overlap, level, black level — and last the keystone, which
+//! projectors overlap (`soft_edges`), level, black level — and last the keystone, which
 //! bends all of it in perspective (`output_warp`). An LED wall sent pixel
 //! for pixel sits at its place in its processor's picture, unscaled. The
 //! same drawing is used for the inspector preview and for the real
@@ -18,22 +18,18 @@
 #[cfg(test)]
 mod gpu_tests;
 mod patterns;
+mod soft_edges;
 
-use egui::epaint::Vertex;
 use egui::{Align2, Color32, CornerRadius, FontId, Mesh, Painter, Pos2, Rect, Stroke, Vec2};
 
 use crate::canvas_draw::{Scene, Transform};
 use crate::layers::surface_visible;
 use crate::output_warp::{Keystoned, Sink};
-use crate::outputs::{Output, OutputKind, OutputSettings, Pattern, Side, ramp_stops};
+use crate::outputs::{Output, OutputKind, OutputSettings, Pattern};
 use crate::surface_draw::surface_mesh;
 
 /// Colour of editing aids on the projection: visible on any content.
 const AID: Color32 = Color32::from_rgb(0x4C, 0xFF, 0xB4);
-/// Tallest piece of a soft edge along its side once bent, in points.
-const RAMP_ROW: f32 = 64.0;
-/// Most pieces along a bent soft edge.
-const MAX_RAMP_ROWS: f32 = 32.0;
 /// Smallest and largest radius of a keystone handle, in points: small in
 /// the inspector's preview, large enough to find on a wall.
 pub const HANDLE_RADIUS: f32 = 9.0;
@@ -74,9 +70,9 @@ pub fn draw_on_black(painter: &Painter, scene: &Scene<'_>, output: &Output, targ
     } else {
         patterns::draw(&sink, output, view.picture);
     }
-    draw_soft_edges(&mut sink, &s, view.picture);
+    soft_edges::draw(painter.ctx(), &sink, &s, view.picture);
     if s.brightness < 1.0 {
-        sink.rect_filled(view.picture, Color32::from_black_alpha(alpha(1.0 - s.brightness)));
+        sink.level(view.picture, Color32::from_black_alpha(alpha(1.0 - s.brightness)));
     }
     draw_black_level(&sink, &s, view.picture);
     if aids && output.kind == OutputKind::Projector {
@@ -243,57 +239,6 @@ fn draw_crosshair(sink: &Sink, at: Pos2) {
     }
 }
 
-/// Black ramps on the sides that overlap another projector, shaped by
-/// each side's curve and the projector's gamma so the sum of two
-/// projectors looks even (`outputs::calibration`).
-fn draw_soft_edges(sink: &mut Sink, s: &OutputSettings, r: Rect) {
-    let gamma = s.drawn_gamma();
-    for side in Side::ALL {
-        let edge = s.edges.get(side);
-        let part = edge.drawn_width();
-        if part <= 0.0 {
-            continue;
-        }
-        let (depth, length) = if side.is_vertical() { (r.width() * part, r.height()) } else { (r.height() * part, r.width()) };
-        let stops = ramp_stops(depth, edge, gamma);
-        // Bent, a ramp is cut along its side too, so it can follow the
-        // perspective; straight, one piece is exact.
-        #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)] // 1..=32
-        let rows = if sink.is_bent() { (length / RAMP_ROW).ceil().clamp(1.0, MAX_RAMP_ROWS) as usize } else { 1 };
-        sink.mesh(ramp_mesh(r, side, depth, &stops, rows));
-    }
-}
-
-/// The mesh of one side's ramp: black, its alpha `1 − multiplier` at each
-/// stop (`ramp_stops`), from the picture's edge inwards.
-fn ramp_mesh(r: Rect, side: Side, depth: f32, stops: &[(f32, f32)], rows: usize) -> Mesh {
-    let at = |t: f32, f: f32| match side {
-        Side::Left => Pos2::new(r.left() + depth * t, r.top() + r.height() * f),
-        Side::Right => Pos2::new(r.right() - depth * t, r.top() + r.height() * f),
-        Side::Top => Pos2::new(r.left() + r.width() * f, r.top() + depth * t),
-        Side::Bottom => Pos2::new(r.left() + r.width() * f, r.bottom() - depth * t),
-    };
-    let mut mesh = Mesh::default();
-    for &(t, multiplier) in stops {
-        let color = Color32::from_black_alpha(alpha(1.0 - multiplier));
-        for row in 0..=rows {
-            #[allow(clippy::cast_precision_loss)] // at most 32 rows
-            let f = row as f32 / rows as f32;
-            mesh.vertices.push(Vertex { pos: at(t, f), uv: egui::epaint::WHITE_UV, color });
-        }
-    }
-    let stride = u32::try_from(rows + 1).unwrap_or(u32::MAX);
-    let (columns, rows) = (u32::try_from(stops.len().saturating_sub(1)).unwrap_or(0), u32::try_from(rows).unwrap_or(0));
-    for column in 0..columns {
-        for row in 0..rows {
-            let a = column * stride + row;
-            mesh.add_triangle(a, a + stride, a + 1);
-            mesh.add_triangle(a + 1, a + stride, a + stride + 1);
-        }
-    }
-    mesh
-}
-
 /// White at the black level's alpha outside the soft edges: black rises
 /// to that level, white stays white (`outputs::calibration`).
 fn draw_black_level(sink: &Sink, s: &OutputSettings, picture: Rect) {
@@ -302,7 +247,7 @@ fn draw_black_level(sink: &Sink, s: &OutputSettings, picture: Rect) {
         return;
     }
     if let Some(inner) = s.edges.inner(picture) {
-        sink.rect_filled(inner, Color32::from_white_alpha(alpha(level)));
+        sink.level(inner, Color32::from_white_alpha(alpha(level)));
     }
 }
 
@@ -393,20 +338,6 @@ mod tests {
         assert_eq!(handle_radius(view(180.0)), HANDLE_RADIUS, "in the inspector's preview");
         assert!((handle_radius(view(1080.0)) - 21.6).abs() < 1e-3, "on a Full HD wall");
         assert_eq!(handle_radius(view(4000.0)), HANDLE_RADIUS_MAX);
-    }
-
-    #[test]
-    fn a_ramp_mesh_runs_from_black_at_the_edge_to_clear_inside() {
-        let r = Rect::from_min_size(Pos2::ZERO, Vec2::new(1000.0, 500.0));
-        let edge = crate::outputs::Edge { width: 0.2, curve: 2.0 };
-        let stops = ramp_stops(200.0, edge, 2.2);
-        let mesh = ramp_mesh(r, Side::Right, 200.0, &stops, 3);
-        assert_eq!(mesh.vertices.len(), stops.len() * 4);
-        let first = mesh.vertices[0];
-        assert_eq!((first.pos, first.color.a()), (Pos2::new(1000.0, 0.0), 255), "black on the picture's edge");
-        let last = mesh.vertices[mesh.vertices.len() - 1];
-        assert_eq!((last.pos, last.color.a()), (Pos2::new(800.0, 500.0), 0), "clear where the edge ends");
-        assert_eq!(mesh.indices.len(), (stops.len() - 1) * 3 * 6);
     }
 
     #[test]
