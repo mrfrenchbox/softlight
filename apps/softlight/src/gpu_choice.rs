@@ -238,6 +238,7 @@ pub const fn start_settings(kind: wgpu::DeviceType) -> StartSettings {
 #[must_use]
 pub fn wgpu_options() -> WgpuConfiguration {
     let mut setup = WgpuSetupCreateNew::without_display_handle();
+    setup.device_descriptor = Arc::new(device_descriptor);
     let wish = wish_from_env();
     setup.native_adapter_selector = Some(Arc::new(move |adapters: &[wgpu::Adapter], surface: Option<&wgpu::Surface<'_>>| {
         select(adapters, surface, wish.as_ref())
@@ -247,6 +248,22 @@ pub fn wgpu_options() -> WgpuConfiguration {
         wgpu_setup: WgpuSetup::CreateNew(setup),
         ..WgpuConfiguration::default()
     }
+}
+
+/// What softlight asks of the card chosen: what eframe asks, and the
+/// textures HAP videos are made of when the card has them.
+#[must_use]
+pub fn device_descriptor(adapter: &wgpu::Adapter) -> wgpu::DeviceDescriptor<'static> {
+    let usual = (WgpuSetupCreateNew::without_display_handle().device_descriptor)(adapter);
+    wgpu::DeviceDescriptor { required_features: usual.required_features | video_textures(adapter.features()), ..usual }
+}
+
+/// The block-compressed textures of HAP videos (BC1 to BC7), among what a
+/// card has. Asked for only when the card has them: any card is opened
+/// without (a HAP video is then unpacked by the processor).
+#[must_use]
+pub const fn video_textures(has: wgpu::Features) -> wgpu::Features {
+    has.intersection(wgpu::Features::TEXTURE_COMPRESSION_BC)
 }
 
 /// The selector eframe calls with every card wgpu found.
@@ -379,6 +396,15 @@ mod tests {
         assert_eq!(options.surface.desired_maximum_frame_latency, Some(FRAME_LATENCY));
         let WgpuSetup::CreateNew(setup) = options.wgpu_setup else { panic!("a new setup") };
         assert!(setup.native_adapter_selector.is_some());
+    }
+
+    #[test]
+    fn the_textures_of_hap_videos_are_asked_for_when_the_card_has_them() {
+        use wgpu::Features;
+        let bc = Features::TEXTURE_COMPRESSION_BC;
+        assert_eq!(video_textures(bc | Features::TEXTURE_COMPRESSION_ASTC), bc);
+        assert_eq!(video_textures(Features::TEXTURE_COMPRESSION_ASTC), Features::empty(), "an older Mac");
+        assert_eq!(video_textures(Features::empty()), Features::empty());
     }
 
     /// Whether a way of showing frames can cut a picture in two on the

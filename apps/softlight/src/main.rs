@@ -71,6 +71,8 @@ mod fine_mesh;
 mod fixture_models;
 mod fixtures;
 mod frame_pace;
+#[cfg(test)]
+mod gpu_bench;
 mod gpu_choice;
 mod gpu_programs;
 mod inspector;
