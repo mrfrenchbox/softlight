@@ -11,6 +11,7 @@
 //! `ShowData`; `sl-gdtf` builds `FixtureType`s from GDTF files.
 
 pub mod builtin;
+pub mod cell_lights;
 pub mod command;
 pub mod dimmers;
 pub mod fixture_type;
@@ -19,6 +20,7 @@ pub mod patch;
 pub mod render;
 pub mod show;
 
+pub use cell_lights::{CellLight, CellLights};
 pub use command::Command;
 pub use fixture_type::{Attribute, FixtureType, Mode, Resolution};
 pub use outputs::OutputSettings;

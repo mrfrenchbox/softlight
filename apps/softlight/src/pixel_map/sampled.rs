@@ -117,9 +117,15 @@ impl Sampled {
         }
     }
 
-    /// The picture a surface shows now: `None` without one.
-    pub(super) fn picture_of(&self, surface: SurfaceId) -> Option<&Picture> {
-        self.pictures.iter().find(|p| p.owner == surface && p.shown)
+    /// Where the picture a surface shows now is (`picture`): `None` without
+    /// one. Valid until the next `publish`.
+    pub(super) fn picture_index(&self, surface: SurfaceId) -> Option<usize> {
+        self.pictures.iter().position(|p| p.owner == surface && p.shown)
+    }
+
+    /// The picture at an index given by `picture_index`.
+    pub(super) fn picture(&self, index: usize) -> Option<&Picture> {
+        self.pictures.get(index)
     }
 
     /// Forgets every picture (another show is put in place).
@@ -172,7 +178,7 @@ mod tests {
 
     /// The red a surface's picture (one pixel) shows.
     fn red(sampled: &Sampled, surface: SurfaceId) -> Option<u8> {
-        sampled.picture_of(surface).and_then(|p| p.sample(Pos2::new(0.5, 0.5))).map(|[r, ..]| r)
+        sampled.picture(sampled.picture_index(surface)?).and_then(|p| p.sample(Pos2::new(0.5, 0.5))).map(|[r, ..]| r)
     }
 
     #[test]

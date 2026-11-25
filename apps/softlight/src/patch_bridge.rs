@@ -29,11 +29,11 @@
 use std::collections::HashMap;
 
 use sl_engine::Frames;
-use sl_show::{Address, Attribute as Real, Command, Fixture, FixtureId, Values};
+use sl_show::{Address, Attribute as Real, CellLights, Command, Fixture, FixtureId, Values};
 
 use crate::fixtures::{self, Attribute as Canvas};
 use crate::model::{Element, Group, Kind, Member, Show};
-use crate::pixel_map::Sampled;
+use crate::pixel_map::{PixelMap, Placements, Sampled};
 
 /// Canvas attributes and the patch attributes they drive (strobe aside):
 /// the one table both the DMX (`live_values`) and the inspector (through
@@ -140,18 +140,32 @@ impl Emitters {
     }
 }
 
-/// The values every patched fixture is given right now. Reads the mirror
-/// of the patch (`Show::real_types`, brought up to date by
-/// `real_types::sync` first): each fixture's type there says what it is
-/// offered (`offered`) and where its light goes (`light::Layout`), worked
-/// out once per type, so nothing is searched or rebuilt per fixture here.
-/// `sampled`: the canvas pictures, for pixel-mapped fixtures.
-#[must_use]
-pub fn live_values(show: &Show, sampled: &Sampled) -> Values {
-    let mut values = Values::default();
+/// What making the DMX works out at each tick, kept from one to the next so
+/// its memory is reused.
+#[derive(Debug, Default)]
+pub struct Buffers {
+    /// What pixel mapping needs of the surfaces.
+    placed: Placements,
+    /// The values given to the whole fixtures.
+    values: Values,
+    /// The light given to their cells.
+    cells: CellLights,
+}
+
+/// Works out the values every patched fixture is given right now, into
+/// `values` and `cells` (emptied first). Reads the mirror of the patch
+/// (`Show::real_types`, brought up to date by `real_types::sync` first):
+/// each fixture's type there says what it is offered (`offered`) and where
+/// its light goes (`light::Layout`), worked out once per type, so nothing is
+/// searched or rebuilt per fixture here. `map`: the canvas pictures, for
+/// pixel-mapped fixtures.
+fn live_values(map: &PixelMap<'_>, values: &mut Values, cells: &mut CellLights) {
+    let show = map.show();
+    values.reset();
+    cells.reset();
     for (index, element) in show.elements.iter().enumerate() {
         let (Some(id), Some(real)) = (element.fixture.map(FixtureId), show.real_types.of(index)) else { continue };
-        light::light_values(show, sampled, (index, element), (id, &real.light), &mut values);
+        light::light_values(map, (index, element), (id, &real.light), (values, cells));
         for (canvas, attribute) in ATTRIBUTES {
             // Only what the canvas actually sets: the rest stays at the
             // fixture's own resting value (from its GDTF file), so patching
@@ -161,16 +175,16 @@ pub fn live_values(show: &Show, sampled: &Sampled) -> Values {
             }
         }
     }
-    values
 }
 
 /// The DMX frames of the canvas as it is now, master included (the
 /// blackout is applied by the output itself, so it acts at once). The
 /// mirror of the patch must be up to date (`real_types::sync`); pixel-mapped
 /// fixtures take the canvas pictures of `sampled`.
-#[must_use]
-pub fn frames(show: &Show, patch: &sl_show::Show, sampled: &Sampled) -> Frames {
-    sl_show::render::render(patch.patch(), &live_values(show, sampled), show.master)
+pub fn frames(show: &Show, patch: &sl_show::Show, sampled: &Sampled, buffers: &mut Buffers) -> Frames {
+    let Buffers { placed, values, cells } = buffers;
+    live_values(&PixelMap::new(show, sampled, placed), values, cells);
+    sl_show::render::render_cells(patch.patch(), values, cells, show.master)
 }
 
 /// Whether softlight can set how much light a mode gives: through a
@@ -539,7 +553,7 @@ mod tests {
     /// the patch brought up to date first.
     fn dmx(show: &mut Show, patch: &sl_show::Show) -> Frames {
         crate::real_types::sync(show, patch);
-        frames(show, patch, &Sampled::default())
+        frames(show, patch, &Sampled::default(), &mut Buffers::default())
     }
 
     #[test]

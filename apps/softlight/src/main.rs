@@ -200,6 +200,8 @@ struct DesignApp {
     dmx: dmx_output::DmxOutput,
     /// What the DMX monitor shows: the frames last computed.
     frames: sl_engine::Frames,
+    /// What making the DMX works out at each tick, to reuse its memory.
+    buffers: patch_bridge::Buffers,
     /// The patch view's state (selection, add dialog).
     patch_view: patch_view::PatchViewState,
     /// Cap on frames per second, to spare the CPU and graphics card (set in
@@ -315,6 +317,7 @@ impl DesignApp {
             patch,
             dmx: dmx_output::DmxOutput::default(),
             frames: sl_engine::Frames::default(),
+            buffers: patch_bridge::Buffers::default(),
             patch_view: patch_view::PatchViewState::default(),
             fps_limit: start.fps_limit,
             last_reload: 0.0,

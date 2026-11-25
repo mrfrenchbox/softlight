@@ -13,7 +13,7 @@ use std::path::Path;
 use sl_engine::Frames;
 use sl_show::{Address, Fixture, FixtureId, Position, ShowData, builtin};
 
-use super::{GroupChoice, add, frames};
+use super::{Buffers, GroupChoice, add, frames};
 use crate::model::{Kind, Show};
 use crate::state::{Setting, Value};
 
@@ -102,5 +102,5 @@ fn an_old_show_sends_the_same_frames_as_before() {
     let opened = sl_show::Show::from_data(sl_store::load(&path).unwrap().data);
     play(&mut show);
     crate::real_types::sync(&mut show, &opened);
-    assert_eq!(picture(&frames(&show, &opened, &crate::pixel_map::Sampled::default())), BEFORE);
+    assert_eq!(picture(&frames(&show, &opened, &crate::pixel_map::Sampled::default(), &mut Buffers::default())), BEFORE);
 }

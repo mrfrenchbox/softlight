@@ -390,9 +390,7 @@ impl Surface {
     /// without searching for the point twice (a fine warp searches).
     #[must_use]
     pub fn covered_at(&self, p: Pos2) -> Option<Pos2> {
-        // Too far for even the most moved point of a fine warp: no search.
-        let near = |grid: &WarpGrid| self.shape.bounds().expand(reach(grid) + SOLVE_TOLERANCE).contains(p);
-        if !self.active_warp().map_or_else(|| self.shape.contains(p), near) {
+        if self.active_warp().is_none() && !self.shape.contains(p) {
             return None;
         }
         let uv = self.stage_to_local(p);
@@ -400,6 +398,23 @@ impl Surface {
             return None;
         }
         (!self.cutouts.iter().any(|c| c.contains(uv))).then_some(uv)
+    }
+
+    /// The area, on stage, outside which the surface covers no point: a
+    /// fine warp moves a point by no more than its greatest offset, and a
+    /// perspective or twist never leaves the corners' area.
+    #[must_use]
+    pub fn reach_bounds(&self) -> egui::Rect {
+        self.shape.bounds().expand(self.active_warp().map_or(0.0, reach) + SOLVE_TOLERANCE)
+    }
+
+    /// The corners of a quad without a fine warp: all its perspective needs.
+    #[must_use]
+    pub fn flat_corners(&self) -> Option<&[Pos2; 4]> {
+        match &self.shape {
+            Shape::Quad(corners) if self.active_warp().is_none() => Some(corners),
+            _ => None,
+        }
     }
 
     /// Stage outline of each cut-out, following the warp of the surface.
@@ -695,22 +710,6 @@ mod tests {
         surface.cutouts.push(Cutout::centered());
         assert!(!surface.covers(Pos2::new(1.0, 0.5)));
         assert!(surface.covers(Pos2::new(0.2, 0.2)));
-    }
-
-    #[test]
-    fn points_far_from_a_fine_warp_are_refused_as_the_search_would() {
-        let mut surface = Surface::new("Mur", Shape::Quad([Pos2::new(1.0, 0.0), Pos2::new(3.0, 0.2), Pos2::new(4.0, 2.0), Pos2::new(0.0, 2.3)]));
-        let mut grid = WarpGrid::new(4, 3);
-        for (offset, (x, y)) in grid.offsets.iter_mut().zip([(-0.2, 0.1), (0.3, -0.1), (0.0, 0.25), (0.15, 0.0)].into_iter().cycle()) {
-            *offset = Vec2::new(x, y);
-        }
-        surface.warp = Some(grid);
-        for (col, row) in (0..60u8).flat_map(|col| (0..40u8).map(move |row| (col, row))) {
-            let p = Pos2::new(f32::from(col) * 0.1 - 1.0, f32::from(row) * 0.1 - 1.0);
-            let uv = surface.stage_to_local(p);
-            let searched = surface.shape.contains_local(uv).then_some(uv);
-            assert_eq!(surface.covered_at(p), searched, "{p:?}");
-        }
     }
 
     #[test]

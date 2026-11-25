@@ -15,6 +15,7 @@ use std::collections::BTreeMap;
 
 use sl_engine::{Frames, UniverseFrame};
 
+use crate::cell_lights::CellLights;
 use crate::dimmers::Dimmers;
 use crate::fixture_type::{Attribute, Resolution};
 use crate::patch::{FixtureId, Patch};
@@ -25,8 +26,19 @@ use crate::patch::{FixtureId, Patch};
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Values {
     /// Only the values set: an attribute missing here rests at its home
-    /// value. Every value is within 0..=1 (`set_cell` makes sure).
-    map: BTreeMap<(FixtureId, u16, Attribute), f32>,
+    /// value. Every value is within 0..=1 (`set_cell` makes sure). A
+    /// fixture's, sorted by cell then attribute (`position`), so a value is
+    /// found without copying its attribute; never an empty list but after
+    /// `reset`.
+    map: BTreeMap<FixtureId, Vec<Entry>>,
+}
+
+/// One value: its cell, its attribute.
+type Entry = (u16, Attribute, f32);
+
+/// Where a value is in a fixture's list, or where it would go.
+fn position(entries: &[Entry], cell: u16, attribute: &Attribute) -> Result<usize, usize> {
+    entries.binary_search_by(|(c, a, _)| c.cmp(&cell).then_with(|| a.cmp(attribute)))
 }
 
 impl Values {
@@ -47,28 +59,62 @@ impl Values {
     /// that cell's own only.
     #[must_use]
     pub fn get_cell(&self, fixture: FixtureId, cell: u16, attribute: &Attribute) -> Option<f32> {
-        self.map.get(&(fixture, cell, attribute.clone())).copied()
+        value_of(self.entries(fixture), cell, attribute)
+    }
+
+    /// A fixture's values, sorted by cell then attribute.
+    fn entries(&self, fixture: FixtureId) -> &[Entry] {
+        self.map.get(&fixture).map_or(&[], Vec::as_slice)
     }
 
     /// Sets (clamped to 0..=1) or clears a value of one cell (0: the whole
     /// fixture); returns the previous one.
     pub fn set_cell(&mut self, fixture: FixtureId, cell: u16, attribute: Attribute, value: Option<f32>) -> Option<f32> {
-        match value {
-            Some(v) => self.map.insert((fixture, cell, attribute), unit(v)),
-            None => self.map.remove(&(fixture, cell, attribute)),
+        let Some(value) = value else { return self.unset(fixture, cell, &attribute) };
+        let entries = self.map.entry(fixture).or_default();
+        match position(entries, cell, &attribute) {
+            Ok(found) => entries.get_mut(found).map(|(_, _, v)| std::mem::replace(v, unit(value))),
+            Err(place) => {
+                entries.insert(place, (cell, attribute, unit(value)));
+                None
+            }
         }
+    }
+
+    /// Clears a value; returns it.
+    fn unset(&mut self, fixture: FixtureId, cell: u16, attribute: &Attribute) -> Option<f32> {
+        let entries = self.map.get_mut(&fixture)?;
+        let found = position(entries, cell, attribute).ok()?;
+        let (_, _, value) = entries.remove(found);
+        if entries.is_empty() {
+            self.map.remove(&fixture);
+        }
+        Some(value)
     }
 
     /// Every value of one fixture, with its cell, whole fixture first.
     #[must_use]
     pub fn of(&self, fixture: FixtureId) -> Vec<(u16, Attribute, f32)> {
-        self.map.iter().filter(|((f, _, _), _)| *f == fixture).map(|((_, cell, a), v)| (*cell, a.clone(), *v)).collect()
+        self.entries(fixture).to_vec()
     }
 
     /// Removes every value of one fixture.
     pub fn clear(&mut self, fixture: FixtureId) {
-        self.map.retain(|(f, _, _), _| *f != fixture);
+        self.map.remove(&fixture);
     }
+
+    /// Forgets every value, keeping the memory of each fixture's for the
+    /// next ones: for values given again at every tick.
+    pub fn reset(&mut self) {
+        for entries in self.map.values_mut() {
+            entries.clear();
+        }
+    }
+}
+
+/// The value of one cell's attribute in a fixture's list.
+fn value_of(entries: &[Entry], cell: u16, attribute: &Attribute) -> Option<f32> {
+    position(entries, cell, attribute).ok().and_then(|found| entries.get(found)).map(|(_, _, value)| *value)
 }
 
 /// A value brought into 0..=1; NaN and infinities count as 0 so they are
@@ -83,6 +129,13 @@ pub fn unit(value: f32) -> f32 {
 /// channel that would fall outside its universe.
 #[must_use]
 pub fn render(patch: &Patch, values: &Values, master: f32) -> Frames {
+    render_cells(patch, values, &CellLights::default(), master)
+}
+
+/// The DMX frames of the whole show, as `render`, with the light of the
+/// cells given flat: it comes before their value in `values`.
+#[must_use]
+pub fn render_cells(patch: &Patch, values: &Values, cells: &CellLights, master: f32) -> Frames {
     let master = unit(master);
     let mut universes: BTreeMap<u16, UniverseFrame> = BTreeMap::new();
     for fixture in &patch.fixtures {
@@ -91,14 +144,17 @@ pub fn render(patch: &Patch, values: &Values, master: f32) -> Frames {
         // Whatever the dimmers, the master is counted once (a dimmer and
         // the colours behind it, both at half, give a quarter the light).
         let dimmers = Dimmers::of(mode);
+        let (set, lights) = (values.entries(fixture.id), cells.of(fixture.id));
         for channel in &mode.channels {
             // `patch` is public, so the checks made at patch time cannot
             // be relied on here: compute without any chance of wrapping.
             let Some(first) = address.channel.checked_add(channel.offset) else { continue };
             let Some(end) = first.checked_add(channel.resolution.width()) else { continue };
-            let own = values.get_cell(fixture.id, channel.cell, &channel.attribute);
-            let whole = || if channel.cell == 0 { None } else { values.get(fixture.id, &channel.attribute) };
-            let mut value = own.or_else(whole).unwrap_or_else(|| channel.home.unit());
+            let light = channel.cell.checked_sub(1).and_then(|cell| lights.get(usize::from(cell)));
+            let own = || value_of(set, channel.cell, &channel.attribute);
+            let whole = || if channel.cell == 0 { None } else { value_of(set, 0, &channel.attribute) };
+            let given = light.and_then(|l| l.level(&channel.attribute)).or_else(own).or_else(whole);
+            let mut value = given.unwrap_or_else(|| channel.home.unit());
             if dimmers.dims(channel) {
                 value *= master;
             }
@@ -266,6 +322,47 @@ mod tests {
         assert_eq!(at_half_master(&[W], &[&[D]]), [255, 128]);
         // Cells with their own colours: the whole's is another light.
         assert_eq!(at_half_master(&rgb, &[&[D, R, G, B]]), [128, 128, 128, 128, 255, 255, 255]);
+    }
+
+    #[test]
+    fn cells_given_flat_render_as_their_values_do() {
+        use crate::cell_lights::{CellLight, CellLights};
+        // The bar's 4 pixels, each its own red and green; the third without
+        // any (the whole bar's), the fourth cell missing.
+        let mut values = Values::default();
+        values.set(FixtureId(7), Attribute::Dimmer, Some(0.8));
+        values.set(FixtureId(7), Attribute::Red, Some(0.5));
+        let mut by_map = values.clone();
+        for (cell, (red, green)) in (1u16..).zip([(0.1, 0.2), (0.3, 0.4)]) {
+            for (attribute, value) in [(Attribute::Red, red), (Attribute::Green, green), (Attribute::Blue, 0.0)] {
+                by_map.set_cell(FixtureId(7), cell, attribute, Some(value));
+            }
+        }
+        let mut flat = CellLights::default();
+        let light = |red, green| CellLight { rgb: Some([red, green, 0.0]), ..CellLight::default() };
+        flat.give(FixtureId(7), [light(0.1, 0.2), light(0.3, 0.4), CellLight::default()].into_iter());
+        assert_eq!(render_cells(&bar(), &values, &flat, 0.5), render(&bar(), &by_map, 0.5));
+        // A fixture with nothing given flat is as before.
+        assert_eq!(render_cells(&bar(), &by_map, &CellLights::default(), 0.5), render(&bar(), &by_map, 0.5));
+    }
+
+    #[test]
+    fn a_value_is_found_and_replaced_by_its_cell_and_attribute() {
+        let mut values = Values::default();
+        // In no order, unknown names among them.
+        let other = |name: &str| Attribute::Other(name.to_owned());
+        for (cell, attribute, value) in [(2, Attribute::Red, 0.1), (0, other("Z"), 0.2), (1, Attribute::Blue, 0.3), (0, Attribute::Dimmer, 0.4), (1, Attribute::Red, 0.5), (0, other("A"), 0.6)] {
+            assert_eq!(values.set_cell(FixtureId(1), cell, attribute, Some(value)), None);
+        }
+        assert_eq!(values.get_cell(FixtureId(1), 1, &Attribute::Red), Some(0.5));
+        assert_eq!(values.get(FixtureId(1), &other("Z")), Some(0.2));
+        assert_eq!(values.set_cell(FixtureId(1), 1, Attribute::Red, Some(0.7)), Some(0.5), "the previous one");
+        assert_eq!(values.set(FixtureId(1), other("A"), None), Some(0.6));
+        assert_eq!(values.of(FixtureId(1)).iter().map(|(cell, ..)| *cell).collect::<Vec<_>>(), [0, 0, 1, 1, 2], "whole fixture first");
+        for (cell, attribute, _) in values.of(FixtureId(1)) {
+            values.set_cell(FixtureId(1), cell, attribute, None);
+        }
+        assert_eq!(values, Values::default(), "nothing left once the last value is cleared");
     }
 
     #[test]

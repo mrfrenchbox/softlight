@@ -53,7 +53,7 @@ fn bar_over(bench: &mut Bench) -> Vec<(Pos2, u8)> {
     bench.set(Setting::FixtureIntensity(0), Value::Number(1.0));
     crate::real_types::sync(&mut bench.show, &patch);
     settle(bench);
-    let frames = patch_bridge::frames(&bench.show, &patch, bench.layers.sampled());
+    let frames = patch_bridge::frames(&bench.show, &patch, bench.layers.sampled(), &mut patch_bridge::Buffers::default());
     let universe = frames.universe(1).unwrap();
     let body = element_body(&bench.show.elements[0], bench.show.fixture_look(0));
     (1u16..=32).map(|pixel| (pixel_map::cell_point(body, true, 32, pixel), universe.levels.get(1 + (pixel - 1) * 3).unwrap())).collect()

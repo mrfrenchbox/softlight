@@ -26,12 +26,12 @@
 
 use egui::Color32;
 use sl_show::dimmers::Dimmers;
-use sl_show::{Attribute as Real, FixtureId, Mode, Values};
+use sl_show::{Attribute as Real, CellLight, CellLights, FixtureId, Mode, Values};
 
 use super::Emitters;
 use crate::canvas_draw::element_body;
-use crate::model::{Element, Kind, Show};
-use crate::pixel_map::{self, Sampled};
+use crate::model::{Element, Kind};
+use crate::pixel_map::{self, PixelMap};
 use crate::real_types::channels::{self, Mixing};
 use crate::state::Setting;
 
@@ -88,15 +88,6 @@ impl Layout {
     }
 }
 
-/// What one cell's channels are given, 0..=1; `None` where it has none.
-#[derive(Debug, Clone, Copy, PartialEq, Default)]
-struct CellLight {
-    dimmer: Option<f32>,
-    white: Option<f32>,
-    /// Red, green and blue.
-    rgb: Option<[f32; 3]>,
-}
-
 /// The light of one cell whose channels are `emitters`, its dimmer at the
 /// first level and its colours at the second: its `color`, or that colour's
 /// luminance when it has no colour (`luminance`, pixel mapping on a dimmer
@@ -122,9 +113,9 @@ fn cell_light(emitters: Emitters, (dimmer, scale): (f32, f32), color: Color32, l
     CellLight { dimmer, white, rgb: emitters.rgb.then_some([r, g, b]) }
 }
 
-/// Sets one cell's light.
-fn give(values: &mut Values, id: FixtureId, cell: u16, light: CellLight) {
-    let mut set = |attribute: Real, value: f32| values.set_cell(id, cell, attribute, Some(value));
+/// Gives the whole fixture its light.
+fn give_whole(values: &mut Values, id: FixtureId, light: CellLight) {
+    let mut set = |attribute: Real, value: f32| values.set(id, attribute, Some(value));
     if let Some(level) = light.dimmer {
         set(Real::Dimmer, level);
     }
@@ -138,29 +129,11 @@ fn give(values: &mut Values, id: FixtureId, cell: u16, light: CellLight) {
     }
 }
 
-/// The colour a cell takes (`cell`, 0 the whole fixture) for fixture
-/// `index` of the canvas, `element`, laid out as `layout`: the picture's
-/// where it looks when its pixel mapping is on and it follows, otherwise
-/// the fixture's own.
-fn cell_color(show: &Show, sampled: &Sampled, (index, element): (usize, &Element), layout: &Layout, cell: u16) -> Color32 {
-    if !follows_picture(show, index, layout) {
-        return show.fixture_color(index);
-    }
-    let body = element_body(element, show.fixture_look(index));
-    let point = pixel_map::cell_point(body, element.kind == Kind::LedBar, layout.pixels(), cell);
-    pixel_map::fixture_color(show, sampled, index, point)
-}
-
-/// Whether fixture `index` takes the canvas picture: pixel mapping on, and
-/// a fixture that can follow it.
-fn follows_picture(show: &Show, index: usize, layout: &Layout) -> bool {
-    pixel_map::mapped(show, index) && layout.follows != Follows::Nothing
-}
-
-/// Gives a fixture's light, `layout` telling where it goes (see the module
-/// doc).
-pub(super) fn light_values(show: &Show, sampled: &Sampled, fixture: (usize, &Element), (id, layout): (FixtureId, &Layout), values: &mut Values) {
-    let (index, _) = fixture;
+/// Gives fixture `index` of the canvas its light, `layout` telling where it
+/// goes (see the module doc): the whole fixture's to `values`, its cells' to
+/// `cells`.
+pub(super) fn light_values(map: &PixelMap<'_>, (index, element): (usize, &Element), (id, layout): (FixtureId, &Layout), (values, cells): (&mut Values, &mut CellLights)) {
+    let show = map.show();
     let level = show.output.number(Setting::FixtureIntensity(index), 0.0);
     // The intensity is counted once: on the channels `Dimmers` tells, the
     // others open.
@@ -168,23 +141,32 @@ pub(super) fn light_values(show: &Show, sampled: &Sampled, fixture: (usize, &Ele
         let carried = |by_it: bool| if by_it { level } else { 1.0 };
         (carried(layout.dimmers.dims_dimmer(cell)), carried(layout.dimmers.dims_colors(cell)))
     };
-    let luminance = follows_picture(show, index, layout) && layout.follows == Follows::Luminance;
+    // Whether it takes the canvas picture: pixel mapping on, and a fixture
+    // that can follow it. Its points are then looked up.
+    let follows = layout.follows != Follows::Nothing && pixel_map::mapped(show, index);
+    let luminance = follows && layout.follows == Follows::Luminance;
+    let own = show.fixture_color(index);
+    let body = element_body(element, show.fixture_look(index));
+    let color = |cell: u16| {
+        let point = || pixel_map::cell_point(body, element.kind == Kind::LedBar, layout.pixels(), cell);
+        if follows { map.color_at(point()).unwrap_or(Color32::BLACK) } else { own }
+    };
     // The brightness of the picture goes to the cells when they light up;
     // the whole fixture is then open behind them.
     let in_cells = luminance && layout.cells.iter().any(|cell| cell.any());
-    let color = if in_cells { Color32::WHITE } else { cell_color(show, sampled, fixture, layout, 0) };
-    give(values, id, 0, cell_light(layout.whole, levels(0), color, luminance && !in_cells));
-    for (cell, emitters) in (1u16..).zip(&layout.cells) {
-        let color = cell_color(show, sampled, fixture, layout, cell);
-        give(values, id, cell, cell_light(*emitters, levels(cell), color, luminance));
+    let whole = if in_cells { Color32::WHITE } else { color(0) };
+    give_whole(values, id, cell_light(layout.whole, levels(0), whole, luminance && !in_cells));
+    if !layout.cells.is_empty() {
+        cells.give(id, (1u16..).zip(&layout.cells).map(|(cell, emitters)| cell_light(*emitters, levels(cell), color(cell), luminance)));
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::patch_bridge::{GroupChoice, add, frames};
-    use crate::pixel_map::ReadBack;
+    use crate::model::Show;
+    use crate::patch_bridge::{Buffers, GroupChoice, add, frames};
+    use crate::pixel_map::{ReadBack, Sampled};
     use crate::state::Value;
     use crate::surfaces::{Shape, Surface};
     use egui::Pos2;
@@ -263,7 +245,7 @@ mod tests {
 
     /// The bytes sent for channels `first..=last` of universe 1.
     fn sent(show: &Show, patch: &sl_show::Show, sampled: &Sampled, (first, last): (u16, u16)) -> Vec<u8> {
-        let frames = frames(show, patch, sampled);
+        let frames = frames(show, patch, sampled, &mut Buffers::default());
         (first..=last).map(|c| frames.universe(1).unwrap().levels.get(c).unwrap()).collect()
     }
 

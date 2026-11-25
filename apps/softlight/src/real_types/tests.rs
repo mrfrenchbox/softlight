@@ -99,7 +99,7 @@ fn an_rgbw_head_shows_rgbw_and_lists_its_other_channels() {
 
 /// The DMX of the show now, with no picture on the canvas.
 fn frames(show: &Show, patch: &sl_show::Show) -> sl_engine::Frames {
-    crate::patch_bridge::frames(show, patch, &Sampled::default())
+    crate::patch_bridge::frames(show, patch, &Sampled::default(), &mut crate::patch_bridge::Buffers::default())
 }
 
 #[test]

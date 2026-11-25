@@ -1,55 +1,80 @@
 //! Pixel mapping: the colour of the canvas picture under a point of the
 //! stage. `layers.rs` reads each surface's picture back small from the
 //! graphics card; the latest of each is kept here (`Sampled`), and
-//! `color_at` is the one function that looks a point up in them. The plan
-//! (`canvas_draw`) draws with it and the DMX (`patch_bridge/light.rs`)
-//! sends with it, at the same points (`cell_point`): what is drawn is what
-//! is sent.
+//! `PixelMap::color_at` is the one function that looks a point up in them.
+//! The plan (`canvas_draw`) draws with it and the DMX
+//! (`patch_bridge/light.rs`) sends with it, at the same points
+//! (`cell_point`): what is drawn is what is sent.
 //!
 //! `Layers::update` publishes the colours once per frame, on the window's
 //! thread (a copy only when a new one came back). They are read on the
 //! window's thread (the plan, the DMX of its frame) and on the playback
 //! thread (the DMX of its ticks), always under the application's lock:
-//! plain memory, never the graphics card. While the window is not drawn
-//! (minimised), nothing new comes: the colours stay those of the last
-//! picture, and the light goes on with them.
+//! plain memory, never the graphics card. Before its points are looked up,
+//! what each use needs of the surfaces is worked out once (`Placements`). While
+//! the window is not drawn (minimised), nothing new comes: the colours stay
+//! those of the last picture, and the light goes on with them.
 
 use egui::{Color32, Pos2, Rect};
 
-use crate::layers::surface_visible;
 use crate::model::Show;
 use crate::render;
 use crate::state::Setting;
 
+/// What it needs of each surface, worked out once.
+mod placed;
 /// The small pictures read back, by surface.
 mod sampled;
 
+pub use placed::Placements;
 pub use sampled::{CopyRead, ReadBack, SAMPLE_H, SAMPLE_W, Sampled};
 
-/// Colour of the canvas at a stage point: the topmost visible surface
-/// there (its opacity applied), black under a mask, `None` where no
-/// surface plays. The one function the plan and the DMX ask, for every
-/// pixel-mapped fixture (each pixel of an LED bar), every frame and tick.
-#[must_use]
-pub fn color_at(show: &Show, sampled: &Sampled, pos: Pos2) -> Option<Color32> {
-    let visible = show.surfaces.iter().enumerate().rev().filter(|(i, _)| surface_visible(show, *i));
-    let (index, surface, uv) = visible.filter_map(|(i, s)| s.covered_at(pos).map(|uv| (i, s, uv))).next()?;
-    if surface.mask {
-        return Some(Color32::BLACK);
+/// The colours under the points of the canvas: a show, the pictures it
+/// shows, and what it takes to look points up quickly.
+#[derive(Debug, Clone, Copy)]
+pub struct PixelMap<'a> {
+    show: &'a Show,
+    sampled: &'a Sampled,
+    placed: &'a Placements,
+}
+
+impl<'a> PixelMap<'a> {
+    /// Reads `show`'s surfaces and pictures again into `placed` (kept by the
+    /// caller, so its memory is reused), for the points looked up next.
+    pub fn new(show: &'a Show, sampled: &'a Sampled, placed: &'a mut Placements) -> Self {
+        placed.read(show, sampled);
+        Self { show, sampled, placed }
     }
-    let picture = sampled.picture_of(surface.id)?;
-    // Same order as the drawn mesh: spread over the group, then the frame.
-    let uv = if show.output.index(Setting::SurfaceSpan(index)).is_some() {
-        let bounds = show.picture_bounds(index);
-        let size = bounds.size().max(egui::Vec2::splat(1e-3));
-        Pos2::new((pos.x - bounds.left()) / size.x, (pos.y - bounds.top()) / size.y)
-    } else {
-        uv
-    };
-    let [r, g, b, _] = picture.sample(uv)?;
-    let opacity = show.output.number(Setting::SurfaceOpacity(index), 1.0).clamp(0.0, 1.0);
-    let dim = |c: u8| render::byte(f32::from(c) / 255.0 * opacity);
-    Some(Color32::from_rgb(dim(r), dim(g), dim(b)))
+
+    /// The show.
+    #[must_use]
+    pub const fn show(&self) -> &'a Show {
+        self.show
+    }
+
+    /// Colour of the canvas at a stage point: the topmost visible surface
+    /// there (its opacity applied), black under a mask, `None` where no
+    /// surface plays. The one function the plan and the DMX ask, for every
+    /// pixel-mapped fixture (each pixel of an LED bar), every frame and tick.
+    #[must_use]
+    pub fn color_at(&self, pos: Pos2) -> Option<Color32> {
+        let (surface, uv) = self.placed.find(self.show, pos)?;
+        if surface.mask {
+            return Some(Color32::BLACK);
+        }
+        let picture = self.sampled.picture(surface.picture?)?;
+        let [r, g, b, _] = picture.sample(surface.in_picture(pos, uv))?;
+        let dim = |c: u8| render::byte(f32::from(c) / 255.0 * surface.opacity);
+        Some(Color32::from_rgb(dim(r), dim(g), dim(b)))
+    }
+
+    /// Colour of fixture `index` at a stage point: the canvas picture there
+    /// if its pixel mapping is on (black where no surface plays), otherwise
+    /// its own colour.
+    #[must_use]
+    pub fn fixture_color(&self, index: usize, pos: Pos2) -> Color32 {
+        if mapped(self.show, index) { self.color_at(pos).unwrap_or(Color32::BLACK) } else { self.show.fixture_color(index) }
+    }
 }
 
 /// Whether fixture `index` takes the canvas picture under it: its pixel
@@ -59,12 +84,16 @@ pub fn mapped(show: &Show, index: usize) -> bool {
     show.output.flag(Setting::FixturePixelMap(index))
 }
 
-/// Colour of fixture `index` at a stage point: the canvas picture there if
-/// its pixel mapping is on (black where no surface plays), otherwise its
-/// own colour.
-#[must_use]
+/// `PixelMap::color_at` of one point, for tests.
+#[cfg(test)]
+pub fn color_at(show: &Show, sampled: &Sampled, pos: Pos2) -> Option<Color32> {
+    PixelMap::new(show, sampled, &mut Placements::default()).color_at(pos)
+}
+
+/// `PixelMap::fixture_color` of one point, for tests.
+#[cfg(test)]
 pub fn fixture_color(show: &Show, sampled: &Sampled, index: usize, pos: Pos2) -> Color32 {
-    if mapped(show, index) { color_at(show, sampled, pos).unwrap_or(Color32::BLACK) } else { show.fixture_color(index) }
+    PixelMap::new(show, sampled, &mut Placements::default()).fixture_color(index, pos)
 }
 
 /// The point where cell `cell` of a fixture of `cells` takes its colour:
