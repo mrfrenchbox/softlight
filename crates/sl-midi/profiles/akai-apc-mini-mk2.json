@@ -1,0 +1,19 @@
+{
+  "name": "Akai APC mini mk2",
+  "ports": ["apc mini mk2", "apc mini mk ii", "apc mini mkii"],
+  "controls": [
+    { "label": "Pads", "kind": "note", "channel": 1, "first": 0, "count": 64, "role": "pad", "led": "rgb" },
+    { "label": "Boutons des pistes", "kind": "note", "channel": 1, "first": 100, "count": 8, "role": "button", "led": "mono" },
+    { "label": "Boutons des scènes", "kind": "note", "channel": 1, "first": 112, "count": 8, "role": "button", "led": "mono" },
+    { "label": "Shift", "kind": "note", "channel": 1, "first": 122, "count": 1, "role": "button" },
+    { "label": "Faders", "kind": "cc", "channel": 1, "first": 48, "count": 9, "role": "fader" }
+  ],
+  "leds": {
+    "rgb": { "off": { "value": 0, "channel": 1 }, "on": { "value": 3, "channel": 7 }, "available": { "value": 9, "channel": 3 }, "running": { "value": 21, "channel": 7 }, "fading": { "value": 21, "channel": 15 } },
+    "mono": { "off": { "value": 0 }, "on": { "value": 1 }, "available": { "value": 0 }, "running": { "value": 1 }, "fading": { "value": 2 } }
+  },
+  "uncertain": [
+    "Luminosité des pads par le canal (1 = 10 %, 3 = 50 %, 7 = 100 %, 15 = clignotement), couleur par la vélocité : d'après le protocole de l'APC mini mk2 publié par Akai.",
+    "Le port « APC mini mk2 Notes » (mode notes) n'a pas ces pads : éteins-le dans la vue Interfaces s'il apparaît."
+  ]
+}

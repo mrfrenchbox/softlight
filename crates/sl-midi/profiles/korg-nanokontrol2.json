@@ -1,0 +1,20 @@
+{
+  "name": "Korg nanoKONTROL2",
+  "ports": ["nanokontrol2"],
+  "controls": [
+    { "label": "Faders", "kind": "cc", "channel": 1, "first": 0, "count": 8, "role": "fader" },
+    { "label": "Boutons rotatifs", "kind": "cc", "channel": 1, "first": 16, "count": 8, "role": "knob" },
+    { "label": "Boutons S", "kind": "cc", "channel": 1, "first": 32, "count": 8, "role": "button", "led": "mono" },
+    { "label": "Boutons M", "kind": "cc", "channel": 1, "first": 48, "count": 8, "role": "button", "led": "mono" },
+    { "label": "Boutons R", "kind": "cc", "channel": 1, "first": 64, "count": 8, "role": "button", "led": "mono" },
+    { "label": "Transport", "kind": "cc", "channel": 1, "first": 41, "count": 6, "role": "button", "led": "mono" },
+    { "label": "Pistes et repères", "kind": "cc", "channel": 1, "first": 58, "count": 5, "role": "button", "led": "mono" }
+  ],
+  "leds": {
+    "mono": { "off": { "value": 0 }, "on": { "value": 127 }, "available": { "value": 0 }, "running": { "value": 127 } }
+  },
+  "uncertain": [
+    "Les LED ne suivent softlight que si le nanoKONTROL2 est réglé en « LED Mode : External » avec le logiciel Korg Kontrol Editor ; sinon elles s'allument seules à l'appui.",
+    "Messages de la scène d'usine (canal 1), d'après la documentation Korg."
+  ]
+}

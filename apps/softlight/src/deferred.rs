@@ -52,6 +52,8 @@ pub enum Ask {
     ExportSvg,
     /// Pick a GDTF file for the add dialog.
     Gdtf,
+    /// Pick a show file and take its MIDI assignments.
+    ImportMidi,
 }
 
 /// What decides whether something asked for may open its dialog.
@@ -78,7 +80,7 @@ impl Rules {
             && match asked {
                 Ask::ImportSvg => self.layout_editable,
                 Ask::Gdtf => self.patch_editable && self.add_dialog_open,
-                Ask::ExportSvg => true,
+                Ask::ExportSvg | Ask::ImportMidi => true,
             }
     }
 
@@ -119,6 +121,8 @@ pub enum Deferred {
     ImportSvg,
     /// Ask where, and write `text` (the surfaces as SVG) there.
     ExportSvg { text: String },
+    /// Ask which show file, and read its MIDI assignments.
+    ImportMidi,
 }
 
 /// What a piece of work gave, to apply under the lock.
@@ -139,6 +143,8 @@ pub enum Outcome {
     SvgRead { name: String, read: Result<svg::Drawing, svg::SvgError> },
     /// The surfaces were written at this path, or why they could not be.
     SvgExported(Result<PathBuf, String>),
+    /// The show file picked, and its MIDI assignments.
+    MidiRead { path: PathBuf, read: Result<crate::midi::MidiMap, String> },
 }
 
 /// Asks the user for a file. The real one opens the system's dialogs and
@@ -230,6 +236,11 @@ impl Deferred {
                 let written = std::fs::write(&path, text).map_err(|e| e.to_string());
                 Some(Outcome::SvgExported(written.map(|()| path)))
             }
+            Self::ImportMidi => {
+                let path = chooser.open(SHOW_FILES, &[session::EXTENSION])?;
+                let read = crate::midi::import::read(&path);
+                Some(Outcome::MidiRead { path, read })
+            }
         }
     }
 }
@@ -302,6 +313,7 @@ impl crate::DesignApp {
             match asked {
                 Ask::ImportSvg => self.defer(Deferred::ImportSvg),
                 Ask::Gdtf => self.defer(Deferred::Gdtf),
+                Ask::ImportMidi => self.defer(Deferred::ImportMidi),
                 Ask::ExportSvg => {
                     // The surfaces as they are now: the show is not read
                     // again once the lock is released.
@@ -335,6 +347,10 @@ impl crate::DesignApp {
             }
             Outcome::SvgExported(Ok(path)) => self.files.tell(format!("Surfaces exportées : {}", path.display()), false),
             Outcome::SvgExported(Err(e)) => self.files.tell(format!("export SVG impossible : {e}"), true),
+            Outcome::MidiRead { path, read } => {
+                let (text, error) = crate::midi::import::apply(&mut self.show, &path, read);
+                self.files.tell(text, error);
+            }
         }
     }
 
@@ -529,6 +545,7 @@ mod tests {
         assert!(!live.allow(Ask::ImportSvg), "the layout is locked");
         assert!(!live.allow(Ask::Gdtf), "the patch is locked");
         assert!(!live.allow(Ask::ExportSvg), "exporting changes nothing, but its dialog would freeze the outputs");
+        assert!(!live.allow(Ask::ImportMidi) && edit.allow(Ask::ImportMidi));
         assert_eq!(live.refusal(), Some(crate::edit_rules::FILE_DIALOG_LOCKED), "said in the status bar");
         let closed = Rules { add_dialog_open: false, ..edit };
         assert!(!closed.allow(Ask::Gdtf), "the add dialog was closed meanwhile");
@@ -540,7 +557,7 @@ mod tests {
         // Only the dialogs are refused: the rule does not lean on the
         // layout's or the patch's own locks.
         let rules = Rules { layout_editable: true, patch_editable: true, add_dialog_open: true, file_dialogs: false };
-        for asked in [Ask::ImportSvg, Ask::ExportSvg, Ask::Gdtf] {
+        for asked in [Ask::ImportSvg, Ask::ExportSvg, Ask::Gdtf, Ask::ImportMidi] {
             assert!(!rules.allow(asked), "{asked:?}");
         }
         let mut show = crate::model::Show::empty(Path::new("pas-de-materiaux"));

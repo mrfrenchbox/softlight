@@ -100,6 +100,7 @@ pub fn origin_chip(ui: &mut Ui, show: &Show, setting: Setting) {
         Origin::Timeline => ("Timeline".to_owned(), TIMELINE_COLOR, "Animé par la timeline de la scène".to_owned()),
         Origin::Effect => ("Tempo".to_owned(), FX_COLOR, "Un effet calé sur le tempo fait bouger ce réglage".to_owned()),
         Origin::Cue(name) => (format!("Cue {name}"), CUE_COLOR, "Une cue en cours passe par-dessus la scène".to_owned()),
+        Origin::ByHand => ("Contrôleur".to_owned(), theme::ACCENT, "Réglé au contrôleur MIDI : passe devant les cues et la scène, jusqu'à la prochaine scène lancée ou « Revenir à la scène »".to_owned()),
     };
     chip(ui, &text, color).on_hover_text(tip);
 }
@@ -129,7 +130,7 @@ pub fn setting_row_with(ui: &mut Ui, show: &mut Show, label: &str, setting: Sett
         let changed = ui.add(egui::Slider::new(&mut value, 0.0..=1.0).show_value(false)).changed();
         ui.label(egui::RichText::new(format(shown)).monospace().color(theme::TEXT));
         origin_chip(ui, show, setting);
-        let midi = show.midi_for(&key).map(str::to_owned);
+        let midi = show.midi_for(&key);
         let midi_tip = midi.as_ref().map_or_else(|| "Assigner à un contrôle MIDI (apprendre)".to_owned(), |c| format!("Assigné à {c} · clic pour réassigner"));
         if icon_button(ui, icon::PIANO_KEYS, &midi_tip, midi.is_some() || learning).clicked() {
             show.midi_learn = Some(target.clone());
@@ -203,7 +204,7 @@ fn draw_learning_outline(ui: &Ui, rect: Rect) {
     ui.painter().text(
         rect.right_top() + Vec2::new(0.0, -2.0),
         Align2::RIGHT_BOTTOM,
-        "Bouge un contrôle MIDI… (touche M pour simuler)",
+        "Bouge un fader, un bouton ou un pad du contrôleur… (Échap : annuler)",
         theme::small_font(),
         theme::ACCENT,
     );

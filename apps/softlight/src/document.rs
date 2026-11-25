@@ -25,6 +25,7 @@ use std::path::{Component, Path, PathBuf};
 use serde::{Deserialize, Serialize};
 
 use crate::media::{self, Media, Origin, Params, ShaderSource, Source};
+use crate::midi::MidiMap;
 use crate::model::{Cue, Element, Group, Member, MidiTarget, Scene, Show, Stage};
 use crate::output_window::{self, Monitor, ScreenId};
 use crate::outputs::{Destination, Output};
@@ -66,7 +67,15 @@ struct Document {
     cues: Vec<Cue>,
     bpm: f32,
     master: f32,
-    midi_map: Vec<(MidiTarget, String)>,
+    /// The assignments of shows saved before MIDI was real (made-up
+    /// controls, « CC 7 »): read into `midi` (`MidiMap::read`), and
+    /// written empty since.
+    #[serde(default)]
+    midi_map: Vec<serde_json::Value>,
+    /// The MIDI assignments and the controllers' settings, read entry by
+    /// entry (`MidiMap::read`). Absent before MIDI was real.
+    #[serde(default)]
+    midi: Option<serde_json::Value>,
     /// Absent from canvases written before notes were kept.
     #[serde(default)]
     notes: String,
@@ -107,6 +116,7 @@ struct DocumentRef<'a> {
     bpm: f32,
     master: f32,
     midi_map: &'a [(MidiTarget, String)],
+    midi: &'a MidiMap,
     notes: &'a str,
     stage: Stage,
 }
@@ -171,7 +181,8 @@ pub fn to_text(show: &Show, monitors: &[Monitor]) -> Result<String, String> {
         cues: &show.cues,
         bpm: show.bpm,
         master: show.master,
-        midi_map: &show.midi_map,
+        midi_map: &[],
+        midi: &show.midi_map,
         notes: &show.notes,
         stage: show.stage,
     };
@@ -215,7 +226,7 @@ pub fn from_text(text: &str, materials: &Path, monitors: &[Monitor]) -> Result<(
     show.cues = document.cues;
     show.bpm = document.bpm;
     show.master = document.master.clamp(0.0, 1.0);
-    show.midi_map = document.midi_map;
+    show.midi_map = MidiMap::read(document.midi, document.midi_map, &mut warnings);
     show.notes = document.notes;
     show.stage = stage;
     add_missing_built_ins(&mut show.library);
@@ -623,6 +634,30 @@ mod tests {
         older.as_object_mut().unwrap().remove("notes");
         let (back, _) = from_text(&older.to_string(), Path::new("pas-de-materiaux"), &[]).unwrap();
         assert!(back.notes.is_empty());
+    }
+
+    #[test]
+    fn midi_assignments_are_saved_and_an_older_show_keeps_its_own() {
+        use crate::midi::{MidiTarget, assignments::ControlRef};
+        use sl_midi::behaviour::Behaviour;
+        use sl_midi::control::ControlKind;
+        let mut show = Show::empty(Path::new("pas-de-materiaux"));
+        let before = to_text(&show, &[]).unwrap();
+        let fader = ControlRef { device: Some("X-Touch".to_owned()), channel: 9, kind: ControlKind::PitchBend, number: 0 };
+        show.midi_map.assign(MidiTarget::master(), fader, Behaviour::Direct, |_| String::new());
+        show.midi_map.follow_clock = true;
+        let text = to_text(&show, &[]).unwrap();
+        assert!(text != before, "the unsaved-changes check compares this text: it must see the assignments");
+        let (back, warnings) = from_text(&text, Path::new("pas-de-materiaux"), &[]).unwrap();
+        assert!(warnings.is_empty(), "{warnings:?}");
+        assert_eq!(back.midi_map, show.midi_map);
+        // A show saved before MIDI was real: « CC 7 », on any device.
+        let mut older: serde_json::Value = serde_json::from_str(&before).unwrap();
+        older["midi_map"] = serde_json::json!([[{ "key": "master", "label": "Master", "setting": null }, "CC 7"]]);
+        older.as_object_mut().unwrap().remove("midi");
+        let (back, warnings) = from_text(&older.to_string(), Path::new("pas-de-materiaux"), &[]).unwrap();
+        assert!(warnings.is_empty(), "{warnings:?}");
+        assert_eq!(back.midi_map.for_target("master").map(|a| a.control.label()), Some("Tout contrôleur · CC 7 · canal 1".to_owned()));
     }
 
     #[test]

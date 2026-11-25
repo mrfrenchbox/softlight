@@ -14,7 +14,7 @@ Au lancement, softlight rouvre le dernier show. **Rien ne part tant que tu ne le
 - **À gauche**, un onglet par sorte de chose : Surfaces, Lyres, Fixes, Groupes, Sorties, Médias. Lyres réunit toutes les lyres (spot, beam, wash, hybride). Fixes réunit les projecteurs fixes : barres LED, PAR, gradateurs, blinders, strobes.
 - **Au centre**, le canevas : le plateau vu de dessus (public en bas), les surfaces de projection, les cadres bleus des sorties vidéo, les projecteurs. On peut aussi poser des choses à côté du plateau (un pont de face, un écran latéral).
 - **À droite**, l'inspecteur de ce qui est sélectionné.
-- **En bas**, scènes, cues et timelines, ou le moniteur DMX (ce qui part réellement, canal par canal).
+- **En bas**, scènes, cues et timelines, la liste de contrôle (les assignations MIDI), ou le moniteur DMX (ce qui part réellement, canal par canal).
 
 ## Lyres et Fixes
 
@@ -188,6 +188,51 @@ Les vidéos ont besoin du programme **ffmpeg**, version 4.3 ou plus récente (ce
 
 Les couleurs des images, vidéos et matériaux sont maintenant affichées telles que les shaders les calculent : elles étaient trop sombres jusqu'ici.
 
+## Contrôleurs MIDI
+
+Rien n'a encore été essayé sur un vrai contrôleur : les messages viennent des documents des fabricants. Note ce que fait le tien.
+
+### Brancher
+
+- Branche le contrôleur : il apparaît en deux secondes dans la vue **Interfaces**, section **Contrôleurs MIDI**, avec un voyant qui s'allume à chaque message. Débranché puis rebranché, sur le même port USB ou un autre, il reprend tout seul : softlight le reconnaît par son nom. Plusieurs contrôleurs marchent en même temps.
+- **Utilisé** : décoché, softlight lâche le contrôleur. Sous Windows, un contrôleur ouvert par softlight n'est plus visible de MadMapper ou d'un autre logiciel, et inversement (« entrée non ouverte, peut-être prise par un autre logiciel »).
+- **Profil** : softlight en propose un d'après le nom du contrôleur ; tu peux en choisir un autre. Un profil sait parler aux LED, aux anneaux, aux faders motorisés et aux écrans des tranches. Profils livrés : Mackie Control (X-Touch, Icon Platform, FaderPort 8 et 16, tout contrôleur en mode « MC ») et son extension, Akai APC40 mkII, Akai APC mini mk2, Novation Launchpad Mini mk3, X et Pro mk3, Behringer X-Touch Mini et X-Touch Compact (mode standard), Korg nanoKONTROL2, MIDI Fighter Twister. Tout le reste marche en **Générique** : le retour renvoie la valeur sur le même message.
+- Korg nanoKONTROL2 : ses LED ne suivent softlight que si elles sont réglées sur « External » dans Korg Kontrol Editor. Un Launchpad a deux ports : éteins celui qui ne répond pas.
+
+### Assigner
+
+- Le piano à droite d'un réglage, puis bouge un fader, tourne un encodeur ou appuie sur un pad. Échap annule. Pour ce qui n'a pas de piano : clic droit, **Assigner au MIDI** : le master, le noir, Go, le Tap, la vidéo, chaque scène, chaque cue, le temps de fondu d'une scène (dans son inspecteur).
+- Un fader qui tremble sur place n'est pas pris pour un geste. Un bouton qui envoie un « control change » s'apprend quand tu le relâches.
+- Un même contrôle peut piloter plusieurs réglages ; un réglage n'a qu'un contrôle. Réassigner un réglage le déplace, et la barre d'état dit d'où vers où, et ce que le contrôle pilote aussi.
+- **Liste de contrôle** (panneau du bas) : chaque assignation, son contrôleur, son message, son effet (modifiable) et une corbeille. « Importer les assignations d'un autre show… » reprend celles d'un fichier de show (pas en Live) ; ce que ce show n'a pas est laissé de côté et compté.
+- Les assignations, le profil et l'interrupteur de chaque contrôleur sont enregistrés dans le show. Les anciennes assignations (« CC 7 ») deviennent ce contrôle sur n'importe quel contrôleur, canal 1.
+
+### Ce que fait chaque contrôle
+
+| Contrôle | Par défaut | Autres choix |
+|---|---|---|
+| Fader ou bouton rotatif | **Prise au passage** : il n'agit qu'une fois passé par la valeur actuelle | Direct |
+| Fader motorisé, bouton à anneau | **Direct** : softlight le met en place lui-même | — |
+| Encodeur sans fin | **Relatif**, plus vite quand tu tournes vite ; le codage est deviné | Les trois codages |
+| Pad ou bouton sur un réglage | **Bascule** | Flash : allumé tant que tu appuies |
+| Pad ou bouton sur une scène, une cue, Go, Tap | **Déclenche** | — |
+| Noir, vidéo | **Bascule** | Flash |
+
+- Un réglage piloté au contrôleur compte comme réglé à la main : il passe devant les cues et la scène (pastille « Contrôleur » dans l'inspecteur), jusqu'à ce que tu lances une scène, ou « Revenir à la scène ».
+- Le MIDI agit aussi quand la fenêtre est cachée ou derrière un autre programme.
+
+### Le retour
+
+- Chaque contrôle montre la valeur qui sort : changement de scène, timeline, cue, souris. Un fader motorisé que tu touches, ou que tu as bougé depuis moins de 300 ms, n'est pas contrarié. Les écrans des tranches Mackie affichent le nom de ce que pilote chaque fader.
+- Pads de scène et de cue : éteint s'il n'y a rien, une couleur « disponible », une autre « en cours », qui clignote pendant un fondu. Sur une LED d'une seule couleur, « disponible » reste éteint.
+- Au branchement, à l'ouverture d'un show et au passage Édition / Live, tout le contrôleur est remis à jour. Ce qui ne pilote rien est éteint (et un fader motorisé redescend).
+
+## Tempo
+
+- **Tap** (bouton du haut, touche **T**, ou un pad MIDI) : le tempo est la moyenne de tes 8 derniers appuis. Une pause de plus de 2 s recommence ; un appui très décalé est ignoré, deux appuis décalés qui s'accordent font un nouveau tempo. Le dernier appui cale le premier temps de la mesure : les effets suivent, les timelines en cours ne sautent pas.
+- Le BPM se tape dans son champ (clic), ou se règle en glissant : de 20 à 300.
+- **Suivre l'horloge MIDI** (vue Interfaces, section MIDI) : le tempo suit une table de mixage ou un séquenceur. Le Tap ne cale alors que le premier temps ; il reprend le tempo dès que l'horloge s'arrête.
+
 ## Noir d'urgence
 
 **Noir** (ou Ctrl+B, ⌘B sur Mac) coupe toutes les intensités immédiatement, lyres en place ; un deuxième appui rallume. Le raccourci marche pendant la saisie d'un nom, quand une question est ouverte, et depuis une fenêtre de sortie. Une seule exception : tant qu'une fenêtre de fichier du système est ouverte (« Ouvrir… », « Enregistrer sous… », fichier GDTF, import ou export SVG), softlight ne lit plus le clavier. C'est pourquoi ces fenêtres ne s'ouvrent pas en Live (voir « Enregistrer »).
@@ -197,11 +242,12 @@ Les couleurs des images, vidéos et matériaux sont maintenant affichées telles
 - Les touches 1 à 9 lancent les scènes d'après la **place** de la touche : elles marchent aussi sur un clavier AZERTY, sans Maj.
 - Suppr (et ⌫ sur Mac) supprime la surface choisie.
 - Origine (fn + ← sur un MacBook) : « Tout voir », aussi pendant un dessin point par point.
+- T : Tap tempo. La touche M de l'essai (« simuler » une assignation MIDI) a disparu.
 
 ## Enregistrer
 
 - Ctrl+S enregistre, Ctrl+Maj+S « enregistrer sous », Ctrl+O ouvre, Ctrl+N nouveau show. Un fichier `.softlight` déposé sur la fenêtre s'ouvre.
-- **En Live, aucune fenêtre de fichier ne s'ouvre** (depuis le 16 novembre 2026). Tant qu'une telle fenêtre est ouverte, les sorties vidéo restent figées sur leur dernière image et Ctrl+B (noir) ne répond pas ; la lumière, elle, continue. softlight refuse donc en Live : « Ouvrir… », « Enregistrer sous… », « Enregistrer » pour un show qui n'a pas encore de fichier, le fichier GDTF, l'import et l'export SVG. La barre d'état dit : « Mode Live : repasse en Édition (touche E) pour ouvrir, enregistrer sous, importer ou exporter un fichier. » Dans le menu ☰, « Ouvrir… » et « Enregistrer sous… » sont grisés. **Ctrl+S sur un show déjà enregistré marche en Live**, et la copie de secours continue. Enregistre donc ton show une première fois avant de passer en Live.
+- **En Live, aucune fenêtre de fichier ne s'ouvre** (depuis le 16 novembre 2026). Tant qu'une telle fenêtre est ouverte, les sorties vidéo restent figées sur leur dernière image et Ctrl+B (noir) ne répond pas ; la lumière, elle, continue. softlight refuse donc en Live : « Ouvrir… », « Enregistrer sous… », « Enregistrer » pour un show qui n'a pas encore de fichier, le fichier GDTF, l'import et l'export SVG, l'import des assignations MIDI. La barre d'état dit : « Mode Live : repasse en Édition (touche E) pour ouvrir, enregistrer sous, importer ou exporter un fichier. » Dans le menu ☰, « Ouvrir… » et « Enregistrer sous… » sont grisés. **Ctrl+S sur un show déjà enregistré marche en Live**, et la copie de secours continue. Enregistre donc ton show une première fois avant de passer en Live.
 - Les fenêtres de fichier s'ouvrent maintenant au-dessus de la fenêtre de softlight et lui restent attachées (pas encore vérifié à l'écran).
 - Toutes les minutes, s'il y a des changements, une **copie de secours** est écrite à côté du show (`concert.softlight.secours`). Si softlight se ferme sans enregistrer, il la propose au lancement suivant.
 - Fermer, ouvrir un autre show ou en commencer un nouveau avec des changements non enregistrés pose la question avant.
@@ -210,7 +256,7 @@ Les couleurs des images, vidéos et matériaux sont maintenant affichées telles
 - **La lumière ne dépend plus de la vitesse de l'écran.** Les fondus, les effets et le DMX sont calculés par un fil à part, toutes les 20 ms, quand la fenêtre ne le fait pas elle-même : fenêtre lente (carte graphique faible), réduite ou cachée, ou retenue par un dialogue de fichier (« Ouvrir… », « Enregistrer sous… », fichier GDTF, import et export SVG). Pendant qu'un tel dialogue est ouvert (en Édition seulement : en Live il ne s'ouvre pas), la fenêtre et les sorties vidéo restent figées comme avant, mais la lumière continue de jouer. La fenêtre « Performances » le montre (ligne « Lecture »).
 - softlight ne laisse plus de copie de secours inutile derrière un show que tu viens d'enregistrer (elle pouvait être écrite juste après l'enregistrement, et donner une question « récupérer ? » pour rien au lancement suivant).
 - Enregistrer n'arrête plus la lumière pendant que le disque écrit (ni la copie de secours de chaque minute).
-- Tout est dans le fichier : canevas, taille du plateau, scènes, cues, groupes, **notes** (panneau du bas), patch, destinations réseau et USB.
+- Tout est dans le fichier : canevas, taille du plateau, scènes, cues, groupes, **notes** (panneau du bas), assignations MIDI, patch, destinations réseau et USB.
 - Depuis le 15 novembre 2026, le canevas est au **format 3** (un seul onglet Lyres, taille du plateau). Un softlight plus ancien refuse un show enregistré par cette version, avec le message « canevas d'une version plus récente de softlight (format 3) : mets softlight à jour ». Il ne relit pas non plus sa copie de secours, et l'efface dès que tu enregistres ou fermes ce show. **Mets donc à jour le PC et le Mac ensemble.**
 - Depuis le 25 novembre 2026, le patch est aussi au **format 3** (les pixels des barres LED). Tes anciens shows s'ouvrent et envoient exactement le même DMX qu'avant. Un softlight plus ancien refuse un show enregistré par cette version (« ce show vient d'une version plus récente de softlight (format 3) »).
 - Les shows plus anciens s'ouvrent normalement : spots et wash arrivent dans Lyres, avec leur profil, et le plateau fait 20 × 12 m.

@@ -81,6 +81,18 @@ Le code a déjà été relu pour macOS et corrigé là où c'était possible san
 - [ ] Débrancher puis rebrancher le boîtier : l'envoi doit reprendre seul en 1 à 2 s.
 - [ ] Boîtier HID (Velleman, Nodle) : accepter « Surveillance de l'entrée » pour Terminal si macOS la demande.
 
+## 7 bis. Contrôleurs MIDI
+
+- [ ] Vue Interfaces > Contrôleurs MIDI : brancher un contrôleur **pendant que softlight tourne**. Il doit apparaître en deux secondes environ. S'il n'apparaît qu'après une relance, le noter : c'est la liste des ports de macOS qui ne se met pas à jour, à corriger.
+- [ ] Le débrancher pendant que ça joue, puis le rebrancher sur **un autre port USB** : il doit reprendre seul, LED et faders remis à jour.
+- [ ] Chaque contrôleur : noter le **nom exact** de son entrée et de sa sortie (Réglages audio et MIDI > Studio MIDI) et le profil proposé. Attendu : le nanoKONTROL2 s'appelle « SLIDER/KNOB » en entrée et « CTRL » en sortie ; softlight doit quand même dire « entrée et retour ».
+- [ ] Assigner un fader, un encodeur, un pad de scène et le Tap ; piloter ; lancer une scène à la souris : le fader motorisé, l'anneau et le pad doivent suivre.
+- [ ] Toucher un fader motorisé pendant un changement de scène : il ne doit pas lutter contre la main.
+- [ ] Contrôleur ouvert en même temps dans MadMapper : sur Mac, les deux doivent le recevoir (sous Windows, un seul à la fois).
+- [ ] softlight réduit dans le Dock : le contrôleur doit toujours agir sur la lumière.
+- [ ] « Suivre l'horloge MIDI » avec une table de mixage : le BPM affiché doit être celui de la table, sans trembler ; couper l'horloge : le Tap reprend la main.
+- [ ] Laisser tourner une heure sans contrôleur branché : mémoire et processeur de softlight stables dans le Moniteur d'activité (softlight relit la liste des ports toutes les 2 s).
+
 ## 8. Arrière-plan et fin
 
 - [ ] Lancer une scène animée ou une timeline **sans** sortie vidéo affichée, puis réduire softlight dans le Dock ou mettre une autre app en plein écran : la lumière doit continuer de bouger. Noter si le compteur « en retard » augmente.

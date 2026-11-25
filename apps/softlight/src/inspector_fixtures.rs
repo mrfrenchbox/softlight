@@ -128,9 +128,10 @@ fn attr_row(ui: &mut Ui, show: &mut Show, total: usize, row: &Row) {
                 .on_hover_text(format!("Seuls {} des {total} projecteurs sélectionnés ont ce réglage : il ne touche qu'eux", row.having.len()));
         }
         origin_chip(ui, show, setting);
-        let midi = show.midi_for(&key).map(str::to_owned);
+        let midi = show.midi_for(&key);
+        let assigned = midi.is_some();
         let tip = midi.map_or_else(|| "Assigner à un contrôle MIDI (apprendre)".to_owned(), |c| format!("Assigné à {c}"));
-        if icon_button(ui, icon::PIANO_KEYS, &tip, show.midi_for(&key).is_some() || learning).clicked() {
+        if icon_button(ui, icon::PIANO_KEYS, &tip, assigned || learning).clicked() {
             show.midi_learn = Some(target.clone());
         }
         let tempo = icon_button(ui, icon::METRONOME, "Effet au tempo sur cet attribut, réparti sur la sélection", fx.is_some()).clicked();

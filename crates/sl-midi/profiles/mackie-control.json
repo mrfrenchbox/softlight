@@ -1,0 +1,25 @@
+{
+  "name": "Mackie Control",
+  "ports": ["mackie", "mcu", "x-touch", "platform m", "faderport 8", "faderport 16", "faderport8", "faderport16", "fp8", "fp16"],
+  "avoid": ["x-touch mini", "x-touch-mini", "x-touch compact", "x-touch-compact", "x-touch-ext", "x-touch ext", "mcu xt", "mcu ext"],
+  "controls": [
+    { "label": "Faders des tranches", "kind": "pitch_bend", "channel": 1, "count": 8, "per_channel": true, "role": "motor_fader", "strip": 0 },
+    { "label": "Fader master", "kind": "pitch_bend", "channel": 9, "count": 1, "role": "motor_fader" },
+    { "label": "Toucher des faders", "kind": "note", "channel": 1, "first": 104, "count": 8, "role": "touch", "touches": 0 },
+    { "label": "Toucher du master", "kind": "note", "channel": 1, "first": 112, "count": 1, "role": "touch", "touches": 1 },
+    { "label": "V-Pots", "kind": "cc", "channel": 1, "first": 16, "count": 8, "role": "encoder", "encoding": "sign_bit", "feedback": { "kind": "cc", "first": 48, "style": "mackie_ring" } },
+    { "label": "Boutons REC, SOLO, MUTE, SELECT", "kind": "note", "channel": 1, "first": 0, "count": 32, "role": "button", "led": "mono" },
+    { "label": "Appui des V-Pots", "kind": "note", "channel": 1, "first": 32, "count": 8, "role": "button", "led": "mono" },
+    { "label": "Boutons de fonction et de transport", "kind": "note", "channel": 1, "first": 40, "count": 64, "role": "button", "led": "mono" },
+    { "label": "Molette", "kind": "cc", "channel": 1, "first": 60, "count": 1, "role": "encoder", "encoding": "sign_bit" }
+  ],
+  "leds": {
+    "mono": { "off": { "value": 0 }, "on": { "value": 127 }, "available": { "value": 0 }, "running": { "value": 127 }, "fading": { "value": 1 } }
+  },
+  "lcd": { "header": "F0 00 00 66 14 12", "strips": 8, "width": 7, "rows": 2, "row_length": 56 },
+  "uncertain": [
+    "Anneaux des V-Pots : mode « remplissage depuis la gauche » (2) d'après la documentation Mackie Control, à voir sur l'appareil.",
+    "Aucun échange d'identification n'est envoyé : la X-Touch en mode MC n'en a pas besoin ; une vraie Mackie Control peut afficher son attente de l'ordinateur tout en marchant.",
+    "FaderPort 8 et 16, Icon Platform : faders, toucher, V-Pots et boutons du protocole Mackie standard ; leurs boutons propres et leurs écrans couleur ne sont pas pris en charge."
+  ]
+}

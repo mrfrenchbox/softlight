@@ -27,6 +27,7 @@ socket2 = { version = "0.6", features = ["all"] }
 sl-dmx = { path = "../../crates/sl-dmx" }
 sl-engine = { path = "../../crates/sl-engine" }
 sl-gdtf = { path = "../../crates/sl-gdtf" }
+sl-midi = { path = "../../crates/sl-midi" }
 sl-show = { path = "../../crates/sl-show" }
 sl-store = { path = "../../crates/sl-store" }
 sl-usbdmx = { path = "../../crates/sl-usbdmx" }

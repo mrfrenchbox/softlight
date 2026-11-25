@@ -3891,6 +3891,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "sl-midi"
+version = "0.1.0"
+dependencies = [
+ "midir",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "sl-show"
 version = "0.1.0"
 dependencies = [
@@ -4066,6 +4075,7 @@ dependencies = [
  "sl-dmx",
  "sl-engine",
  "sl-gdtf",
+ "sl-midi",
  "sl-show",
  "sl-store",
  "sl-usbdmx",

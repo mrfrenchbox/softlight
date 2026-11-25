@@ -1,5 +1,5 @@
 //! Bottom panel, MadMapper-style: a menu chooses what it shows — scenes,
-//! cues and timelines; the control list (MIDI assignments; no OSC yet);
+//! cues and timelines; the control list (MIDI assignments, `midi_list.rs`);
 //! the DMX monitor; the show's notes (`Show::notes`, saved with it); and
 //! the editors that come later.
 //!
@@ -134,7 +134,7 @@ pub fn bottom_panel(ui: &mut Ui, show: &mut Show, state: &mut PanelState, frames
     ui.separator();
     match state.current {
         BottomPanel::Scenes => crate::scenes_ui::bottom_panel(ui, show),
-        BottomPanel::ControlList => control_list(ui, show),
+        BottomPanel::ControlList => crate::midi_list::control_list(ui, show),
         BottomPanel::DmxMonitor => dmx_monitor(ui, show, state, frames),
         BottomPanel::Notes => {
             ui.add(
@@ -168,43 +168,6 @@ pub fn bottom_panel(ui: &mut Ui, show: &mut Show, state: &mut PanelState, frames
                 "Créer un projecteur absent des bibliothèques : prévu à l'étape 1.",
             );
         }
-    }
-}
-
-/// Every MIDI assignment (`show.midi_map`): what it drives, its control,
-/// a button to remove it; and the setting waiting for a control, if any.
-fn control_list(ui: &mut Ui, show: &mut Show) {
-    ui.label(RichText::new("Tout ce qui est assigné à un contrôleur. Pour en ajouter : clique le piano à droite d'un réglage, puis bouge un contrôle.").small().color(theme::TEXT_FAINT));
-    if let Some(learning) = show.midi_learn.as_ref().map(|t| show.midi_label(t)) {
-        ui.label(
-            RichText::new(format!(
-                "En apprentissage : {learning} — bouge un contrôle MIDI (touche M pour simuler)"
-            ))
-            .color(theme::ACCENT),
-        );
-    }
-    let mut remove = None;
-    egui::Grid::new("control list")
-        .striped(true)
-        .num_columns(3)
-        .show(ui, |ui| {
-            ui.label(RichText::new("Réglage").small().color(theme::TEXT_MUTED));
-            ui.label(RichText::new("Contrôle").small().color(theme::TEXT_MUTED));
-            ui.label("");
-            ui.end_row();
-            for (index, (target, control)) in show.midi_map.iter().enumerate() {
-                ui.label(show.midi_label(target));
-                ui.label(RichText::new(format!("{}  {control}", icon::PIANO_KEYS)).monospace());
-                if crate::widgets::icon_button(ui, icon::TRASH, "Retirer l'assignation", false)
-                    .clicked()
-                {
-                    remove = Some(index);
-                }
-                ui.end_row();
-            }
-        });
-    if let Some(index) = remove {
-        show.midi_map.remove(index);
     }
 }
 

@@ -1,0 +1,42 @@
+{
+  "name": "Novation Launchpad Pro mk3",
+  "ports": ["lppromk3", "launchpad pro mk3", "launchpad pro mk iii"],
+  "on_connect": ["F0 00 20 29 02 0E 0E 01 F7", "F0 00 20 29 02 0E 00 11 00 00 F7"],
+  "rgb": { "prefix": "F0 00 20 29 02 0E 03 03", "suffix": "F7" },
+  "controls": [
+    { "label": "Pads, rangée 1", "kind": "note", "channel": 1, "first": 11, "count": 8, "role": "pad", "led": "rgb" },
+    { "label": "Pads, rangée 2", "kind": "note", "channel": 1, "first": 21, "count": 8, "role": "pad", "led": "rgb" },
+    { "label": "Pads, rangée 3", "kind": "note", "channel": 1, "first": 31, "count": 8, "role": "pad", "led": "rgb" },
+    { "label": "Pads, rangée 4", "kind": "note", "channel": 1, "first": 41, "count": 8, "role": "pad", "led": "rgb" },
+    { "label": "Pads, rangée 5", "kind": "note", "channel": 1, "first": 51, "count": 8, "role": "pad", "led": "rgb" },
+    { "label": "Pads, rangée 6", "kind": "note", "channel": 1, "first": 61, "count": 8, "role": "pad", "led": "rgb" },
+    { "label": "Pads, rangée 7", "kind": "note", "channel": 1, "first": 71, "count": 8, "role": "pad", "led": "rgb" },
+    { "label": "Pads, rangée 8", "kind": "note", "channel": 1, "first": 81, "count": 8, "role": "pad", "led": "rgb" },
+    { "label": "Boutons du haut", "kind": "cc", "channel": 1, "first": 91, "count": 8, "role": "button", "led": "rgb" },
+    { "label": "Boutons du bas, rangée 1", "kind": "cc", "channel": 1, "first": 101, "count": 8, "role": "button", "led": "rgb" },
+    { "label": "Boutons du bas, rangée 2", "kind": "cc", "channel": 1, "first": 1, "count": 8, "role": "button", "led": "rgb" },
+    { "label": "Bouton de gauche 1", "kind": "cc", "channel": 1, "first": 10, "role": "button", "led": "rgb" },
+    { "label": "Bouton de gauche 2", "kind": "cc", "channel": 1, "first": 20, "role": "button", "led": "rgb" },
+    { "label": "Bouton de gauche 3", "kind": "cc", "channel": 1, "first": 30, "role": "button", "led": "rgb" },
+    { "label": "Bouton de gauche 4", "kind": "cc", "channel": 1, "first": 40, "role": "button", "led": "rgb" },
+    { "label": "Bouton de gauche 5", "kind": "cc", "channel": 1, "first": 50, "role": "button", "led": "rgb" },
+    { "label": "Bouton de gauche 6", "kind": "cc", "channel": 1, "first": 60, "role": "button", "led": "rgb" },
+    { "label": "Bouton de gauche 7", "kind": "cc", "channel": 1, "first": 70, "role": "button", "led": "rgb" },
+    { "label": "Bouton de gauche 8", "kind": "cc", "channel": 1, "first": 80, "role": "button", "led": "rgb" },
+    { "label": "Bouton de droite 1", "kind": "cc", "channel": 1, "first": 19, "role": "button", "led": "rgb" },
+    { "label": "Bouton de droite 2", "kind": "cc", "channel": 1, "first": 29, "role": "button", "led": "rgb" },
+    { "label": "Bouton de droite 3", "kind": "cc", "channel": 1, "first": 39, "role": "button", "led": "rgb" },
+    { "label": "Bouton de droite 4", "kind": "cc", "channel": 1, "first": 49, "role": "button", "led": "rgb" },
+    { "label": "Bouton de droite 5", "kind": "cc", "channel": 1, "first": 59, "role": "button", "led": "rgb" },
+    { "label": "Bouton de droite 6", "kind": "cc", "channel": 1, "first": 69, "role": "button", "led": "rgb" },
+    { "label": "Bouton de droite 7", "kind": "cc", "channel": 1, "first": 79, "role": "button", "led": "rgb" },
+    { "label": "Bouton de droite 8", "kind": "cc", "channel": 1, "first": 89, "role": "button", "led": "rgb" }
+  ],
+  "leds": {
+    "rgb": { "off": { "value": 0 }, "on": { "rgb": [127, 127, 127] }, "available": { "rgb": [40, 16, 0] }, "running": { "rgb": [0, 127, 0] }, "fading": { "value": 21, "channel": 2 } }
+  },
+  "uncertain": [
+    "Mode programmeur demandé de deux façons (bascule 0E 01, puis choix de la disposition 11) : l'en-tête F0 00 20 29 02 0E est confirmé, la forme exacte reste à voir sur l'appareil ; un message inconnu est ignoré. Couleurs RVB par système exclusif (type 03).",
+    "Numéros des boutons du bas et des côtés en mode programmeur : d'après le même guide, à voir sur l'appareil."
+  ]
+}
