@@ -415,7 +415,7 @@ impl Show {
             groups,
             elements,
             surfaces,
-            outputs,
+            outputs: outputs::with_own_ids(outputs),
             library,
             materials_dir: materials.to_path_buf(),
             live: State::default(),

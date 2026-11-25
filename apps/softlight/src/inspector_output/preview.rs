@@ -53,7 +53,7 @@ struct Grab {
 /// waits at its last good place and comes back under the mouse.
 fn keystone_handles(ui: &Ui, show: &mut Show, index: usize, output: &Output, rect: Rect, response: &Response) {
     let corners = keystone_corners(output, rect);
-    let id = egui::Id::new(("keystone-corner", index));
+    let id = egui::Id::new(("keystone-corner", output.id));
     let nearest = |pointer: Pos2| corners.iter().position(|c| c.distance(pointer) <= GRAB);
     if response.drag_started() {
         let pressed = ui.input(|i| i.pointer.press_origin());

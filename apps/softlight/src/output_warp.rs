@@ -15,11 +15,16 @@
 //! `Sink` is where an output view draws: straight onto the painter
 //! (clipped to the picture, as before the keystone existed) or through
 //! the keystone. Used by `output_view` once per frame and view, on the
-//! window's thread. The work grows with the picture's bend: measured 0.4
-//! to 0.8 ms per view for a full-frame picture and eight surfaces, from a
-//! mild to a strong keystone. It is capped at `BUDGET` triangles per view,
+//! window's thread. The work grows with the picture's bend. Measured on an
+//! optimised build, for a view with a full-frame surface and eight others:
+//! 0.04 ms flat; 1.5 ms with both top corners moved in by a quarter of the
+//! width, 1.9 ms with four soft edges as well (kept from frame to frame,
+//! `output_view/soft_edges`), 3 ms while a corner is being dragged. It is capped at `SURFACE_BUDGET` triangles per view,
 //! beyond which the picture is drawn slightly less exactly rather than
-//! slower. Nothing is cut when the keystone is flat.
+//! slower; the soft edges have triangles of their own. Nothing is cut when
+//! the keystone is flat.
+
+use std::sync::Arc;
 
 use egui::epaint::Vertex;
 use egui::{Align2, Color32, FontId, Mesh, Painter, Pos2, Rect, Shape, Stroke, Vec2};
@@ -31,13 +36,22 @@ use crate::warp::Homography;
 const TOLERANCE: f32 = 0.2;
 /// Most times a triangle is cut in four.
 const MAX_LEVEL: u32 = 6;
-/// Most triangles drawn through the keystone for one view of an output.
-pub const BUDGET: usize = 150_000;
+/// Most triangles the surfaces of one view take through the keystone.
+pub const SURFACE_BUDGET: usize = 110_000;
+/// Triangles of their own for the soft edges of one view, whatever the
+/// surfaces took. The level and the black level need none: a rectangle
+/// stays a four-sided shape.
+pub const EDGE_BUDGET: usize = 40_000;
+/// How far outside the picture, in points, a corner still counts as on its
+/// border (rounding).
+const ON_BORDER: f32 = 0.01;
+/// Corners of a triangle cut by the four sides of a rectangle: seven.
+const CUT_CORNERS: usize = 8;
 /// Points used to draw a circle through the keystone.
 const CIRCLE_POINTS: usize = 64;
 
 /// A picture rectangle and where its corners go: the keystone of one view.
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Keystoned {
     /// Unit square to the bent picture.
     h: Homography,
@@ -103,8 +117,8 @@ impl Corner {
     /// The exact middle: the same whichever end is named first.
     fn middle(self, other: Self) -> Self {
         Self {
-            pos: Pos2::new(f32::midpoint(self.pos.x, other.pos.x), f32::midpoint(self.pos.y, other.pos.y)),
-            uv: Pos2::new(f32::midpoint(self.uv.x, other.uv.x), f32::midpoint(self.uv.y, other.uv.y)),
+            pos: between(self.pos, other.pos),
+            uv: between(self.uv, other.uv),
             color: std::array::from_fn(|i| f32::midpoint(self.color[i], other.color[i])),
         }
     }
@@ -154,16 +168,38 @@ impl Edge {
     }
 }
 
-/// The part of a triangle inside `rect`, as a fan of triangles.
-fn clip_triangle(tri: [Corner; 3], rect: Rect) -> Vec<[Corner; 3]> {
-    if tri.iter().all(|c| rect.contains(c.pos)) {
-        return vec![tri];
+/// The corners of a triangle being cut, without an allocation.
+#[derive(Debug, Clone, Copy)]
+struct Polygon {
+    corners: [Corner; CUT_CORNERS],
+    len: usize,
+}
+
+impl Polygon {
+    fn of(tri: [Corner; 3]) -> Self {
+        let mut polygon = Self { corners: [tri[0]; CUT_CORNERS], len: 0 };
+        tri.into_iter().for_each(|c| polygon.push(c));
+        polygon
     }
-    let mut polygon = tri.to_vec();
-    for edge in [Edge::MinX(rect.left()), Edge::MaxX(rect.right()), Edge::MinY(rect.top()), Edge::MaxY(rect.bottom())] {
-        let mut kept = Vec::with_capacity(polygon.len() + 2);
-        for (i, &a) in polygon.iter().enumerate() {
-            let b = polygon[(i + 1) % polygon.len()];
+
+    /// Adds a corner (there is always room: see `CUT_CORNERS`).
+    fn push(&mut self, corner: Corner) {
+        if let Some(slot) = self.corners.get_mut(self.len) {
+            *slot = corner;
+            self.len += 1;
+        }
+    }
+
+    fn as_slice(&self) -> &[Corner] {
+        self.corners.get(..self.len).unwrap_or_default()
+    }
+
+    /// What is left of the polygon on the kept side of `edge`.
+    fn cut(&self, edge: Edge) -> Self {
+        let mut kept = Self { len: 0, ..*self };
+        let corners = self.as_slice();
+        for (i, &a) in corners.iter().enumerate() {
+            let b = corners[(i + 1) % corners.len()];
             match (edge.keeps(a.pos), edge.keeps(b.pos)) {
                 (true, true) => kept.push(b),
                 (true, false) => kept.push(edge.crossing(a, b)),
@@ -174,26 +210,61 @@ fn clip_triangle(tri: [Corner; 3], rect: Rect) -> Vec<[Corner; 3]> {
                 (false, false) => {}
             }
         }
-        polygon = kept;
-        if polygon.len() < 3 {
-            return Vec::new();
-        }
+        kept
     }
-    (1..polygon.len() - 1).map(|i| [polygon[0], polygon[i], polygon[i + 1]]).collect()
+}
+
+/// Adds the part of a triangle inside `rect` to `out`, as a fan of
+/// triangles; a triangle wholly inside as it is.
+fn clip_triangle(tri: [Corner; 3], rect: Rect, out: &mut Vec<[Corner; 3]>) {
+    if tri.iter().all(|c| rect.contains(c.pos)) {
+        out.push(tri);
+        return;
+    }
+    let sides = [Edge::MinX(rect.left()), Edge::MaxX(rect.right()), Edge::MinY(rect.top()), Edge::MaxY(rect.bottom())];
+    let polygon = sides.into_iter().fold(Polygon::of(tri), |polygon, side| polygon.cut(side));
+    if let [first, rest @ ..] = polygon.as_slice() {
+        out.extend(rest.windows(2).map(|pair| [*first, pair[0], pair[1]]));
+    }
 }
 
 /// The triangles of `mesh` cut to `rect`.
 fn clip(mesh: &Mesh, rect: Rect) -> Vec<[Corner; 3]> {
     let corner = |i: u32| mesh.vertices.get(usize::try_from(i).unwrap_or(usize::MAX)).map(Corner::of);
-    mesh.indices
-        .as_chunks::<3>()
-        .0
-        .iter()
-        .filter_map(|t| Some([corner(t[0])?, corner(t[1])?, corner(t[2])?]))
-        .flat_map(|tri| clip_triangle(tri, rect))
-        .collect()
+    let mut out = Vec::with_capacity(mesh.indices.len() / 3);
+    for t in mesh.indices.as_chunks::<3>().0 {
+        if let (Some(a), Some(b), Some(c)) = (corner(t[0]), corner(t[1]), corner(t[2])) {
+            clip_triangle([a, b, c], rect, &mut out);
+        }
+    }
+    out
 }
 
+/// `mesh` bent corner by corner, its triangles as they are, when it lies
+/// wholly in the picture and none of them needs a cut; `None` otherwise.
+fn bend_uncut(mesh: &Mesh, k: &Keystoned) -> Option<Mesh> {
+    let picture = k.picture().expand(ON_BORDER);
+    if !mesh.vertices.iter().all(|v| picture.contains(v.pos)) {
+        return None;
+    }
+    let bent: Vec<Pos2> = mesh.vertices.iter().map(|v| k.inside(v.pos)).collect();
+    let flat_enough = |i: u32, j: u32| {
+        let (i, j) = (usize::try_from(i).ok()?, usize::try_from(j).ok()?);
+        let truth = k.inside(between(mesh.vertices.get(i)?.pos, mesh.vertices.get(j)?.pos));
+        Some(truth.distance(between(*bent.get(i)?, *bent.get(j)?)) <= TOLERANCE)
+    };
+    let triangles = mesh.indices.as_chunks::<3>().0;
+    if !triangles.iter().all(|t| [(t[0], t[1]), (t[1], t[2]), (t[2], t[0])].into_iter().all(|(i, j)| flat_enough(i, j) == Some(true))) {
+        return None;
+    }
+    let vertices = mesh.vertices.iter().zip(bent).map(|(v, pos)| Vertex { pos, ..*v }).collect();
+    Some(Mesh { vertices, indices: mesh.indices.clone(), texture_id: mesh.texture_id })
+}
+
+/// The point halfway between two.
+fn between(a: Pos2, b: Pos2) -> Pos2 {
+    Pos2::new(f32::midpoint(a.x, b.x), f32::midpoint(a.y, b.y))
+}
 /// How many times every triangle must be cut in four so that each lies
 /// within `TOLERANCE` of the true perspective: the gap at an edge's
 /// middle shrinks four times with each cut.
@@ -203,7 +274,7 @@ fn level(triangles: &[[Corner; 3]], k: &Keystoned) -> u32 {
         .flat_map(|t| [(t[0], t[1]), (t[1], t[2]), (t[2], t[0])])
         .map(|(a, b)| {
             let (pa, pb) = (k.inside(a.pos), k.inside(b.pos));
-            k.inside(a.middle(b).pos).distance(Pos2::new(f32::midpoint(pa.x, pb.x), f32::midpoint(pa.y, pb.y)))
+            k.inside(between(a.pos, b.pos)).distance(between(pa, pb))
         })
         .fold(0.0_f32, f32::max);
     let mut level = 0;
@@ -236,6 +307,10 @@ fn cut_and_bend(tri: [Corner; 3], level: u32, k: &Keystoned, out: &mut Mesh) {
 /// triangles left for this view (lowered by what this mesh uses).
 #[must_use]
 pub fn bend_mesh(mesh: &Mesh, k: &Keystoned, budget: &mut usize) -> Mesh {
+    if let Some(bent) = bend_uncut(mesh, k) {
+        *budget = budget.saturating_sub(bent.indices.len() / 3);
+        return bent;
+    }
     let triangles = clip(mesh, k.picture());
     let mut level = level(&triangles, k);
     while level > 0 && triangles.len().saturating_mul(4_usize.pow(level)) > *budget {
@@ -259,7 +334,7 @@ pub struct Sink {
     painter: Painter,
     /// The keystone, when the picture is bent.
     keystone: Option<Keystoned>,
-    /// Triangles left for bent meshes in this view.
+    /// Triangles left for the bent surfaces of this view.
     budget: usize,
 }
 
@@ -269,16 +344,39 @@ impl Sink {
     #[must_use]
     pub fn new(painter: &Painter, target: Rect, picture: Rect, keystone: Option<Keystoned>) -> Self {
         let clip = if keystone.is_some() { target } else { picture.intersect(target) };
-        Self { painter: painter.with_clip_rect(clip), keystone, budget: BUDGET }
+        Self { painter: painter.with_clip_rect(clip), keystone, budget: SURFACE_BUDGET }
     }
 
-    /// Whether the picture is bent by a keystone.
+    /// The keystone that bends the picture, if any.
     #[must_use]
-    pub const fn is_bent(&self) -> bool {
-        self.keystone.is_some()
+    pub const fn keystone(&self) -> Option<Keystoned> {
+        self.keystone
     }
 
-    /// A mesh of the picture (a surface, a soft edge).
+    /// A mesh already where it belongs on the view (a soft edge, kept).
+    pub fn ready(&self, mesh: Arc<Mesh>) {
+        self.painter.add(Shape::Mesh(mesh));
+    }
+
+    /// A level over a rectangle of the picture: drawn to its border exactly,
+    /// with no softened fringe, which would light the black around it or
+    /// leave the picture's last pixels undimmed.
+    pub fn level(&self, rect: Rect, color: Color32) {
+        let Some(k) = &self.keystone else {
+            self.painter.rect_filled(rect, egui::CornerRadius::ZERO, color);
+            return;
+        };
+        let r = rect.intersect(k.picture());
+        if r.is_positive() {
+            let mut mesh = Mesh::default();
+            let corners = [r.left_top(), r.right_top(), r.right_bottom(), r.left_bottom()];
+            mesh.vertices.extend(corners.map(|p| Vertex { pos: k.inside(p), uv: egui::epaint::WHITE_UV, color }));
+            mesh.indices.extend([0, 1, 2, 0, 2, 3]);
+            self.painter.add(Shape::mesh(mesh));
+        }
+    }
+
+    /// A mesh of the picture (a surface).
     pub fn mesh(&mut self, mesh: Mesh) {
         match &self.keystone {
             Some(k) => {
@@ -413,9 +511,9 @@ mod tests {
     #[test]
     fn a_bent_picture_lies_in_true_perspective_everywhere() {
         let k = tilted();
-        let mut budget = BUDGET;
+        let mut budget = SURFACE_BUDGET;
         let bent = bend_mesh(&square_mesh(picture()), &k, &mut budget);
-        assert!(budget < BUDGET, "the mesh was cut");
+        assert!(budget < SURFACE_BUDGET, "the mesh was cut");
         // Each drawn point's texture place, sent through the perspective,
         // lands where the point is drawn: the picture is not sheared.
         for v in &bent.vertices {
@@ -435,7 +533,7 @@ mod tests {
     #[test]
     fn what_lies_outside_the_picture_is_cut_off() {
         let k = tilted();
-        let mut budget = BUDGET;
+        let mut budget = SURFACE_BUDGET;
         // A surface hanging past the picture's right side.
         let bent = bend_mesh(&square_mesh(Rect::from_min_max(Pos2::new(1200.0, 100.0), Pos2::new(2400.0, 500.0))), &k, &mut budget);
         assert!(!bent.vertices.is_empty());
@@ -460,13 +558,27 @@ mod tests {
     fn a_flat_picture_needs_no_cut_and_the_budget_bounds_the_work() {
         let p = picture();
         let flat = Keystoned::new(p, [p.left_top(), p.right_top(), p.right_bottom(), p.left_bottom()]).unwrap();
-        let mut budget = BUDGET;
+        let mut budget = SURFACE_BUDGET;
         let mesh = bend_mesh(&square_mesh(p), &flat, &mut budget);
-        assert_eq!(mesh.indices.len(), 6, "two triangles, not cut");
+        assert_eq!((mesh.indices.len(), mesh.vertices.len()), (6, 4), "two triangles, not cut");
         let mut tight = 10;
         let cut = bend_mesh(&square_mesh(p), &tilted(), &mut tight);
         assert!(cut.indices.len() / 3 <= 10, "at most the budget left");
         assert_eq!(tight, 2);
+    }
+
+    #[test]
+    fn a_small_mesh_inside_the_picture_keeps_its_own_corners() {
+        // Four corners shared by two triangles: none is written twice.
+        let mesh = square_mesh(Rect::from_min_size(Pos2::new(300.0, 200.0), Vec2::splat(12.0)));
+        let k = tilted();
+        let mut budget = SURFACE_BUDGET;
+        let bent = bend_mesh(&mesh, &k, &mut budget);
+        assert_eq!((bent.vertices.len(), &bent.indices), (4, &mesh.indices));
+        for (b, m) in bent.vertices.iter().zip(&mesh.vertices) {
+            assert_eq!((b.uv, b.color), (m.uv, m.color));
+            assert!(b.pos.distance(k.apply(m.pos).unwrap()) < 1e-3);
+        }
     }
 
     #[test]
@@ -479,7 +591,7 @@ mod tests {
         }
         mesh.add_triangle(0, 1, 2);
         mesh.add_triangle(0, 2, 3);
-        let mut budget = BUDGET;
+        let mut budget = SURFACE_BUDGET;
         let k = tilted();
         let bent = bend_mesh(&mesh, &k, &mut budget);
         for v in &bent.vertices {
