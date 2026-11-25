@@ -14,6 +14,7 @@ use std::collections::BTreeMap;
 use egui::Color32;
 
 use crate::fixtures::{Attribute, AttributeEffect};
+pub use crate::video_settings::VideoKey;
 
 /// One effect applied to a surface's media: which library effect, how strong.
 #[derive(Debug, Clone, Copy, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -67,6 +68,27 @@ pub enum Setting {
     MediaParam(usize, ParamKey),
     /// A tempo-synced oscillation on a media's default setting.
     MediaParamFx(usize, ParamKey),
+    /// How a video plays (speed, mode, in and out points…), for every
+    /// surface that plays it (a surface may still override it:
+    /// `SurfaceVideo`).
+    MediaVideo(usize, VideoKey),
+    /// A tempo-synced oscillation on one of those.
+    MediaVideoFx(usize, VideoKey),
+    /// How the video of one surface plays.
+    SurfaceVideo(usize, VideoKey),
+    /// A tempo-synced oscillation on one of those.
+    SurfaceVideoFx(usize, VideoKey),
+}
+
+impl Setting {
+    /// The playback setting of a video this is, if it is one.
+    #[must_use]
+    pub const fn video_key(self) -> Option<VideoKey> {
+        match self {
+            Self::MediaVideo(_, key) | Self::SurfaceVideo(_, key) => Some(key),
+            _ => None,
+        }
+    }
 }
 
 /// Blend modes offered for surfaces.
@@ -298,6 +320,9 @@ impl State {
         let mut out = to.clone();
         for (setting, from) in &self.values {
             if let Some(target) = to.values.get(setting) {
+                // Most of a video's playback settings switch, like a media.
+                let switches = setting.video_key().is_some_and(|key| !key.glides());
+                let t = if switches { t.round() } else { t };
                 out.values.insert(*setting, from.blend(target, t));
             }
         }

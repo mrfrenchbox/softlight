@@ -4087,6 +4087,7 @@ dependencies = [
  "sl-show",
  "sl-store",
  "sl-usbdmx",
+ "sl-video",
  "socket2",
  "tempfile",
  "thread-priority",

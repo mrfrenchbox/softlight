@@ -31,6 +31,7 @@ sl-midi = { path = "../../crates/sl-midi" }
 sl-show = { path = "../../crates/sl-show" }
 sl-store = { path = "../../crates/sl-store" }
 sl-usbdmx = { path = "../../crates/sl-usbdmx" }
+sl-video = { path = "../../crates/sl-video" }
 # The playback thread runs ahead of the others, as the DMX threads do
 # (`sl-engine`), so the light keeps its pace when the processor is busy.
 thread-priority = "3.1.1"

@@ -123,6 +123,8 @@ mod threads;
 mod tick;
 mod timeline;
 mod timeline_ui;
+mod video_play;
+mod video_settings;
 mod warp;
 mod widgets;
 
