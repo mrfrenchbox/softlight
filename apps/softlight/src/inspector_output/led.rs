@@ -24,6 +24,7 @@ pub(super) fn wall(ui: &mut Ui, o: &mut Output, monitors: &[Monitor], reshapable
     let mut wall = before;
     cabinets(ui, &mut wall, reshapable);
     pitch(ui, &mut wall, reshapable);
+    real_size(ui, o, reshapable);
     placement(ui, &mut wall, o, monitors);
     let changed = wall.repaired();
     // Changing the placement alone never touches the zone.
@@ -70,6 +71,20 @@ fn pitch(ui: &mut Ui, wall: &mut LedWall, reshapable: bool) {
     match wall.repaired().real_size() {
         Some(size) => hint(ui, &format!("Taille réelle de la zone : {:.2} × {:.2} m.", size.x, size.y)),
         None => hint(ui, "Sans pas de pixel, la zone se redimensionne sur le plan."),
+    }
+}
+
+/// Says when the frame on the plan is not the wall's real size (it was
+/// locked when the output changed type), and gives it that size on request:
+/// a wall with a pitch has no corner to drag.
+fn real_size(ui: &mut Ui, o: &mut Output, reshapable: bool) {
+    if !o.off_real_size() {
+        return;
+    }
+    let size = o.region.size();
+    ui.label(RichText::new(format!("{}  Le cadre sur le plan fait {:.2} × {:.2} m : il était verrouillé quand le type a changé.", icon::WARNING, size.x, size.y)).small().color(theme::WARN));
+    if ui.add_enabled(reshapable, egui::Button::new("Donner au cadre sa taille réelle")).on_disabled_hover_text("Cadre verrouillé, ou mode Live").clicked() {
+        o.fit_region_to_aspect();
     }
 }
 

@@ -116,20 +116,15 @@ impl LedWall {
     }
 
     /// Every cabinet, row by row from the top left.
-    #[must_use]
-    pub fn cabinets(&self) -> Vec<Cabinet> {
-        let (cw, ch) = self.cabinet;
-        (0..self.rows)
-            .flat_map(|row| (0..self.columns).map(move |column| (column, row)))
-            .map(|(column, row)| {
-                #[allow(clippy::cast_precision_loss)] // wall sizes, at most 16384
-                let pixels = Rect::from_min_size(Pos2::new(column.saturating_mul(cw) as f32, row.saturating_mul(ch) as f32), Vec2::new(cw as f32, ch as f32));
-                Cabinet { number: row.saturating_mul(self.columns).saturating_add(column + 1), column: column + 1, row: row + 1, pixels }
-            })
-            .collect()
+    pub fn cabinets(&self) -> impl Iterator<Item = Cabinet> + use<> {
+        let Self { columns, rows, cabinet: (cw, ch), .. } = *self;
+        (0..rows).flat_map(move |row| (0..columns).map(move |column| (column, row))).map(move |(column, row)| {
+            #[allow(clippy::cast_precision_loss)] // wall sizes, at most 16384
+            let pixels = Rect::from_min_size(Pos2::new(column.saturating_mul(cw) as f32, row.saturating_mul(ch) as f32), Vec2::new(cw as f32, ch as f32));
+            Cabinet { number: row.saturating_mul(columns).saturating_add(column + 1), column: column + 1, row: row + 1, pixels }
+        })
     }
 }
-
 /// Where a wall lands in `target`, the view of the processor's picture
 /// (`input` pixels, fitted whole and centred): at `position`, `sent`
 /// pixels in size, without scaling. When the target is the processor's
@@ -197,7 +192,7 @@ mod tests {
     #[test]
     fn cabinets_are_numbered_row_by_row_from_the_top_left() {
         let wall = LedWall { columns: 3, rows: 2, cabinet: (100, 50), ..LedWall::new_default() };
-        let cabinets = wall.cabinets();
+        let cabinets: Vec<Cabinet> = wall.cabinets().collect();
         assert_eq!(cabinets.len(), 6);
         assert_eq!((cabinets[0].number, cabinets[0].column, cabinets[0].row), (1, 1, 1));
         assert_eq!((cabinets[4].number, cabinets[4].column, cabinets[4].row), (5, 2, 2));

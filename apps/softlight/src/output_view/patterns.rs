@@ -35,10 +35,15 @@ const CABINET_COLORS: [Color32; 6] = [
     Color32::from_rgb(0x5E, 0x1C, 0x7A),
     Color32::from_rgb(0x10, 0x6A, 0x6E),
 ];
-/// Smallest and largest cabinet number, in points.
-const NUMBER_SIZES: (f32, f32) = (7.0, 64.0);
-/// Smallest cabinet, in points, that also shows its column and row.
-const ROOM_FOR_PLACE: f32 = 40.0;
+/// Smallest text of the pattern, in points: smaller could not be read, and a
+/// big wall would write thousands of them each frame.
+const SMALLEST: f32 = 7.0;
+/// Largest cabinet number, in points.
+const LARGEST: f32 = 64.0;
+/// A cabinet's number, in its smaller side; its place (column, row), in its
+/// number.
+const NUMBER_IN_CABINET: f32 = 1.0 / 3.0;
+const PLACE_IN_NUMBER: f32 = 0.35;
 
 /// Draws `output`'s test pattern into `r`, its picture.
 pub(super) fn draw(sink: &Sink, output: &Output, r: Rect) {
@@ -105,19 +110,37 @@ fn draw_cabinets(sink: &Sink, output: &Output, r: Rect) {
         let shade = usize::try_from(cabinet.column + 2 * cabinet.row).unwrap_or(0) % CABINET_COLORS.len();
         sink.rect_filled(cell, CABINET_COLORS[shade]);
         sink.rect_stroke_inside(cell, outline);
-        let size = (cell.height().min(cell.width()) / 3.0).clamp(NUMBER_SIZES.0, NUMBER_SIZES.1);
-        sink.text(cell.center(), Align2::CENTER_CENTER, cabinet.number, FontId::proportional(size), Color32::WHITE);
-        if cell.height().min(cell.width()) >= ROOM_FOR_PLACE {
-            let place = format!("C{} · R{}", cabinet.column, cabinet.row);
-            sink.text(cell.center() + Vec2::new(0.0, size * 0.9), Align2::CENTER_TOP, place, FontId::proportional(size * 0.35), Color32::from_gray(220));
+        let (number, place) = label_sizes(cell.size());
+        if let Some(size) = number {
+            sink.text(cell.center(), Align2::CENTER_CENTER, cabinet.number, FontId::proportional(size), Color32::WHITE);
+            if let Some(small) = place {
+                let text = format!("C{} · R{}", cabinet.column, cabinet.row);
+                sink.text(cell.center() + Vec2::new(0.0, size * 0.9), Align2::CENTER_TOP, text, FontId::proportional(small), Color32::from_gray(220));
+            }
         }
     }
+}
+/// The text sizes of a cabinet drawn at `size` points: its number, and its
+/// column and row under it; `None` for one too small to be read.
+fn label_sizes(size: Vec2) -> (Option<f32>, Option<f32>) {
+    let readable = |text: f32| (text >= SMALLEST).then_some(text);
+    let number = readable((size.min_elem() * NUMBER_IN_CABINET).min(LARGEST));
+    (number, number.and_then(|n| readable(n * PLACE_IN_NUMBER)))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
+    #[test]
+    fn no_label_is_smaller_than_can_be_read() {
+        let sizes = |side: f32| label_sizes(Vec2::new(side * 2.0, side));
+        assert_eq!(sizes(20.9), (None, None), "a number under 7 points is not written");
+        assert_eq!(sizes(21.0), (Some(7.0), None), "its place would be smaller still");
+        let (number, place) = sizes(60.0);
+        assert!(number == Some(20.0) && place.is_some_and(|p| (p - 7.0).abs() < 1e-4));
+        assert_eq!(sizes(1000.0).0, Some(LARGEST));
+    }
     #[test]
     fn neighbouring_cabinets_never_share_a_colour() {
         let shade = |column: u32, row: u32| (column + 2 * row) as usize % CABINET_COLORS.len();
