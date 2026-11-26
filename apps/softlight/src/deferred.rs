@@ -144,7 +144,7 @@ pub enum Outcome {
     /// The surfaces were written at this path, or why they could not be.
     SvgExported(Result<PathBuf, String>),
     /// The show file picked, and its MIDI assignments.
-    MidiRead { path: PathBuf, read: Result<crate::midi::MidiMap, String> },
+    MidiRead { path: PathBuf, read: Result<crate::midi::import::Imported, String> },
 }
 
 /// Asks the user for a file. The real one opens the system's dialogs and
