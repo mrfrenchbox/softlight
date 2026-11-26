@@ -233,6 +233,7 @@ fn media_row(ui: &mut Ui, show: &mut Show, index: usize, layers: &Layers) -> egu
     if response.dragged() {
         drag_label(ui, &format!("{}  {}", category_icon(media.category), media.name));
     }
+    crate::video_convert::library_menu(&response, show, index);
     let tip = format!("{}\nClic : voir et régler · Glisser sur une surface : jouer", media.explanation());
     if response.on_hover_text(tip).clicked() {
         show.focus = Focus::Media(index);

@@ -7,7 +7,9 @@
 //! Pixel modes (an LED bar, a multi-head): the channels of a repeated
 //! geometry describe one cell, placed again by each `GeometryReference`
 //! (`geometry.rs`); the mode lists the whole fixture's channels, then each
-//! cell's, numbered 1, 2… in the references' order.
+//! cell's, numbered 1, 2… in the order of their addresses. A mode whose
+//! cells cannot be told, or with a channel of the fixture past slot 512, is
+//! refused with its reason.
 //!
 //! Called by `read_bytes` (`lib.rs`) once the text is out of the archive,
 //! on the caller's thread. The whole document is parsed in memory.
@@ -42,53 +44,67 @@ pub fn parse(xml: &str) -> Result<Description, GdtfError> {
     let mut warnings = Vec::new();
     let mut modes = Vec::new();
     let geometries = Geometries::read(fixture);
+    let mut refused = Vec::new();
     for node in fixture.descendants().filter(|n| n.has_tag_name("DMXMode")) {
-        let mode = read_mode(node, &geometries, &mut warnings);
+        let mode_name = node.attribute("Name").unwrap_or("Mode");
         // A mode is only offered when it can be patched, saved and opened
         // again exactly: a wrong footprint is worse than a missing mode.
-        if mode.channels.is_empty() {
-            warnings.push(format!("mode « {} » : aucun canal DMX, il n'est pas proposé", mode.name));
-        } else if let Err(why) = mode.check() {
-            warnings.push(format!("mode « {} » : {why} (adresses de canaux que softlight ne lit pas encore), mode non proposé", mode.name));
-        } else {
-            modes.push(mode);
+        match read_mode(mode_name, node, &geometries, &mut warnings).and_then(usable) {
+            Ok(mode) => modes.push(mode),
+            Err(why) => refused.push(format!("mode « {mode_name} » : {why}, mode non proposé")),
         }
     }
     if modes.is_empty() {
-        return Err(GdtfError::NoModes);
+        return Err(GdtfError::NoModes(refused));
     }
+    warnings.extend(refused);
     Ok(Description { fixture_type: FixtureType { manufacturer, name, modes }, warnings })
+}
+
+/// A mode read, if softlight can offer it; otherwise why not.
+fn usable(mode: Mode) -> Result<Mode, String> {
+    if mode.channels.is_empty() {
+        return Err("aucun canal DMX".to_owned());
+    }
+    mode.check().map_err(|why| format!("{why} (adresses de canaux que softlight ne lit pas encore)"))?;
+    Ok(mode)
 }
 
 /// Reads one `DMXMode`: the whole fixture's channels in file order, then
 /// each cell's, placed by the references under the mode's root geometry
 /// (`Cells`). Virtual channels (no DMX offset) are skipped; what cannot be
-/// read is left out with a warning.
-fn read_mode(mode: Node<'_, '_>, geometries: &Geometries<'_, '_>, warnings: &mut Vec<String>) -> Mode {
-    let name = mode.attribute("Name").unwrap_or("Mode").to_owned();
-    let (references, left_out) = geometries.references(mode.attribute("Geometry"));
-    let repeated: HashSet<&str> = references.iter().map(|r| r.geometry).collect();
-    let mut cells = Cells::new(references.len());
+/// read is left out with a warning, unless the mode would then not be the
+/// fixture's: the reason is returned.
+fn read_mode(name: &str, mode: Node<'_, '_>, geometries: &Geometries<'_, '_>, warnings: &mut Vec<String>) -> Result<Mode, String> {
+    let expanded = geometries.expand(mode.attribute("Geometry")).map_err(|why| why.to_string())?;
+    let repeated: HashSet<&str> = expanded.cells.iter().map(|r| r.geometry).chain(expanded.groups.iter().copied()).collect();
+    let mut cells = Cells::new(expanded.cells.len());
     for channel in mode.descendants().filter(|n| n.has_tag_name("DMXChannel")) {
         let on = ChannelBreak::read(channel.attribute("DMXBreak"));
         let of_cell = channel.attribute("Geometry").and_then(|g| geometries.repeated_of(g, &repeated));
+        if of_cell.is_some_and(|g| expanded.groups.contains(g)) {
+            return Err("cellules imbriquées avec des canaux à chaque niveau (GeometryReference), pas encore lues".to_owned());
+        }
         if of_cell.is_none() && !cells.reads_whole(on) {
             continue;
         }
-        let Some(offsets) = offsets(channel.attribute("Offset"), &name, warnings) else { continue }; // Virtual channel.
-        let read = read_channel(channel, &offsets, &name, warnings);
+        let Some(offsets) = offsets(channel.attribute("Offset"), name, warnings) else { continue }; // Virtual channel.
+        let read = read_channel(channel, &offsets, name, warnings);
         match of_cell {
-            Some(geometry) => cells.repeat(&read, on, geometry, &references),
+            Some(geometry) => cells.repeat(&read, on, geometry, &expanded.cells),
             None => cells.add_whole(read),
         }
     }
-    report(&name, &cells, left_out, warnings);
+    if cells.beyond > 0 {
+        return Err(format!("{} canal(aux) du projecteur au-delà du canal 512", cells.beyond));
+    }
+    report(name, &cells, expanded.left_out, warnings);
     let channels = cells.finish();
     let repeated = repeated_attributes(&channels);
     if repeated > 0 {
         warnings.push(format!("mode « {name} » : {repeated} canaux répètent un attribut de la même cellule ; ils prennent la même valeur"));
     }
-    Mode { name, channels }
+    Ok(Mode { name: name.to_owned(), channels })
 }
 
 /// What reading a mode left out, one line per kind. `left_out`: the mode
@@ -97,7 +113,6 @@ fn report(name: &str, cells: &Cells, left_out: bool, warnings: &mut Vec<String>)
     let cut = cells.cut_cells();
     let lines = [
         (cells.other_breaks, format!("{} canal(aux) sur une autre adresse (DMXBreak) ne sont pas encore gérés", cells.other_breaks)),
-        (cells.beyond, format!("{} canal(aux) au-delà du canal 512 ignorés", cells.beyond)),
         (cut, format!("{cut} pixel(s) au-delà du canal 512 ignorés")),
         (cells.unplaced, format!("{} canal(aux) de pixel sans adresse (Break de la GeometryReference absent ou illisible) ignorés", cells.unplaced)),
         (cells.overwrite_alone, format!("{} canal(aux) « Overwrite » hors de toute GeometryReference, lus à l'adresse du projecteur", cells.overwrite_alone)),
@@ -257,7 +272,7 @@ mod tests {
     fn broken_files_are_refused_with_a_reason() {
         assert!(matches!(parse("<pas du xml"), Err(GdtfError::Xml(_))));
         assert_eq!(parse("<GDTF/>"), Err(GdtfError::NoFixtureType));
-        assert_eq!(parse(r#"<GDTF><FixtureType Name="X"/></GDTF>"#), Err(GdtfError::NoModes));
+        assert_eq!(parse(r#"<GDTF><FixtureType Name="X"/></GDTF>"#), Err(GdtfError::NoModes(Vec::new())));
     }
 
     fn one_channel(offset: &str, extra: &str) -> String {
@@ -270,13 +285,105 @@ mod tests {
     }
 
     #[test]
-    fn channels_past_512_are_dropped_instead_of_wrapping() {
+    fn a_channel_of_the_fixture_past_512_refuses_its_mode_instead_of_wrapping() {
+        // Dropped, the mode's footprint would be wrong.
         for offset in ["65535,65535", "512,513", "600"] {
-            let d = parse(&one_channel(offset, "")).unwrap();
-            assert_eq!(d.fixture_type.modes[0].footprint(), 1, "{offset}");
-            assert_eq!(d.warnings.len(), 1, "{offset}: {:?}", d.warnings);
+            let refused = parse(&one_channel(offset, ""));
+            assert!(matches!(&refused, Err(GdtfError::NoModes(reasons)) if reasons.len() == 1 && reasons[0].contains("au-delà du canal 512")), "{offset}: {refused:?}");
+            assert!(refused.unwrap_err().to_string().contains("mode « M »"), "{offset}: the reason is told");
         }
         assert_eq!(parse(&one_channel("511,512", "")).unwrap().fixture_type.modes[0].footprint(), 512);
+        // Another mode of the file is still offered, with the warning.
+        let one_good = one_channel("600", "").replace("</DMXModes>", r#"<DMXMode Name="Simple"><DMXChannels><DMXChannel DMXBreak="1" Offset="1"><LogicalChannel Attribute="Dimmer"/></DMXChannel></DMXChannels></DMXMode></DMXModes>"#);
+        let d = parse(&one_good).unwrap();
+        assert_eq!(modes(&d), [("Simple", 1, 0)]);
+        assert!(d.warnings.iter().any(|w| w.contains("mode « M »") && w.contains("512") && w.contains("non proposé")), "{:?}", d.warnings);
+    }
+
+    #[test]
+    fn a_channel_of_the_fixture_past_512_refuses_a_pixel_mode_too() {
+        let bar = bar(4).replace(r#"DMXBreak="1" Offset="1" Geometry="Corps"><LogicalChannel Attribute="Dimmer"/>"#, r#"DMXBreak="1" Offset="600" Geometry="Corps"><LogicalChannel Attribute="Dimmer"/>"#);
+        let d = parse(&bar).unwrap();
+        assert!(modes(&d).iter().all(|(name, ..)| *name != "Pixels"), "{:?}", modes(&d));
+        assert!(d.warnings.iter().any(|w| w.contains("Pixels") && w.contains("512") && w.contains("non proposé")), "{:?}", d.warnings);
+    }
+
+    #[test]
+    fn pixels_are_numbered_by_their_address_not_by_the_order_of_the_file() {
+        // The references written from the last to the first.
+        let backwards = bar(8);
+        let first = backwards.find("<GeometryReference Name=\"Pixel 1\"").unwrap();
+        let end = first + backwards[first..].find("</Geometry>").unwrap();
+        let references: Vec<&str> = backwards[first..end].split_inclusive("</GeometryReference>").collect();
+        let reversed: String = references.iter().rev().copied().collect();
+        let backwards = format!("{}{reversed}{}", &backwards[..first], &backwards[end..]);
+        let d = parse(&backwards).unwrap();
+        let pixels = &d.fixture_type.modes[0];
+        let reds: Vec<(u16, u16)> = pixels.channels.iter().filter(|c| c.attribute == Attribute::Red).map(|c| (c.cell, c.offset)).collect();
+        assert_eq!(reds, (1..=8).map(|cell| (cell, 1 + (cell - 1) * 3)).collect::<Vec<_>>(), "as if written in order");
+    }
+
+    /// A bar of two segments of two RGB pixels each, behind a dimmer: the
+    /// body repeats the segment, the segment the pixel. Segment 2 starts 6
+    /// channels after segment 1, its pixels 3 channels apart.
+    fn segments() -> String {
+        r#"<GDTF><FixtureType Name="Barre segmentée">
+        <Geometries>
+          <Geometry Name="Corps">
+            <GeometryReference Name="S1" Geometry="Segment"><Break DMXOffset="2" DMXBreak="1"/></GeometryReference>
+            <GeometryReference Name="S2" Geometry="Segment"><Break DMXOffset="8" DMXBreak="1"/></GeometryReference>
+          </Geometry>
+          <Geometry Name="Segment">
+            <GeometryReference Name="P1" Geometry="Pixel"><Break DMXOffset="1" DMXBreak="1"/></GeometryReference>
+            <GeometryReference Name="P2" Geometry="Pixel"><Break DMXOffset="4" DMXBreak="1"/></GeometryReference>
+          </Geometry>
+          <Geometry Name="Pixel"/>
+        </Geometries>
+        <DMXModes><DMXMode Name="Pixels" Geometry="Corps"><DMXChannels>
+          <DMXChannel DMXBreak="1" Offset="1" Geometry="Corps"><LogicalChannel Attribute="Dimmer"/></DMXChannel>
+          <DMXChannel DMXBreak="Overwrite" Offset="1" Geometry="Pixel"><LogicalChannel Attribute="ColorAdd_R"/></DMXChannel>
+          <DMXChannel DMXBreak="Overwrite" Offset="2" Geometry="Pixel"><LogicalChannel Attribute="ColorAdd_G"/></DMXChannel>
+          <DMXChannel DMXBreak="Overwrite" Offset="3" Geometry="Pixel"><LogicalChannel Attribute="ColorAdd_B"/></DMXChannel>
+        </DMXChannels></DMXMode></DMXModes></FixtureType></GDTF>"#
+            .to_owned()
+    }
+
+    #[test]
+    fn pixels_inside_repeated_segments_are_placed_by_both() {
+        let d = parse(&segments()).unwrap();
+        assert!(d.warnings.is_empty(), "{:?}", d.warnings);
+        assert_eq!(modes(&d), [("Pixels", 13, 4)], "a dimmer and 2 × 2 pixels of 3 channels");
+        let reds: Vec<(u16, u16)> = d.fixture_type.modes[0].channels.iter().filter(|c| c.attribute == Attribute::Red).map(|c| (c.cell, c.offset)).collect();
+        // Segment 1 at 2: pixels at 2 and 5 (1-based); segment 2 at 8: 8 and 11.
+        assert_eq!(reds, [(1, 1), (2, 4), (3, 7), (4, 10)]);
+        assert_eq!(d.fixture_type.modes[0].check(), Ok(()));
+    }
+
+    #[test]
+    fn segments_with_channels_of_their_own_refuse_the_mode_and_say_so() {
+        let own_dimmer = segments().replace("</DMXChannels>", r#"<DMXChannel DMXBreak="Overwrite" Offset="4" Geometry="Segment"><LogicalChannel Attribute="Dimmer"/></DMXChannel></DMXChannels>"#);
+        let refused = parse(&own_dimmer);
+        assert!(matches!(&refused, Err(GdtfError::NoModes(reasons)) if reasons[0].contains("imbriquées")), "{refused:?}");
+        assert!(refused.unwrap_err().to_string().contains("cellules imbriquées"), "told to the user, never read as one pixel");
+    }
+
+    #[test]
+    fn a_file_that_repeats_itself_is_refused_quickly() {
+        let start = std::time::Instant::now();
+        // The segment repeats itself: no innermost repetition.
+        let endless = segments().replace(r#"<GeometryReference Name="P1" Geometry="Pixel">"#, r#"<GeometryReference Name="P1" Geometry="Segment">"#);
+        let refused = parse(&endless);
+        assert!(matches!(&refused, Err(GdtfError::NoModes(reasons)) if reasons[0].contains("niveaux")), "{refused:?}");
+        // So many references inside references that counting them is slow.
+        let many: String = (0..400).map(|i| format!(r#"<GeometryReference Name="R{i}" Geometry="Niveau B"><Break DMXOffset="1" DMXBreak="1"/></GeometryReference>"#)).collect();
+        let inner: String = (0..400).map(|i| format!(r#"<GeometryReference Name="I{i}" Geometry="Niveau C"><Break DMXOffset="1" DMXBreak="1"/></GeometryReference>"#)).collect();
+        let xml = format!(
+            r#"<GDTF><FixtureType Name="X"><Geometries><Geometry Name="A">{many}</Geometry><Geometry Name="Niveau B">{inner}</Geometry><Geometry Name="Niveau C"/></Geometries>
+            <DMXModes><DMXMode Name="M" Geometry="A"><DMXChannels><DMXChannel DMXBreak="Overwrite" Offset="1" Geometry="Niveau C"><LogicalChannel Attribute="Dimmer"/></DMXChannel></DMXChannels></DMXMode></DMXModes></FixtureType></GDTF>"#
+        );
+        let refused = parse(&xml);
+        assert!(matches!(&refused, Err(GdtfError::NoModes(reasons)) if reasons[0].contains("trop de cellules")), "{refused:?}");
+        assert!(start.elapsed() < std::time::Duration::from_secs(5));
     }
 
     #[test]
@@ -491,7 +598,7 @@ mod tests {
         let start = std::time::Instant::now();
         let result = parse(&xml);
         assert!(start.elapsed() < std::time::Duration::from_secs(5));
-        assert_eq!(result, Err(GdtfError::NoModes));
+        assert!(matches!(result, Err(GdtfError::NoModes(reasons)) if reasons.len() == 1));
     }
 
     #[test]

@@ -4,21 +4,17 @@
 //! texture and its read-back colours, and that it is drawn again each time
 //! something it is made from changes.
 //!
-//! A test that cannot run says so on the error stream and passes without
-//! checking anything: no graphics card to give, or, for the tests that
-//! play a video, no `ffmpeg` or no demonstration video. To be sure they
-//! really ran, set `SOFTLIGHT_REQUIRE_GPU=1`: such a test then fails
-//! instead (`cargo test -q --workspace` with the variable set).
+//! The card is lent by `gpu_bench`, one test at a time, every wait bounded.
+//! A test that cannot run (no graphics card, or, for the tests that play a
+//! video, no `ffmpeg` or no demonstration video) says so and passes; with
+//! `SOFTLIGHT_REQUIRE_GPU=1` it fails.
 
 use std::path::Path;
-use std::sync::Arc;
 
-use eframe::egui_wgpu::{RendererOptions, SurfaceConfig};
-use egui::mutex::RwLock;
 use egui::{Color32, Pos2};
 
 use super::*;
-use crate::gpu_programs::FORMAT;
+use crate::gpu_bench::{self, Lent};
 use crate::render::Quality;
 use crate::state::ParamKey;
 use crate::surfaces::{Shape, Surface};
@@ -37,63 +33,34 @@ pub(super) struct Bench {
     now: f64,
     /// Seconds of the show's clock between two frames.
     step: f64,
+    /// The card, until the test ends.
+    _card: Lent,
 }
 
-/// The environment variable that makes a test that cannot run fail.
-const REQUIRE: &str = "SOFTLIGHT_REQUIRE_GPU";
-
-/// Whether `value`, what `REQUIRE` holds, asks for these tests: anything
-/// but nothing, an empty text or `0`.
-fn asks_for_tests(value: Option<&std::ffi::OsStr>) -> bool {
-    value.is_some_and(|value| !value.is_empty() && value != "0")
-}
-
-/// A test cannot run, for the reason `why` (a few French words): said on
-/// the error stream (`cargo test -- --nocapture` shows it), and the test
-/// then passes without checking anything. With `REQUIRE` set, a failure.
+/// A test cannot run, for the reason `why`.
 fn skip(why: &str) {
-    let required = asks_for_tests(std::env::var_os(REQUIRE).as_deref());
-    assert!(!required, "layers::gpu_tests : {why}, alors que {REQUIRE} demande ces tests");
-    eprintln!("layers::gpu_tests : {why}, test sauté");
+    gpu_bench::skip("layers::gpu_tests", why);
 }
 
-/// A graphics card reached without a window; `None` when there is none
-/// (`skip`). Says which one.
-pub(super) fn off_screen() -> Option<RenderState> {
-    let instance = wgpu::Instance::default();
-    let found = pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions::default())).ok().and_then(|adapter| {
-        let device = pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor::default())).ok()?;
-        Some((adapter, device))
-    });
-    let Some((adapter, (device, queue))) = found else {
-        skip("pas de carte graphique");
-        return None;
-    };
-    eprintln!("layers::gpu_tests : {} ({:?})", adapter.get_info().name, adapter.get_info().backend);
-    let renderer = Renderer::new(&device, FORMAT, RendererOptions::default());
-    Some(RenderState {
-        adapter,
-        available_adapters: Vec::new(),
-        instance,
-        device,
-        queue,
-        target_format: FORMAT,
-        renderer: Arc::new(RwLock::new(renderer)),
-        surface_config: SurfaceConfig::LOW_LATENCY,
-    })
+/// The graphics card, reached without a window, and what eframe would give
+/// on it; `None` when there is none.
+pub(super) fn off_screen() -> Option<(Lent, RenderState)> {
+    let card = gpu_bench::card("layers::gpu_tests")?;
+    let rs = card.render_state();
+    Some((card, rs))
 }
 
 impl Bench {
     /// An empty show with one 4 × 3 m surface that plays library entry
     /// `media` (found by `pick`), or `None` without a graphics card.
     pub(super) fn playing(pick: impl FnOnce(&mut Show) -> usize) -> Option<Self> {
-        let rs = off_screen()?;
+        let (card, rs) = off_screen()?;
         let mut show = Show::empty(Path::new("pas-de-materiaux"));
         let quad = Shape::Quad([Pos2::new(0.0, 0.0), Pos2::new(4.0, 0.0), Pos2::new(4.0, 3.0), Pos2::new(0.0, 3.0)]);
         show.add_surface(Surface::new("Écran", quad));
         let media = pick(&mut show);
         show.set_surface_media(0, media);
-        Some(Self { rs, layers: Layers::default(), assets: Assets::default(), show, now: 0.0, step: 1.0 / 60.0 })
+        Some(Self { rs, layers: Layers::default(), assets: Assets::default(), show, now: 0.0, step: 1.0 / 60.0, _card: card })
     }
 
     /// One frame: the show's output, then its pictures, with no complaint
@@ -102,7 +69,7 @@ impl Bench {
     /// waits for it; here it makes the tests say the same at every run): a
     /// read-back copy is then taken by the frame after the one that made it.
     pub(super) fn frame(&mut self) -> Work {
-        let _ = self.rs.device.poll(wgpu::PollType::wait_indefinitely());
+        gpu_bench::finished(&self.rs.device);
         self.now += self.step;
         self.show.update(self.now);
         let scope = self.rs.device.push_error_scope(wgpu::ErrorFilter::Validation);
@@ -239,16 +206,6 @@ fn a_clock_free_effect_whose_setting_moves_is_drawn_every_frame() {
     for _ in 0..4 {
         assert_eq!(bench.frame(), DRAWN, "its setting moved: another picture");
     }
-}
-
-#[test]
-fn the_variable_that_requires_these_tests_is_read_plainly() {
-    use std::ffi::OsStr;
-    assert!(asks_for_tests(Some(OsStr::new("1"))));
-    assert!(asks_for_tests(Some(OsStr::new("oui"))));
-    assert!(!asks_for_tests(None), "not set: a test that cannot run passes quietly");
-    assert!(!asks_for_tests(Some(OsStr::new(""))));
-    assert!(!asks_for_tests(Some(OsStr::new("0"))));
 }
 
 /// Whether the thumbnail of library entry `media` holds a kept picture.

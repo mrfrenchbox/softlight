@@ -1,7 +1,10 @@
 //! Settings held by hand: set by a MIDI controller, or by a gesture in
-//! the inspector (a slider, a swatch, a media chosen or dropped on a
-//! surface, a list, a switch, a tempo effect, the group panel), since the
-//! last scene change. They are part of the live state like any other
+//! the inspector (a slider, a swatch, a list, a switch, a tempo effect,
+//! a video's playback, the group panel), since the last scene change.
+//! What a surface plays (its media and its effects, chosen, dropped or
+//! given to a group) is not held: a cue that brings another video or a
+//! logo must still show over it (a test of the video player says so). They
+//! are part of the live state like any other
 //! change, but pass over the cues and the scene's timeline (the spec's
 //! priority rule, 4.9, rule 2: what is set by hand in the inspector or at
 //! a controller comes right after the blackout and the master), until they
@@ -33,12 +36,6 @@ impl Show {
     pub fn unset_by_hand(&mut self, setting: Setting) {
         self.live.remove(setting);
         self.by_hand.remove(&setting);
-    }
-
-    /// Changes a surface's effects by hand (`SurfaceEffects`), held.
-    pub fn edit_effects_by_hand(&mut self, setting: Setting, edit: impl FnOnce(&mut Vec<EffectSlot>)) {
-        self.live.edit_effects(setting, edit);
-        self.by_hand.insert(setting);
     }
 
     /// How many of the settings cue `index` holds are held by hand, and so
@@ -181,20 +178,21 @@ mod tests {
     }
 
     #[test]
-    fn a_media_dropped_or_chosen_on_a_surface_is_held() {
+    fn a_cue_bringing_a_logo_shows_over_a_media_dropped_on_its_surface() {
         let mut show = Show::demo(Path::new("pas-de-medias"), Path::new("pas-de-materiaux"));
         let mut covering = State::default();
         covering.set(Setting::SurfaceMedia(0), Value::Media(Some(1)));
         show.cues.push(Cue { name: "Logo".to_owned(), state: covering, timeline: Timeline::default() });
         show.toggle_cue(show.cues.len() - 1);
         show.set_surface_media(0, 3);
-        show.update(1.0);
-        assert_eq!(show.output.media(Setting::SurfaceMedia(0)), Some(3));
         let effect = show.library.iter().position(|m| m.category == Category::Effect).unwrap();
         show.set_surface_media(0, effect);
-        assert!(show.held_by_hand(Setting::SurfaceEffects(0)));
-        show.unset_by_hand(Setting::SurfaceEffects(0));
-        assert!(!show.held_by_hand(Setting::SurfaceEffects(0)) && !show.live.contains(Setting::SurfaceEffects(0)));
+        show.update(1.0);
+        assert_eq!(show.output.media(Setting::SurfaceMedia(0)), Some(1), "the cue's logo");
+        assert!(!show.held_by_hand(Setting::SurfaceMedia(0)) && !show.held_by_hand(Setting::SurfaceEffects(0)));
+        show.set_by_hand(Setting::SurfaceOpacity(0), Value::Number(0.4));
+        show.unset_by_hand(Setting::SurfaceOpacity(0));
+        assert!(!show.held_by_hand(Setting::SurfaceOpacity(0)) && !show.live.contains(Setting::SurfaceOpacity(0)));
     }
 
     #[test]

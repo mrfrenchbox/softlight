@@ -57,6 +57,7 @@ impl Show {
         };
         self.midi_map.rebind_settings(|s| Some(rebound(s)));
         self.rebind_by_hand(|s| Some(rebound(s)));
+        self.videos.swap_surfaces(a, b);
     }
 
     /// Every scene and cue timeline.
@@ -104,6 +105,7 @@ impl Show {
         let Some(mut copy) = self.surfaces.get(index).cloned() else {
             return;
         };
+        copy.id = crate::surface_id::SurfaceId::fresh();
         copy.name = format!("{} (copie)", copy.name);
         copy.shape.translate(Vec2::new(0.5, 0.5));
         self.surfaces.push(copy);
@@ -126,19 +128,22 @@ impl Show {
         self.focus = Focus::Surface(new);
     }
 
-    /// Plays a media on a surface (in the live state), by hand: it passes
-    /// over the cues (`by_hand.rs`).
+    /// Plays a media on a surface (in the live state). Not held by hand:
+    /// what a surface plays stays under the cues, so a cue that brings
+    /// another video or a logo still shows (`by_hand.rs`).
     pub fn set_surface_media(&mut self, surface: usize, media: usize) {
         if self
             .library
             .get(media)
             .is_some_and(|m| m.category == Category::Effect)
         {
-            self.edit_effects_by_hand(Setting::SurfaceEffects(surface), |list| {
-                list.push(EffectSlot { media, amount: 0.5 });
-            });
+            self.live
+                .edit_effects(Setting::SurfaceEffects(surface), |list| {
+                    list.push(EffectSlot { media, amount: 0.5 })
+                });
         } else {
-            self.set_by_hand(Setting::SurfaceMedia(surface), Value::Media(Some(media)));
+            self.live
+                .set(Setting::SurfaceMedia(surface), Value::Media(Some(media)));
         }
     }
 }
@@ -158,6 +163,8 @@ pub(crate) const fn rebind_surface(setting: Setting, to: usize) -> Setting {
         Setting::SurfaceBlend(_) => Setting::SurfaceBlend(to),
         Setting::SurfaceOpacityFx(_) => Setting::SurfaceOpacityFx(to),
         Setting::SurfaceAdjustFx(_, a) => Setting::SurfaceAdjustFx(to, a),
+        Setting::SurfaceVideo(_, k) => Setting::SurfaceVideo(to, k),
+        Setting::SurfaceVideoFx(_, k) => Setting::SurfaceVideoFx(to, k),
         other => other,
     }
 }

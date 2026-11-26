@@ -115,7 +115,7 @@ impl RealType {
     /// when it has some: « … · 24 canaux · 8 pixels ».
     #[must_use]
     pub fn describe(&self) -> String {
-        let pixels = if self.light.pixels > 0 { format!(" · {} pixels", self.light.pixels) } else { String::new() };
+        let pixels = if self.light.pixels() > 0 { format!(" · {} pixels", self.light.pixels()) } else { String::new() };
         format!("{} · {} · {} · {} canaux{pixels}", self.maker, self.model, self.mode, self.channels)
     }
 }

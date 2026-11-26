@@ -69,9 +69,62 @@ Puis un chenillard sur la première sortie du boîtier n° 1 (canaux 1 à 8) :
 cargo run --release -p sl-test -- usb-chenillard --boitier 1 --debut 1 --nombre 8
 ```
 
-L'outil passe par les mêmes pilotes et le même fil d'envoi que softlight, et dit en direct où il en est : ouverture, envoi, ou en attente avec la raison. Si la liste dit « ne dit pas ce qu'il est » (adaptateur FTDI générique), essaie `--protocole open-dmx`, puis `--protocole pro` (Eurolite USB-DMX512 PRO MK2). À la fin, la lumière est coupée avant de lâcher le boîtier, et l'outil attend que le boîtier ait vraiment reçu la lumière coupée (même s'il a raté une écriture juste avant).
+L'outil passe par les mêmes pilotes et le même fil d'envoi que softlight, et dit en direct où il en est : ouverture, envoi, ou en attente avec la raison. Si la liste dit « ne dit pas ce qu'il est » (adaptateur FTDI générique), essaie `--protocole open-dmx`, puis `--protocole pro` (Eurolite USB-DMX512 PRO MK2). `--protocole` accepte aussi `udmx`, `velleman`, `nodle`, `dmxcreator`, `showjockey`, `dmx4all` et `sunlite` (le message d'erreur les redonne). À la fin, la lumière est coupée avant de lâcher le boîtier, et l'outil attend que le boîtier ait vraiment reçu la lumière coupée (même s'il a raté une écriture juste avant).
 
 Note pour moi : le modèle exact, ce qu'affiche `sl-test usb` et ce qui s'allume.
+
+## Décrire un appareil USB sans rien lui envoyer (sonde)
+
+```bash
+cargo run --release -p sl-test -- usb-sonde --boitier 1 --fichier sonde.txt
+cargo run --release -p sl-test -- usb-sonde --vid 0962 --pid 1000 --fichier sonde.txt
+```
+
+L'appareil se choisit par son numéro dans `sl-test usb`, ou par ses numéros USB en hexadécimal (`--vid`, `--pid`), même si softlight ne le reconnaît pas. La sonde affiche :
+
+- ce que le système en dit : nom, numéro de série (souvent aucun), position (bus et prise), vitesse, pilote Windows ;
+- ce que l'appareil dit de lui-même : version USB, numéros, version de l'appareil (bcdDevice), configurations, interfaces, et chaque point d'accès (adresse, sens, type, taille des paquets, intervalle) ;
+- ses chaînes de texte (fabricant, produit…) ;
+- si softlight peut l'ouvrir, et sinon pourquoi (sur Windows : le pilote WinUSB à installer avec Zadig).
+
+Elle **n'envoie aucun octet DMX et n'écrit rien dans l'appareil** : on peut la lancer lumières branchées. Ferme softlight et le logiciel Sunlite avant (un seul logiciel à la fois peut ouvrir le boîtier). `--fichier` écrit le même texte dans un fichier, à garder ou à envoyer.
+
+`--ezusb` ajoute une question : la puce est-elle un Cypress EZ-USB ? Une seule demande de lecture d'un octet (requête 0xA0) à deux adresses, 0x7F92 (AN21xx et FX) puis 0xE600 (FX2) ; jamais d'écriture. Un appareil qui n'est pas un EZ-USB refuse simplement la demande.
+
+## Le boîtier Sunlite SIUDI-DMX OUT (protocole deviné)
+
+Ancien boîtier Sunlite / Digital Art System, sortie seulement, numéros USB 0962:1000, sans numéro de série. Son protocole n'est pas publié : softlight lui envoie les paquets de l'USBDMX2 (0962:2001), le modèle de la même famille que le logiciel libre OLA sait piloter. C'est un essai : `sl-test usb` le montre comme « Sunlite SIUDI-DMX OUT (essai) ».
+
+### 1. Installer WinUSB avec Zadig (Windows, une fois)
+
+1. Télécharge Zadig sur zadig.akeo.ie et lance-le.
+2. Menu **Options > List All Devices**.
+3. Dans la liste, choisis **« SIUDI-DMX OUT »**, et vérifie la ligne **USB ID : 0962 1000**. Rien d'autre : un mauvais choix enlève le pilote d'un clavier, d'une souris ou d'une carte son.
+4. À droite de la flèche verte, choisis **WinUSB**, puis **Install Driver** (ou Replace Driver).
+5. Débranche le boîtier et rebranche-le. `sl-test usb` doit le dire « prêt ».
+
+Pour revenir en arrière (rendre le boîtier au logiciel Sunlite) : Gestionnaire de périphériques > le boîtier (sous « Périphériques Universal Serial Bus » ou « Périphériques USB ») > clic droit > **Désinstaller l'appareil**, coche **« Tenter de supprimer le pilote de ce périphérique »** (« supprimer le pilote »), valide, puis débranche et rebranche. Windows reprend alors le pilote du logiciel Sunlite s'il est installé ; sinon le boîtier revient « en erreur » (code 28), comme avant.
+
+### 2. Dans l'ordre
+
+1. `sl-test usb` : noter le numéro du boîtier et ce qui est écrit dessous.
+2. `sl-test usb-sonde --boitier 1 --fichier sonde-siudi.txt` (sans danger, rien n'est envoyé). Attendu : point d'accès 0x01 OUT bulk de 32 octets, interface 0 ouverte.
+3. `sl-test usb-sonde --boitier 1 --ezusb --fichier sonde-siudi-ezusb.txt` : la question EZ-USB.
+4. Pour le premier envoi, ne brancher qu'un projecteur simple (gradateur ou PAR à l'adresse 1), **pas de lyre, de laser ni de machine à fumée** : un protocole deviné peut envoyer des valeurs inattendues. Puis `sl-test usb-chenillard --boitier 1 --debut 1 --nombre 8`. Ctrl+C arrête et coupe la lumière.
+
+### 3. Ce que disent les résultats
+
+| Ce qu'on voit | Ce que ça veut dire |
+|---|---|
+| Le chenillard allume les canaux 1 à 8 l'un après l'autre | Le protocole deviné est le bon : à noter, le boîtier passe de « essai » à « essayé ». |
+| « envoi en cours » mais rien ne s'allume, ou d'autres canaux s'allument, ou ça clignote | Le boîtier prend les paquets mais les range autrement : noter quels canaux s'allument, ça aide à retrouver la bonne disposition. |
+| « en attente : ne répond plus à temps » | Le boîtier n'accepte pas les paquets : il attend sans doute autre chose d'abord. Prochaine étape : une capture USB du logiciel Sunlite (Wireshark avec USBPcap) sur un ordinateur où il marche. |
+| « en attente : ne répond plus : … » (refus) | Le boîtier refuse ces paquets : mauvaise forme. Même prochaine étape. |
+| « accès refusé : installe une fois le pilote WinUSB… » | WinUSB n'est pas installé pour ce boîtier, ou un autre logiciel le tient (le logiciel Sunlite) : refaire l'étape 1, fermer les autres logiciels. |
+| Sonde, question EZ-USB : réponse à 0x7F92 ou 0xE600 | La puce est un Cypress EZ-USB, avec son micrologiciel en mémoire (il se présente sous son propre nom) : comme l'USBDMX2, ce qui rend l'essai plus crédible. |
+| Sonde, question EZ-USB : refusé aux deux adresses | Pas un EZ-USB, ou un EZ-USB dont le micrologiciel refuse cette question : on ne peut pas conclure, sans conséquence pour l'essai. |
+
+L'USBDMX2 lui-même (0962:2001) se pilote de la même façon. Un USBDMX2 qui se présente en 0962:2000 attend son micrologiciel, que seul son logiciel d'origine sait lui envoyer : softlight le liste avec cette explication, sans le piloter.
 
 ## Ce qu'affiche la fin
 

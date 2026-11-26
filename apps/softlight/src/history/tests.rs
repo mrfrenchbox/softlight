@@ -92,6 +92,8 @@ fn gestures() -> Vec<(&'static str, Gesture)> {
             s.set_surface_media(2, effect);
         }),
         ("réglage du média", |s, _| s.set_by_hand(Setting::MediaParam(5, crate::state::ParamKey(0)), Value::Number(0.1))),
+        ("lecture d'une surface", |s, _| s.set_by_hand(Setting::SurfaceVideo(0, crate::video_settings::VideoKey::Speed), Value::Number(0.8))),
+        ("lecture d'un média", |s, _| s.set_by_hand(Setting::MediaVideo(3, crate::video_settings::VideoKey::Mode), Value::Number(1.0))),
         ("surface ajoutée", |s, _| crate::surfaces::add_surface(s, "quad")),
         ("surface supprimée", |s, _| s.delete_surface(1)),
         ("surface dupliquée", |s, _| s.duplicate_surface(2)),
@@ -423,6 +425,48 @@ fn an_output_goes_back_to_its_screen_found_by_name() {
         other => panic!("{other:?}"),
     }
     assert_eq!(bench.show.outputs[1].awaited_screen.as_ref().map(|s| s.name.as_str()), Some("EPSON"));
+}
+
+#[test]
+fn undoing_leaves_the_videos_playing_where_they_are() {
+    use crate::video_play::Viewer;
+    use crate::video_settings::VideoKey;
+    let mut show = Show::empty(Path::new("pas-de-materiaux"));
+    let quad = crate::surfaces::Shape::Quad([Pos2::new(0.0, 0.0), Pos2::new(4.0, 0.0), Pos2::new(4.0, 3.0), Pos2::new(0.0, 3.0)]);
+    show.add_surface(crate::surfaces::Surface::new("Mur", quad.clone()));
+    show.add_surface(crate::surfaces::Surface::new("Sol", quad));
+    for (surface, name) in ["un.mov", "deux.mov"].into_iter().enumerate() {
+        show.library.push(crate::media::from_file(Path::new(name)).unwrap());
+        let clip = sl_video::ClipInfo { reader: sl_video::Reader::Hap, codec: "HAP".to_owned(), size: (64, 48), duration: Some(100.0), frames: Some(2500), rate: sl_video::Rate::USUAL, missing_frames: 0, edit_list_ignored: false, alpha: false, rgba: false };
+        show.videos.note_clip(Path::new(name), clip);
+        show.set_surface_media(surface, show.library.len() - 1);
+    }
+    show.update(0.0);
+    let mut patch = sl_show::Show::new();
+    let mut history = History::new(&mut show, &patch, &[]);
+    let at = |show: &Show, name: &str| {
+        let surface = show.surfaces.iter().position(|s| s.name == name).unwrap();
+        let showing = show.videos.showing(Viewer::Surface(surface)).unwrap();
+        (showing.path.to_path_buf(), showing.want.head.time)
+    };
+    crate::surfaces::move_layer(&mut show, 0, 1);
+    assert!(history.look(&mut show, &mut patch, &[]));
+    show.update(2.0);
+    assert!(done(&history.undo(&mut show, &mut patch, &[])));
+    show.update(3.0);
+    let (wall, floor) = (at(&show, "Mur"), at(&show, "Sol"));
+    assert_eq!(wall.0, Path::new("un.mov"), "each surface keeps its video");
+    assert!((wall.1 - 3.0).abs() < 1e-6 && (floor.1 - 3.0).abs() < 1e-6, "and its instant: {wall:?} {floor:?}");
+    // A playback setting is a step; undoing it does not restart the video.
+    show.set_by_hand(Setting::SurfaceVideo(0, VideoKey::Speed), Value::Number(0.5));
+    assert!(history.look(&mut show, &mut patch, &[]));
+    assert_eq!(history.next_undo(), Some("Vitesse"));
+    show.update(4.0);
+    let before = at(&show, "Mur").1;
+    assert!(done(&history.undo(&mut show, &mut patch, &[])));
+    assert!(!show.live.contains(Setting::SurfaceVideo(0, VideoKey::Speed)));
+    show.update(4.5);
+    assert!(at(&show, "Mur").1 > before, "it goes on from where it was: {} after {before}", at(&show, "Mur").1);
 }
 
 #[test]

@@ -220,7 +220,7 @@ fn surfaces_section(ui: &mut Ui, show: &mut Show, index: usize, surfaces: &[usiz
         });
     if let Some(media) = chosen {
         for surface in surfaces {
-            show.set_by_hand(Setting::SurfaceMedia(*surface), Value::Media(Some(media)));
+            show.live.set(Setting::SurfaceMedia(*surface), Value::Media(Some(media)));
         }
     }
     let spread = surfaces.iter().all(|s| show.live.index(Setting::SurfaceSpan(*s)) == Some(index));

@@ -3,7 +3,8 @@
 //! fixtures and media back in their lists; everything that plays knows
 //! them by their place: the running scene and cues, the settings of the
 //! live state, the output, the fade in progress, what is held by hand,
-//! and what the panels show. `Renumber` says where each place went;
+//! the videos' playheads (each stays at its instant, on its surface), and
+//! what the panels show. `Renumber` says where each place went;
 //! `Show::renumber_playing` moves all of those along, so a surface keeps
 //! what it plays when the layers move under it.
 //!
@@ -85,7 +86,7 @@ impl Renumbering {
             return self.fixtures.place(fixture).map(|_| setting);
         }
         match setting {
-            Setting::MediaParam(media, _) | Setting::MediaParamFx(media, _) => self.media.place(media).map(|_| setting),
+            Setting::MediaParam(media, _) | Setting::MediaParamFx(media, _) | Setting::MediaVideo(media, _) | Setting::MediaVideoFx(media, _) => self.media.place(media).map(|_| setting),
             _ => Some(setting),
         }
     }
@@ -129,6 +130,10 @@ impl Show {
             *from = from.rebound(setting);
         }
         self.rebind_by_hand(setting);
+        if places.surfaces != Renumber::Same {
+            // The videos playing go on where they are, on their surface.
+            self.videos.renumber_surfaces(|i| places.surfaces.place(i));
+        }
         self.current_scene = self.current_scene.and_then(|i| places.scenes.place(i));
         self.active_cues = self.active_cues.iter().filter_map(|(i, started)| places.cues.place(*i).map(|i| (i, *started))).collect();
         self.renumber_shown(places);

@@ -20,6 +20,7 @@ impl Show {
         let Some(scene) = self.scenes.get(index) else {
             return;
         };
+        self.videos.scene_launched(self.videos_in(&scene.state));
         // From what is out before tempo effects: they keep running on top
         // of the fade instead of being counted twice.
         self.fade = Some((self.base_output.clone(), self.now, scene.fade));
@@ -77,7 +78,7 @@ impl Show {
         let concerned = |s: Setting| {
             fixture_of(s).is_some_and(|f| fixtures.contains(&f))
                 || surface_of(s).is_some_and(|i| surfaces.contains(&i))
-                || matches!(s, Setting::MediaParam(m, _) | Setting::MediaParamFx(m, _) if Some(m) == media)
+                || matches!(s, Setting::MediaParam(m, _) | Setting::MediaParamFx(m, _) | Setting::MediaVideo(m, _) | Setting::MediaVideoFx(m, _) if Some(m) == media)
         };
         // What is held by hand is let go, scene or not.
         self.release_by_hand(concerned);
@@ -135,7 +136,9 @@ impl Show {
     pub fn toggle_cue(&mut self, index: usize) {
         if let Some(pos) = self.active_cues.iter().position(|(i, _)| *i == index) {
             self.active_cues.remove(pos);
-        } else if index < self.cues.len() {
+            self.videos.cue_ended();
+        } else if let Some(cue) = self.cues.get(index) {
+            self.videos.cue_started(self.videos_in(&cue.state));
             self.active_cues.push((index, self.beat_clock));
         }
     }
@@ -148,6 +151,7 @@ impl Show {
         }
         self.cues.remove(index);
         self.midi_map.cue_deleted(index);
+        self.videos.cue_ended();
         self.active_cues.retain(|(i, _)| *i != index);
         for (i, _) in &mut self.active_cues {
             if *i > index {
@@ -236,7 +240,8 @@ impl Show {
     /// timeline at its beat; the fade from what was out; each running cue,
     /// oldest first (its state, then its timeline); what a controller
     /// holds (`by_hand.rs`); then tempo effects
-    /// move their settings around the value found. A one-shot cue whose
+    /// move their settings around the value found; last, the videos'
+    /// playheads move on (`video.rs`). A one-shot cue whose
     /// timeline is over stops here. Master and blackout are applied later,
     /// on the way out. `now` is in seconds; time never goes backwards here:
     /// an earlier `now` (two clocks a few milliseconds apart, or not a
@@ -269,6 +274,11 @@ impl Show {
         self.apply_by_hand(&mut out);
         self.base_output = out.clone();
         self.output = self.apply_attribute_effects(out);
+        self.advance_videos();
+        if !finished.is_empty() {
+            // Seen from the next tick on.
+            self.videos.cue_ended();
+        }
     }
 
     /// Runs every attribute effect on top of its base value, on the show's
@@ -302,6 +312,11 @@ impl Show {
             Setting::MediaParamFx(m, key) => {
                 let base = self.library.get(m).map(|media| media.defaults).unwrap_or_default();
                 Some((Setting::MediaParam(m, key), base.number(key.index())))
+            }
+            Setting::MediaVideoFx(m, key) => Some((Setting::MediaVideo(m, key), key.default_unit())),
+            Setting::SurfaceVideoFx(i, key) => {
+                let default = out.media(Setting::SurfaceMedia(i)).map_or_else(|| key.default_unit(), |m| self.media_video(m, key));
+                Some((Setting::SurfaceVideo(i, key), default))
             }
             Setting::SurfaceOpacityFx(i) => Some((Setting::SurfaceOpacity(i), 1.0)),
             Setting::SurfaceAdjustFx(i, a) => Some((Setting::SurfaceAdjust(i, a), a.neutral())),
@@ -339,7 +354,9 @@ impl Show {
                 from.set(setting, rest);
             }
         }
-        from.blend(&target, t)
+        let mut out = from.blend(&target, t);
+        super::video::settings_of_videos_that_stay(&mut out, &from, &target);
+        out
     }
 
     /// The value a setting has when nothing sets it, for settings that can
@@ -355,6 +372,8 @@ impl Show {
             Setting::SurfaceAdjust(_, a) => number(a.neutral()),
             Setting::Attr(i, a) => number(self.attr_default(i, a)),
             Setting::MediaParam(m, key) => self.library.get(m).map(|m| Value::Number(m.defaults.number(key.index()))),
+            Setting::MediaVideo(_, key) => number(key.default_unit()),
+            Setting::SurfaceVideo(s, key) => number(self.base_output.media(Setting::SurfaceMedia(s)).map_or_else(|| key.default_unit(), |m| self.media_video(m, key))),
             Setting::SurfaceParam(s, key) => {
                 let media = self.base_output.media(Setting::SurfaceMedia(s))?;
                 number(self.media_params(media).number(key.index()))

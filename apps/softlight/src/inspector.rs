@@ -65,21 +65,23 @@ fn media_panel(ui: &mut Ui, show: &mut Show, index: usize, layers: &Layers) {
     ui.label(RichText::new(media.explanation()).color(theme::TEXT_MUTED));
     crate::inspector_library::user_file_actions(ui, &media);
     if matches!(media.source, crate::media::Source::File(_)) {
-        hint(ui, "Une image ou une vidéo se règle sur la surface qui la joue : cadrage, couleur, fusion, effets. La vitesse et le mode de lecture des vidéos viendront avec le lecteur vidéo définitif.");
+        hint(ui, "Une image ou une vidéo se règle sur la surface qui la joue : cadrage, couleur, fusion, effets.");
     }
-    if media.category == Category::Video && crate::assets::ffmpeg_missing() {
+    let hap = show.video_file(index).and_then(|path| show.videos.clip(path)).is_some_and(|clip| clip.reader == sl_video::Reader::Hap);
+    if media.category == Category::Video && !hap && crate::assets::ffmpeg_missing() {
         let install = if cfg!(target_os = "macos") { "brew install ffmpeg" } else { "ffmpeg.org, puis ajoute son dossier bin au PATH" };
-        ui.label(RichText::new(format!("Vidéo impossible : le programme ffmpeg est introuvable ({install}), puis relance softlight.")).small().color(theme::DANGER));
+        ui.label(RichText::new(format!("Vidéo impossible : le programme ffmpeg est introuvable ({install}), puis relance softlight. Les vidéos HAP, elles, jouent sans ffmpeg.")).small().color(theme::DANGER));
     }
     if let Some(reason) = layers.video_error(&media) {
         ui.label(RichText::new(format!("{}  Vidéo illisible : {reason}", icon::WARNING)).small().color(theme::DANGER));
     }
+    crate::inspector_video::media_section(ui, show, index);
     if media.inputs().iter().any(|i| i.kind != crate::isf::InputKind::Image) {
         section_header(ui, "Réglages par défaut", None);
         hint(ui, "Pour toutes les surfaces qui le jouent, mémorisés dans la scène. Piano : contrôle MIDI · Métronome : bouge au tempo.");
         let defaults = media.defaults;
         crate::inspector_inputs::input_rows(ui, show, index, &defaults, &|key| Setting::MediaParam(index, key));
-        crate::widgets::revert_row(ui, show, |s| matches!(s, Setting::MediaParam(m, _) | Setting::MediaParamFx(m, _) if m == index));
+        crate::widgets::revert_row(ui, show, |s| matches!(s, Setting::MediaParam(m, _) | Setting::MediaParamFx(m, _) | Setting::MediaVideo(m, _) | Setting::MediaVideoFx(m, _) if m == index));
     }
     if ui
         .button(format!("{}  Dupliquer (variante)", icon::COPY))
@@ -144,6 +146,7 @@ fn surface_panel(ui: &mut Ui, show: &mut Show, index: usize, layers: &Layers) {
         media_picker(ui, show, index);
         effects(ui, show, index);
         crate::inspector_surface::media_settings(ui, show, index);
+        crate::inspector_video::surface_section(ui, show, index);
         section_header(ui, "Affichage", None);
         setting_row(ui, show, "Opacité", Setting::SurfaceOpacity(index), 1.0);
         crate::inspector_surface::look_settings(ui, show, index);
@@ -231,7 +234,7 @@ fn media_picker(ui: &mut Ui, show: &mut Show, index: usize) {
         origin_chip(ui, show, Setting::SurfaceMedia(index));
     });
     if let Some(choice) = chosen {
-        show.set_by_hand(Setting::SurfaceMedia(index), Value::Media(choice));
+        show.live.set(Setting::SurfaceMedia(index), Value::Media(choice));
     }
 }
 
@@ -271,7 +274,7 @@ fn effects(ui: &mut Ui, show: &mut Show, index: usize) {
         edited.remove(position);
     }
     if edited != list {
-        show.set_by_hand(setting, Value::Effects(edited));
+        show.live.set(setting, Value::Effects(edited));
     }
     let catalogue: Vec<(usize, String)> = show
         .library
