@@ -95,6 +95,8 @@ Pour tous :
 Avec la case **Pixel mapping** de l'inspecteur (section Couleur), un projecteur prend la couleur de l'image sous lui. **Ce que le plan montre est ce qui part en DMX** : les deux lisent la même couleur, au même endroit.
 
 - Son intensité reste un master pour lui : couleur de l'image × intensité. Là où aucune surface ne joue, il est éteint.
+- Le master et l'intensité ne comptent qu'une fois : sur une barre qui a un gradateur pour toute la barre, c'est lui qui baisse, pas les couleurs en plus (master à 50 % = moitié de la lumière, pas un quart).
+- Chaque pixel prend la moyenne de la petite zone d'image qu'il couvre : le grain fin d'une vidéo ou une étoile ne fait pas scintiller les pixels.
 - Ce que prend chaque type :
 
 | Projecteur | En pixel mapping |
@@ -104,7 +106,7 @@ Avec la case **Pixel mapping** de l'inspecteur (section Couleur), un projecteur 
 | Lyre à roue de couleurs, ou CMY | Rien pour l'instant : elle garde sa couleur. Seul le plan montre l'image, et l'inspecteur le dit |
 
 - **Barres LED intégrées** : 8, 16 ou 32 pixels, en RGB ou RGBW. Quatre modes : « Pixels », « Gradateur + pixels » (un canal de gradateur pour toute la barre, en premier), « Une couleur », « Gradateur + une couleur ». Choisis celui qui est réglé sur ta barre.
-- **Barres en GDTF** : les modes « pixels » du fichier sont proposés, avec leur vrai nombre de canaux. Une lyre à plusieurs têtes est lue de la même façon. L'inspecteur écrit le nombre de pixels après le nombre de canaux. Un pixel qui dépasserait le canal 512 n'est pas pris, et une note le dit à l'ajout.
+- **Barres en GDTF** : les modes « pixels » du fichier sont proposés, avec leur vrai nombre de canaux. Une lyre à plusieurs têtes est lue de la même façon. L'inspecteur écrit le nombre de pixels après le nombre de canaux. Un pixel qui dépasserait le canal 512 n'est pas pris, et une note le dit à l'ajout. Un mode dont un canal de tout le projecteur dépasse le canal 512, ou dont les cellules sont imbriquées avec des canaux à chaque niveau, est refusé, avec sa raison. Le pixel 1 d'une barre est celui de sa première adresse, quel que soit l'ordre du fichier.
 - Sur le plan, une barre est couchée de gauche à droite : le pixel 1 est à gauche. Elle mesure toujours 1,10 m, et ne tourne pas encore.
 - Sans pixel mapping, tous les pixels prennent la couleur du projecteur.
 - Quand la fenêtre de softlight est **réduite**, la carte graphique ne dessine plus : les couleurs lues dans l'image restent celles de la dernière image. La lumière continue, avec ces couleurs. Les fondus d'intensité, eux, continuent.

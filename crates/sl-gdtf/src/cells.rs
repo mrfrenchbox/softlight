@@ -46,6 +46,13 @@ struct Cell {
     cut: bool,
 }
 
+impl Cell {
+    /// The first DMX slot of its channels.
+    fn first_offset(&self) -> u16 {
+        self.channels.iter().map(|c| c.offset).min().unwrap_or(u16::MAX)
+    }
+}
+
 /// The channels of a mode being read.
 #[derive(Debug)]
 pub struct Cells {
@@ -56,7 +63,7 @@ pub struct Cells {
     produced: usize,
     /// Channels of the whole fixture (or a cell) on another DMX break.
     pub other_breaks: usize,
-    /// Channels of the whole fixture past slot 512.
+    /// Channels of the whole fixture past slot 512: the mode is refused.
     pub beyond: usize,
     /// Cell channels without an address: no `Break`, or an unreadable one.
     pub unplaced: usize,
@@ -140,12 +147,15 @@ impl Cells {
     }
 
     /// The whole fixture's channels in file order, then each whole cell's,
-    /// the cells numbered from 1 in the references' order (those without
-    /// channels, or cut, skipped).
+    /// numbered from 1 in the order of their DMX addresses, whatever the
+    /// order of the references in the file (those without channels, or cut,
+    /// skipped): pixel 1 of a bar is the one at its first address.
     #[must_use]
     pub fn finish(self) -> Vec<Channel> {
-        let cells = self.cells.into_iter().filter(|c| !c.cut && !c.channels.is_empty());
-        let numbered = cells.zip(1u16..).flat_map(|(cell, number)| cell.channels.into_iter().map(move |channel| Channel { cell: number, ..channel }));
+        let mut cells: Vec<Cell> = self.cells.into_iter().filter(|c| !c.cut && !c.channels.is_empty()).collect();
+        // Stable: cells at the same address keep the file's order.
+        cells.sort_by_key(Cell::first_offset);
+        let numbered = cells.into_iter().zip(1u16..).flat_map(|(cell, number)| cell.channels.into_iter().map(move |channel| Channel { cell: number, ..channel }));
         self.whole.into_iter().chain(numbered).collect()
     }
 }

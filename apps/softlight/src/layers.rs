@@ -60,6 +60,7 @@ use crate::gpu_programs::{Clock, Pass, Programs, Target};
 use crate::media::{Category, Media, Params, Source};
 use crate::model::{Focus, Show, Tab};
 use crate::pixel_map::{self, SAMPLE_H, SAMPLE_W, Sampled};
+use crate::surface_id::SurfaceId;
 use crate::state::{Setting, Value};
 use passes::{Internal, aspect_of, correction_params, draw_media, draw_whole};
 use still::{Done, Fingerprint, ImageState, asks_video, is_newer, keeps, kept_after_draw, surface_fingerprint, thumbnail_fingerprint, video_file, whole_fingerprint};
@@ -92,6 +93,8 @@ struct ReadBack {
     /// The frame that copy was made in: of two copies that come back
     /// together, the later one's colours are the ones kept.
     serial: u64,
+    /// The surface that copy is the picture of.
+    owner: Option<SurfaceId>,
 }
 
 /// Everything one surface needs on the graphics card.
@@ -113,8 +116,13 @@ struct SurfaceChain {
     pending: Option<usize>,
     /// Latest colours read back, `SAMPLE_W` × `SAMPLE_H`, top row first.
     samples: Vec<[u8; 4]>,
-    /// The frame the copy in `samples` was made in (0: none yet).
+    /// The frame the copy in `samples` was made in (0: none yet), and the
+    /// surface it is the picture of.
     sampled: u64,
+    sampled_of: Option<SurfaceId>,
+    /// The surface shown here now: the chains keep their places when layers
+    /// move, the surfaces do not.
+    occupant: Option<SurfaceId>,
     /// Whether the surface has a picture this frame: drawn, or kept.
     drawn: bool,
     /// The fingerprint of the still picture in `picture`, once it was drawn
@@ -253,8 +261,11 @@ impl Layers {
         gpu.programs.finish_frame(&rs.queue);
         rs.queue.submit([encoder.finish()]);
         gpu.after_submit(&rs.device, self.frame);
-        let size = (SAMPLE_W, SAMPLE_H);
-        self.sampled.publish(gpu.chains.iter().map(|chain| pixel_map::ReadBack { shown: chain.drawn, serial: chain.sampled, size, colors: &chain.samples }));
+        let reads = gpu.chains.iter().zip(&show.surfaces).map(|(chain, surface)| {
+            let copy = chain.sampled_of.map(|owner| pixel_map::CopyRead { owner, serial: chain.sampled, size: (SAMPLE_W, SAMPLE_H), colors: &chain.samples });
+            pixel_map::ReadBack { surface: surface.id, shown: chain.drawn, copy }
+        });
+        self.sampled.publish(reads);
         self.note_video_error(show, assets);
     }
 
@@ -423,6 +434,8 @@ impl Gpu {
                 pending: None,
                 samples: Vec::new(),
                 sampled: 0,
+                sampled_of: None,
+                occupant: None,
                 drawn: false,
                 kept: None,
             });
@@ -440,8 +453,12 @@ impl Gpu {
         let Some(chain) = self.chains.get_mut(index) else { return Done::Nothing };
         chain.drawn = false;
         chain.pending = None;
-        // Put back below only if this frame wants that very picture.
-        let kept = chain.kept.take();
+        let surface = show.surfaces.get(index).map(|s| s.id);
+        let moved_in = std::mem::replace(&mut chain.occupant, surface) != surface;
+        // Put back below only if this frame wants that very picture; never
+        // for a surface that was not there: its copy read back would be the
+        // other's.
+        let kept = chain.kept.take().filter(|_| !moved_in);
         if !surface_visible(show, index) || show.surfaces.get(index).is_none_or(|s| s.mask) {
             return Done::Nothing;
         }
@@ -486,7 +503,7 @@ impl Gpu {
         let correction = correction_params(show, index, picture_aspect);
         let pass = Pass { source: &self.internal.correction, params: &correction, images: &[&chain.work[current].view], target: &chain.picture, mix: 1.0 };
         self.programs.record(frame.device, encoder, &pass, &frame.clock);
-        let shrink = Pass { source: &self.internal.copy, params: &Params::default(), images: &[&chain.picture.view], target: &chain.small, mix: 1.0 };
+        let shrink = Pass { source: &self.internal.reduce, params: &Params::default(), images: &[&chain.picture.view], target: &chain.small, mix: 1.0 };
         self.programs.record(frame.device, encoder, &shrink, &frame.clock);
         true
     }
@@ -593,6 +610,7 @@ impl SurfaceChain {
     fn start_copy(&mut self, encoder: &mut wgpu::CommandEncoder) -> bool {
         let Some(slot) = self.ring.iter().position(|r| !r.in_flight) else { return false };
         copy_to_buffer(encoder, &self.small, &self.ring[slot].buffer);
+        self.ring[slot].owner = self.occupant;
         self.pending = Some(slot);
         true
     }
@@ -607,7 +625,7 @@ impl SurfaceChain {
                 continue;
             }
             let read = match read_back.state.load(Ordering::Acquire) {
-                MAPPED => read_colours(read_back, &mut self.samples, &mut self.sampled),
+                MAPPED => read_colours(read_back, &mut self.samples, (&mut self.sampled, &mut self.sampled_of)),
                 FAILED => false,
                 _ => continue,
             };
@@ -621,16 +639,18 @@ impl SurfaceChain {
 
 /// Reads a copy the graphics card finished, then gives its buffer back.
 /// Its colours replace `samples` only when the copy is newer than the one
-/// they hold (`sampled`, the frame of that one, brought up to date);
-/// `samples` is filled in place, without allocating once it has its size.
-/// `false` when the colours could not be read.
-fn read_colours(read_back: &ReadBack, samples: &mut Vec<[u8; 4]>, sampled: &mut u64) -> bool {
+/// they hold (`sampled`, the frame of that one and the surface it was the
+/// picture of, brought up to date); `samples` is filled in place, without
+/// allocating once it has its size. `false` when the colours could not be
+/// read.
+fn read_colours(read_back: &ReadBack, samples: &mut Vec<[u8; 4]>, (sampled, sampled_of): (&mut u64, &mut Option<SurfaceId>)) -> bool {
     let read = match read_back.buffer.slice(..).get_mapped_range() {
         Ok(view) => {
             if is_newer(read_back.serial, *sampled) {
                 samples.clear();
                 samples.extend_from_slice(view.as_chunks::<4>().0);
                 *sampled = read_back.serial;
+                *sampled_of = read_back.owner;
             }
             true
         }
@@ -658,6 +678,7 @@ fn read_back(device: &wgpu::Device) -> ReadBack {
         state: Arc::new(AtomicU8::new(PENDING)),
         in_flight: false,
         serial: 0,
+        owner: None,
     }
 }
 

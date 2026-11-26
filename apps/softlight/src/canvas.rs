@@ -31,6 +31,7 @@ use crate::edit_rules::PlanItem;
 use crate::layers::Layers;
 use crate::model::{Focus, Show};
 use crate::outputs;
+use crate::pixel_map::PixelMap;
 use crate::sidebar::MediaDrag;
 use crate::surface_draw;
 use crate::theme;
@@ -125,6 +126,8 @@ pub struct CanvasState {
     active: Option<Grab>,
     /// Snapping guides of the point being dragged.
     guides: Vec<[Pos2; 2]>,
+    /// The surfaces as pixel mapping read them last, for their memory.
+    pixels: crate::pixel_map::Placements,
 }
 
 impl CanvasState {
@@ -172,7 +175,12 @@ pub fn canvas(ui: &mut Ui, show: &mut Show, state: &mut CanvasState, layers: &La
         .hover_pos()
         .map_or(Hit::Nothing, |p| hit_test(show, t, p));
     respond(ui, &response, show, state, (hit, t, time), layers);
-    draw_plan(&ui.painter_at(rect), rect, show, state, layers, (hit, t, time));
+    // The surfaces as pixel mapping reads them, in memory kept from frame to
+    // frame.
+    let mut pixels = std::mem::take(&mut state.pixels);
+    let map = PixelMap::new(show, layers.sampled(), &mut pixels);
+    draw_plan(&ui.painter_at(rect), rect, (&*show, &map), state, layers, (hit, t, time));
+    state.pixels = pixels;
     if state.drag.is_none() && show.aids.pen.is_none() {
         hover_tooltip(&response, show, hit);
     }
@@ -218,7 +226,7 @@ fn respond(ui: &Ui, response: &egui::Response, show: &mut Show, state: &mut Canv
 
 /// Draws the plan: background and stage, a typed stage size, surfaces,
 /// output frames, handles, fixtures, the lasso and the drawing tool.
-fn draw_plan(painter: &egui::Painter, rect: Rect, show: &Show, state: &CanvasState, layers: &Layers, (hit, t, time): (Hit, Transform, f64)) {
+fn draw_plan(painter: &egui::Painter, rect: Rect, (show, map): (&Show, &PixelMap<'_>), state: &CanvasState, layers: &Layers, (hit, t, time): (Hit, Transform, f64)) {
     let stage = show.stage.size();
     let scene = Scene { show, layers, t, time };
     canvas_draw::draw_background(painter, rect, t, stage, view::outside_stage(show, stage));
@@ -253,7 +261,7 @@ fn draw_plan(painter: &egui::Painter, rect: Rect, show: &Show, state: &CanvasSta
                 .locate
                 .is_some_and(|(i, until)| i == index && time < until),
         };
-        canvas_draw::draw_element(painter, &scene, index, hl);
+        canvas_draw::draw_element(painter, &scene, map, index, hl);
     }
     if let Some(Drag::Lasso(from, to)) = state.drag {
         canvas_draw::draw_lasso(painter, from, to);

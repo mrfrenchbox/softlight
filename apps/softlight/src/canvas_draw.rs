@@ -18,7 +18,7 @@ use crate::canvas::view;
 use crate::fixtures::Attribute;
 use crate::layers::Layers;
 use crate::model::{Element, Kind, Show};
-use crate::pixel_map;
+use crate::pixel_map::{self, PixelMap};
 use crate::real_types::Look;
 use crate::state::Setting;
 use crate::theme;
@@ -44,6 +44,13 @@ const SPOT_RADIUS: f32 = 0.32;
 const WASH_RADIUS: f32 = 0.4;
 /// Beam length drawn for moving heads, in metres.
 const BEAM_LENGTH: f32 = 3.2;
+/// The furthest a moving head draws anything from its body, in metres: its
+/// longest beam (1.25 times `BEAM_LENGTH`, `draw_beams`), and the pattern of
+/// a gobo around its end.
+const BEAM_REACH: f32 = BEAM_LENGTH * 1.25 * 1.3;
+/// Room kept around a fixture's body for its name, below it and as wide as
+/// a long one, in screen points: nothing of it is cut while out of view.
+const LABEL_ROOM: Vec2 = Vec2::new(200.0, 32.0);
 /// Zoom (pixels per metre) above which fixture names are shown.
 const LABEL_ZOOM: f32 = 38.0;
 /// Body colour of fixtures.
@@ -95,16 +102,6 @@ pub struct Scene<'a> {
     pub t: Transform,
     /// egui's clock, in seconds: strobe, prism and gobo rotation.
     pub time: f64,
-}
-
-impl Scene<'_> {
-    /// Colour of a fixture at a stage position: the canvas picture there if
-    /// its pixel mapping is on (black where no surface plays), otherwise
-    /// its own colour. The very function its DMX is made with
-    /// (`patch_bridge/light.rs`): what is drawn is what is sent.
-    fn color_at(&self, index: usize, pos: Pos2) -> Color32 {
-        pixel_map::fixture_color(self.show, self.layers.sampled(), index, pos)
-    }
 }
 
 /// The stage (`stage`: its size in metres) with the grid that suits the
@@ -202,11 +199,11 @@ pub fn fixture_rect(show: &Show, index: usize, t: Transform) -> Rect {
 }
 
 /// The pixels of the fixture `index` drawn as a bar: its type's, 0 for a
-/// patched bar of one colour (an RGB par, a bar in « une couleur »), the
-/// demo's ten « hors patch ».
+/// patched bar of one colour (an RGB par, a bar in « une couleur », cells
+/// that only dim the one colour of the whole), the demo's ten « hors patch ».
 #[must_use]
 fn bar_pixels(show: &Show, index: usize) -> u16 {
-    show.real_types.of(index).map_or(UNPATCHED_BAR_PIXELS, |real| real.light.pixels)
+    show.real_types.of(index).map_or(UNPATCHED_BAR_PIXELS, |real| real.light.distinct())
 }
 
 /// How a bar `width` points long with `pixels` pixels is drawn: in how
@@ -219,17 +216,33 @@ fn bar_cells(width: f32, pixels: u16) -> (u16, bool) {
     if pixels <= 1 || cell < MIN_PIXEL_POINTS { (1, false) } else { (pixels, cell >= MIN_GAP_POINTS) }
 }
 
+/// Whether a fixture whose body is at `rect` (on screen, at `zoom` points
+/// per metre) can be seen in `view`: its body, its outline and its name,
+/// and for a moving head its beams, which reach beyond.
+#[must_use]
+fn in_view(view: Rect, rect: Rect, kind: Kind, zoom: f32) -> bool {
+    let beams = if kind == Kind::MovingHead { BEAM_REACH * zoom } else { 0.0 };
+    view.intersects(rect.expand(beams).expand2(LABEL_ROOM))
+}
+
 /// One fixture (`index` in `show.elements`) as it is out now: body,
-/// beams, its outline for `hl`, and its name when zoomed in enough.
-pub fn draw_element(painter: &Painter, scene: &Scene<'_>, index: usize, hl: Highlight) {
+/// beams, its outline for `hl`, and its name when zoomed in enough. Nothing
+/// is worked out for one outside the view: a pixel-mapped bar asks the
+/// picture for each of its pixels. `pixels`: the canvas pictures, what it
+/// asks (`PixelMap::fixture_color`), the very function its DMX is made with
+/// (`patch_bridge/light.rs`): what is drawn is what is sent.
+pub fn draw_element(painter: &Painter, scene: &Scene<'_>, pixels: &PixelMap<'_>, index: usize, hl: Highlight) {
     let Some(element) = scene.show.elements.get(index) else { return };
-    let level = scene.show.fixture_level(index);
     let look = scene.show.fixture_look(index);
     let rect = element_rect(element, look, scene.t);
+    if !in_view(painter.clip_rect(), rect, element.kind, scene.t.zoom) {
+        return;
+    }
+    let level = scene.show.fixture_level(index);
     match (element.kind, look) {
-        (Kind::LedBar, _) => draw_bar(painter, scene, (index, element), rect, level * strobe_gate(scene, index)),
-        (Kind::MovingHead, Look::Spot) => draw_spot(painter, scene, (index, element), rect, level),
-        (Kind::MovingHead, Look::Wash) => draw_wash(painter, scene, (index, element), rect, level),
+        (Kind::LedBar, _) => draw_bar(painter, scene, pixels, (index, element), rect, level * strobe_gate(scene, index)),
+        (Kind::MovingHead, Look::Spot) => draw_spot(painter, scene, pixels, (index, element), rect, level),
+        (Kind::MovingHead, Look::Wash) => draw_wash(painter, scene, pixels, (index, element), rect, level),
     }
     draw_outline(painter, element.kind == Kind::MovingHead, rect, hl, scene.time);
     if scene.t.zoom > LABEL_ZOOM {
@@ -248,7 +261,7 @@ pub fn draw_element(painter: &Painter, scene: &Scene<'_>, index: usize, hl: High
 /// pixel mapping on, each takes the picture under it, where its DMX looks
 /// too (`pixel_map::cell_point`). Zoomed far out, one stroke of the colour
 /// at its centre (`bar_cells`).
-fn draw_bar(painter: &Painter, scene: &Scene<'_>, (index, element): (usize, &Element), rect: Rect, level: f32) {
+fn draw_bar(painter: &Painter, scene: &Scene<'_>, map: &PixelMap<'_>, (index, element): (usize, &Element), rect: Rect, level: f32) {
     painter.rect_filled(
         rect.expand(1.5),
         CornerRadius::same(2),
@@ -258,14 +271,16 @@ fn draw_bar(painter: &Painter, scene: &Scene<'_>, (index, element): (usize, &Ele
     let (cells, gap) = bar_cells(rect.width(), pixels);
     let body = element_body(element, scene.show.fixture_look(index));
     let width = rect.width() / f32::from(cells);
+    // Without pixel mapping, one colour for all of them.
+    let one_color = (!pixel_map::mapped(scene.show, index)).then(|| scene.show.fixture_color(index));
     // Touching pixels go in one mesh: drawn as rectangles side by side,
     // each would blend its own edges, leaving dark stripes between them.
     let mut touching = Mesh::default();
     for cell in 1..=cells {
         let x = rect.left() + width * f32::from(cell - 1);
         // In a single stroke, the whole bar's colour: cell 0.
-        let point = pixel_map::cell_point(body, true, cells, if cells == 1 { 0 } else { cell });
-        let color = theme::dim(scene.color_at(index, point), level);
+        let point = || pixel_map::cell_point(body, true, cells, if cells == 1 { 0 } else { cell });
+        let color = theme::dim(one_color.unwrap_or_else(|| map.fixture_color(index, point())), level);
         let drawn = Rect::from_min_size(Pos2::new(x, rect.top()), Vec2::new(width, rect.height()));
         if gap {
             painter.rect_filled(drawn.shrink2(Vec2::new(BAR_GAP, 0.0)), CornerRadius::same(1), color);
@@ -280,9 +295,9 @@ fn draw_bar(painter: &Painter, scene: &Scene<'_>, (index, element): (usize, &Ele
 
 /// A moving head with the spot look: small body, its beams. `rect`: its
 /// `element_rect`.
-fn draw_spot(painter: &Painter, scene: &Scene<'_>, (index, e): (usize, &Element), rect: Rect, level: f32) {
+fn draw_spot(painter: &Painter, scene: &Scene<'_>, map: &PixelMap<'_>, (index, e): (usize, &Element), rect: Rect, level: f32) {
     let center = scene.t.to_screen(e.pos);
-    let color = scene.color_at(index, e.pos);
+    let color = map.fixture_color(index, e.pos);
     let level = level * strobe_gate(scene, index);
     if level > 0.01 {
         draw_beams(painter, scene, index, center, theme::dim(color, level));
@@ -384,11 +399,11 @@ fn strobe_gate(scene: &Scene<'_>, index: usize) -> f32 {
 
 /// A moving head with the wash look: wider body and a soft halo around it.
 /// `rect`: its `element_rect`.
-fn draw_wash(painter: &Painter, scene: &Scene<'_>, (index, e): (usize, &Element), rect: Rect, level: f32) {
+fn draw_wash(painter: &Painter, scene: &Scene<'_>, map: &PixelMap<'_>, (index, e): (usize, &Element), rect: Rect, level: f32) {
     // The body's radius, at least a visible dot (`element_rect`).
     let radius = rect.width() / 2.0;
     let center = scene.t.to_screen(e.pos);
-    let color = scene.color_at(index, e.pos);
+    let color = map.fixture_color(index, e.pos);
     let level = level * strobe_gate(scene, index);
     if level > 0.01 {
         draw_beams(painter, scene, index, center, theme::dim(color, level));
@@ -461,6 +476,26 @@ mod tests {
         assert_eq!(at(25.0, 32), (1, false), "far out, a thin line");
         assert_eq!(at(42.0, 0), (1, false), "one colour: one stroke");
         assert_eq!(at(42.0, 1), (1, false));
+    }
+
+    #[test]
+    fn only_what_can_be_seen_is_drawn() {
+        let view = Rect::from_min_size(Pos2::ZERO, Vec2::new(800.0, 600.0));
+        let at = |x: f32, y: f32| Rect::from_center_size(Pos2::new(x, y), Vec2::new(50.0, 10.0));
+        assert!(in_view(view, at(400.0, 300.0), Kind::LedBar, 40.0));
+        assert!(in_view(view, at(-20.0, 300.0), Kind::LedBar, 40.0), "half in");
+        assert!(in_view(view, at(-150.0, 300.0), Kind::LedBar, 40.0), "its name may show");
+        assert!(in_view(view, at(400.0, -20.0), Kind::LedBar, 40.0), "its name is below it");
+        assert!(!in_view(view, at(-300.0, 300.0), Kind::LedBar, 40.0));
+        assert!(!in_view(view, at(400.0, 700.0), Kind::LedBar, 40.0));
+        // A moving head's beams reach beyond its body: 5.2 m, so 208 points
+        // at 40 per metre, 1040 at 200.
+        assert!(in_view(view, at(400.0, 790.0), Kind::MovingHead, 40.0));
+        assert!(!in_view(view, at(400.0, 860.0), Kind::MovingHead, 40.0));
+        assert!(in_view(view, at(400.0, 1600.0), Kind::MovingHead, 200.0));
+        assert!(!in_view(view, at(400.0, 1700.0), Kind::MovingHead, 200.0));
+        // The gobo's pattern too: 0.33 × 0.78 of the beam beyond its end.
+        const { assert!(BEAM_REACH >= BEAM_LENGTH * 1.25 * 1.26) };
     }
 
     #[test]

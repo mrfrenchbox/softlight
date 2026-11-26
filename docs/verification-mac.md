@@ -68,9 +68,10 @@ Le code a déjà été relu pour macOS et corrigé là où c'était possible san
 
 ### Pixel mapping et barres LED
 
-- [ ] Dans Terminal : `SOFTLIGHT_REQUIRE_GPU=1 cargo test -q -p softlight sample_tests -- --nocapture --test-threads=1`. Les 5 tests passent ; copier les lignes « relecture … » (sur le PC : 3 à 5 µs pour 256 × 144). Ces tests n'ouvrent aucune fenêtre.
+- [ ] Dans Terminal : `SOFTLIGHT_REQUIRE_GPU=1 cargo test -q -p softlight sample_tests -- --nocapture --test-threads=1`. Les 7 tests passent ; copier les lignes « relecture … » (sur le PC : 3 à 5 µs pour 256 × 144) et « réduction … » (sur le PC, GTX 1060 : copie 21 à 25 µs, moyenne 78 µs). Ces tests n'ouvrent aucune fenêtre.
 - [ ] Une surface qui joue « Dégradé », vitesse à 0. Ajouter une « Barre LED RGB 32 pixels », la poser au milieu de la surface, cocher **Pixel mapping**, intensité à 100 % : la barre montre le dégradé sur le plan, dans le même sens que la surface (pas retourné, pas à l'envers), et le moniteur DMX montre le même sens, canaux 1, 4, 7…
-- [ ] Même chose avec une vidéo, sur une vraie barre : les pixels suivent l'image, sans à-coup.
+- [ ] Même chose avec une vidéo, sur une vraie barre : les pixels suivent l'image, sans à-coup, et ne scintillent pas sur le grain fin de la vidéo.
+- [ ] « Barre LED RGB 32 pixels » en mode « Gradateur + pixels », couleur blanche, intensité 100 %, master à 50 % : le moniteur DMX montre le gradateur à 128 et les couleurs à 255 (le master compte une fois).
 - [ ] Réduire softlight dans le Dock : la barre garde les couleurs de la dernière image, et un fondu d'intensité continue. Le rouvrir : la barre suit de nouveau.
 - [ ] Avec 6 à 8 surfaces qui bougent et quelques barres : le compteur d'images/s ne descend pas.
 

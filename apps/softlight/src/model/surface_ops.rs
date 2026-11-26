@@ -104,6 +104,7 @@ impl Show {
         let Some(mut copy) = self.surfaces.get(index).cloned() else {
             return;
         };
+        copy.id = crate::surface_id::SurfaceId::fresh();
         copy.name = format!("{} (copie)", copy.name);
         copy.shape.translate(Vec2::new(0.5, 0.5));
         self.surfaces.push(copy);
