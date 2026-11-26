@@ -28,7 +28,7 @@ use crate::isf::{self, Input, InputKind};
 pub enum Category {
     /// A still picture file (PNG, JPEG).
     Image,
-    /// A video file, played in a loop.
+    /// A video file, played by its playheads (`video_play`).
     Video,
     /// An ISF shader that draws a picture.
     Material,
@@ -60,7 +60,7 @@ impl Category {
     pub const fn explanation(self) -> &'static str {
         match self {
             Self::Image => "Une image fixe (PNG, JPEG). Pratique pour un logo, un fond, un décor.",
-            Self::Video => "Un fichier vidéo lu en boucle. Le contenu est figé, mais on peut lui ajouter des effets.",
+            Self::Video => "Un fichier vidéo : boucle, une fois ou aller-retour, vitesse, points d'entrée et de sortie, calage sur le tempo. Le format HAP est le plus fluide (clic droit : « Convertir en HAP »).",
             Self::Material => {
                 "Un petit programme (format ISF, comme MadMapper) qui dessine l'image en direct sur la carte graphique. Chaque réglage change le résultat immédiatement et tout peut suivre le tempo. Tu peux écrire les tiens."
             }

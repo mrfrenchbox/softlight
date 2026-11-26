@@ -13,6 +13,8 @@
 use std::collections::HashMap;
 use std::path::PathBuf;
 
+use super::video::{Shot, Textures};
+
 use eframe::wgpu;
 
 use super::Frame;
@@ -36,6 +38,8 @@ pub(super) struct Internal {
     pub reduce: ShaderSource,
     /// What an effect is shown on when nothing is below it.
     pub rainbow: ShaderSource,
+    /// What turns a video picture into RGBA.
+    pub video: super::video::Shaders,
 }
 
 impl Internal {
@@ -49,21 +53,31 @@ impl Internal {
             copy: internal("interne:copie", crate::builtin_shaders::COPY),
             reduce: internal("interne:reduction", crate::builtin_shaders::REDUCE),
             rainbow: internal("interne:arc-en-ciel", rainbow),
+            video: super::video::Shaders::new(),
         }
     }
 }
 
+/// The pictures of files on the graphics card: images by path, with the
+/// version last sent; videos by player (`video.rs`).
+#[derive(Debug, Default)]
+pub(super) struct Sources {
+    pub images: HashMap<PathBuf, (Target, u64)>,
+    pub videos: Textures,
+}
+
 /// Draws a media (shader, image or video) into `target`. Returns the
-/// picture's own width per height when something was drawn.
+/// picture's own width per height when something was drawn. A video is
+/// drawn from `shot`, what it gives this frame.
 #[allow(clippy::too_many_arguments)] // the pieces of one frame, passed apart to satisfy the borrow checker
 pub(super) fn draw_media(
     programs: &mut Programs,
-    sources: &mut HashMap<PathBuf, (Target, u64)>,
+    sources: &mut Sources,
     internal: &Internal,
     frame: &Frame<'_>,
     encoder: &mut wgpu::CommandEncoder,
     assets: &mut Assets,
-    media: &Media,
+    (media, shot): (&Media, Option<&Shot<'_>>),
     params: &Params,
     target: &Target,
 ) -> Option<f32> {
@@ -80,13 +94,21 @@ pub(super) fn draw_media(
             let pass = Pass { source, params, images: &[], target, mix: 1.0 };
             drawn(programs.record(frame.device, encoder, &pass, &frame.clock), target_aspect)
         }
+        Source::File(_) if media.category == Category::Video => {
+            let drawn = shot.and_then(|shot| sources.videos.draw(programs, &internal.video, frame, encoder, shot, target));
+            if drawn.is_none() {
+                crate::gpu_programs::clear(encoder, &target.view);
+            }
+            drawn
+        }
         Source::File(path) => {
-            let Some(picture) = assets.frame(path, media.category == Category::Video) else {
+            let Some(picture) = assets.image(path) else {
                 crate::gpu_programs::clear(encoder, &target.view);
                 return None;
             };
-            // Looked up by reference: a playing video is drawn every frame,
+            // Looked up by reference: an image is asked for every frame,
             // which must not copy its path each time.
+            let sources = &mut sources.images;
             if !sources.contains_key(path) {
                 sources.insert(path.clone(), (Target::new(frame.device, "file", picture.size), 0));
             }
@@ -113,12 +135,12 @@ pub(super) fn draw_media(
 #[allow(clippy::too_many_arguments)] // the pieces of one frame, passed apart to satisfy the borrow checker
 pub(super) fn draw_whole(
     programs: &mut Programs,
-    sources: &mut HashMap<PathBuf, (Target, u64)>,
+    sources: &mut Sources,
     internal: &Internal,
     frame: &Frame<'_>,
     encoder: &mut wgpu::CommandEncoder,
     assets: &mut Assets,
-    media: &Media,
+    (media, shot): (&Media, Option<&Shot<'_>>),
     params: &Params,
     work: &Target,
     target: &Target,
@@ -126,7 +148,7 @@ pub(super) fn draw_whole(
     if media.category == Category::Effect {
         return draw_effect_demo(programs, &internal.rainbow, frame, encoder, media, params, work, target);
     }
-    let aspect = draw_media(programs, sources, internal, frame, encoder, assets, media, params, work);
+    let aspect = draw_media(programs, sources, internal, frame, encoder, assets, (media, shot), params, work);
     show_whole(programs, &internal.correction, frame, encoder, aspect, work, target);
     aspect.is_some()
 }

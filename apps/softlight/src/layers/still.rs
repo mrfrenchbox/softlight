@@ -47,6 +47,11 @@ pub(super) struct ImageState {
     pub version: u64,
 }
 
+impl ImageState {
+    /// A video that is over and leaves black.
+    pub const BLACK: Self = Self { size: (0, 0), version: 0 };
+}
+
 /// Gives an image file's state, `None` while it has no decoded picture
 /// (`Assets::frame`, or a fake in tests).
 pub(super) type ImageLookup<'a> = &'a mut dyn FnMut(&Path) -> Option<ImageState>;
@@ -66,6 +71,8 @@ enum Piece {
     Material,
     /// An image file copied from its texture.
     File,
+    /// One picture of a video, by its number (`sl_video::Picture::serial`).
+    Video,
     /// One picture of a video file, for its thumbnail.
     VideoPicture,
     /// One effect of a surface.
@@ -129,9 +136,9 @@ impl Recipe {
 /// Notes what `passes::draw_media` draws for `media` into a target of
 /// `target` pixels, and returns the picture's own width per height (as
 /// `draw_media` does). `None` when the result may change with time alone
-/// (a video, a live input, a shader that reads the clock, the rainbow
-/// below an effect),
-/// or when an image has no decoded picture yet. `params` gives the media's
+/// (a live input, a shader that reads the clock, the rainbow below an
+/// effect), or when an image or a video has no picture yet (`image` gives
+/// a video's picture as the one its playhead shows). `params` gives the media's
 /// settings; it is asked only for a shader that may be still, so a moving
 /// surface costs no reading of its settings here.
 fn media_piece(recipe: &mut Recipe, internal: &Internal, media: &Media, params: impl FnOnce() -> Params, target: (u32, u32), image: ImageLookup<'_>) -> Option<f32> {
@@ -153,11 +160,15 @@ fn media_piece(recipe: &mut Recipe, internal: &Internal, media: &Media, params: 
             Some(aspect_of(target))
         }
         Source::File(path) => {
-            if media.category != Category::Image {
-                return None;
-            }
+            let piece = match media.category {
+                Category::Image => Piece::File,
+                // The picture its playhead shows now: still while paused,
+                // over, or between two pictures of the video.
+                Category::Video => Piece::Video,
+                Category::Material | Category::Live | Category::Effect => return None,
+            };
             let state = image(path)?;
-            recipe.piece(Piece::File);
+            recipe.piece(piece);
             path.hash(&mut recipe.0);
             state.hash_into(recipe);
             recipe.shader(&internal.copy)?;

@@ -156,6 +156,39 @@ pub fn setting_row_with(ui: &mut Ui, show: &mut Show, label: &str, setting: Sett
     }
 }
 
+/// A setting that is one of a few choices (`names`), stored as a number
+/// from 0 to 1 like every other (the first 0, the last 1): label, a
+/// button per choice, origin chip, then the MIDI button, as in
+/// `setting_row` (a fader picks a choice by its position, a pad
+/// switches between the first and the last). Edits go to the live state.
+pub fn choice_row(ui: &mut Ui, show: &mut Show, label: &str, setting: Setting, default: f32, names: &[&str]) {
+    let target = crate::model::MidiTarget::of(setting);
+    let learning = show.midi_learning(&target.key);
+    let current = crate::video_settings::choice_of(show.output.number(setting, show.live.number(setting, default)), names.len());
+    let row = ui.horizontal_wrapped(|ui| {
+        ui.add_sized([LABEL_WIDTH, theme::ROW_HEIGHT], egui::Label::new(egui::RichText::new(label).color(theme::TEXT_MUTED)).truncate());
+        let mut picked = None;
+        for (index, name) in names.iter().enumerate() {
+            if ui.add(choice_button(index == current, name)).clicked() {
+                picked = Some(index);
+            }
+        }
+        origin_chip(ui, show, setting);
+        let midi = show.midi_for(&target.key);
+        let midi_tip = midi.as_ref().map_or_else(|| "Assigner à un contrôle MIDI (apprendre)".to_owned(), |c| format!("Assigné à {c} · clic pour réassigner"));
+        if icon_button(ui, icon::PIANO_KEYS, &midi_tip, midi.is_some() || learning).clicked() {
+            show.midi_learn = Some(target.clone());
+        }
+        picked
+    });
+    if let Some(index) = row.inner {
+        show.live.set(setting, Value::Number(crate::video_settings::unit_of_choice(index, names.len())));
+    }
+    if learning {
+        draw_learning_outline(ui, row.response.rect);
+    }
+}
+
 /// Wave, cycle length and amount of a tempo effect, under its setting.
 fn tempo_editor(ui: &mut Ui, show: &mut Show, setting: Setting, mut fx: AttributeEffect) {
     if effect_editor(ui, format!("{setting:?}"), &mut fx) {

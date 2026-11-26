@@ -57,6 +57,7 @@ impl Show {
         };
         self.midi_map.rebind_settings(|s| Some(rebound(s)));
         self.rebind_by_hand(|s| Some(rebound(s)));
+        self.videos.swap_surfaces(a, b);
     }
 
     /// Every scene and cue timeline.
@@ -160,6 +161,8 @@ const fn rebind_surface(setting: Setting, to: usize) -> Setting {
         Setting::SurfaceBlend(_) => Setting::SurfaceBlend(to),
         Setting::SurfaceOpacityFx(_) => Setting::SurfaceOpacityFx(to),
         Setting::SurfaceAdjustFx(_, a) => Setting::SurfaceAdjustFx(to, a),
+        Setting::SurfaceVideo(_, k) => Setting::SurfaceVideo(to, k),
+        Setting::SurfaceVideoFx(_, k) => Setting::SurfaceVideoFx(to, k),
         other => other,
     }
 }

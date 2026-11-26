@@ -3,7 +3,8 @@
 //!
 //! `Quality` is the show's `render_quality`, chosen in the output
 //! inspector. `Layers::update` reads it every frame; a change makes every
-//! surface's textures again at the next frame.
+//! surface's textures again at the next frame. Videos are decoded at its
+//! size at most.
 
 /// How finely surface pictures are computed.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -14,11 +15,13 @@ pub enum Quality {
     Sharp,
     /// 1920 × 1080 pixels per surface.
     High,
+    /// 3840 × 2160 pixels per surface: for 4K videos on 4K outputs.
+    Uhd,
 }
 
 impl Quality {
     /// Every quality, in the order offered.
-    pub const ALL: [Self; 3] = [Self::Draft, Self::Sharp, Self::High];
+    pub const ALL: [Self; 4] = [Self::Draft, Self::Sharp, Self::High, Self::Uhd];
 
     /// Width and height of each surface's picture, in pixels.
     #[must_use]
@@ -27,6 +30,7 @@ impl Quality {
             Self::Draft => (640, 360),
             Self::Sharp => (1280, 720),
             Self::High => (1920, 1080),
+            Self::Uhd => (3840, 2160),
         }
     }
 
@@ -37,6 +41,7 @@ impl Quality {
             Self::Draft => "Légère",
             Self::Sharp => "Nette",
             Self::High => "Full HD",
+            Self::Uhd => "4K",
         }
     }
 }

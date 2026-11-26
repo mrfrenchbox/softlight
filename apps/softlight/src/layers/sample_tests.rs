@@ -229,7 +229,7 @@ fn read_back_cost(rs: &RenderState, size: (u32, u32)) -> (Duration, Duration) {
         encoder.copy_texture_to_buffer(small.texture.as_image_copy(), wgpu::TexelCopyBufferInfo { buffer: &buffer, layout }, extent);
         rs.queue.submit([encoder.finish()]);
         buffer.map_async(wgpu::MapMode::Read, .., |_| {});
-        let _ = rs.device.poll(wgpu::PollType::wait_indefinitely());
+        crate::gpu_bench::finished(&rs.device);
         let taking = Instant::now();
         colors.clear();
         colors.extend_from_slice(buffer.slice(..).get_mapped_range().unwrap().as_chunks::<4>().0);
@@ -242,7 +242,7 @@ fn read_back_cost(rs: &RenderState, size: (u32, u32)) -> (Duration, Duration) {
 
 #[test]
 fn the_read_back_stays_cheap_at_the_size_chosen() {
-    let Some(rs) = off_screen() else { return };
+    let Some((_card, rs)) = off_screen() else { return };
     // Widths whose rows are multiples of 256 bytes, as copies need.
     for size in [(64, 36), (128, 72), (SAMPLE_W, SAMPLE_H), (512, 288)] {
         let (take, trip) = read_back_cost(&rs, size);
@@ -287,7 +287,7 @@ fn shrink_cost(rs: &RenderState, source: &crate::media::ShaderSource) -> Duratio
         }
         programs.finish_frame(&rs.queue);
         rs.queue.submit([encoder.finish()]);
-        let _ = rs.device.poll(wgpu::PollType::wait_indefinitely());
+        crate::gpu_bench::finished(&rs.device);
         start.elapsed()
     };
     // The first run builds the shader.
@@ -297,7 +297,7 @@ fn shrink_cost(rs: &RenderState, source: &crate::media::ShaderSource) -> Duratio
 
 #[test]
 fn averaging_the_shrink_stays_cheap() {
-    let Some(rs) = off_screen() else { return };
+    let Some((_card, rs)) = off_screen() else { return };
     let internal = Internal::new();
     let (copy, reduce) = (shrink_cost(&rs, &internal.copy), shrink_cost(&rs, &internal.reduce));
     eprintln!("réduction 1920 × 1080 → {SAMPLE_W} × {SAMPLE_H} : copie {copy:?}, moyenne {reduce:?} par surface");

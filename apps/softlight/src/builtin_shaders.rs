@@ -4,7 +4,8 @@
 //!
 //! Built into the program with `include_str!`: nothing is read from disk.
 //! `media::library` and `document.rs` make library entries of `BUILTIN`;
-//! `layers` runs `CORRECTION`, `COPY` and "Arc-en-ciel" for its own passes.
+//! `layers` runs `CORRECTION`, `COPY`, the three `VIDEO_` conversions and
+//! "Arc-en-ciel" for its own passes.
 
 /// Display name and ISF source of each built-in, in library order.
 pub const BUILTIN: [(&str, &str); 32] = [
@@ -50,6 +51,12 @@ pub const COPY: &str = include_str!("../materials/interne-copie.fs");
 /// Shrinks pictures for pixel mapping, each pixel the average of the area it
 /// covers.
 pub const REDUCE: &str = include_str!("../materials/interne-reduction.fs");
+/// A video picture in YUV 4:2:0 planes (`ffmpeg`), to RGB.
+pub const VIDEO_YUV: &str = include_str!("../materials/interne-video-yuv.fs");
+/// A HAP picture, as the graphics card unpacks its blocks, to RGB.
+pub const VIDEO_HAP: &str = include_str!("../materials/interne-video-hap.fs");
+/// A video picture in RGBA, its transparency multiplied in.
+pub const VIDEO_RGBA: &str = include_str!("../materials/interne-video-rgba.fs");
 
 /// The starting point offered to write a new material
 /// (`Show::new_user_material` writes it to a file).
@@ -86,7 +93,7 @@ mod tests {
 
     #[test]
     fn every_built_in_shader_compiles() {
-        let all = BUILTIN.iter().copied().chain([("correction", CORRECTION), ("copie", COPY), ("réduction", REDUCE), ("modèle", TEMPLATE)]);
+        let all = BUILTIN.iter().copied().chain([("correction", CORRECTION), ("copie", COPY), ("réduction", REDUCE), ("modèle", TEMPLATE), ("vidéo YUV", VIDEO_YUV), ("vidéo HAP", VIDEO_HAP), ("vidéo RVBA", VIDEO_RGBA)]);
         for (name, source) in all {
             let shader = Shader::parse(source).unwrap_or_else(|e| panic!("{name}: {e}"));
             if let Err(e) = shader.compile() {
@@ -116,6 +123,9 @@ mod tests {
         assert!(!Shader::parse(CORRECTION).unwrap().reads_clock);
         assert!(!Shader::parse(COPY).unwrap().reads_clock);
         assert!(!Shader::parse(REDUCE).unwrap().reads_clock);
+        for video in [VIDEO_YUV, VIDEO_HAP, VIDEO_RGBA] {
+            assert!(!Shader::parse(video).unwrap().reads_clock, "a paused video is a still picture");
+        }
         // The rainbow shown below an effect alone moves with the tempo: an
         // effect's thumbnail and preview are never still.
         let rainbow = BUILTIN.iter().find(|(name, _)| *name == "Arc-en-ciel").map(|(_, source)| *source).unwrap();
