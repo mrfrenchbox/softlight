@@ -161,6 +161,13 @@ pub struct RealTypes {
     types: Vec<RealType>,
     /// For each element, by index, its type's slot in `types`.
     of_element: Vec<Option<usize>>,
+    /// The slot each patch fixture had at the last rebuild, by its number,
+    /// kept for fixtures that left the patch: one that comes back with
+    /// another type or mode is seen (`retyped`).
+    by_fixture: HashMap<u32, usize>,
+    /// Elements whose type changed at the last rebuild, with the other
+    /// channels (`Attribute::EXTRAS`) that no longer mean the same channel.
+    retyped: Vec<(usize, Vec<Attribute>)>,
     /// The patch revision and element count the address labels were last
     /// written for (`addresses_due`); `None` before the first time.
     addresses: Option<(u64, usize)>,
@@ -194,10 +201,29 @@ impl RealTypes {
                     slot
                 }
             };
+            if let Some(slot) = slot {
+                let before = self.by_fixture.insert(f.id.0, slot);
+                if let Some(changed) = before.filter(|b| *b != slot).map(|b| self.changed_extras(b, slot)) {
+                    self.retyped.push((of_element.len(), changed));
+                }
+            }
             of_element.push(slot);
         }
         self.of_element = of_element;
         true
+    }
+
+    /// The other channels whose meaning differs between the types in two
+    /// slots: another channel name, or another course.
+    fn changed_extras(&self, before: usize, after: usize) -> Vec<Attribute> {
+        let (Some(before), Some(after)) = (self.types.get(before), self.types.get(after)) else { return Attribute::EXTRAS.to_vec() };
+        Attribute::EXTRAS.iter().enumerate().filter(|(k, a)| before.extras.get(*k) != after.extras.get(*k) || before.courses.get(**a) != after.courses.get(**a)).map(|(_, a)| *a).collect()
+    }
+
+    /// The elements whose type changed at the last rebuilds, with their
+    /// other channels that changed meaning; emptied.
+    pub fn take_retyped(&mut self) -> Vec<(usize, Vec<Attribute>)> {
+        std::mem::take(&mut self.retyped)
     }
 
     /// Whether the elements' address labels must be written again
@@ -259,7 +285,18 @@ impl RealTypes {
 
 /// Brings `show`'s mirror of the patch up to date (start of each frame).
 pub fn sync(show: &mut Show, patch: &sl_show::Show) {
-    show.real_types.sync(&show.elements, patch);
+    if !show.real_types.sync(&show.elements, patch) {
+        return;
+    }
+    let retyped = show.real_types.take_retyped();
+    // Commands of fixtures that left the patch or changed type let go.
+    let present: std::collections::HashSet<u32> = patch.patch().fixtures.iter().map(|f| f.id.0).collect();
+    let changed: std::collections::HashSet<u32> = retyped.iter().filter_map(|(i, _)| show.elements.get(*i)?.fixture).collect();
+    show.aids.controls.keep_only(|n| present.contains(&n) && !changed.contains(&n));
+    // Values of other channels that now mean another channel are dropped.
+    for (element, extras) in retyped.into_iter().filter(|(_, extras)| !extras.is_empty()) {
+        show.forget_settings(|s| matches!(s, crate::state::Setting::Attr(i, a) | crate::state::Setting::AttrFx(i, a) if i == element && extras.contains(&a)));
+    }
 }
 
 impl Show {
@@ -345,7 +382,7 @@ impl Show {
         let Some(real) = self.real_types.of(index) else {
             return if value < 0.05 { Flash::Steady } else { Flash::Rate(2.0 + value * 18.0) };
         };
-        let Some((course, shutter)) = real.courses.get(Attribute::Strobe).and_then(|c| Some((c, courses::Shutter::of(c)?))) else { return Flash::Steady };
+        let Some((course, shutter)) = real.courses.get(Attribute::Strobe).and_then(|c| Some((c, c.shutter.as_ref()?))) else { return Flash::Steady };
         match shutter.state(course, value) {
             courses::ShutterState::Open => Flash::Steady,
             courses::ShutterState::Closed => Flash::Dark,

@@ -27,7 +27,10 @@ pub struct Row {
 
 impl Row {
     /// The count shown when only part of the `total` selected fixtures
-    /// have it (« 16/40 »); `None` when they all do.
+    /// have it (« 16/40 »); `None` when they all do. The inspector shows
+    /// the same count, narrowed to those a move really reaches
+    /// (`row_tools`, `course_rules::reach`).
+    #[cfg(test)]
     #[must_use]
     pub fn coverage(&self, total: usize) -> Option<String> {
         (self.having.len() < total).then(|| format!("{}/{total}", self.having.len()))
@@ -49,7 +52,26 @@ pub fn rows(show: &Show, selected: &[usize]) -> Vec<Row> {
         .into_iter()
         .map(|attribute| Row { attribute, having: sets.iter().filter(|(_, set)| set.has(attribute)).map(|(i, _)| *i).collect() })
         .filter(|row| !row.having.is_empty())
+        .flat_map(|row| split_by_channel(show, row))
         .collect()
+}
+
+/// A row of one of the other channels (`Attribute::Extra1`…) split by what
+/// that channel really is on each fixture (its GDTF name and course): the
+/// same `Extra1` is a programme on one type and a blade on another, and a
+/// row, its effect, its MIDI key or a palette must act on one of them
+/// only. Other rows come back whole.
+fn split_by_channel(show: &Show, row: Row) -> Vec<Row> {
+    let Some(k) = row.attribute.extra_index() else { return vec![row] };
+    let identity = |i: usize| show.real_types.of(i).map(|real| (real.extras.get(k), real.courses.get(row.attribute)));
+    let mut groups: Vec<Row> = Vec::new();
+    for &i in &row.having {
+        match groups.iter_mut().find(|g| g.first().is_some_and(|f| identity(f) == identity(i))) {
+            Some(group) => group.having.push(i),
+            None => groups.push(Row { attribute: row.attribute, having: vec![i] }),
+        }
+    }
+    groups
 }
 
 /// Gives `value` to the row's attribute on the fixtures that have it, by

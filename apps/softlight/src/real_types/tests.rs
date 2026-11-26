@@ -281,3 +281,34 @@ fn nothing_is_rebuilt_while_the_patch_and_the_elements_stay() {
     show.elements.push(show.elements[0].clone());
     assert!(show.real_types.sync(&show.elements, &patch), "one more element");
 }
+
+/// A fixture with one channel softlight has no attribute for, `name`.
+fn with_other(name: &str) -> FixtureType {
+    synthetic("Test", name, &[(Real::Dimmer, Home::ZERO), (Real::Other(name.to_owned()), Home::ZERO)])
+}
+
+#[test]
+fn the_same_extra_row_of_two_types_is_two_rows() {
+    let first = builtin::types().len();
+    let (show, _) = rig_of(vec![with_other("Effects1"), with_other("Blade1A")], &[first, first + 1, first]);
+    let rows: Vec<crate::inspector_fixtures::rules::Row> = crate::inspector_fixtures::rules::rows(&show, &[0, 1, 2]).into_iter().filter(|r| r.attribute == Attribute::Extra1).collect();
+    let having: Vec<Vec<usize>> = rows.iter().map(|r| r.having.clone()).collect();
+    assert_eq!(having, [vec![0, 2], vec![1]], "a programme and a blade never share a slider");
+}
+
+#[test]
+fn a_fixture_that_changes_type_forgets_its_other_channels_and_commands() {
+    let first = builtin::types().len();
+    let (mut show, mut patch) = rig_of(vec![with_other("Effects1"), with_other("Blade1A")], &[first]);
+    let extra = Setting::Attr(0, Attribute::Extra1);
+    show.set_by_hand(extra, Value::Number(0.7));
+    show.set_by_hand(Setting::FixtureIntensity(0), Value::Number(0.5));
+    show.aids.controls.start(1, &Real::Control, 1.0, show.now);
+    // The same fixture number, patched again as the other type.
+    patch.apply(Command::RemoveFixture(FixtureId(1))).unwrap();
+    patch.apply(Command::AddFixture(fixture(1, first + 1, 1))).unwrap();
+    sync(&mut show, &patch);
+    assert!(!show.live.contains(extra), "the programme's value would move the blade");
+    assert!(show.live.contains(Setting::FixtureIntensity(0)), "its intensity stays");
+    assert!(!show.aids.controls.holds(1, show.now), "its command lets go");
+}

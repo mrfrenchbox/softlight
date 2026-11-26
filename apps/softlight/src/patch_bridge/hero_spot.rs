@@ -2,10 +2,16 @@
 //! what the canvas gives it reaches the right DMX values, its shutter is
 //! held open, a reset is held then let go, and the plan strobes at the
 //! real speed.
+//!
+//! The values checked come from the hand-written file of
+//! `gdtf-a-tester/Varytec@Hero_Spot_90@softlight` (written from the
+//! manual, sections 7.3 and 7.4; the zip next to it is what is read): a
+//! change to that file changes them. The filter colours and rotation
+//! speeds in it are approximations; the DMX ranges are the manual's.
 
 use super::*;
 use crate::real_types::Flash;
-use crate::real_types::courses::{Shutter, unit};
+use crate::real_types::courses::unit;
 use crate::state::{Setting, Value};
 use sl_show::Position;
 
@@ -39,7 +45,7 @@ fn a_strobe_in_hertz_and_a_gobo_by_name_reach_their_channels() {
     let (mut show, patch) = rig();
     let real = show.real_types.of(0).unwrap().clone();
     let course = real.courses.get(crate::fixtures::Attribute::Strobe).unwrap();
-    let ten = Shutter::of(course).unwrap().strobe_value(course, 10.0).unwrap();
+    let ten = course.shutter.as_ref().unwrap().strobe_value(course, 10.0).unwrap();
     show.output.set(Setting::Attr(0, crate::fixtures::Attribute::Strobe), Value::Number(ten));
     let gobo = real.courses.get(crate::fixtures::Attribute::Gobo1).unwrap();
     let three = gobo.functions.all()[0].sets.iter().find(|s| s.name == "Gobo 3").unwrap();
@@ -52,9 +58,9 @@ fn a_strobe_in_hertz_and_a_gobo_by_name_reach_their_channels() {
 #[test]
 fn a_reset_is_held_then_let_go() {
     let (mut show, patch) = rig();
-    let reset = show.real_types.of(0).unwrap().courses.controls[0].commands()[0].1;
+    let control = show.real_types.of(0).unwrap().courses.controls[0].clone();
     show.now = 50.0;
-    show.aids.controls.start(&[5], reset, show.now);
+    show.aids.controls.start(5, &control.attribute, unit(control.commands[0].1), show.now);
     assert_eq!(channel(&show, &patch, 16), 252);
     show.now = 50.0 + control_hold::HOLD + 0.5;
     assert_eq!(channel(&show, &patch, 16), 0, "back to rest");

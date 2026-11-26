@@ -50,6 +50,7 @@ use crate::timeline::Timeline;
 // surface geometry, and the helpers that read a `Setting`.
 mod by_hand;
 mod fixture_ops;
+mod forget;
 mod noted;
 mod hand_state;
 mod playback;

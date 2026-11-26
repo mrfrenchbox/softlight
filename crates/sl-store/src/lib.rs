@@ -353,6 +353,9 @@ mod tests {
             format!("UPDATE channel_functions SET physical_to = NULL WHERE type_id = {hero} AND physical_from IS NOT NULL"),
             format!("UPDATE channel_functions SET channel = 99 WHERE type_id = {hero} AND mode = 0 AND channel = 0"),
             format!("UPDATE wheels SET position = 5 WHERE type_id = {hero} AND position = 2"),
+            format!("UPDATE wheels SET name = hex(zeroblob(2000)) WHERE type_id = {hero} AND position = 0"),
+            format!("UPDATE channel_sets SET slot = 50 WHERE type_id = {hero} AND slot IS NOT NULL"),
+            format!("UPDATE channel_sets SET slot = 0 WHERE type_id = {hero} AND name = 'Show auto 1'"),
         ] {
             let dir = tempfile::tempdir().unwrap();
             let path = dir.path().join("abime.softlight");

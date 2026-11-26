@@ -129,17 +129,46 @@ fn span(from: Option<f64>, to: Option<f64>) -> Result<Option<Span>, StoreError> 
 /// Reads the wheels and channel functions back into `types`, whose modes
 /// and channels are already read.
 pub fn read(db: &Connection, types: &mut [FixtureType]) -> Result<(), StoreError> {
+    check_sizes(db)?;
     read_wheels(db, types)?;
     read_slots(db, types)?;
     let mut functions: Vec<Vec<Vec<Vec<Function>>>> = types.iter().map(|t| t.modes.iter().map(|m| vec![Vec::new(); m.channels.len()]).collect()).collect();
     read_functions(db, types, &mut functions)?;
-    read_sets(db, &mut functions)?;
+    read_sets(db, types, &mut functions)?;
     for (fixture_type, modes) in types.iter_mut().zip(functions) {
         for (mode, channels) in fixture_type.modes.iter_mut().zip(modes) {
             for (channel, list) in mode.channels.iter_mut().zip(channels) {
                 channel.functions = Functions::new(list);
             }
         }
+    }
+    Ok(())
+}
+
+/// Longest text read back (names, attributes), in bytes.
+const MAX_TEXT: usize = 1024;
+/// All the pictures of a show together, in bytes.
+const MAX_IMAGES_TOTAL: usize = 256 * 1024 * 1024;
+
+/// Refuses, before reading them, texts and pictures too long for any real
+/// file (a file edited by hand or damaged): nothing huge is loaded.
+fn check_sizes(db: &Connection) -> Result<(), StoreError> {
+    let text = |column: &str| format!("length(CAST({column} AS BLOB)) > {MAX_TEXT}");
+    let checks = [
+        ("wheels", text("name")),
+        ("wheel_slots", format!("{} OR length(image) > {MAX_IMAGE_BYTES}", text("name"))),
+        ("channel_functions", ["name", "attribute", "unit", "depends_on"].map(text).join(" OR ")),
+        ("channel_sets", text("name")),
+    ];
+    for (table, too_big) in checks {
+        let found: bool = db.query_row(&format!("SELECT EXISTS (SELECT 1 FROM {table} WHERE {too_big})"), [], |row| row.get(0))?;
+        if found {
+            return Err(invalid(format!("texte ou image trop long dans « {table} »")));
+        }
+    }
+    let total: i64 = db.query_row("SELECT coalesce(sum(length(image)), 0) FROM wheel_slots", [], |row| row.get(0))?;
+    if usize::try_from(total).map_or(true, |t| t > MAX_IMAGES_TOTAL) {
+        return Err(invalid("images de roues trop grosses en tout"));
     }
     Ok(())
 }
@@ -216,7 +245,7 @@ fn read_functions(db: &Connection, types: &[FixtureType], functions: &mut [Vec<V
 type SetRow = ((i64, i64, i64, i64, i64), String, (u16, u16), (Option<f64>, Option<f64>), Option<u16>);
 
 /// The named ranges of each function, in order.
-fn read_sets(db: &Connection, functions: &mut [Vec<Vec<Vec<Function>>>]) -> Result<(), StoreError> {
+fn read_sets(db: &Connection, types: &[FixtureType], functions: &mut [Vec<Vec<Vec<Function>>>]) -> Result<(), StoreError> {
     let mut statement = db.prepare(
         "SELECT type_id, mode, channel, function, position, name, dmx_from, dmx_to, physical_from, physical_to, slot
          FROM channel_sets ORDER BY type_id, mode, channel, function, position",
@@ -227,13 +256,19 @@ fn read_sets(db: &Connection, functions: &mut [Vec<Vec<Vec<Function>>>]) -> Resu
     })?;
     for row in rows {
         let ((type_id, mode, channel, function, position), name, (from, to), (physical_from, physical_to), slot) = row?;
+        let type_index = index(type_id)?;
         let function = functions
-            .get_mut(index(type_id)?)
+            .get_mut(type_index)
             .and_then(|m| m.get_mut(index(mode).ok()?))
             .and_then(|c| c.get_mut(index(channel).ok()?))
             .and_then(|f| f.get_mut(index(function).ok()?))
             .ok_or_else(|| invalid("plage nommée d'une fonction inconnue"))?;
         next_position(position, function.sets.len(), MAX_SETS, "plages nommées")?;
+        // A slot of the function's own wheel, one that wheel has.
+        let slots = function.wheel.and_then(|w| types.get(type_index)?.wheels.get(usize::from(w))).map(|w| w.slots.len());
+        if slot.is_some_and(|s| slots.is_none_or(|count| usize::from(s) >= count)) {
+            return Err(invalid(format!("plage « {name} » : emplacement de roue inconnu")));
+        }
         let physical = span(physical_from, physical_to)?;
         function.sets.push(NamedRange { name, range: Range::new(from, to), physical, slot });
     }

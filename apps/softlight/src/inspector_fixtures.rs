@@ -145,7 +145,7 @@ fn attr_row(ui: &mut Ui, show: &mut Show, total: usize, row: &Row) {
         ui.spacing_mut().slider_width = 110.0;
         let changed = ui.add(egui::Slider::new(&mut value, 0.0..=1.0).show_value(false)).changed();
         ui.label(RichText::new(format!("{:>3.0} %", shown * 100.0)).monospace());
-        (changed, row_tools(ui, show, total, row))
+        (changed, row_tools(ui, show, (row.having.len(), total), row))
     });
     let (changed, tempo) = line.inner;
     if changed {
@@ -166,18 +166,18 @@ fn row_label(show: &Show, row: &Row) -> String {
     }
 }
 
-/// The end of a row's line: the count when only part of the `total`
-/// selected have it, the origin chip, the MIDI and tempo buttons. Returns
+/// The end of a row's line: the count when only `reached` of the `total`
+/// selected follow it, the origin chip, the MIDI and tempo buttons. Returns
 /// whether the tempo button was clicked.
-fn row_tools(ui: &mut Ui, show: &mut Show, total: usize, row: &Row) -> bool {
+fn row_tools(ui: &mut Ui, show: &mut Show, (reached, total): (usize, usize), row: &Row) -> bool {
     let Some(first) = row.first() else { return false };
     let attribute = row.attribute;
     let target = rules::midi_target(show, row);
     let key = target.key.clone();
     let learning = show.midi_learning(&key);
-    if let Some(count) = row.coverage(total) {
-        ui.label(RichText::new(count).small().color(theme::TEXT_FAINT))
-            .on_hover_text(format!("Seuls {} des {total} projecteurs sélectionnés ont ce réglage : il ne touche qu'eux", row.having.len()));
+    if reached < total {
+        ui.label(RichText::new(format!("{reached}/{total}")).small().color(theme::TEXT_FAINT))
+            .on_hover_text(format!("Seuls {reached} des {total} projecteurs sélectionnés suivent ce réglage : il ne touche qu'eux"));
     }
     origin_chip(ui, show, attr_setting(first, attribute));
     let midi = show.midi_for(&key);
@@ -213,10 +213,10 @@ fn effect_settings(ui: &mut Ui, show: &mut Show, row: &Row, mut fx: AttributeEff
     let changed = if crate::motion::ui::moves(attribute) {
         crate::motion::ui::effect_editor(ui, show, &row.having, attribute, &mut fx)
     } else {
-        effect_editor(ui, ("attr", attribute), &mut fx)
+        effect_editor(ui, ("attr", attribute, row.first()), &mut fx)
     };
     if row.having.len() > 1 {
-        ui.indent(("spread", attribute), |ui| {
+        ui.indent(("spread", attribute, row.first()), |ui| {
             ui.horizontal(|ui| {
                 for (label, value) in SPREADS {
                     if ui.add(choice_button((spread - value).abs() < 0.05, label)).on_hover_text("Décalage de l'effet d'un projecteur à l'autre, dans l'ordre du groupe").clicked() {

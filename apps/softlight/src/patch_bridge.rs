@@ -79,6 +79,10 @@ mod old_shows;
 #[cfg(test)]
 mod hero_spot;
 
+/// A fixture whose light is its shutter, with several command channels.
+#[cfg(test)]
+mod shutter_and_commands;
+
 /// The patch attribute a canvas attribute drives (`ATTRIBUTES`); `None`
 /// for the dimmer (the intensity, handled with the colour).
 #[must_use]
@@ -89,12 +93,14 @@ pub fn real_attribute(canvas: Canvas) -> Option<Real> {
 /// GDTF names of a mode's other channels that get a row of their own
 /// (`Attribute::EXTRAS`): names softlight has no attribute for (kept as
 /// `Other`), of the whole fixture, each once, in channel order, at most
-/// eight; « NoFeature » aside. The rest stay in « Autres canaux ».
+/// eight; « NoFeature » aside, and never a command channel (reset, lamp…:
+/// `courses::is_command`, the confirmed path only). The rest stay in
+/// « Autres canaux ».
 #[must_use]
 pub fn extra_channels(mode: &sl_show::Mode) -> Vec<Real> {
     let mut found: Vec<Real> = Vec::new();
     for channel in mode.channels.iter().filter(|c| c.cell == 0) {
-        if matches!(&channel.attribute, Real::Other(name) if name != "NoFeature") && !found.contains(&channel.attribute) && found.len() < Canvas::EXTRAS.len() {
+        if matches!(&channel.attribute, Real::Other(name) if name != "NoFeature") && !crate::real_types::courses::is_command(&channel.attribute) && !found.contains(&channel.attribute) && found.len() < Canvas::EXTRAS.len() {
             found.push(channel.attribute.clone());
         }
     }
@@ -206,11 +212,12 @@ fn live_values(map: &PixelMap<'_>, values: &mut Values, cells: &mut CellLights) 
             // Only what the canvas actually sets: the rest stays at the
             // fixture's own resting value (from its GDTF file), so patching
             // a moving head never makes it move or close its iris.
-            if real.attributes.has(canvas) && show.output.contains(crate::model::attr_setting(index, canvas)) {
+            if canvas == Canvas::Strobe {
+                if let Some(shutter) = shutter_value(show, index, real) {
+                    values.set(id, attribute, Some(shutter));
+                }
+            } else if real.attributes.has(canvas) && show.output.contains(crate::model::attr_setting(index, canvas)) {
                 values.set(id, attribute, Some(show.attr(index, canvas)));
-            } else if let (Canvas::Strobe, Some(open)) = (canvas, real.courses.shutter_open) {
-                // Held open, whatever the file's resting value (constat 2).
-                values.set(id, attribute, Some(crate::real_types::courses::unit(open)));
             }
         }
         for (canvas, attribute) in Canvas::EXTRAS.iter().zip(&real.extras) {
@@ -218,10 +225,34 @@ fn live_values(map: &PixelMap<'_>, values: &mut Values, cells: &mut CellLights) 
                 values.set(id, attribute.clone(), Some(show.attr(index, *canvas)));
             }
         }
-        if let Some(command) = show.aids.controls.value(id.0, show.now) {
-            values.set(id, Real::Control, Some(command));
+        for control in &real.courses.controls {
+            if let Some(command) = show.aids.controls.value(id.0, &control.attribute, show.now) {
+                values.set(id, control.attribute.clone(), Some(command));
+            }
         }
     }
+}
+
+/// What a fixture's shutter channel is given, if anything: what the canvas
+/// sets, else held open when its file says where (constat 2). A fixture
+/// whose only light control is its shutter (no dimmer, no colour) is
+/// closed by the blackout and by the master at 0 when its file says where;
+/// without a known closed position it is never forced open, it stays at
+/// what the canvas sets or its resting value.
+fn shutter_value(show: &Show, index: usize, real: &crate::real_types::RealType) -> Option<f32> {
+    use crate::real_types::courses::unit;
+    if !real.attributes.has(Canvas::Strobe) {
+        return None;
+    }
+    let shutter_only = !real.attributes.has(Canvas::Dimmer);
+    if shutter_only && (show.blackout || show.master <= 0.0) && let Some(closed) = real.courses.shutter_closed {
+        return Some(unit(closed));
+    }
+    if show.output.contains(crate::model::attr_setting(index, Canvas::Strobe)) {
+        return Some(show.attr(index, Canvas::Strobe));
+    }
+    let can_close = real.courses.shutter_closed.is_some();
+    real.courses.shutter_open.filter(|_| !shutter_only || can_close).map(unit)
 }
 
 /// The DMX frames of the canvas as it is now, master included (the

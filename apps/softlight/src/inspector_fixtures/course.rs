@@ -42,20 +42,23 @@ pub fn course_row(ui: &mut Ui, show: &mut Show, total: usize, row: &Row, course:
     let attribute = row.attribute;
     let setting = attr_setting(first, attribute);
     let value = show.output.number(setting, show.live.number(setting, show.attr_default(first, attribute)));
-    let shutter = (attribute == crate::fixtures::Attribute::Strobe).then(|| Shutter::of(course)).flatten();
-    let rotation = matches!(attribute, crate::fixtures::Attribute::Gobo1Rotation | crate::fixtures::Attribute::PrismRotation).then(|| Rotation::of(course)).flatten();
+    let shutter = course.shutter.clone();
+    let rotation = course.rotation;
     let label = super::row_label(show, row);
     let state = describe(course, value, shutter.as_ref());
+    // How many a move reaches: for a plain function, those with a matching one.
+    let current = (shutter.is_none() && rotation.is_none()).then(|| course.functions.at(raw(value)).map(|(_, f)| f)).flatten();
+    let reached = current.map_or(row.having.len(), |f| course_rules::reach(show, row, f));
     let tempo = ui
         .horizontal(|ui| {
             ui.add_sized([LABEL_WIDTH, theme::ROW_HEIGHT], egui::Label::new(RichText::new(label).color(theme::TEXT_MUTED)).truncate());
             ui.label(RichText::new(state).color(theme::TEXT)).on_hover_text("Ce que le canal fait en ce moment");
             ui.label(RichText::new(format!("DMX {}", course.dmx(value))).small().monospace().color(theme::TEXT_FAINT)).on_hover_text("La valeur envoyée, à comparer avec la notice du projecteur");
-            row_tools(ui, show, total, row)
+            row_tools(ui, show, (reached, total), row)
         })
         .inner;
     let values = ui
-        .indent(("course", attribute), |ui| match (shutter, rotation) {
+        .indent(("course", attribute, first), |ui| match (shutter, rotation) {
             (Some(parts), _) => shutter_body(ui, show, row, (course, &parts), value),
             (None, Some(rotation)) => rotation_body(ui, show, row, &rotation, value),
             (None, None) => named_body(ui, show, row, course, value),
@@ -183,11 +186,11 @@ fn named_body(ui: &mut Ui, show: &Show, row: &Row, course: &Course, value: f32) 
     let (index, function) = course.functions.at(raw(value)).or_else(|| functions.first().map(|f| (0, f)))?;
     let mut values = None;
     if functions.len() > 1 {
-        egui::ComboBox::from_id_salt(("fonction", row.attribute)).selected_text(&function.name).width(SLIDER_WIDTH + 40.0).show_ui(ui, |ui| {
+        egui::ComboBox::from_id_salt(("fonction", row.attribute, row.first())).selected_text(&function.name).width(SLIDER_WIDTH + 40.0).show_ui(ui, |ui| {
             for (i, f) in functions.iter().enumerate() {
                 let text = f.depends_on.as_ref().map_or_else(|| f.name.clone(), |other| format!("{} (selon {other})", f.name));
                 if ui.selectable_label(i == index, text).clicked() && i != index {
-                    values = Some(course_rules::function(show, row, &f.name));
+                    values = Some(course_rules::function(show, row, f));
                 }
             }
         });
@@ -202,7 +205,7 @@ fn named_body(ui: &mut Ui, show: &Show, row: &Row, course: &Course, value: f32) 
     }
     let has_course = function.physical.is_some_and(|s| !s.flat());
     if (function.sets.is_empty() || has_course) && let Some(at) = within_slider(ui, function, value) {
-        values = Some(course_rules::within(show, row, &function.name, at));
+        values = Some(course_rules::within(show, row, function, at));
     }
     values
 }
@@ -326,7 +329,7 @@ mod tests {
         let gobo = course(crate::fixtures::Attribute::Gobo1);
         assert_eq!(describe(&gobo, 60.0 / 255.0, None), "Gobo 3");
         let shutter = course(crate::fixtures::Attribute::Strobe);
-        let parts = Shutter::of(&shutter).unwrap();
+        let parts = shutter.shutter.clone().unwrap();
         let ten = parts.strobe_value(&shutter, 10.0).unwrap();
         assert_eq!(describe(&shutter, ten, Some(&parts)), "Strobe 10 Hz");
         assert_eq!(describe(&shutter, 1.0, Some(&parts)), "Ouvert");

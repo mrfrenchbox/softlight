@@ -26,6 +26,7 @@ use serde::{Deserialize, Serialize};
 use crate::fixtures::{Attribute, Family};
 use crate::model::{Show, attr_setting};
 use crate::real_types::courses::{Course, raw, unit};
+use sl_show::functions::Unit;
 use crate::state::{Setting, Value};
 
 /// Palettes kept at most, every pool together.
@@ -101,6 +102,10 @@ pub struct Stored {
     /// The named range it was on (« Gobo 3 »), when there is one.
     #[serde(default)]
     pub range: Option<String>,
+    /// Its physical value (degrees, kelvins…) when the file gives one, and
+    /// the unit's key (`Unit::key`).
+    #[serde(default)]
+    pub physical: Option<(f32, String)>,
 }
 
 /// A palette.
@@ -175,6 +180,7 @@ pub fn record(show: &Show, selected: &[usize], pool: Pool, name: String) -> Opti
             model: show.real_types.of(i).map(crate::real_types::RealType::describe),
             function: named.map(|(_, f)| f.name.clone()),
             range: named.and_then(|(_, f)| f.set_at(raw(value))).map(|s| s.name.clone()),
+            physical: named.and_then(|(_, f)| Some((f.physical_at(raw(value))?, f.unit))).filter(|(_, unit)| *unit != Unit::None).map(|(p, unit)| (p, unit.key().to_owned())),
         });
     }
     let color = (pool == Pool::Color).then(|| recorded_color(show, selected)).flatten();
@@ -216,7 +222,6 @@ pub fn apply(show: &Show, selected: &[usize], palette: &Palette) -> Vec<(Setting
         let Some(color) = palette.color else { continue };
         if takes_swatches(show, i) {
             settings.push((Setting::FixtureColor(i), Value::Color(color)));
-            settings.push((Setting::FixturePixelMap(i), Value::Flag(false)));
         } else if !wheel_set && show.has_attribute(i, Attribute::ColorWheel) {
             settings.extend(nearest_slot(show, i, color));
         }
@@ -225,18 +230,31 @@ pub fn apply(show: &Show, selected: &[usize], palette: &Palette) -> Vec<(Setting
 }
 
 /// The value a recorded one gives a fixture of `model` whose channel has
-/// `course`: exact for the same model, its own range of the same name,
-/// the recorded value for a plain channel; `None` when its channel has
-/// named ranges but not that one.
+/// `course`: exact for the same model and mode; else its own range of the
+/// same name; else the same physical value (degrees, kelvins…) in its own
+/// function of that unit; else, on a channel without named ranges, the
+/// recorded value. `None` when its channel has named ranges but not that
+/// one, nor that unit.
 fn value_for(course: Option<&Course>, stored: &Stored, model: Option<&str>) -> Option<f32> {
     let Some(course) = course else { return Some(stored.value) };
     if model.is_some() && stored.model.as_deref() == model {
         return Some(stored.value);
     }
-    let name = stored.range.as_deref()?;
     let functions = course.functions.all();
-    let in_function = stored.function.as_deref().and_then(|f| functions.iter().find(|g| g.name == f)).and_then(|f| f.sets.iter().find(|s| s.name == name));
-    in_function.or_else(|| functions.iter().flat_map(|f| &f.sets).find(|s| s.name == name)).map(|s| unit(s.range.middle()))
+    if let Some(name) = stored.range.as_deref() {
+        let in_function = stored.function.as_deref().and_then(|f| functions.iter().find(|g| g.name == f)).and_then(|f| f.sets.iter().find(|s| s.name == name));
+        if let Some(set) = in_function.or_else(|| functions.iter().flat_map(|f| &f.sets).find(|s| s.name == name)) {
+            return Some(unit(set.range.middle()));
+        }
+    }
+    if let Some((physical, key)) = &stored.physical {
+        let same_unit = |f: &&sl_show::functions::Function| f.unit.key() == key && f.physical.is_some_and(|s| !s.flat());
+        let function = stored.function.as_deref().and_then(|name| functions.iter().filter(same_unit).find(|f| f.name == name)).or_else(|| functions.iter().find(same_unit));
+        if let Some(raw) = function.and_then(|f| f.raw_for(*physical)) {
+            return Some(unit(raw));
+        }
+    }
+    functions.iter().all(|f| f.sets.is_empty()).then_some(stored.value)
 }
 
 /// A wheel-only fixture's colour wheel on the slot nearest to `color`,

@@ -33,8 +33,13 @@ pub fn read(fixture: Node<'_, '_>, media: &mut dyn FnMut(&str) -> Option<Vec<u8>
     if nodes.len() > MAX_WHEELS {
         warnings.push(format!("{} roues au-delà de {MAX_WHEELS} ignorées", nodes.len() - MAX_WHEELS));
     }
-    let mut images = Pictures { media, total: 0, missing: 0, too_big: 0 };
-    let wheels = nodes.into_iter().take(MAX_WHEELS).map(|node| one_wheel(node, &mut images, warnings)).collect();
+    let mut images = Pictures { media, seen: std::collections::HashMap::new(), total: 0, missing: 0, too_big: 0 };
+    let wheels: Vec<Wheel> = nodes.into_iter().take(MAX_WHEELS).map(|node| one_wheel(node, &mut images, warnings)).collect();
+    for (i, wheel) in wheels.iter().enumerate() {
+        if wheels.get(..i).is_some_and(|before| before.iter().any(|w| w.name == wheel.name)) {
+            warnings.push(format!("deux roues s'appellent « {} » : les fonctions désignent la première", wheel.name));
+        }
+    }
     if images.missing > 0 {
         warnings.push(format!("{} image(s) de roue absente(s) de l'archive : leur nom est affiché à la place", images.missing));
     }
@@ -68,6 +73,9 @@ fn one_wheel(node: Node<'_, '_>, images: &mut Pictures<'_>, warnings: &mut Vec<S
 struct Pictures<'a> {
     /// Reads an archive file.
     media: &'a mut dyn FnMut(&str) -> Option<Vec<u8>>,
+    /// Each file asked so far, read once and shared by every slot that
+    /// names it (two wheels often show the same gobos).
+    seen: std::collections::HashMap<String, Option<Image>>,
     /// Bytes kept so far.
     total: usize,
     /// Pictures named but not in the archive.
@@ -81,7 +89,17 @@ impl Pictures<'_> {
     /// when the name has no extension.
     fn get(&mut self, name: &str) -> Option<Image> {
         let file = if name.contains('.') { format!("wheels/{name}") } else { format!("wheels/{name}.png") };
-        let Some(bytes) = (self.media)(&file) else {
+        if let Some(known) = self.seen.get(&file.to_lowercase()) {
+            return known.clone();
+        }
+        let image = self.read(&file);
+        self.seen.insert(file.to_lowercase(), image.clone());
+        image
+    }
+
+    /// Reads one picture file, within the size limits.
+    fn read(&mut self, file: &str) -> Option<Image> {
+        let Some(bytes) = (self.media)(file) else {
             self.missing += 1;
             return None;
         };
@@ -154,5 +172,20 @@ mod tests {
         assert_eq!(slots[1].image.as_ref().map(|i| i.0.len()), Some(3));
         assert!(slots[2].image.is_none() && slots[3].image.is_none());
         assert_eq!(warnings.len(), 2, "{warnings:?}");
+    }
+
+    #[test]
+    fn a_picture_named_twice_is_read_once_and_shared() {
+        let xml = r#"<FixtureType><Wheels><Wheel Name="A"><Slot Name="Étoile" MediaFileName="etoile"/></Wheel><Wheel Name="B"><Slot Name="Étoile" MediaFileName="ETOILE"/></Wheel></Wheels></FixtureType>"#;
+        let document = roxmltree::Document::parse(xml).unwrap();
+        let mut reads = 0;
+        let mut media = |_: &str| {
+            reads += 1;
+            Some(vec![7; 10])
+        };
+        let wheels = read(document.root_element(), &mut media, &mut Vec::new());
+        assert_eq!(reads, 1);
+        let (a, b) = (wheels[0].slots[0].image.as_ref().unwrap(), wheels[1].slots[0].image.as_ref().unwrap());
+        assert!(Arc::ptr_eq(&a.0, &b.0), "one copy in memory");
     }
 }
