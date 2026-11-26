@@ -19,28 +19,42 @@ use crate::theme;
 use crate::widgets::choice_button;
 
 /// The commands of the selection: each name once, in order of first
-/// appearance, with each fixture that has it (its patch number and the
-/// value it takes).
+/// appearance, with where it goes on each fixture that has it.
 #[must_use]
-pub fn commands(show: &Show, selected: &[usize]) -> Vec<(String, Vec<(u32, f32)>)> {
-    let mut found: Vec<(String, Vec<(u32, f32)>)> = Vec::new();
+pub fn commands(show: &Show, selected: &[usize]) -> Vec<(String, Vec<Target>)> {
+    let mut found: Vec<(String, Vec<Target>)> = Vec::new();
     for &i in selected {
-        let (Some(real), Some(number)) = (show.real_types.of(i), show.elements.get(i).and_then(|e| e.fixture)) else { continue };
-        for (name, value) in real.courses.controls.iter().flat_map(crate::real_types::courses::Control::commands) {
-            match found.iter_mut().find(|(n, _)| *n == name) {
-                Some((_, fixtures)) => fixtures.push((number, value)),
-                None => found.push((name, vec![(number, value)])),
+        let (Some(real), Some(fixture)) = (show.real_types.of(i), show.elements.get(i).and_then(|e| e.fixture)) else { continue };
+        for control in &real.courses.controls {
+            for (name, value) in &control.commands {
+                let target = Target { fixture, channel: control.attribute.clone(), value: crate::real_types::courses::unit(*value) };
+                match found.iter_mut().find(|(n, _)| n == name) {
+                    Some((_, targets)) => targets.push(target),
+                    None => found.push((name.clone(), vec![target])),
+                }
             }
         }
     }
     found
 }
 
-/// Sends a confirmed command: each fixture its own value, held from now.
-pub fn send(show: &mut Show, fixtures: &[(u32, f32)]) {
+/// Where a command goes on one fixture.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Target {
+    /// The fixture's number in the patch.
+    pub fixture: u32,
+    /// Its control channel's patch attribute.
+    pub channel: sl_show::Attribute,
+    /// The value the channel takes (0..1).
+    pub value: f32,
+}
+
+/// Sends a confirmed command: each fixture its own channel and value,
+/// held from now.
+pub fn send(show: &mut Show, targets: &[Target]) {
     let now = show.now;
-    for (number, value) in fixtures {
-        show.aids.controls.start(&[*number], *value, now);
+    for target in targets {
+        show.aids.controls.start(target.fixture, &target.channel, target.value, now);
     }
 }
 
@@ -70,7 +84,7 @@ pub fn controls_section(ui: &mut Ui, show: &mut Show, selected: &[usize]) {
             waiting = None;
         }
         ui.data_mut(|d| d.insert_temp(asking, waiting));
-        let numbers: Vec<u32> = found.iter().flat_map(|(_, f)| f.iter().map(|(n, _)| *n)).collect();
+        let numbers: Vec<u32> = found.iter().flat_map(|(_, f)| f.iter().map(|t| t.fixture)).collect();
         if let Some(left) = show.aids.controls.remaining(&numbers, show.now) {
             ui.horizontal(|ui| {
                 ui.label(RichText::new(format!("Commande en cours : encore {left:.0} s")).color(theme::ACCENT));
@@ -118,10 +132,10 @@ mod tests {
         let found = commands(&show, &[0, 1, 2]);
         assert_eq!(found.len(), 1);
         let (name, fixtures) = &found[0];
-        assert_eq!((name.as_str(), fixtures.iter().map(|(n, _)| *n).collect::<Vec<_>>()), ("Reset", vec![7, 9]), "the Lyre basique has none");
+        assert_eq!((name.as_str(), fixtures.iter().map(|t| t.fixture).collect::<Vec<_>>()), ("Reset", vec![7, 9]), "the Lyre basique has none");
         show.now = 3.0;
         send(&mut show, fixtures);
-        assert!(show.aids.controls.value(9, 4.0).is_some());
-        assert!(show.aids.controls.value(8, 4.0).is_none());
+        assert!(show.aids.controls.holds(9, 4.0));
+        assert!(!show.aids.controls.holds(8, 4.0));
     }
 }

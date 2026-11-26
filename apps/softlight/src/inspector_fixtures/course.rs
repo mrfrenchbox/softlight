@@ -42,8 +42,8 @@ pub fn course_row(ui: &mut Ui, show: &mut Show, total: usize, row: &Row, course:
     let attribute = row.attribute;
     let setting = attr_setting(first, attribute);
     let value = show.output.number(setting, show.live.number(setting, show.attr_default(first, attribute)));
-    let shutter = (attribute == crate::fixtures::Attribute::Strobe).then(|| Shutter::of(course)).flatten();
-    let rotation = matches!(attribute, crate::fixtures::Attribute::Gobo1Rotation | crate::fixtures::Attribute::PrismRotation).then(|| Rotation::of(course)).flatten();
+    let shutter = course.shutter.clone();
+    let rotation = course.rotation;
     let label = super::row_label(show, row);
     let state = describe(course, value, shutter.as_ref());
     let tempo = ui
@@ -55,7 +55,7 @@ pub fn course_row(ui: &mut Ui, show: &mut Show, total: usize, row: &Row, course:
         })
         .inner;
     let values = ui
-        .indent(("course", attribute), |ui| match (shutter, rotation) {
+        .indent(("course", attribute, first), |ui| match (shutter, rotation) {
             (Some(parts), _) => shutter_body(ui, show, row, (course, &parts), value),
             (None, Some(rotation)) => rotation_body(ui, show, row, &rotation, value),
             (None, None) => named_body(ui, show, row, course, value),
@@ -183,7 +183,7 @@ fn named_body(ui: &mut Ui, show: &Show, row: &Row, course: &Course, value: f32) 
     let (index, function) = course.functions.at(raw(value)).or_else(|| functions.first().map(|f| (0, f)))?;
     let mut values = None;
     if functions.len() > 1 {
-        egui::ComboBox::from_id_salt(("fonction", row.attribute)).selected_text(&function.name).width(SLIDER_WIDTH + 40.0).show_ui(ui, |ui| {
+        egui::ComboBox::from_id_salt(("fonction", row.attribute, row.first())).selected_text(&function.name).width(SLIDER_WIDTH + 40.0).show_ui(ui, |ui| {
             for (i, f) in functions.iter().enumerate() {
                 let text = f.depends_on.as_ref().map_or_else(|| f.name.clone(), |other| format!("{} (selon {other})", f.name));
                 if ui.selectable_label(i == index, text).clicked() && i != index {
@@ -326,7 +326,7 @@ mod tests {
         let gobo = course(crate::fixtures::Attribute::Gobo1);
         assert_eq!(describe(&gobo, 60.0 / 255.0, None), "Gobo 3");
         let shutter = course(crate::fixtures::Attribute::Strobe);
-        let parts = Shutter::of(&shutter).unwrap();
+        let parts = shutter.shutter.clone().unwrap();
         let ten = parts.strobe_value(&shutter, 10.0).unwrap();
         assert_eq!(describe(&shutter, ten, Some(&parts)), "Strobe 10 Hz");
         assert_eq!(describe(&shutter, 1.0, Some(&parts)), "Ouvert");

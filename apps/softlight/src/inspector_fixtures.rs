@@ -213,10 +213,10 @@ fn effect_settings(ui: &mut Ui, show: &mut Show, row: &Row, mut fx: AttributeEff
     let changed = if crate::motion::ui::moves(attribute) {
         crate::motion::ui::effect_editor(ui, show, &row.having, attribute, &mut fx)
     } else {
-        effect_editor(ui, ("attr", attribute), &mut fx)
+        effect_editor(ui, ("attr", attribute, row.first()), &mut fx)
     };
     if row.having.len() > 1 {
-        ui.indent(("spread", attribute), |ui| {
+        ui.indent(("spread", attribute, row.first()), |ui| {
             ui.horizontal(|ui| {
                 for (label, value) in SPREADS {
                     if ui.add(choice_button((spread - value).abs() < 0.05, label)).on_hover_text("Décalage de l'effet d'un projecteur à l'autre, dans l'ordre du groupe").clicked() {

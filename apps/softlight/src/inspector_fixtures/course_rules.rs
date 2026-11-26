@@ -17,7 +17,7 @@ use sl_show::functions::Function;
 use super::rules::Row;
 use crate::fixtures::Attribute;
 use crate::model::Show;
-use crate::real_types::courses::{Course, Rotation, Shutter, Way, unit};
+use crate::real_types::courses::{Course, Way, unit};
 
 /// Values to give, by fixture (index into `Show::elements`), 0..1.
 pub type Values = Vec<(usize, f32)>;
@@ -112,10 +112,10 @@ pub enum ShutterChoice {
 #[must_use]
 pub fn shutter(show: &Show, row: &Row, choice: &ShutterChoice) -> Values {
     each(show, row, |course| {
-        let parts = Shutter::of(course)?;
+        let parts = course.shutter.as_ref()?;
         match choice {
-            ShutterChoice::Closed => parts.closed,
-            ShutterChoice::Open => parts.open,
+            ShutterChoice::Closed => parts.closed_value(),
+            ShutterChoice::Open => parts.open_value(),
             ShutterChoice::Strobe(hz) => parts.strobe_value(course, *hz),
             ShutterChoice::Other(name) => function_named(course, name).map(|f| unit(f.range.middle())),
         }
@@ -126,7 +126,7 @@ pub fn shutter(show: &Show, row: &Row, choice: &ShutterChoice) -> Values {
 /// at the speed asked (0 slow, 1 fast).
 #[must_use]
 pub fn rotation(show: &Show, row: &Row, way: Way, speed: f32) -> Values {
-    each(show, row, |course| Rotation::of(course)?.value(way, speed))
+    each(show, row, |course| course.rotation?.value(way, speed))
 }
 
 #[cfg(test)]
