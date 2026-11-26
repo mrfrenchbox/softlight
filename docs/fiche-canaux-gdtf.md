@@ -1,6 +1,6 @@
 # Tous les canaux GDTF — fiche à valider
 
-**État au 17 novembre 2026 : les quatre questions sont tranchées, rien n'est codé.** Cette fiche dit ce que tu verras, dans quel ordre, et ce qui change dans le fichier de show. Tes réponses sont dans « Ce qui est décidé » ; le reste est ma proposition, à corriger si tu veux. Le [cahier des charges](cahier-des-charges.md) reste la référence (section 4.5) ; la fiche précédente est [fiche-lyres-et-plateau.md](fiche-lyres-et-plateau.md).
+**État au 26 novembre 2026 : les quatre questions sont tranchées. Fait : le lot 2 (roues en images, pastilles de couleur, rotation) et l'essentiel du lot 1 (fonctions, plages nommées, unités, shutter ouvert tout seul, strobe en Hz, section Contrôle, huit autres canaux par type, fichier de show au format 4 avec les images des gobos), plus les palettes (Couleur, Gobo, Position, Faisceau). Pas encore fait du lot 1 : le fondu qui saute entre deux fonctions, le noir d'urgence qui ferme le shutter d'un projecteur sans gradateur, « Mettre à jour le type… », le fichier GDTF gardé tel quel (seuls ses fonctions, roues et images le sont) ; les lots 3 à 5 restent à faire. Détail dans « Ce qui est fait » plus bas.** Cette fiche dit ce que tu verras, dans quel ordre, et ce qui change dans le fichier de show. Tes réponses sont dans « Ce qui est décidé » ; le reste est ma proposition, à corriger si tu veux. Le [cahier des charges](cahier-des-charges.md) reste la référence (section 4.5) ; la fiche précédente est [fiche-lyres-et-plateau.md](fiche-lyres-et-plateau.md).
 
 Quatre mots de vocabulaire :
 
@@ -195,3 +195,18 @@ Le plan de travail tel que je le propose ; il sera précisé lot par lot.
 - Reset et lampe : le projecteur réagit, et rien ne repart au lancement d'une scène.
 - Le noir d'urgence coupe tout, y compris un projecteur à lampe sans gradateur.
 - Un ancien show s'ouvre comme avant sur le PC et sur le Mac.
+
+## Ce qui est fait (26 novembre 2026)
+
+Demandé après l'essai sur la Varytec Hero Spot 90 : choisir les gobos en images, des palettes de couleur, des boutons plutôt que des pour cent.
+
+| Point | Fait | Ce qui diffère de la fiche |
+|---|---|---|
+| Lecture | Fonctions, plages nommées, unités, roues avec couleurs et images, fonctions qui dépendent d'un autre canal. | Le fichier GDTF lui-même n'est pas gardé dans le show : ses fonctions, roues et images le sont (le show reste complet sur une autre machine). |
+| Fichier | Patch au format 4 (le « format 3 » prévu ici : le 3 a servi aux pixels), canevas au format 5 (palettes). Les anciens shows s'ouvrent et envoient le même DMX. | — |
+| Lignes | Un menu des fonctions, les plages nommées en boutons, un curseur dans la fonction, dans son unité. | Les familles restent celles de softlight, plus « Autres » pour les canaux sans attribut connu, huit par type au plus. Le fondu entre deux fonctions ne saute pas encore au milieu. |
+| Shutter et strobe | Tenu ouvert tout seul ; Fermé, Ouvert, Strobe en flashs par seconde, autres modes dans un menu ; le plan clignote à la vraie vitesse. | Sans plage « ouvert » dans le fichier, la valeur de repos reste, sans signal dans la vue Patch. |
+| Contrôle | Boutons, confirmation, jamais dans une scène ; marche en Live. | La commande est tenue 12 s et non 5 : la Hero Spot 90 veut environ 10 s pour son reset. |
+| Roues (lot 2) | Vignettes des gobos, pastilles de la vraie couleur (demi-couleurs en deux), rotation gauche, arrêt, droite et vitesse. | Le faisceau du plan ne prend pas encore la couleur du filtre (sauf par une palette). |
+| Palettes | Couleur, Gobo, Position, Faisceau, dans l'inspecteur. Une roue seule prend le filtre le plus proche. | Pas liées : une scène garde ses valeurs quand la palette change. |
+| Pas encore | Noir d'urgence qui ferme le shutter d'un projecteur sans gradateur, « Mettre à jour le type… », avertissement « fichier sans description », lots 3 à 5. | — |

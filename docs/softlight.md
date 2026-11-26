@@ -71,8 +71,9 @@ Ctrl+Z remet l'ancienne taille et tout ce qui avait bougé (voir « Annuler et r
 Avec un seul projecteur :
 
 - Un projecteur du patch : l'en-tête donne son vrai type, « fabricant · modèle · mode · N canaux », par exemple « Générique · Lyre basique · Standard · 11 canaux ». Hors patch : « Profil type Spot hybride · hors patch ».
-- Les réglages sont ceux que son mode a vraiment, parmi ceux que softlight pilote : Intensité, Pan, Tilt, Vitesse P/T, Roue couleur, CTO, Gobo 1 et sa rotation, Gobo 2, Prisme et sa rotation, Iris, Frost, Zoom, Focus. Une « Lyre basique » ne montre ni CTO, ni Gobo 2, ni prisme, ni iris, ni frost.
-- Le curseur **Strobe** n'existe que hors patch : il fait clignoter le plan, mais n'arrive pas en DMX. Pour les projecteurs du patch, il reviendra avec la lecture complète des fichiers GDTF.
+- Les réglages sont ceux que son mode a vraiment : Intensité, Shutter, Pan, Tilt, Vitesse P/T, Roue couleur, CTO, Gobo 1 et sa rotation, Gobo 2, Prisme et sa rotation, Iris, Frost, Zoom, Focus, et jusqu'à huit autres canaux du fichier GDTF (shows automatiques, programmes, couteaux…), rangés dans la famille « Autres » sous leur nom. Une « Lyre basique » ne montre ni CTO, ni Gobo 2, ni prisme, ni iris, ni frost.
+- Quand son fichier GDTF décrit ses canaux, chaque ligne montre des boutons nommés plutôt qu'un pourcentage : voir « Piloter une lyre avec des boutons ».
+- Hors patch, le curseur **Strobe** fait clignoter le plan, sans DMX. Pour un projecteur du patch, il devient la ligne **Shutter**, qui part en DMX.
 
 Avec des projecteurs de modèles différents :
 
@@ -85,10 +86,36 @@ Pour tous :
 
 - Les familles (Dimmer, Position, Couleur, Gobo, Faisceau, Focus) se replient, et gardent leur état.
 - La ligne **Couleur** nomme le vrai système : RGB, RGBW, RGBA, RGBWA, CMY, CMY + roue, Roue de couleurs, Blanc, Pas de couleur. Les pastilles de couleur ne partent en DMX que vers le rouge, le vert, le bleu et le blanc. Une note le dit quand un projecteur ne peut pas les suivre (roue seule, CMY, pas de couleur) et quand l'ambre reste à sa valeur de repos.
-- **Autres canaux**, replié au départ, liste par leur nom GDTF les canaux que softlight ne sait pas encore régler (shutter, CMY, ambre, couteaux…).
+- **Autres canaux**, replié au départ, liste par leur nom GDTF les canaux que softlight ne sait pas encore régler (ambre, le rouge sans vert ni bleu, un neuvième canal « autre » et les suivants…).
 - Un réglage jamais touché part de la valeur de repos du projecteur : le zoom d'une « Lyre basique » affiche 50 %, sa vitesse P/T 0 %. L'intensité repose toujours à 0. Un réglage que plus aucune scène ni cue ne pilote revient à sa valeur de repos.
-- Sur le plan, un projecteur du patch ne clignote pas et ne montre ni prisme, ni frost, ni iris, ni gobo qu'il n'a pas. Les valeurs réglées avant restent dans le fichier. Un iris que rien ne règle est dessiné ouvert.
+- Sur le plan, un projecteur du patch clignote à la vraie vitesse de son strobe quand son fichier la donne, s'éteint quand son shutter est fermé, et ne montre ni prisme, ni frost, ni iris, ni gobo qu'il n'a pas. Les valeurs réglées avant restent dans le fichier. Un iris que rien ne règle est dessiné ouvert.
 - Dans une timeline, **Animer un réglage** propose les vrais réglages de chaque projecteur, pour les 8 premiers de la sélection seulement : le menu le dit. Une nouvelle cue ne garde aucun réglage qu'un projecteur ne peut pas utiliser.
+
+## Piloter une lyre avec des boutons
+
+Avec le fichier GDTF de la lyre (celui du fabricant, ou celui de la Varytec Hero Spot 90 écrit d'après sa notice, dans le dossier `gdtf-a-tester` du projet), l'inspecteur ne te demande plus de pousser un curseur sans savoir ce que fait chaque pour cent. Chaque ligne dit ce que fait le canal en ce moment (« Gobo 3 », « Strobe 10 Hz », « Rotation horaire ») et la valeur DMX envoyée (« DMX 60 »), à comparer avec la notice. Ce que la ligne montre est exactement ce qui part en DMX.
+
+- **Roue de couleurs** : une pastille par filtre, de la vraie couleur, avec son nom au survol ; les demi-couleurs (« Rouge + orange ») sont des pastilles coupées en deux. Un clic met la roue sur ce filtre.
+- **Roues de gobos** : une vignette par gobo, avec l'image du fichier GDTF quand il en a une ; sinon un bouton à son nom (« Ouvert », « Gobo 3 »). Un clic choisit le gobo.
+- **Plusieurs fonctions sur un canal** (gobo fixe puis défilement de la roue, prisme puis prisme tournant…) : un menu sur la ligne choisit la fonction, puis les boutons ou le curseur règlent dans cette fonction seulement. Tu ne tombes plus par erreur dans la fonction voisine.
+- **Rotation du gobo et du prisme** : « ⟲ Gauche », « Arrêt », « Droite ⟳ », puis un curseur de vitesse (de lent à rapide, quel que soit le sens de la notice).
+- **Shutter** : « Fermé », « Ouvert », « Strobe ». En strobe, un curseur en flashs par seconde (de 0 à 20 Hz sur la Hero Spot 90). Les autres modes du projecteur (pulse, aléatoire…) sont dans un petit menu. Sans rien toucher, softlight tient le shutter ouvert quand le fichier dit où il l'est.
+- **Pan, tilt, zoom** : le curseur est dans l'unité du fichier (degrés), quand il la donne.
+- **Intensité, focus** : comme avant.
+- **Autres** : les canaux sans attribut connu (shows automatiques, programmes pan/tilt, couteaux…), jusqu'à huit par type, avec leurs plages nommées (« Show auto 3 », « Programme PT 5 »). Ils se mémorisent dans les scènes comme les autres.
+- **Contrôle** (section repliée) : « Reset », « Lampe allumée »… Un clic demande confirmation (« Envoyer « Reset » à 3 projecteurs ? »), puis la commande est tenue 12 secondes et relâchée (la Hero Spot 90 veut environ 10 secondes pour un reset). Un bouton « Arrêter » la relâche tout de suite. Jamais enregistré dans une scène, une cue ou une timeline ; marche aussi en Live.
+- **Sélection de plusieurs modèles** : un clic sur « Gobo 3 » donne à chaque projecteur son propre « Gobo 3 » ; « Strobe 10 Hz » donne à chacun ses 10 Hz, ramenés à ce qu'il sait faire. Un projecteur qui n'a pas ce bouton n'est pas touché ; le compte « 16/40 » le dit.
+- Un type ajouté avant cette version, ou sans description dans son fichier, garde ses curseurs en pour cent. Pour avoir les boutons, ajoute le type à nouveau avec **Fichier GDTF…**.
+
+### Les palettes
+
+En haut des sections Couleur, Gobo, Position et Faisceau, une ligne **Palettes** :
+
+- **+** enregistre les valeurs de la sélection pour cette famille : la couleur (pastille ou filtre de roue), les gobos et leur rotation, le pan et le tilt, ou prisme, iris, frost, zoom et focus. La palette prend un nom (« Couleur 1 »), que tu peux taper tout de suite.
+- Un clic sur une palette l'applique aux projecteurs sélectionnés qui ont ces réglages. Un projecteur du même modèle reprend exactement la valeur ; un autre modèle prend sa propre plage du même nom (« Gobo 3 », « Rouge ») ; une lyre qui n'a qu'une roue de couleurs prend le filtre le plus proche de la couleur de la palette.
+- Clic droit sur une palette : **Mettre à jour avec la sélection**, **Renommer…**, **Avancer**, **Reculer**, **Supprimer**.
+- Les palettes sont enregistrées avec le show, et Ctrl+Z défait leur création, leur changement ou leur suppression.
+- Une scène qui a utilisé une palette garde ses valeurs : changer la palette ensuite ne change pas la scène.
 
 ## Pixel mapping et barres LED
 
@@ -331,6 +358,7 @@ La règle de priorité du cahier des charges (4.9) : ce que tu règles à la mai
 - Tout est dans le fichier : canevas, taille du plateau, scènes, cues, groupes, **notes** (panneau du bas), assignations MIDI, patch, destinations réseau et USB.
 - Depuis le 15 novembre 2026, le canevas est au **format 3** (un seul onglet Lyres, taille du plateau). Un softlight plus ancien refuse un show enregistré par cette version, avec le message « canevas d'une version plus récente de softlight (format 3) : mets softlight à jour ». Il ne relit pas non plus sa copie de secours, et l'efface dès que tu enregistres ou fermes ce show. **Mets donc à jour le PC et le Mac ensemble.**
 - Depuis le 25 novembre 2026, le patch est aussi au **format 3** (les pixels des barres LED). Tes anciens shows s'ouvrent et envoient exactement le même DMX qu'avant. Un softlight plus ancien refuse un show enregistré par cette version (« ce show vient d'une version plus récente de softlight (format 3) »).
+- Depuis le 26 novembre 2026, le patch est au **format 4** (les fonctions, plages nommées et roues des fichiers GDTF, avec les images des gobos : le show reste complet sur une autre machine, sans le fichier GDTF) et le canevas au **format 5** (les palettes). Les anciens shows s'ouvrent et envoient le même DMX ; leurs types gardent leurs curseurs en pour cent. Un softlight plus ancien refuse un show enregistré par cette version : **mets à jour le PC et le Mac ensemble.**
 - Les shows plus anciens s'ouvrent normalement : spots et wash arrivent dans Lyres, avec leur profil, et le plateau fait 20 × 12 m.
 - Un show abîmé ou modifié à la main est remis d'aplomb à l'ouverture (timeline trop longue, clé de timeline impossible, groupe absent, taille de plateau impossible, projecteur à une position impossible ramené à 0, profil inconnu lu comme spot hybride), et un message dit ce qui a été corrigé.
 
