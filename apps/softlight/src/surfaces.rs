@@ -560,8 +560,7 @@ pub fn surface_list(ui: &mut Ui, show: &mut Show) {
                 )
                 .clicked()
                 {
-                    show.live
-                        .set(Setting::SurfaceVisible(index), Value::Flag(!visible));
+                    show.set_by_hand(Setting::SurfaceVisible(index), Value::Flag(!visible));
                 }
                 if let Some(surface) = show.surfaces.get_mut(index) {
                     crate::widgets::lock_button(ui, &mut surface.locked);

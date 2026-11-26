@@ -126,20 +126,19 @@ impl Show {
         self.focus = Focus::Surface(new);
     }
 
-    /// Plays a media on a surface (in the live state).
+    /// Plays a media on a surface (in the live state), by hand: it passes
+    /// over the cues (`by_hand.rs`).
     pub fn set_surface_media(&mut self, surface: usize, media: usize) {
         if self
             .library
             .get(media)
             .is_some_and(|m| m.category == Category::Effect)
         {
-            self.live
-                .edit_effects(Setting::SurfaceEffects(surface), |list| {
-                    list.push(EffectSlot { media, amount: 0.5 })
-                });
+            self.edit_effects_by_hand(Setting::SurfaceEffects(surface), |list| {
+                list.push(EffectSlot { media, amount: 0.5 });
+            });
         } else {
-            self.live
-                .set(Setting::SurfaceMedia(surface), Value::Media(Some(media)));
+            self.set_by_hand(Setting::SurfaceMedia(surface), Value::Media(Some(media)));
         }
     }
 }

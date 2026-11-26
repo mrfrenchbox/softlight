@@ -1,24 +1,60 @@
-//! Settings held by hand: set by a MIDI controller since the last scene
-//! change. They are part of the live state like any other change, but
-//! pass over the cues and the scene's timeline (the spec's priority
-//! rule: what is set by hand comes right after the blackout and the
-//! master), until they are released: a scene launched (Go included),
-//! « Revenir à la scène » on what is selected, or the setting's surface
-//! gone. Kept as the settings' names only (`Show::by_hand`), never saved;
-//! their values are the live state's.
+//! Settings held by hand: set by a MIDI controller, or by a gesture in
+//! the inspector (a slider, a swatch, a media chosen or dropped on a
+//! surface, a list, a switch, a tempo effect, the group panel), since the
+//! last scene change. They are part of the live state like any other
+//! change, but pass over the cues and the scene's timeline (the spec's
+//! priority rule, 4.9, rule 2: what is set by hand in the inspector or at
+//! a controller comes right after the blackout and the master), until they
+//! are released: a scene launched (Go included), « Revenir à la scène » on
+//! what the inspector shows, a lane made for the setting in the timeline
+//! editor (« Animer un réglage »: the animation is then seen at once), or
+//! the setting's surface gone. Kept as the settings' names only
+//! (`Show::by_hand`), never saved; their values are the live state's.
 //!
 //! `set_by_hand` is called by the tick that applies MIDI input (through
-//! `Show::set_from_controller`, `noted.rs`); `apply_by_hand` by
+//! `Show::set_from_controller`, `noted.rs`) and by the panels on the
+//! user's gestures, on the window's thread; `apply_by_hand` by
 //! `Show::update` at every tick.
 
 use super::*;
 
 impl Show {
-    /// Sets a setting as a controller does: in the live state, held over
-    /// the cues and the timeline until it is released.
+    /// Sets a setting by hand, as a controller or the inspector does: in
+    /// the live state, held over the cues and the timeline until it is
+    /// released.
     pub fn set_by_hand(&mut self, setting: Setting, value: Value) {
         self.live.set(setting, value);
         self.by_hand.insert(setting);
+    }
+
+    /// Takes a setting out of the live state by hand (a tempo effect
+    /// stopped, a media's own settings taken back): it is no longer held,
+    /// so what the cues and the timeline give it shows again.
+    pub fn unset_by_hand(&mut self, setting: Setting) {
+        self.live.remove(setting);
+        self.by_hand.remove(&setting);
+    }
+
+    /// Changes a surface's effects by hand (`SurfaceEffects`), held.
+    pub fn edit_effects_by_hand(&mut self, setting: Setting, edit: impl FnOnce(&mut Vec<EffectSlot>)) {
+        self.live.edit_effects(setting, edit);
+        self.by_hand.insert(setting);
+    }
+
+    /// How many of the settings cue `index` holds are held by hand, and so
+    /// pass over it.
+    #[must_use]
+    pub fn held_over_cue(&self, index: usize) -> usize {
+        self.cues.get(index).map_or(0, |cue| cue.state.iter().filter(|(s, _)| self.by_hand.contains(s)).count())
+    }
+
+    /// What the status bar says when cue `index` was just started and
+    /// some of its settings are held by hand: it does not show there.
+    #[must_use]
+    pub fn covered_cue_note(&self, index: usize) -> Option<String> {
+        let held = self.held_over_cue(index);
+        let cue = self.cues.get(index).filter(|_| held > 0 && self.cue_running(index))?;
+        Some(format!("Cue « {} » : {held} réglage(s) tenu(s) à la main passent devant elle (« Revenir à la scène » pour les relâcher)", cue.name))
     }
 
     /// Whether `setting` is held by hand.
@@ -121,6 +157,65 @@ mod tests {
         show.set_by_hand(Setting::FixtureIntensity(3), Value::Number(0.4));
         show.revert_selection();
         assert!(show.held_by_hand(Setting::FixtureIntensity(3)));
+    }
+
+    #[test]
+    fn what_the_inspector_sets_passes_over_a_running_cue_until_released() {
+        let mut show = show();
+        show.cues.push(cue(1.0));
+        show.store_scene();
+        show.toggle_cue(0);
+        let row = crate::inspector_fixtures::rules::Row { attribute: crate::fixtures::Attribute::Dimmer, having: vec![0] };
+        crate::inspector_fixtures::rules::set_value(&mut show, &row, 0.3);
+        show.update(1.0);
+        assert!((intensity(&show) - 0.3).abs() < 1e-6, "the slider wins over the cue");
+        assert_eq!(show.held_over_cue(0), 1);
+        show.selection.insert(0);
+        show.focus = Focus::Fixtures;
+        show.revert_selection();
+        show.update(1.02);
+        assert!((intensity(&show) - 1.0).abs() < 1e-6, "« Revenir à la scène »: the cue again");
+        crate::inspector_fixtures::rules::set_value(&mut show, &row, 0.3);
+        show.launch_scene(0);
+        assert!(!show.held_by_hand(Setting::FixtureIntensity(0)), "a scene launched lets go");
+    }
+
+    #[test]
+    fn a_media_dropped_or_chosen_on_a_surface_is_held() {
+        let mut show = Show::demo(Path::new("pas-de-medias"), Path::new("pas-de-materiaux"));
+        let mut covering = State::default();
+        covering.set(Setting::SurfaceMedia(0), Value::Media(Some(1)));
+        show.cues.push(Cue { name: "Logo".to_owned(), state: covering, timeline: Timeline::default() });
+        show.toggle_cue(show.cues.len() - 1);
+        show.set_surface_media(0, 3);
+        show.update(1.0);
+        assert_eq!(show.output.media(Setting::SurfaceMedia(0)), Some(3));
+        let effect = show.library.iter().position(|m| m.category == Category::Effect).unwrap();
+        show.set_surface_media(0, effect);
+        assert!(show.held_by_hand(Setting::SurfaceEffects(0)));
+        show.unset_by_hand(Setting::SurfaceEffects(0));
+        assert!(!show.held_by_hand(Setting::SurfaceEffects(0)) && !show.live.contains(Setting::SurfaceEffects(0)));
+    }
+
+    #[test]
+    fn revenir_a_la_scene_lets_go_of_a_surface_a_media_or_a_group() {
+        let mut show = Show::demo(Path::new("pas-de-medias"), Path::new("pas-de-materiaux"));
+        let param = Setting::MediaParam(4, crate::state::ParamKey(0));
+        show.set_by_hand(param, Value::Number(0.2));
+        show.set_by_hand(Setting::SurfaceOpacity(1), Value::Number(0.2));
+        show.set_by_hand(Setting::FixtureIntensity(0), Value::Number(0.2));
+        show.focus = Focus::Media(4);
+        show.revert_selection();
+        assert!(!show.held_by_hand(param));
+        assert_eq!(show.live.get(param), show.scenes[0].state.get(param), "as the scene says");
+        let group = show.groups.iter().position(|g| g.members.contains(&Member::Fixture(0))).unwrap();
+        show.focus = Focus::Group(group);
+        show.revert_selection();
+        assert!(!show.held_by_hand(Setting::FixtureIntensity(0)));
+        assert!(show.held_by_hand(Setting::SurfaceOpacity(1)), "not in that group");
+        show.focus = Focus::Surface(1);
+        show.revert_selection();
+        assert!(!show.held_by_hand(Setting::SurfaceOpacity(1)));
     }
 
     #[test]

@@ -100,14 +100,15 @@ pub fn origin_chip(ui: &mut Ui, show: &Show, setting: Setting) {
         Origin::Timeline => ("Timeline".to_owned(), TIMELINE_COLOR, "Animé par la timeline de la scène".to_owned()),
         Origin::Effect => ("Tempo".to_owned(), FX_COLOR, "Un effet calé sur le tempo fait bouger ce réglage".to_owned()),
         Origin::Cue(name) => (format!("Cue {name}"), CUE_COLOR, "Une cue en cours passe par-dessus la scène".to_owned()),
-        Origin::ByHand => ("Contrôleur".to_owned(), theme::ACCENT, "Réglé au contrôleur MIDI : passe devant les cues et la scène, jusqu'à la prochaine scène lancée ou « Revenir à la scène »".to_owned()),
+        Origin::ByHand => ("À la main".to_owned(), theme::ACCENT, "Réglé à la main, ici ou au contrôleur MIDI : passe devant les cues et la timeline, jusqu'à la prochaine scène lancée ou « Revenir à la scène »".to_owned()),
     };
     chip(ui, &text, color).on_hover_text(tip);
 }
 
 /// One number setting: label, slider, value, origin chip, then a MIDI
 /// button (learn) and a tempo button (make it move with the BPM). Edits go
-/// to the live state, so "Mettre à jour" stores them in the scene.
+/// to the live state, by hand (over the cues until released), so "Mettre
+/// à jour" stores them in the scene.
 pub fn setting_row(ui: &mut Ui, show: &mut Show, label: &str, setting: Setting, default: f32) {
     setting_row_with(ui, show, label, setting, default, &|v| format!("{:>3.0} %", v * 100.0));
 }
@@ -139,13 +140,14 @@ pub fn setting_row_with(ui: &mut Ui, show: &mut Show, label: &str, setting: Sett
         (changed, tempo)
     });
     let (changed, tempo) = row.inner;
+    // By hand: over the cues until released (`model/by_hand.rs`).
     if changed {
-        show.live.set(setting, Value::Number(value));
+        show.set_by_hand(setting, Value::Number(value));
     }
     if tempo && let Some(fx_setting) = fx_setting {
         match fx {
-            Some(_) => show.live.remove(fx_setting),
-            None => show.live.set(fx_setting, Value::Effect(default_effect())),
+            Some(_) => show.unset_by_hand(fx_setting),
+            None => show.set_by_hand(fx_setting, Value::Effect(default_effect())),
         }
     }
     if learning {
@@ -159,8 +161,24 @@ pub fn setting_row_with(ui: &mut Ui, show: &mut Show, label: &str, setting: Sett
 /// Wave, cycle length and amount of a tempo effect, under its setting.
 fn tempo_editor(ui: &mut Ui, show: &mut Show, setting: Setting, mut fx: AttributeEffect) {
     if effect_editor(ui, format!("{setting:?}"), &mut fx) {
-        show.live.set(setting, Value::Effect(fx));
+        show.set_by_hand(setting, Value::Effect(fx));
     }
+}
+
+/// « Changé depuis la scène · Revenir à la scène » for what the inspector
+/// shows (`concerned` picks its settings), when some changed since the
+/// scene or are held by hand: back to the scene, and let go.
+pub fn revert_row(ui: &mut Ui, show: &mut Show, concerned: impl Fn(Setting) -> bool) {
+    let changed = show.held().iter().any(|s| concerned(*s)) || show.live.iter().any(|(s, _)| concerned(*s) && show.origin(*s) == Origin::Modified);
+    if !changed {
+        return;
+    }
+    ui.horizontal(|ui| {
+        ui.label(egui::RichText::new("Changé depuis la scène").small().color(theme::ACCENT));
+        if ui.small_button("Revenir à la scène").on_hover_text("Les réglages tels que la scène les a, et ce qui était tenu à la main est relâché (les cues reprennent la main)").clicked() {
+            show.revert_selection();
+        }
+    });
 }
 
 /// The default tempo effect: a gentle sine over one bar.

@@ -74,7 +74,7 @@ fn switch_row(ui: &mut Ui, show: &mut Show, text: &str, setting: Setting, defaul
         })
         .inner;
     if changed {
-        show.live.set(setting, Value::Number(if on { 1.0 } else { 0.0 }));
+        show.set_by_hand(setting, Value::Number(if on { 1.0 } else { 0.0 }));
     }
 }
 
@@ -102,7 +102,7 @@ fn list_row(ui: &mut Ui, show: &mut Show, text: &str, setting: Setting, default:
     if chosen != current {
         #[allow(clippy::cast_precision_loss)] // short lists
         let unit = if last == 0 { 0.0 } else { chosen as f32 / last as f32 };
-        show.live.set(setting, Value::Number(unit));
+        show.set_by_hand(setting, Value::Number(unit));
     }
 }
 
@@ -119,7 +119,7 @@ fn color_row(ui: &mut Ui, show: &mut Show, text: &str, setting: Setting, default
         })
         .inner;
     if changed {
-        show.live.set(setting, Value::Color(color));
+        show.set_by_hand(setting, Value::Color(color));
     }
 }
 

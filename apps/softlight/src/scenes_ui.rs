@@ -149,6 +149,9 @@ fn cues(ui: &mut Ui, show: &mut Show) {
         );
         if response.clicked() {
             show.toggle_cue(index);
+            if let Some(note) = show.covered_cue_note(index) {
+                crate::files::notify(ui.ctx(), note, false);
+            }
         }
         if response.secondary_clicked() || response.double_clicked() {
             show.clip = Some(Clip::Cue(index));

@@ -52,17 +52,22 @@ pub fn rows(show: &Show, selected: &[usize]) -> Vec<Row> {
         .collect()
 }
 
-/// Gives `value` to the row's attribute on the fixtures that have it.
+/// Gives `value` to the row's attribute on the fixtures that have it, by
+/// hand: it passes over the cues until released (`model/by_hand.rs`).
 pub fn set_value(show: &mut Show, row: &Row, value: f32) {
     for i in &row.having {
-        show.live.set(attr_setting(*i, row.attribute), Value::Number(value));
+        show.set_by_hand(attr_setting(*i, row.attribute), Value::Number(value));
     }
 }
 
 /// Starts (`Some`) or stops a tempo effect on the row's attribute, spread
-/// along the fixtures that have it only.
+/// along the fixtures that have it only. Started, it is held by hand;
+/// stopped, let go.
 pub fn set_effect(show: &mut Show, row: &Row, effect: Option<AttributeEffect>, spread: f32) {
     show.set_attr_effect(&row.having, row.attribute, effect, spread);
+    for i in &row.having {
+        show.set_held(Setting::AttrFx(*i, row.attribute), effect.is_some());
+    }
 }
 
 /// The spread of the row's effect, read back from the phase of the second
@@ -93,14 +98,14 @@ pub fn midi_target(show: &Show, row: &Row) -> MidiTarget {
 }
 
 /// A position preset: pan on the fixtures that have pan, tilt on those
-/// that have tilt, their movements stopped.
+/// that have tilt, by hand, their movements stopped.
 pub fn recall_position(show: &mut Show, selected: &[usize], pan: f32, tilt: f32) {
     for (attribute, value) in [(Attribute::Pan, pan), (Attribute::Tilt, tilt)] {
         let having: Vec<usize> = selected.iter().copied().filter(|i| show.has_attribute(*i, attribute)).collect();
         for i in &having {
-            show.live.set(Setting::Attr(*i, attribute), Value::Number(value));
+            show.set_by_hand(Setting::Attr(*i, attribute), Value::Number(value));
         }
-        show.set_attr_effect(&having, attribute, None, 0.0);
+        set_effect(show, &Row { attribute, having }, None, 0.0);
     }
 }
 

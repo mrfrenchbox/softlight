@@ -55,8 +55,8 @@ pub fn color_section(ui: &mut Ui, show: &mut Show, selected: &[usize]) {
         for (name, color) in SWATCHES {
             if swatch(ui, color, name) {
                 for i in selected {
-                    show.live.set(Setting::FixtureColor(*i), Value::Color(color));
-                    show.live.set(Setting::FixturePixelMap(*i), Value::Flag(false));
+                    show.set_by_hand(Setting::FixtureColor(*i), Value::Color(color));
+                    show.set_by_hand(Setting::FixturePixelMap(*i), Value::Flag(false));
                 }
             }
         }
@@ -65,7 +65,7 @@ pub fn color_section(ui: &mut Ui, show: &mut Show, selected: &[usize]) {
     let mut mapped = show.live.flag(Setting::FixturePixelMap(first));
     if ui.checkbox(&mut mapped, "Pixel mapping : prendre l'image des surfaces sous le projecteur").changed() {
         for i in selected {
-            show.live.set(Setting::FixturePixelMap(*i), Value::Flag(mapped));
+            show.set_by_hand(Setting::FixturePixelMap(*i), Value::Flag(mapped));
         }
     }
     if mapped {
