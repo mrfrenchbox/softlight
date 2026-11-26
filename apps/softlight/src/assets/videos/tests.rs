@@ -1,0 +1,172 @@
+//! Tests of the players' bookkeeping, with players made up here: no file,
+//! no thread, no `ffmpeg`.
+
+use std::sync::Mutex;
+
+use sl_video::{Pixels, Pool, Rate, Reader};
+
+use super::*;
+
+/// A player that says what it was told to.
+#[derive(Debug)]
+struct Fake {
+    status: Status,
+    clip: Option<ClipInfo>,
+    picture: Option<Arc<Picture>>,
+    asked: Arc<Mutex<u32>>,
+}
+
+impl Decoder for Fake {
+    fn request(&mut self, _: &Want) -> Option<Arc<Picture>> {
+        *self.asked.lock().unwrap() += 1;
+        self.picture.clone()
+    }
+    fn status(&self) -> Status {
+        self.status.clone()
+    }
+    fn clip(&self) -> Option<ClipInfo> {
+        self.clip.clone()
+    }
+}
+
+fn picture() -> Arc<Picture> {
+    let pool = Arc::new(Pool::default());
+    Arc::new(Picture::new((1, 1), Pixels::Rgba { data: vec![0; 4], opaque: true }, &pool))
+}
+
+fn clip(frames: u64) -> ClipInfo {
+    ClipInfo {
+        reader: Reader::Hap,
+        codec: "HAP".to_owned(),
+        size: (64, 48),
+        duration: Some(1.0),
+        frames: Some(frames),
+        rate: Rate::USUAL,
+        missing_frames: 0,
+        edit_list_ignored: false,
+        alpha: false,
+        rgba: false,
+    }
+}
+
+/// Videos with one made-up player for `stream`, of `path`, asked for at
+/// `asked`.
+fn with(stream: Stream, path: &str, status: Status, asked: f64) -> Videos {
+    let mut videos = Videos::default();
+    let player = Fake { status, clip: Some(clip(25)), picture: Some(picture()), asked: Arc::default() };
+    videos.playing.insert(stream, Playing { player: Box::new(player), path: PathBuf::from(path), asked, last: None });
+    videos
+}
+
+const HEAD: Stream = Stream::Head(HeadId::FIRST);
+
+fn want() -> Want {
+    Want { head: Playhead::default(), span: Span::OPEN, mode: Mode::Loop, rate: 1.0, limit: (640, 360) }
+}
+
+/// One sixtieth of a second: the frames of a window that keeps up.
+const QUICK: f64 = 1.0 / 60.0;
+
+/// Calls `retire_idle` every `step` seconds from `from` up to `until`.
+fn frames(videos: &mut Videos, from: f64, until: f64, step: f64) {
+    let mut now = from;
+    while now <= until {
+        videos.retire_idle(now);
+        now += step;
+    }
+}
+
+#[test]
+fn a_video_nobody_asks_for_is_stopped_after_a_pause() {
+    let mut videos = with(HEAD, "clip.mov", Status::Playing, 0.0);
+    frames(&mut videos, 0.0, IDLE_AFTER - 0.5, QUICK);
+    assert_eq!(videos.players(), 1);
+    frames(&mut videos, IDLE_AFTER - 0.5, IDLE_AFTER + 0.5, QUICK);
+    assert_eq!(videos.players(), 0);
+}
+
+#[test]
+fn a_video_asked_for_keeps_playing_and_gives_its_last_picture() {
+    let mut videos = with(HEAD, "clip.mov", Status::Playing, 0.0);
+    frames(&mut videos, 0.0, IDLE_AFTER - 0.5, QUICK);
+    assert!(videos.request(HEAD, Path::new("clip.mov"), &want()).is_some());
+    frames(&mut videos, IDLE_AFTER - 0.5, IDLE_AFTER + 0.5, QUICK);
+    assert_eq!(videos.players(), 1);
+}
+
+#[test]
+fn the_pause_before_a_video_stops_follows_slow_frames() {
+    assert!((idle_limit(QUICK) - IDLE_AFTER).abs() < 1e-9, "a quick window: the plain pause");
+    assert!((idle_limit(1.0) - 3.0).abs() < 1e-9, "a frame per second: three frames");
+    assert!((idle_limit(2.5) - 7.5).abs() < 1e-9);
+    assert!((idle_limit(0.0) - IDLE_AFTER).abs() < 1e-9);
+    assert!((idle_limit(-4.0) - IDLE_AFTER).abs() < 1e-9, "the clock of another show");
+    assert!((idle_limit(f64::NAN) - IDLE_AFTER).abs() < 1e-9);
+}
+
+#[test]
+fn a_playing_video_survives_frames_more_than_the_pause_apart() {
+    let mut videos = with(HEAD, "clip.mov", Status::Playing, 0.0);
+    for frame in 0..6 {
+        videos.retire_idle(f64::from(frame) * 2.5);
+        assert_eq!(videos.players(), 1, "frame {frame}");
+        videos.request(HEAD, Path::new("clip.mov"), &want());
+    }
+    videos.retire_idle(15.0);
+    videos.retire_idle(17.5);
+    assert_eq!(videos.players(), 1, "asked for two frames ago");
+    videos.retire_idle(20.0);
+    assert_eq!(videos.players(), 0);
+}
+
+#[test]
+fn a_video_that_cannot_play_says_why_unless_ffmpeg_is_missing() {
+    let broken = with(HEAD, "cassé.mp4", Status::Failed(Failure::Because("fichier introuvable".to_owned())), 0.0);
+    assert!(broken.failed(Path::new("cassé.mp4")));
+    assert_eq!(broken.error(Path::new("cassé.mp4")).as_deref(), Some("fichier introuvable"));
+    let missing = with(HEAD, "clip.mp4", Status::Failed(Failure::NoFfmpeg), 0.0);
+    assert!(missing.failed(Path::new("clip.mp4")));
+    assert_eq!(missing.error(Path::new("clip.mp4")), None, "the inspector already says ffmpeg is missing");
+    let starting = with(HEAD, "clip.mp4", Status::Starting, 0.0);
+    assert!(!starting.failed(Path::new("clip.mp4")));
+    assert!(!starting.failed(Path::new("jamais-demandée.mp4")));
+}
+
+#[test]
+fn a_thumbnail_takes_a_picture_a_player_already_gave() {
+    let mut videos = with(HEAD, "clip.mov", Status::Playing, 0.0);
+    assert!(videos.request(HEAD, Path::new("clip.mov"), &want()).is_some());
+    assert!(videos.thumbnail(Path::new("clip.mov")).is_some());
+    assert_eq!(videos.playing.len(), 1, "no player of its own");
+}
+
+#[test]
+fn what_players_learn_is_handed_over_once() {
+    let mut videos = with(HEAD, "clip.mov", Status::Playing, 0.0);
+    videos.retire_idle(1.0);
+    let learnt = videos.learnt();
+    assert_eq!(learnt.len(), 1);
+    assert_eq!(learnt[0].0, Path::new("clip.mov"));
+    videos.retire_idle(2.0);
+    assert!(videos.learnt().is_empty(), "nothing new");
+    let Some(playing) = videos.playing.get_mut(&HEAD) else { panic!() };
+    playing.player = Box::new(Fake { status: Status::Playing, clip: Some(clip(24)), picture: None, asked: Arc::default() });
+    playing.asked = 2.0;
+    videos.retire_idle(2.1);
+    assert!(videos.learnt().is_empty(), "looked at twice a second");
+    videos.retire_idle(2.6);
+    assert_eq!(videos.learnt().first().and_then(|(_, c)| c.frames), Some(24), "its real end");
+}
+
+#[test]
+fn every_video_of_the_library_is_looked_at_once() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("absente.mov");
+    let mut library = vec![crate::media::from_file(&path).unwrap(), crate::media::from_file(Path::new("logo.png")).unwrap()];
+    let mut videos = Videos::default();
+    videos.learn_library(&library);
+    assert_eq!(videos.probed.len(), 1, "the video only");
+    library.push(crate::media::from_file(&path).unwrap());
+    videos.learn_library(&library);
+    assert_eq!(videos.probed.len(), 1, "once per file");
+}

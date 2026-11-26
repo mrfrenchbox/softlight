@@ -598,6 +598,11 @@ impl DesignApp {
         if let Some(render_state) = frame.wgpu_render_state() {
             self.layers.update(render_state, &self.show, &mut self.assets, now);
         }
+        // What is known of the videos, for their playheads.
+        self.assets.videos.learn_library(&self.show.library);
+        for (path, clip) in self.assets.videos.learnt() {
+            self.show.videos.note_clip(&path, clip);
+        }
         self.timings.lap(perf::Part::Pictures);
     }
 }

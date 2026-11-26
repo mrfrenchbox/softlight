@@ -37,6 +37,12 @@ pub enum Viewer {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct HeadId(u64);
 
+#[cfg(test)]
+impl HeadId {
+    /// A playhead's number, for tests made without playheads.
+    pub const FIRST: Self = Self(1);
+}
+
 /// A video somebody looks at during a tick.
 #[derive(Debug, Clone, Copy)]
 pub struct Asked<'a> {
