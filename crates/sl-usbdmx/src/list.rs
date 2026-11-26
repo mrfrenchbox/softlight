@@ -11,7 +11,7 @@
 use nusb::MaybeFuture;
 
 use crate::family::{Family, Recognised, recognise};
-use crate::{BoxId, enttec, names, serial};
+use crate::{BoxId, enttec, names, serial, sunlite};
 
 /// Whether softlight can open a box now.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -97,7 +97,9 @@ fn access(id: &BoxId, family: Family, device: &nusb::DeviceInfo, devices: &[nusb
                 Some(why) => Access::Blocked(why),
             }
         }
-        Family::Udmx | Family::DmxCreator | Family::ShowJockey => {
+        // Before the driver: WinUSB would not help it.
+        Family::Sunlite if sunlite::needs_firmware(id) => Access::Unsupported(sunlite::NO_FIRMWARE.to_owned()),
+        Family::Udmx | Family::DmxCreator | Family::ShowJockey | Family::Sunlite => {
             #[cfg(windows)]
             if !device.driver().is_some_and(|d| d.eq_ignore_ascii_case("winusb") || d.eq_ignore_ascii_case("usbccgp")) {
                 return Access::Blocked(crate::raw_usb::ZADIG_HINT.to_owned());

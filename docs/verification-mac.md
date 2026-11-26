@@ -82,6 +82,7 @@ Le code a déjà été relu pour macOS et corrigé là où c'était possible san
 - [ ] Lui donner un univers (« + Destination »), démarrer le DMX : « envoi en cours · N img/s », environ 40 pour un ENTTEC Pro, environ 33 pour un câble Open DMX. 3 ou 4 img/s sur un Open DMX : macOS tient la coupure trop longtemps, à signaler.
 - [ ] Débrancher puis rebrancher le boîtier : l'envoi doit reprendre seul en 1 à 2 s.
 - [ ] Boîtier HID (Velleman, Nodle) : accepter « Surveillance de l'entrée » pour Terminal si macOS la demande.
+- [ ] Si le Sunlite SIUDI-DMX OUT est du voyage : `cargo run --release -p sl-test -- usb-sonde --vid 0962 --pid 1000` doit lire ses descripteurs sans pilote. « aucune configuration active » est possible (macOS laisse ces boîtiers ainsi, softlight les configure en les ouvrant) ; le chenillard (`usb-chenillard`) doit alors quand même ouvrir le boîtier.
 
 ## 7 bis. Contrôleurs MIDI
 
