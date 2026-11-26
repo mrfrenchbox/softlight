@@ -21,11 +21,12 @@
 use std::collections::HashSet;
 use std::hash::{DefaultHasher, Hasher};
 use std::sync::Arc;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
-use sl_midi::control::{ControlKey, ControlKind};
+use sl_midi::control::{ControlKey, ControlKind, scaled};
 use sl_midi::encode;
 use sl_midi::feedback::Led;
+use sl_midi::hub::Device;
 use sl_midi::profile::{Profile, Role};
 
 use super::link::Link;
@@ -35,6 +36,10 @@ use crate::model::Show;
 /// How long softlight's own blinking is on, then off, in seconds (a
 /// fading scene on a pad that does not blink by itself).
 const BLINK_HALF: f64 = 0.25;
+/// How long a device greeted (its profile's mode switch) is left alone
+/// before it is told everything: what it is sent while it switches could
+/// be lost.
+pub const GREETING_PAUSE: Duration = Duration::from_millis(200);
 
 /// What a message is known by: two messages with the same code are the
 /// same, and are not sent twice in a row (`Gate`).
@@ -75,15 +80,13 @@ impl Midi {
         for device in devices.list.iter().filter(|d| d.output_open) {
             let Some(state) = states.get_mut(&device.name) else { continue };
             let Some(profile) = profiles.get(state.profile) else { continue };
-            if state.connection != device.connection {
-                state.connection = device.connection;
-                state.refresh = true;
-                // Nothing it was sent, and no touch, outlives the plug.
-                state.gates.clear();
-                state.strips.clear();
-                for message in &profile.on_connect {
-                    link.send(&device.name, message.clone());
-                }
+            if state.connection != device.connection && !greet(link, device, state, profile, at) {
+                continue;
+            }
+            if state.greeted.is_some_and(|greeted| at.saturating_duration_since(greeted) < GREETING_PAUSE) {
+                // It may still be switching modes: what it is told now
+                // could be lost.
+                continue;
             }
             if state.missed != device.missed {
                 // A message was refused by the driver: what the device
@@ -94,6 +97,22 @@ impl Midi {
             Answer { name: &device.name, state, profile, link }.send(now);
         }
     }
+}
+
+/// Greets a device newly plugged in, or given another profile: its
+/// profile's messages (a mode switch). Returns whether they all went;
+/// when the queue refused one, all are tried again at the next tick.
+fn greet(link: &(dyn Link + Send), device: &Device, state: &mut DeviceState, profile: &Profile, at: Instant) -> bool {
+    if !profile.on_connect.iter().all(|message| link.send(&device.name, message.clone())) {
+        return false;
+    }
+    state.connection = device.connection;
+    state.greeted = (!profile.on_connect.is_empty()).then_some(at);
+    state.refresh = true;
+    // Nothing it was sent, and no touch, outlives the plug.
+    state.gates.clear();
+    state.strips.clear();
+    true
 }
 
 /// One device being answered.
@@ -115,13 +134,7 @@ impl Answer<'_> {
         for assignment in &now.show.midi_map.assignments {
             let Some(key) = self.control_of(assignment) else { continue };
             if answered.insert(key.same_at_any_resolution()) {
-                let (bytes, position) = self.bytes(assignment, key, now);
-                if self.queue(key, bytes, now.at)
-                    && let Some(position) = position
-                {
-                    // A motor goes there now: its way is not a hand.
-                    self.state.gates.entry(key.same_at_any_resolution()).or_default().sent_position(position, now.at);
-                }
+                self.show(assignment, key, now);
             }
         }
         // What drove something at the last tick and no longer does; at a
@@ -150,41 +163,70 @@ impl Answer<'_> {
         ours.then_some(key)
     }
 
-    /// The message that shows an assignment's target on its control
-    /// (empty when there is nothing to show there), and the position it
-    /// puts a fader or knob at, at the control's resolution. A fader gets
-    /// the value before tempo effects: a motor never chases a sine.
-    fn bytes(&self, assignment: &Assignment, key: ControlKey, now: Now<'_>) -> (Vec<u8>, Option<u16>) {
+    /// Shows an assignment's target on its control, unless the control
+    /// already shows it: then nothing is even encoded.
+    fn show(&mut self, assignment: &Assignment, key: ControlKey, now: Now<'_>) {
+        let Some(shown) = self.shown(assignment, key, now) else { return };
+        let slot = key.same_at_any_resolution();
+        if self.state.gates.get(&slot).is_some_and(|gate| gate.shows(shown.source())) {
+            return;
+        }
+        let bytes = match shown {
+            Shown::Light(led, blink) => encode::led_bytes(Some(self.profile), key, led, blink),
+            Shown::Value { unit, max } => encode::value_bytes(Some(self.profile), key, unit, max),
+        };
+        let queued = self.queue(key, bytes, now.at);
+        let gate = self.state.gates.entry(slot).or_default();
+        match (queued, shown) {
+            (Queued::Later, _) => {}
+            (Queued::Sent, Shown::Value { unit, max }) => {
+                gate.sent_from(shown.source());
+                // A motor goes there now: its way is not a hand.
+                gate.sent_position(scaled(unit, max), now.at);
+            }
+            (Queued::Sent | Queued::Showing, _) => gate.sent_from(shown.source()),
+        }
+    }
+
+    /// What an assignment's target should show on its control (`None`:
+    /// nothing to show there). A fader gets the value before tempo
+    /// effects: a motor never chases a sine.
+    fn shown(&self, assignment: &Assignment, key: ControlKey, now: Now<'_>) -> Option<Shown> {
         let role = self.profile.control(key).map(|c| c.group.role);
         let drives = &assignment.target.drives;
         let button = matches!(key.kind, ControlKind::Note | ControlKind::Program) || matches!(role, Some(Role::Button | Role::Pad)) || assignment.behaviour.is_button();
         if button {
-            return (encode::led_bytes(Some(self.profile), key, drives.led(now.show), now.blink), None);
+            let led = drives.led(now.show);
+            // Only a fading scene blinks by softlight's hand.
+            return Some(Shown::Light(led, led == Led::Fading && now.blink));
         }
         // A CC's resolution is its message's; only an NRPN may be either.
         let max = match key.kind {
             ControlKind::Nrpn => self.state.seen.get(&key).copied().unwrap_or_else(|| key.kind.max_value()),
             kind => kind.max_value(),
         };
-        drives.base(now.show).map_or_else(|| (Vec::new(), None), |unit| (encode::value_bytes(Some(self.profile), key, unit, max), Some(sl_midi::control::scaled(unit, max))))
+        drives.base(now.show).map(|unit| Shown::Value { unit, max })
     }
 
     /// Queues a message for a control, if its gate lets it go now.
-    /// Returns whether it went.
-    fn queue(&mut self, key: ControlKey, bytes: Vec<u8>, at: Instant) -> bool {
+    fn queue(&mut self, key: ControlKey, bytes: Vec<u8>, at: Instant) -> Queued {
         if bytes.is_empty() {
-            return false;
+            return Queued::Later;
         }
         let gate = self.state.gates.entry(key.same_at_any_resolution()).or_default();
-        if !gate.allows(code_of(&bytes), count(&bytes), at) {
-            return false;
+        let code = code_of(&bytes);
+        if gate.has_sent(code) {
+            return Queued::Showing;
+        }
+        if !gate.allows(code, count(&bytes), at) {
+            return Queued::Later;
         }
         if !self.link.send(self.name, bytes) {
-            // The queue is full: tried again at the next change of gate.
+            // The queue is full: tried again at the next tick.
             gate.forget();
-            return false;
+            return Queued::Later;
         }
-        true
+        Queued::Sent
     }
 
     /// The message that puts out a control that drives nothing (empty for
@@ -204,18 +246,56 @@ impl Answer<'_> {
     }
 
     /// The name of what each fader with a scribble strip drives, blank
-    /// when it drives nothing.
+    /// when it drives nothing; written only when its text changed.
     fn write_strips(&mut self, now: Now<'_>) {
         let Some(lcd) = &self.profile.lcd else { return };
         for control in self.profile.controls() {
             let Some(strip) = control.group.strip.and_then(|first| u8::try_from(u16::from(first) + control.index).ok()) else { continue };
             let text = now.show.midi_map.for_control(self.name, control.key).next().map_or_else(String::new, |a| now.show.midi_label(&a.target));
-            let rows = encode::lcd_bytes(lcd, strip, &text);
+            let source = code_of(text.as_bytes());
             let gate = self.state.strips.entry(strip).or_default();
-            let bytes = rows.concat();
-            if gate.allows(code_of(&bytes), count(&bytes), now.at) && !self.link.send(self.name, bytes) {
+            if gate.shows(source) {
+                continue;
+            }
+            let bytes = encode::lcd_bytes(lcd, strip, &text).concat();
+            if !gate.allows(code_of(&bytes), count(&bytes), now.at) {
+                continue;
+            }
+            if self.link.send(self.name, bytes) {
+                gate.sent_from(source);
+            } else {
                 gate.forget();
             }
+        }
+    }
+}
+
+/// What became of a message for a control.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Queued {
+    /// Queued for the device.
+    Sent,
+    /// The same message was the last sent: the control shows it already.
+    Showing,
+    /// Not now (the rate, the hand, a full queue), or nothing to send.
+    Later,
+}
+
+/// What a control should show: a light (and softlight's blinking phase),
+/// or a value from 0 to 1 at the control's resolution.
+#[derive(Debug, Clone, Copy)]
+enum Shown {
+    Light(Led, bool),
+    Value { unit: f32, max: u16 },
+}
+
+impl Shown {
+    /// The number it is known by (`Gate::shows`): the light and its
+    /// phase, or the position the value puts the control at.
+    fn source(self) -> u64 {
+        match self {
+            Self::Light(led, blink) => (1 << 32) | (u64::from(led as u8) << 1) | u64::from(blink),
+            Self::Value { unit, max } => u64::from(scaled(unit, max)),
         }
     }
 }

@@ -106,6 +106,10 @@ impl Bench {
         bench.show.current_scene = None;
         bench.show.active_cues.clear();
         bench.tick();
+        // A device greeted is given time to switch modes before it is
+        // told everything.
+        std::thread::sleep(feedback::GREETING_PAUSE);
+        bench.tick();
         bench
     }
 
@@ -607,9 +611,27 @@ fn a_device_plugged_in_is_greeted_then_shown_everything() {
     bench.fake.desk().devices[0].connection = 9;
     Bench::pause(80);
     bench.tick();
-    let again = bench.fake.sent(LAUNCHPAD);
-    assert_eq!(again[0][0], 0xF0);
-    assert!(again.contains(&white));
+    assert_eq!(bench.fake.sent(LAUNCHPAD)[0][0], 0xF0);
+    std::thread::sleep(feedback::GREETING_PAUSE);
+    bench.tick();
+    assert!(bench.fake.sent(LAUNCHPAD).contains(&white));
+}
+
+#[test]
+fn a_greeting_refused_is_tried_again_and_the_device_given_time_to_switch() {
+    let mut bench = Bench::new(&[]);
+    bench.fake.desk().full = true;
+    bench.fake.plug(LAUNCHPAD);
+    bench.tick();
+    bench.fake.desk().full = false;
+    bench.tick();
+    let greeting = bench.fake.sent(LAUNCHPAD);
+    assert!(!greeting.is_empty() && greeting.iter().all(|m| m[0] == 0xF0), "the greeting, and nothing else yet: {greeting:?}");
+    bench.tick();
+    assert!(bench.fake.sent(LAUNCHPAD).is_empty(), "the device switches modes");
+    std::thread::sleep(feedback::GREETING_PAUSE + Duration::from_millis(20));
+    bench.tick();
+    assert!(bench.fake.sent(LAUNCHPAD).contains(&vec![0x90, 88, 0]), "then everything");
 }
 
 #[test]

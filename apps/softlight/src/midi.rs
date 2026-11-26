@@ -78,6 +78,9 @@ struct DeviceState {
     proposed: usize,
     /// Its input's connection, while open and switched on.
     input: Option<u64>,
+    /// When its profile's greeting went, if it has one: it is told
+    /// everything only a moment later (`feedback::GREETING_PAUSE`).
+    greeted: Option<Instant>,
     /// Everything it shows must be sent again.
     refresh: bool,
     /// What was sent to each of its controls, and when it moved. This and
@@ -100,7 +103,7 @@ struct DeviceState {
 
 impl DeviceState {
     fn new(proposed: usize) -> Self {
-        Self { connection: 0, missed: 0, input: None, profile: proposed, proposed, refresh: true, gates: HashMap::new(), strips: HashMap::new(), seen: HashMap::new(), answered: HashSet::new(), activity: None, clock: ClockFollower::new() }
+        Self { connection: 0, missed: 0, input: None, greeted: None, profile: proposed, proposed, refresh: true, gates: HashMap::new(), strips: HashMap::new(), seen: HashMap::new(), answered: HashSet::new(), activity: None, clock: ClockFollower::new() }
     }
 }
 

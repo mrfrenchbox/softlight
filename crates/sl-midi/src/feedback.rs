@@ -1,6 +1,8 @@
 //! When to send a value back to a control (`Gate`), so feedback helps
 //! instead of fighting the hand or flooding the device:
-//! - only when what it should show changed (or a full refresh asks);
+//! - only when what it should show changed (or a full refresh asks); what
+//!   it was made from is kept (`shows`), so an unchanged value is not
+//!   even encoded again at each tick;
 //! - at most `MAX_PER_SECOND` messages per control (a 14-bit value is
 //!   two, an NRPN up to four): what changes faster waits for the next
 //!   allowed moment and is sent then, latest first;
@@ -67,6 +69,9 @@ pub struct Gate {
     heard: Option<u16>,
     /// The way a motor goes after softlight sent it a position.
     travel: Option<Travel>,
+    /// What the last update sent was made from (`sent_from`), while the
+    /// control still shows it.
+    shown: Option<u64>,
 }
 
 /// A motor fader on its way to the position softlight sent: from where it
@@ -165,9 +170,30 @@ impl Gate {
         self.touched
     }
 
+    /// Whether the control already shows what `source` gives (any number
+    /// its caller makes from a value, a light or a text): sent, and not
+    /// forgotten since. Its message need not be made again.
+    #[must_use]
+    pub fn shows(&self, source: u64) -> bool {
+        self.shown == Some(source)
+    }
+
+    /// The update just sent, or found already sent (`has_sent`), was made
+    /// from `source` (see `shows`).
+    pub fn sent_from(&mut self, source: u64) {
+        self.shown = Some(source);
+    }
+
+    /// Whether `code` is the last update sent, and not forgotten since.
+    #[must_use]
+    pub fn has_sent(&self, code: u64) -> bool {
+        self.sent.is_some_and(|(last, _)| last == code)
+    }
+
     /// Sends the next code whatever was sent before (a full refresh), as
     /// soon as the rate allows.
     pub fn forget(&mut self) {
+        self.shown = None;
         if let Some((_, at)) = self.sent {
             // u64::MAX is never a real code: the next one differs from it.
             self.sent = Some((u64::MAX, at));
@@ -276,6 +302,24 @@ mod tests {
         let mut quiet = Gate::default();
         assert!(!quiet.is_travel(64, start), "nothing sent: always a hand");
         quiet.forget();
+    }
+
+    #[test]
+    fn what_a_control_shows_is_not_made_again_until_forgotten() {
+        let start = Instant::now();
+        let mut gate = Gate::default();
+        assert!(!gate.shows(7) && !gate.has_sent(64), "nothing sent yet");
+        assert!(gate.allows(64, 1, start));
+        gate.sent_from(7);
+        assert!(gate.shows(7) && !gate.shows(8));
+        assert!(gate.has_sent(64) && !gate.has_sent(65));
+        gate.forget();
+        assert!(!gate.shows(7), "a refresh, a press or a hand let go: made again");
+        assert!(!gate.has_sent(64));
+        gate.sent_from(7);
+        gate.touch(true);
+        gate.touch(false);
+        assert!(!gate.shows(7));
     }
 
     #[test]

@@ -232,7 +232,7 @@ Rien n'a encore été essayé sur un vrai contrôleur : les messages viennent de
 - Un fader ou un anneau reçoit la valeur sans les effets au tempo : un fader motorisé ne suit pas une sinusoïde.
 - Un fader motorisé sans détection du toucher, envoyé à une nouvelle valeur, dit où il passe en chemin : pendant 0,6 s ces positions ne sont pas prises pour ta main. Une main qui le tire dans l'autre sens, ou après, reprend la main tout de suite.
 - Pads de scène et de cue : éteint s'il n'y a rien, une couleur « disponible », une autre « en cours », qui clignote pendant un fondu. Sur une LED d'une seule couleur, « disponible » reste éteint.
-- Au branchement, à l'ouverture d'un show et au passage Édition / Live, tout le contrôleur est remis à jour. Ce qui ne pilote rien est éteint (et un fader motorisé redescend).
+- Au branchement, à l'ouverture d'un show et au passage Édition / Live, tout le contrôleur est remis à jour. Ce qui ne pilote rien est éteint (et un fader motorisé redescend). Un contrôleur qu'il faut d'abord passer dans un mode (Launchpad, APC40, X-Touch Mini) reçoit ce message, puis le reste 0,2 s plus tard, le temps qu'il change de mode ; si le message n'a pas pu partir, il est renvoyé.
 
 ## Tempo
 
