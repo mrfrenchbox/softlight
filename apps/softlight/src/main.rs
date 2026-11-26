@@ -131,6 +131,8 @@ mod svg;
 mod theme;
 mod threads;
 mod tick;
+mod tiles;
+mod tiles_ui;
 mod timeline;
 mod timeline_ui;
 mod video_convert;

@@ -414,6 +414,8 @@ pub struct Show {
     pub stage: Stage,
     /// The palettes (colour, gobo, position, beam), saved with the show.
     pub palettes: Vec<crate::fixture_palettes::Palette>,
+    /// The Palettes panel's choices (how heads hang, movements), saved.
+    pub tile_choices: crate::tiles::Choices,
     /// What the patch says each fixture really is (maker, model, mode, plan
     /// look, attributes, resting values, colour system, other channels): a
     /// mirror of the patch, never saved, kept up to date at the start of
@@ -491,6 +493,7 @@ impl Show {
             notes: String::new(),
             stage: Stage::default(),
             palettes: Vec::new(),
+            tile_choices: crate::tiles::Choices::default(),
             real_types: crate::real_types::RealTypes::default(),
             motion: crate::motion::MotionTable::default(),
             motion_live: crate::motion::live::Runtime::default(),

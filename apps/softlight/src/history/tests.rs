@@ -523,13 +523,15 @@ fn a_media_added_stays_when_others_came_after_it() {
 fn every_part_of_the_canvas_file_is_known_to_the_history() {
     // A new saved field must be undone by the history, or said here to be
     // playing (master, tempo) or not the history's (the format, the old
-    // MIDI list): add it to the history's snapshot, then here.
+    // MIDI list, the Palettes panel's choices `tiles`: how heads hang and
+    // the movements' size, never a step): add it to the history's
+    // snapshot, then here.
     let mut bench = Bench::demo();
     // Written only when a type has limits of its own.
     bench.show.motion.set("", crate::fixtures::SPOT.name, crate::motion::limits::Limits { speed_fast_end: 1.0, ..crate::motion::limits::Limits::PRUDENT });
     let text = crate::document::to_text(&bench.show, &[]).unwrap();
     let canvas: serde_json::Value = serde_json::from_str(&text).unwrap();
     let keys: Vec<&str> = canvas.as_object().unwrap().keys().map(String::as_str).collect();
-    let known = ["bpm", "cues", "elements", "format", "groups", "library", "live", "master", "midi", "midi_map", "motion", "notes", "outputs", "palettes", "scenes", "stage", "surfaces"];
+    let known = ["bpm", "cues", "elements", "format", "groups", "library", "live", "master", "midi", "midi_map", "motion", "notes", "outputs", "palettes", "scenes", "stage", "surfaces", "tiles"];
     assert_eq!(keys, known);
 }

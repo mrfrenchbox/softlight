@@ -345,6 +345,12 @@ pub enum Wave {
     Square,
     /// A new random level at each cycle.
     Random,
+    /// A smooth swing twice per cycle: with a plain sine on the other
+    /// axis, a figure eight (the Palettes panel's movements).
+    Double,
+    /// Glides softly from one random level to the next, one per cycle
+    /// (« aléatoire doux » of the Palettes panel's movements).
+    Drift,
 }
 
 impl Wave {
@@ -359,6 +365,8 @@ impl Wave {
             Self::Ramp => "Rampe",
             Self::Square => "Créneau",
             Self::Random => "Aléatoire",
+            Self::Double => "Sinus double",
+            Self::Drift => "Aléatoire doux",
         }
     }
 
@@ -373,16 +381,25 @@ impl Wave {
             Self::Sine => (f * TAU).sin(),
             Self::Ramp => f * 2.0 - 1.0,
             Self::Square => if f < 0.5 { 1.0 } else { -1.0 },
-            Self::Random => {
-                #[allow(clippy::cast_possible_truncation)] // a step counter
-                let step = cycles.floor() as i64;
-                let hashed = (step.wrapping_mul(2_654_435_761) >> 7) & 0xFF;
-                #[allow(clippy::cast_precision_loss)] // 0..=255
-                let v = hashed as f32 / 127.5 - 1.0;
-                v
+            Self::Random => random_level(cycles.floor()),
+            Self::Double => (f * 2.0 * TAU).sin(),
+            Self::Drift => {
+                let (from, to) = (random_level(cycles.floor()), random_level(cycles.floor() + 1.0));
+                let eased = (1.0 - (f * std::f32::consts::PI).cos()) * 0.5;
+                from + (to - from) * eased
             }
         }
     }
+}
+
+/// The random wave's level (-1..1) for the cycle starting at `step`.
+fn random_level(step: f64) -> f32 {
+    #[allow(clippy::cast_possible_truncation)] // a step counter
+    let step = step as i64;
+    let hashed = (step.wrapping_mul(2_654_435_761) >> 7) & 0xFF;
+    #[allow(clippy::cast_precision_loss)] // 0..=255
+    let v = hashed as f32 / 127.5 - 1.0;
+    v
 }
 
 /// An effect running on one attribute of one fixture.
@@ -464,6 +481,30 @@ mod tests {
         let early = fx.apply(0.5, 1.0);
         let late = fx.apply(0.5, week + 1.0);
         assert!((early - late).abs() < 1e-4, "{early} then {late}");
+    }
+
+    #[test]
+    fn the_double_sine_swings_twice_per_cycle() {
+        for i in 0..20 {
+            let at = f64::from(i) * 0.05;
+            assert!((Wave::Double.at(at) - Wave::Sine.at(at * 2.0)).abs() < 1e-5);
+        }
+    }
+
+    #[test]
+    fn the_drift_glides_between_random_levels_without_jumping() {
+        // On each whole cycle it is on the random wave's level…
+        for step in 0..8 {
+            let at = f64::from(step);
+            assert!((Wave::Drift.at(at) - Wave::Random.at(at)).abs() < 1e-5, "step {step}");
+        }
+        // …and between two, it never jumps.
+        let mut before = Wave::Drift.at(0.0);
+        for i in 1..=800 {
+            let now = Wave::Drift.at(f64::from(i) * 0.01);
+            assert!((now - before).abs() < 0.05, "a jump at {i}: {before} then {now}");
+            before = now;
+        }
     }
 
     #[test]

@@ -1,5 +1,6 @@
 //! Bottom panel, MadMapper-style: a menu chooses what it shows — scenes,
-//! cues and timelines; the control list (MIDI assignments, `midi_list.rs`);
+//! cues and timelines; the Palettes panel (tiles to play, `tiles_ui.rs`);
+//! the control list (MIDI assignments, `midi_list.rs`);
 //! the DMX monitor; the show's notes (`Show::notes`, saved with it); and
 //! the editors that come later.
 //!
@@ -26,6 +27,9 @@ pub enum BottomPanel {
     /// Scene and cue lists, and the timeline of the one chosen
     /// (`scenes_ui`).
     Scenes,
+    /// Tiles to play: colours, gobos, beam, positions and movements of
+    /// the group, intensity (`tiles_ui`).
+    Palettes,
     /// Every MIDI assignment, each removable.
     ControlList,
     /// Not written yet: the Médias tab of the sidebar meanwhile.
@@ -42,8 +46,9 @@ pub enum BottomPanel {
 
 impl BottomPanel {
     /// Every panel, in the menu's order.
-    pub const ALL: [Self; 7] = [
+    pub const ALL: [Self; 8] = [
         Self::Scenes,
+        Self::Palettes,
         Self::ControlList,
         Self::Library,
         Self::CodeEditor,
@@ -57,6 +62,7 @@ impl BottomPanel {
     pub const fn label(self) -> &'static str {
         match self {
             Self::Scenes => "Scènes · Cues · Timelines",
+            Self::Palettes => "Palettes",
             Self::ControlList => "Liste de contrôle",
             Self::Library => "Bibliothèque",
             Self::CodeEditor => "Éditeur de matériaux (code)",
@@ -71,6 +77,7 @@ impl BottomPanel {
     pub const fn icon(self) -> &'static str {
         match self {
             Self::Scenes => icon::CHART_LINE_UP,
+            Self::Palettes => icon::SWATCHES,
             Self::ControlList => icon::KEYBOARD,
             Self::Library => icon::BOOK_OPEN,
             Self::CodeEditor => icon::CODE,
@@ -134,6 +141,7 @@ pub fn bottom_panel(ui: &mut Ui, show: &mut Show, state: &mut PanelState, frames
     ui.separator();
     match state.current {
         BottomPanel::Scenes => crate::scenes_ui::bottom_panel(ui, show),
+        BottomPanel::Palettes => crate::tiles_ui::palettes_panel(ui, show),
         BottomPanel::ControlList => crate::midi_list::control_list(ui, show),
         BottomPanel::DmxMonitor => dmx_monitor(ui, show, state, frames),
         BottomPanel::Notes => {

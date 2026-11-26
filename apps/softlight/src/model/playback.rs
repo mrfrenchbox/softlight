@@ -291,6 +291,14 @@ impl Show {
     fn apply_attribute_effects(&mut self, mut out: State) -> State {
         let beats = self.beat_clock;
         self.refresh_motion();
+        // Movements growing or shrinking (`motion/ramps.rs`): a stopped one
+        // plays on until it has shrunk.
+        let ramps = self.motion_live.ramps.tick(self.now, &out);
+        for ramp in &ramps {
+            if let Some(fx) = ramp.added {
+                out.set(ramp.setting, Value::Effect(fx));
+            }
+        }
         let effects: Vec<(Setting, Setting, f32, crate::fixtures::AttributeEffect)> = out
             .iter()
             .filter_map(|(s, v)| match v {
@@ -300,7 +308,8 @@ impl Show {
             .collect();
         let asked: Vec<(Setting, crate::fixtures::AttributeEffect)> = effects.iter().map(|(s, _, _, fx)| (*s, *fx)).collect();
         let played = self.play_effects(&asked, &out);
-        for ((_, setting, default, _), fx) in effects.into_iter().zip(played) {
+        for ((fx_setting, setting, default, _), fx) in effects.into_iter().zip(played) {
+            let fx = crate::fixtures::AttributeEffect { size: fx.size * crate::motion::ramps::scale_of(&ramps, fx_setting), ..fx };
             let base = out.number(setting, default);
             out.set(setting, Value::Number(fx.apply(base, beats)));
         }

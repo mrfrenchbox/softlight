@@ -37,6 +37,8 @@ pub struct Runtime {
     pub limits: Vec<Limits>,
     /// GDTF files read in the add dialog, newest last.
     pub pending: Vec<Pending>,
+    /// Movements growing or shrinking (the Palettes panel).
+    pub ramps: super::ramps::Ramps,
 }
 
 impl Runtime {
