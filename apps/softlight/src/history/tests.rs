@@ -78,6 +78,14 @@ pub fn done(answer: &Answer) -> bool {
 /// A gesture of the user's, as the panels make it.
 type Gesture = fn(&mut Show, &mut sl_show::Show);
 
+/// A click on a tile of the Palettes panel, nothing selected.
+fn tile(show: &mut Show, action: &crate::tiles::Action) {
+    let targets = crate::tiles::targets(show);
+    let changes = crate::tiles::changes(show, &targets, action, show.tile_choices);
+    assert!(!changes.is_empty());
+    crate::tiles::give(show, changes);
+}
+
 /// One of each kind of edit.
 fn gestures() -> Vec<(&'static str, Gesture)> {
     vec![
@@ -144,6 +152,8 @@ fn gestures() -> Vec<(&'static str, Gesture)> {
             s.resize_stage(Stage::new(30.0, 20.0), Anchor::default()).unwrap();
         }),
         ("projecteur déplacé", |s, _| s.elements[3].pos += Vec2::new(0.5, 0.0)),
+        ("tuile de position", |s, _| tile(s, &crate::tiles::Action::Position(crate::tiles::aim::Look::FanWide))),
+        ("tuile de mouvement", |s, _| tile(s, &crate::tiles::Action::Move(crate::tiles::moves::Pattern::Circle))),
         ("revenir à la scène", |s, _| {
             s.set_by_hand(Setting::FixtureIntensity(0), Value::Number(0.05));
             s.selection = [0].into_iter().collect();
@@ -523,13 +533,15 @@ fn a_media_added_stays_when_others_came_after_it() {
 fn every_part_of_the_canvas_file_is_known_to_the_history() {
     // A new saved field must be undone by the history, or said here to be
     // playing (master, tempo) or not the history's (the format, the old
-    // MIDI list): add it to the history's snapshot, then here.
+    // MIDI list, the Palettes panel's choices `tiles`: how heads hang and
+    // the movements' size, never a step): add it to the history's
+    // snapshot, then here.
     let mut bench = Bench::demo();
     // Written only when a type has limits of its own.
     bench.show.motion.set("", crate::fixtures::SPOT.name, crate::motion::limits::Limits { speed_fast_end: 1.0, ..crate::motion::limits::Limits::PRUDENT });
     let text = crate::document::to_text(&bench.show, &[]).unwrap();
     let canvas: serde_json::Value = serde_json::from_str(&text).unwrap();
     let keys: Vec<&str> = canvas.as_object().unwrap().keys().map(String::as_str).collect();
-    let known = ["bpm", "cues", "elements", "format", "groups", "library", "live", "master", "midi", "midi_map", "motion", "notes", "outputs", "palettes", "scenes", "stage", "surfaces"];
+    let known = ["bpm", "cues", "elements", "format", "groups", "library", "live", "master", "midi", "midi_map", "motion", "notes", "outputs", "palettes", "scenes", "stage", "surfaces", "tiles"];
     assert_eq!(keys, known);
 }

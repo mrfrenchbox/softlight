@@ -13,7 +13,10 @@
 //! (`header.rs`) names the real type or the models of the selection; the
 //! colour section and the folded « Autres canaux » list are in `color.rs`;
 //! the palettes line of four sections in `palettes.rs`; the confirmed
-//! control commands (reset…) in `controls.rs`.
+//! control commands (reset…) in `controls.rs`. Since the Palettes panel
+//! (`tiles_ui.rs`) plays the looks, the rows of every channel but the
+//! intensity and the shutter are kept under « Valeurs manuelles », folded
+//! by default, for channel tests.
 //!
 //! With nothing selected it shows the stage's « Plateau » section instead
 //! (`inspector_stage.rs`).
@@ -44,7 +47,7 @@ mod course;
 /// The « Contrôle » section: reset, lamp… with confirmation.
 mod controls;
 /// Thumbnails of the gobo pictures.
-mod thumbnails;
+pub(crate) mod thumbnails;
 /// The palettes line of the Couleur, Gobo, Position and Faisceau sections.
 mod palettes;
 
@@ -80,7 +83,8 @@ pub fn fixtures_panel(ui: &mut Ui, show: &mut Show) {
     for family in Family::ALL {
         let family_rows: Vec<&Row> = rows.iter().filter(|r| r.attribute.family() == family).collect();
         // Couleur stays: the swatches colour the plan whatever the type.
-        if family_rows.is_empty() && family != Family::Color {
+        // Focus and Autres have only raw values: under « Valeurs manuelles ».
+        if (family_rows.is_empty() && family != Family::Color) || matches!(family, Family::Focus | Family::Other) {
             continue;
         }
         folding_section(ui, family.label(), family.label(), true, |ui| {
@@ -90,16 +94,20 @@ pub fn fixtures_panel(ui: &mut Ui, show: &mut Show) {
             match family {
                 Family::Color => color::color_section(ui, show, &selected),
                 Family::Position => position_presets(ui, show, &selected),
+                // The intensity and the shutter stay at hand.
+                Family::Dimmer => {
+                    for row in &family_rows {
+                        attr_row(ui, show, selected.len(), row);
+                    }
+                }
                 _ => {}
-            }
-            for row in family_rows {
-                attr_row(ui, show, selected.len(), row);
             }
             if family == Family::Position {
                 crate::motion::ui::limits_section(ui, show, &selected);
             }
         });
     }
+    manual_values(ui, show, &rows, selected.len());
     controls::controls_section(ui, show, &selected);
     color::other_channels(ui, show, &selected);
     section_header(ui, "Mémoriser", None);
@@ -110,6 +118,29 @@ pub fn fixtures_panel(ui: &mut Ui, show: &mut Show) {
     {
         show.new_cue_from_selection();
     }
+}
+
+/// « Valeurs manuelles », folded by default: every channel but the
+/// intensity and the shutter, value by value, family by family, to test a
+/// channel. To play, the Palettes panel's tiles (bottom panel).
+fn manual_values(ui: &mut Ui, show: &mut Show, rows: &[Row], total: usize) {
+    let manual: Vec<&Row> = rows.iter().filter(|r| r.attribute.family() != Family::Dimmer).collect();
+    if manual.is_empty() {
+        return;
+    }
+    folding_section(ui, "valeurs-manuelles", "Valeurs manuelles", false, |ui| {
+        ui.label(RichText::new("Canal par canal, pour tester. Pour jouer : panneau Palettes, en bas.").small().color(theme::TEXT_FAINT));
+        for family in Family::ALL {
+            let family_rows: Vec<&&Row> = manual.iter().filter(|r| r.attribute.family() == family).collect();
+            if family_rows.is_empty() {
+                continue;
+            }
+            ui.label(RichText::new(family.label()).small().strong().color(theme::TEXT_MUTED));
+            for row in family_rows {
+                attr_row(ui, show, total, row);
+            }
+        }
+    });
 }
 
 /// A section with a quiet title that folds; open or closed is remembered
