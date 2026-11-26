@@ -146,7 +146,7 @@ impl Show {
 
 /// The same setting for surface `to` instead of its own; a setting that
 /// is not a surface's comes back unchanged.
-const fn rebind_surface(setting: Setting, to: usize) -> Setting {
+pub(crate) const fn rebind_surface(setting: Setting, to: usize) -> Setting {
     match setting {
         Setting::SurfaceMedia(_) => Setting::SurfaceMedia(to),
         Setting::SurfaceEffects(_) => Setting::SurfaceEffects(to),

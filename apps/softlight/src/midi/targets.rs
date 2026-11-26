@@ -8,7 +8,7 @@
 //! with it). Read and set by the tick that applies MIDI input
 //! (`input.rs`) and computes its feedback (`feedback.rs`); labelled by
 //! the panels. A setting set here counts as set by hand
-//! (`Show::set_by_hand`).
+//! (`Show::set_from_controller`), and is never a step of the undo history.
 
 use sl_midi::feedback::Led;
 
@@ -223,20 +223,16 @@ impl Drives {
     pub fn set_unit(&self, show: &mut Show, unit: f32) {
         let unit = if unit.is_finite() { unit.clamp(0.0, 1.0) } else { return };
         match self {
-            Self::Setting(setting) => show.set_by_hand(*setting, Value::Number(unit)),
+            Self::Setting(setting) => show.set_from_controller(*setting, Value::Number(unit)),
             Self::Attribute { attribute, fixtures } => {
                 for fixture in fixtures {
-                    show.set_by_hand(attr_setting(*fixture, *attribute), Value::Number(unit));
+                    show.set_from_controller(attr_setting(*fixture, *attribute), Value::Number(unit));
                 }
             }
             Self::Master => show.master = unit,
             Self::Blackout => show.blackout = unit >= 0.5,
             Self::Video => show.video_on = unit >= 0.5,
-            Self::SceneFade(index) => {
-                if let Some(scene) = show.scenes.get_mut(*index) {
-                    scene.fade = unit * MAX_FADE;
-                }
-            }
+            Self::SceneFade(index) => show.set_fade_from_controller(*index, unit * MAX_FADE),
             Self::Go | Self::Tap | Self::Scene(_) | Self::Cue(_) => {}
         }
     }

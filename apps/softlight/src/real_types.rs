@@ -171,6 +171,13 @@ impl RealTypes {
         true
     }
 
+    /// The address labels are to be written again at the next tick, patch
+    /// changed or not: the undo history put fixtures back with the labels
+    /// they had then.
+    pub fn addresses_outdated(&mut self) {
+        self.addresses = None;
+    }
+
     /// The slot of `found`, adding it when it is new. Two types are one
     /// only when everything matches: a GDTF file imported twice is one
     /// type, two revisions of a file with different channels are two.

@@ -51,6 +51,42 @@ pub enum BarAction {
     /// The DMX switch was clicked: `DesignApp::toggle_dmx` switches the
     /// output off if it is on, on if it is off, whatever its health.
     ToggleDmx,
+    /// « Annuler … » in the ☰ menu (`DesignApp::undo_or_redo`).
+    Undo,
+    /// « Refaire … » in the ☰ menu.
+    Redo,
+}
+
+/// What the ☰ menu's « Annuler » and « Refaire » would undo and redo: the
+/// steps' names (`History::next_undo`), `None` when there is none.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Steps<'a> {
+    /// The step Ctrl+Z undoes.
+    pub undo: Option<&'a str>,
+    /// The step Ctrl+Y redoes.
+    pub redo: Option<&'a str>,
+}
+
+/// The ☰ menu's text for undoing or redoing a step named `label`: the
+/// generic one when it has none.
+#[must_use]
+pub fn step_entry(verb: &str, label: Option<&str>) -> String {
+    label.map_or_else(|| verb.to_owned(), |label| format!("{verb} : {label}"))
+}
+
+/// « Annuler … » and « Refaire … », greyed when there is nothing to undo
+/// or redo; returns the one clicked.
+fn history_entries(ui: &mut Ui, steps: Steps<'_>) -> Option<BarAction> {
+    let mut asked = None;
+    for (verb, label, keys, action) in [("Annuler", steps.undo, "Ctrl+Z", BarAction::Undo), ("Refaire", steps.redo, "Ctrl+Y", BarAction::Redo)] {
+        let entry = egui::Button::new(step_entry(verb, label)).shortcut_text(keys);
+        if ui.add_enabled(label.is_some(), entry).clicked() {
+            asked = Some(action);
+            ui.close();
+        }
+    }
+    ui.separator();
+    asked
 }
 
 /// The DMX output as the top bar shows it. Its button is an on/off switch
@@ -67,15 +103,19 @@ pub enum DmxState {
     Failed,
 }
 
-/// The top bar of the main window. Returns what the file menu or the DMX
+/// The top bar of the main window. Returns what the ☰ menu or the DMX
 /// switch asked; the other controls change `show` directly, and the search
-/// button opens the command palette (`palette_open`).
-pub fn top_bar(ui: &mut Ui, show: &mut Show, palette_open: &mut bool, dmx: DmxState) -> Option<BarAction> {
+/// button opens the command palette (`palette_open`). `steps`: what the
+/// menu's « Annuler » and « Refaire » would do.
+pub fn top_bar(ui: &mut Ui, show: &mut Show, palette_open: &mut bool, dmx: DmxState, steps: Steps<'_>) -> Option<BarAction> {
     let mut file = None;
     let mut toggle = false;
     ui.horizontal_centered(|ui| {
         let dialogs = show.file_dialogs_allowed();
-        ui.menu_button(icon::LIST, |ui| file = file_menu(ui, dialogs));
+        ui.menu_button(icon::LIST, |ui| {
+            let step = history_entries(ui, steps);
+            file = step.or(file_menu(ui, dialogs).map(BarAction::File));
+        });
         ui.label(
             RichText::new("softlight")
                 .strong()
@@ -109,7 +149,7 @@ pub fn top_bar(ui: &mut Ui, show: &mut Show, palette_open: &mut bool, dmx: DmxSt
             }
         });
     });
-    if toggle { Some(BarAction::ToggleDmx) } else { file.map(BarAction::File) }
+    if toggle { Some(BarAction::ToggleDmx) } else { file }
 }
 
 /// The entries of the ☰ menu; returns the one clicked. Live opens no file

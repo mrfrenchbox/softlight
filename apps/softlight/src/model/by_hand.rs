@@ -7,8 +7,9 @@
 //! gone. Kept as the settings' names only (`Show::by_hand`), never saved;
 //! their values are the live state's.
 //!
-//! `set_by_hand` is called by the tick that applies MIDI input (its
-//! only caller today); `apply_by_hand` by `Show::update` at every tick.
+//! `set_by_hand` is called by the tick that applies MIDI input (through
+//! `Show::set_from_controller`, `noted.rs`); `apply_by_hand` by
+//! `Show::update` at every tick.
 
 use super::*;
 

@@ -1,0 +1,114 @@
+//! The history in the window: when gestures begin and end (read from
+//! egui's input, `gesture.rs`), and undo or redo asked by a shortcut, the
+//! ☰ menu or the palette, with a line in the status bar.
+//!
+//! Methods of `DesignApp`, on the window's thread, under the
+//! application's lock: `history_before` at the start of every frame,
+//! `history_after` once the panels and the actions of the frame are done,
+//! `undo_or_redo` for Ctrl+Z, Ctrl+Y and Ctrl+Maj+Z, the ☰ menu's entries
+//! and the palette's.
+
+use egui::{Event, Key};
+
+use super::{Answer, History, Signs, Start, Watch, Way};
+
+/// The keys that move what is selected on the plan while held.
+const ARROWS: [Key; 4] = [Key::ArrowLeft, Key::ArrowRight, Key::ArrowUp, Key::ArrowDown];
+
+/// What egui's input says of the gesture going on.
+fn signs(ctx: &egui::Context) -> Signs {
+    let typing = if ctx.text_edit_focused() { ctx.memory(egui::Memory::focused) } else { None };
+    ctx.input(|i| Signs {
+        pressed: i.pointer.any_pressed(),
+        down: i.pointer.any_down(),
+        arrows: ARROWS.iter().any(|k| i.key_down(*k)),
+        typing,
+        active: !i.raw.dropped_files.is_empty() || i.raw.events.iter().any(|e| !matches!(e, Event::PointerMoved(_) | Event::MouseMoved(_) | Event::PointerGone | Event::WindowFocused(_))),
+    })
+}
+
+impl crate::DesignApp {
+    /// The start of a frame: a press begins a gesture, what is pending
+    /// before it is noted first.
+    pub(crate) fn history_before(&mut self, ctx: &egui::Context) {
+        match self.history.watch.start(signs(ctx)) {
+            Start::Wait => {}
+            Start::Look => {
+                self.history.look(&mut self.show, &mut self.patch, &self.monitors);
+            }
+            Start::KeepAside => self.history.keep_aside(&mut self.show, &mut self.patch, &self.monitors),
+        }
+    }
+
+    /// The end of a frame: a gesture over is a step. A patch change (one
+    /// command, made at once) is one too, whatever is held.
+    pub(crate) fn history_after(&mut self, ctx: &egui::Context) {
+        let end = self.history.watch.end(signs(ctx), ctx.input(|i| i.time));
+        if end.left_field {
+            self.history.field_left(&mut self.show, &mut self.patch, &self.monitors);
+        }
+        if end.look || self.history.patch_changed(&self.patch) {
+            self.history.look(&mut self.show, &mut self.patch, &self.monitors);
+        }
+    }
+
+    /// Ctrl+Z (`Way::Undo`) or Ctrl+Y (`Way::Redo`). While drawing point by
+    /// point, Ctrl+Z takes the last point back instead. Nothing while a
+    /// gesture is going on (a button or an arrow held). The status bar
+    /// says what was done, or why not.
+    pub(crate) fn undo_or_redo(&mut self, ctx: &egui::Context, way: Way) {
+        if self.show.aids.pen.is_some() {
+            if way == Way::Undo {
+                self.show.aids.draft.pop();
+            }
+            return;
+        }
+        if Watch::busy(signs(ctx)) {
+            return;
+        }
+        let revision = self.patch.revision();
+        let answer = match way {
+            Way::Undo => self.history.undo(&mut self.show, &mut self.patch, &self.monitors),
+            Way::Redo => self.history.redo(&mut self.show, &mut self.patch, &self.monitors),
+        };
+        if self.patch.revision() != revision {
+            // The add dialog may name a fixture type that is gone.
+            self.patch_view.add = None;
+        }
+        let (text, error) = said(&answer, way);
+        self.files.tell(text, error);
+    }
+
+    /// Another show is in place: a new history, nothing to undo.
+    pub(crate) fn new_history(&mut self) {
+        self.history = History::new(&mut self.show, &self.patch, &self.monitors);
+    }
+}
+
+/// The status bar's line for what an undo or a redo did, and whether it
+/// is an error.
+fn said(answer: &Answer, way: Way) -> (String, bool) {
+    match (answer, way) {
+        (Answer::Nothing, Way::Undo) => ("Rien à annuler".to_owned(), false),
+        (Answer::Nothing, Way::Redo) => ("Rien à refaire".to_owned(), false),
+        (Answer::Done { label, notes }, _) => {
+            let done = if way == Way::Undo { "Annulé" } else { "Refait" };
+            let notes: String = notes.iter().map(|n| format!(" · {n}")).collect();
+            (format!("{done} : {label}{notes}"), false)
+        }
+        (Answer::Refused(why), _) => (why.clone(), true),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_status_bar_says_what_was_done() {
+        let done = Answer::Done { label: "Déplacer la surface".to_owned(), notes: vec!["sortie « VP » : l'écran « EPSON » n'est pas branché".to_owned()] };
+        assert_eq!(said(&done, Way::Undo).0, "Annulé : Déplacer la surface · sortie « VP » : l'écran « EPSON » n'est pas branché");
+        assert_eq!(said(&Answer::Nothing, Way::Redo), ("Rien à refaire".to_owned(), false));
+        assert!(said(&Answer::Refused("non".to_owned()), Way::Undo).1);
+    }
+}

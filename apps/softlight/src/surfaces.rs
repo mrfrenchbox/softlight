@@ -49,7 +49,7 @@ pub enum Shape {
 
 /// A projection surface: its shape, holes, warp, soft edge and picture
 /// frame. Shared by every scene; what it plays is in the scenes' settings.
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Surface {
     /// Name shown to the user.
     pub name: String,

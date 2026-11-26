@@ -41,7 +41,7 @@ pub fn without_lock<T, Asked, Found>(state: &Mutex<T>, ask: impl FnOnce(&mut T) 
 /// the window's shell at the start of every frame, without the lock.
 pub fn look_up(app: &Mutex<crate::DesignApp>, ctx: &egui::Context) {
     without_lock(app, |app| app.screens_due(ctx), |()| output_window::monitors(), crate::DesignApp::screens_listed);
-    without_lock(app, crate::DesignApp::materials_due, |loaded| media::scan_user_shaders(&loaded), |app, scan| app.show.apply_user_materials(scan));
+    without_lock(app, crate::DesignApp::materials_due, |loaded| media::scan_user_shaders(&loaded), crate::DesignApp::materials_read);
 }
 
 /// Whether the screens are to be listed again: the inspector asked
@@ -84,7 +84,17 @@ impl crate::DesignApp {
         if screens_changed(&self.monitors, &now) {
             output_window::follow_screens(&self.monitors, &now, &mut self.show.outputs);
             self.monitors = now;
+            // Outputs following their screens: not a step to undo.
+            self.history.screens_listed(&self.show, &self.monitors);
         }
+    }
+
+    /// Under the lock: what reading the materials folder found, put in the
+    /// library (`Show::apply_user_materials`). Files from the disk are not
+    /// a step to undo.
+    fn materials_read(&mut self, scan: media::ShaderScan) {
+        self.show.apply_user_materials(scan);
+        self.history.library_read(&self.show);
     }
 
     /// Under the lock: every second, what the library holds of the user's

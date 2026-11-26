@@ -348,6 +348,13 @@ fn repair_positions(elements: &mut [Element]) -> Vec<String> {
     }
 }
 
+/// What the show file keeps of one library entry, as text: the undo
+/// history compares it to see a media's settings change.
+#[must_use]
+pub fn media_text(media: &Media, materials: &Path) -> String {
+    serde_json::to_string(&saved_media(media, materials)).unwrap_or_default()
+}
+
 /// A library entry as written: where it comes from, its name and settings.
 fn saved_media(media: &Media, materials: &Path) -> SavedMedia {
     let origin = match &media.source {

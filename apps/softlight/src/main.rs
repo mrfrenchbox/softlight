@@ -73,6 +73,7 @@ mod fixtures;
 mod frame_pace;
 mod gpu_choice;
 mod gpu_programs;
+mod history;
 mod inspector;
 mod inspector_fixtures;
 mod inspector_groups;
@@ -207,6 +208,8 @@ struct DesignApp {
     frames: sl_engine::Frames,
     /// The patch view's state (selection, add dialog).
     patch_view: patch_view::PatchViewState,
+    /// Undo and redo for the whole show (`history.rs`).
+    history: history::History,
     /// Cap on frames per second, to spare the CPU and graphics card (set in
     /// the status bar; `None`: no cap).
     fps_limit: Option<u32>,
@@ -299,10 +302,11 @@ impl DesignApp {
     /// drawn, played or sent yet, the screens listed (the system is asked
     /// here, before any other thread shares the state), the background
     /// watchers started.
-    fn around(show: Show, capture: capture::Capture, start: gpu_choice::StartSettings) -> Self {
+    fn around(mut show: Show, capture: capture::Capture, start: gpu_choice::StartSettings) -> Self {
         let monitors = output_window::monitors();
         let patch = sl_show::Show::new();
         let files = files::Files::new(&show, &patch, &monitors);
+        let history = history::History::new(&mut show, &patch, &monitors);
         // A review picture never takes the controllers from other programs.
         let midi = if capture.active() { midi::Midi::without_devices() } else { midi::Midi::start() };
         Self {
@@ -324,6 +328,7 @@ impl DesignApp {
             dmx: dmx_output::DmxOutput::default(),
             frames: sl_engine::Frames::default(),
             patch_view: patch_view::PatchViewState::default(),
+            history,
             fps_limit: start.fps_limit,
             last_reload: 0.0,
             last_frame: 0.0,
@@ -360,6 +365,8 @@ impl DesignApp {
         self.assets = Assets::default();
         self.layers.forget_show();
         self.midi.show_replaced();
+        // Opening a show is not a step: its history starts here.
+        self.new_history();
     }
 
     /// Carries out an action asked by a shortcut or the palette. In Live
@@ -368,6 +375,11 @@ impl DesignApp {
     /// frame is drawn, `deferred.rs`, which refuses both in Live and says
     /// so in the status bar).
     fn run(&mut self, ctx: &egui::Context, action: Action) {
+        match action {
+            Action::Undo => return self.undo_or_redo(ctx, history::Way::Undo),
+            Action::Redo => return self.undo_or_redo(ctx, history::Way::Redo),
+            _ => {}
+        }
         let show = &mut self.show;
         let changes_layout = matches!(action, Action::AddQuad | Action::DrawQuad | Action::DrawShape);
         if changes_layout && !show.layout_editable() {
@@ -416,6 +428,8 @@ impl DesignApp {
             Action::ImportSvg => svg::import_with_dialog(ctx),
             Action::ExportSvg => svg::export_with_dialog(ctx),
             Action::Output(action) => outputs::ops::run(ctx, show, action),
+            // Answered above.
+            Action::Undo | Action::Redo => {}
         }
     }
 
@@ -475,6 +489,8 @@ impl DesignApp {
                 self.file_action(&ctx, action);
             }
             Some(bars::BarAction::ToggleDmx) => self.toggle_dmx(),
+            Some(bars::BarAction::Undo) => self.undo_or_redo(ui.ctx(), history::Way::Undo),
+            Some(bars::BarAction::Redo) => self.undo_or_redo(ui.ctx(), history::Way::Redo),
             None => {}
         }
         match dmx_action {
@@ -492,10 +508,11 @@ impl DesignApp {
             (true, true) => bars::DmxState::Sending,
             (true, false) => bars::DmxState::Failed,
         };
+        let steps = bars::Steps { undo: self.history.next_undo(), redo: self.history.next_redo() };
         egui::Panel::top("top")
             .exact_size(48.0)
             .frame(panel_frame())
-            .show(ui, |ui| bars::top_bar(ui, &mut self.show, &mut self.palette.open, dmx))
+            .show(ui, |ui| bars::top_bar(ui, &mut self.show, &mut self.palette.open, dmx, steps))
             .inner
     }
 
@@ -575,6 +592,8 @@ impl DesignApp {
         // and to the output at once, before the frame's long work.
         keys::safety_shortcuts(ctx, &mut self.show);
         self.dmx.set_blackout(self.show.blackout);
+        // A press begins a gesture: what is pending is a step of its own.
+        self.history_before(ctx);
         if !self.fitted {
             self.fitted = main_window::fit_to_screen(ctx);
         }
@@ -623,6 +642,8 @@ impl DesignApp {
                 self.run(&ctx, action);
             }
         }
+        // A gesture over is a step of the undo history.
+        self.history_after(&ctx);
         self.follow_files(&ctx);
         self.collect_asked(&ctx);
         self.send_dmx();

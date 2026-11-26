@@ -1,0 +1,199 @@
+//! Putting a step on the show, undone or redone: the lists and parts it
+//! changed go back to how it found them (or forward to how it left them),
+//! and what plays follows them to their new places without changing
+//! (`Show::renumber_playing`). The live settings it changed are written
+//! back only while nothing playing has written them since: the history
+//! forgets them otherwise (`History::forget_played`). The holds it
+//! started or ended follow; every other hold stays as it is.
+//!
+//! Called by `History::undo` and `History::redo`, on the window's thread,
+//! under the application's lock, once the step `fits` and has no
+//! `refusal`.
+
+use super::*;
+use crate::output_window::{Monitor, ScreenId, place_outputs, wanted_screen};
+use crate::outputs::Destination;
+
+impl Step {
+    /// Whether every place it names is there, going `way`: always, unless
+    /// the show was changed behind the history's back.
+    #[must_use]
+    pub fn fits(&self, show: &Show, way: Way) -> bool {
+        fn list<T: Item>(edit: Option<&ListEdit<T>>, items: &[T], way: Way) -> bool {
+            edit.is_none_or(|e| e.fits(items, way))
+        }
+        let library = self.library.as_ref().is_none_or(|edit| {
+            edit.stayed || if way == Way::Undo { show.library.len() >= edit.at + edit.added.len() } else { show.library.len() == edit.at }
+        });
+        list(self.groups.as_ref(), &show.groups, way)
+            && list(self.elements.as_ref(), &show.elements, way)
+            && list(self.surfaces.as_ref(), &show.surfaces, way)
+            && list(self.outputs.as_ref(), &show.outputs, way)
+            && list(self.scenes.as_ref(), &show.scenes, way)
+            && list(self.cues.as_ref(), &show.cues, way)
+            && self.media.iter().all(|m| m.index < show.library.len())
+            && library
+    }
+
+    /// Puts it on the show going `way`. Returns what the status bar should
+    /// add (an output whose screen is missing, media that stayed).
+    pub fn put(&mut self, show: &mut Show, patch: &mut sl_show::Show, monitors: &[Monitor], way: Way) -> Vec<String> {
+        let places = self.renumbering(way);
+        let running = show.current_scene;
+        let dropped: Vec<Kept> = show
+            .live
+            .iter()
+            .filter(|(s, _)| places.setting(**s).is_none())
+            .map(|(s, v)| Kept { setting: *s, value: v.clone(), held: show.held_by_hand(*s) })
+            .collect();
+        show.renumber_playing(&places);
+        self.put_lists(show, way);
+        self.put_live(show, &places, way);
+        for kept in std::mem::replace(&mut self.gone, dropped) {
+            show.live.set(kept.setting, kept.value);
+            show.set_held(kept.setting, kept.held);
+        }
+        self.put_current(show, running, way);
+        self.put_parts(show, patch, way);
+        let mut notes = self.put_library(show, way);
+        notes.extend(self.put_screens(show, monitors, way));
+        if self.elements.is_some() || self.patch.is_some() {
+            show.real_types.addresses_outdated();
+        }
+        notes
+    }
+
+    fn put_lists(&self, show: &mut Show, way: Way) {
+        fn list<T: Item>(edit: Option<&ListEdit<T>>, items: &mut Vec<T>, way: Way) {
+            if let Some(edit) = edit {
+                edit.put(items, way);
+            }
+        }
+        list(self.groups.as_ref(), &mut show.groups, way);
+        list(self.elements.as_ref(), &mut show.elements, way);
+        list(self.surfaces.as_ref(), &mut show.surfaces, way);
+        list(self.outputs.as_ref(), &mut show.outputs, way);
+        list(self.scenes.as_ref(), &mut show.scenes, way);
+        list(self.cues.as_ref(), &mut show.cues, way);
+    }
+
+    /// The live settings it changed, in the places they have going `way`,
+    /// with the holds it started or ended.
+    fn put_live(&self, show: &mut Show, places: &Renumbering, way: Way) {
+        for live in &self.live {
+            let setting = match way {
+                Way::Undo => places.setting(live.change.setting),
+                Way::Redo => Some(live.change.setting),
+            };
+            let Some(setting) = setting else { continue };
+            match live.change.value.to(way) {
+                Some(value) => show.live.set(setting, value.clone()),
+                None => show.live.remove(setting),
+            }
+            if live.held.before != live.held.after {
+                show.set_held(setting, *live.held.to(way));
+            }
+        }
+    }
+
+    /// The scene that ran before « Enregistrer » (or before its scene was
+    /// deleted) runs again, when nothing was launched since and that
+    /// changes nothing out: a scene with an animation would start moving
+    /// the light, so the show then runs with no scene, as the deletion
+    /// left it.
+    fn put_current(&self, show: &mut Show, running: Option<usize>, way: Way) {
+        let Some(pair) = &self.current else { return };
+        if running != *pair.from(way) {
+            return;
+        }
+        let target = *pair.to(way);
+        if target.is_none_or(|i| show.scenes.get(i).is_some_and(|s| s.timeline.lanes.is_empty())) {
+            show.current_scene = target;
+        }
+    }
+
+    /// The MIDI map, the notes, the stage (the plan's view follows what it
+    /// moved) and the patch.
+    fn put_parts(&self, show: &mut Show, patch: &mut sl_show::Show, way: Way) {
+        if let Some(midi) = &self.midi {
+            show.midi_map = midi.to(way).clone();
+        }
+        if let Some(notes) = &self.notes {
+            notes.to(way).clone_into(&mut show.notes);
+        }
+        if let Some(stage) = &self.stage {
+            show.stage = *stage.to(way);
+            show.aids.view_shift += self.shift(way);
+        }
+        if let Some(pair) = &self.patch {
+            *patch = (**pair.to(way)).clone();
+        }
+    }
+
+    /// How far a stage resize moved what is placed, going `way`: the first
+    /// fixture, surface or output it moved says it.
+    fn shift(&self, way: Way) -> egui::Vec2 {
+        let first = |edit: Option<&ListEdit<Element>>| match edit {
+            Some(ListEdit::InPlace(changes)) => changes.first().map(|(_, p)| p.to(way).pos - p.from(way).pos),
+            _ => None,
+        };
+        let surface = || match self.surfaces.as_ref() {
+            Some(ListEdit::InPlace(changes)) => changes.first().map(|(_, p)| p.to(way).shape.bounds().min - p.from(way).shape.bounds().min),
+            _ => None,
+        };
+        let output = || match self.outputs.as_ref() {
+            Some(ListEdit::InPlace(changes)) => changes.first().map(|(_, p)| p.to(way).region.min - p.from(way).region.min),
+            _ => None,
+        };
+        first(self.elements.as_ref()).or_else(surface).or_else(output).filter(|v| v.is_finite()).unwrap_or(egui::Vec2::ZERO)
+    }
+
+    /// Media added by the gesture go, or come back; when others came after
+    /// them meanwhile they stay (and are said so), since everything after
+    /// would change places. Media settings go back.
+    fn put_library(&mut self, show: &mut Show, way: Way) -> Vec<String> {
+        for change in &self.media {
+            if let Some(media) = show.library.get_mut(change.index) {
+                // The shader as last read stays: only the show's settings change.
+                let (source, category) = (media.source.clone(), media.category);
+                *media = change.media.to(way).clone();
+                (media.source, media.category) = (source, category);
+            }
+        }
+        let Some(edit) = self.library.as_mut().filter(|e| !e.stayed) else { return Vec::new() };
+        match way {
+            Way::Undo if show.library.len() == edit.at + edit.added.len() => show.library.truncate(edit.at),
+            Way::Undo => {
+                edit.stayed = true;
+                let names: Vec<&str> = edit.added.iter().map(|m| m.name.as_str()).collect();
+                return vec![format!("« {} » reste dans la bibliothèque : d'autres médias sont arrivés après", names.join(", "))];
+            }
+            Way::Redo => show.library.extend(edit.added.iter().cloned()),
+        }
+        Vec::new()
+    }
+
+    /// Outputs go back to the screens they were sent to, found by name
+    /// (`output_window::place_outputs`); a screen not plugged in is waited
+    /// for, and said.
+    fn put_screens(&self, show: &mut Show, monitors: &[Monitor], way: Way) -> Vec<String> {
+        let changed: Vec<(u64, Wanted)> = self.screens.iter().filter_map(|c| c.wanted.to(way).clone().map(|w| (c.id, w))).collect();
+        if changed.is_empty() {
+            return Vec::new();
+        }
+        let mut wanted: Vec<Option<ScreenId>> = Vec::with_capacity(show.outputs.len());
+        for output in &mut show.outputs {
+            let want = match changed.iter().find(|(id, _)| *id == output.id).map(|(_, w)| w) {
+                Some(Wanted::Screen(screen)) => Some(screen.clone()),
+                Some(other) => {
+                    output.destination = if *other == Wanted::Window { Destination::Window } else { Destination::Preview };
+                    output.awaited_screen = None;
+                    None
+                }
+                None => wanted_screen(output, monitors),
+            };
+            wanted.push(want);
+        }
+        place_outputs(&wanted, monitors, &mut show.outputs)
+    }
+}

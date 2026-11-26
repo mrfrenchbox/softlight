@@ -1,0 +1,433 @@
+//! The history's rules on real shows: every kind of edit undone and redone
+//! exactly, what plays never a step and never moved, the live rule, the
+//! patch and the canvas in one list, Live's refusals. The randomised runs
+//! and the costs are in `tests/random.rs`.
+
+use std::path::Path;
+
+use egui::{Pos2, Vec2};
+use sl_show::{Address, Fixture, FixtureId, Position, builtin};
+
+use super::*;
+use crate::model::{Anchor, Focus, Kind, Mode, Stage};
+use crate::patch_bridge::{GroupChoice, add};
+use crate::state::{Setting, Value};
+
+mod random;
+
+/// A show, its patch and its history, as the window holds them.
+pub struct Bench {
+    pub show: Show,
+    pub patch: sl_show::Show,
+    pub history: History,
+}
+
+/// `count` LED bars of the built-in RGB type, numbered from `first`.
+pub fn bars(first: u32, count: u32) -> Vec<Fixture> {
+    (first..first + count)
+        .map(|id| {
+            let channel = u16::try_from((id - 1) % 170 * 3 + 1).unwrap_or(1);
+            let universe = u16::try_from((id - 1) / 170 + 1).unwrap_or(1);
+            Fixture { id: FixtureId(id), name: format!("Barre {id}"), fixture_type: builtin::RGB, mode: 0, address: Some(Address { universe, channel }), position: Position::default() }
+        })
+        .collect()
+}
+
+impl Bench {
+    /// The demonstration show, with four patched bars, and a new history.
+    pub fn demo() -> Self {
+        Self::with_bars(4)
+    }
+
+    /// The demonstration show with `count` patched bars.
+    pub fn with_bars(count: u32) -> Self {
+        let mut show = Show::demo(Path::new("pas-de-medias"), Path::new("pas-de-materiaux"));
+        let mut patch = sl_show::Show::new();
+        add(&mut show, &mut patch, bars(1, count), Kind::LedBar, &GroupChoice::New("Barres patchées".to_owned())).unwrap();
+        let history = History::new(&mut show, &patch, &[]);
+        Self { show, patch, history }
+    }
+
+    pub fn look(&mut self) -> bool {
+        self.history.look(&mut self.show, &mut self.patch, &[])
+    }
+
+    pub fn undo(&mut self) -> Answer {
+        self.history.undo(&mut self.show, &mut self.patch, &[])
+    }
+
+    pub fn redo(&mut self) -> Answer {
+        self.history.redo(&mut self.show, &mut self.patch, &[])
+    }
+
+    /// Everything saved: the canvas as text (addresses brought up to date
+    /// first, as every tick does) and the patch.
+    pub fn saved(&mut self) -> (String, sl_show::ShowData) {
+        crate::real_types::sync(&mut self.show, &self.patch);
+        crate::patch_bridge::sync_addresses(&mut self.show, &self.patch);
+        (crate::document::to_text(&self.show, &[]).unwrap(), self.patch.data())
+    }
+}
+
+/// Whether an answer is a step done.
+pub fn done(answer: &Answer) -> bool {
+    matches!(answer, Answer::Done { .. })
+}
+
+/// A gesture of the user's, as the panels make it.
+type Gesture = fn(&mut Show, &mut sl_show::Show);
+
+/// One of each kind of edit.
+fn gestures() -> Vec<(&'static str, Gesture)> {
+    vec![
+        ("coin", |s, _| s.surfaces[0].shape.set_handle(1, Pos2::new(15.0, 0.5))),
+        ("surface déplacée", |s, _| s.surfaces[1].shape.translate(Vec2::new(1.0, 0.5))),
+        ("découpe", |s, _| s.surfaces[0].cutouts.push(crate::surfaces::Cutout::centered())),
+        ("cadenas", |s, _| s.surfaces[2].locked = true),
+        ("intensité", |s, _| s.set_by_hand(Setting::FixtureIntensity(2), Value::Number(0.33))),
+        ("couleur", |s, _| s.live.set(Setting::FixtureColor(4), Value::Color(egui::Color32::RED))),
+        ("média", |s, _| s.set_surface_media(0, 3)),
+        ("effet", |s, _| {
+            let effect = s.library.iter().position(|m| m.category == crate::media::Category::Effect).unwrap();
+            s.set_surface_media(2, effect);
+        }),
+        ("réglage du média", |s, _| s.set_by_hand(Setting::MediaParam(5, crate::state::ParamKey(0)), Value::Number(0.1))),
+        ("surface ajoutée", |s, _| crate::surfaces::add_surface(s, "quad")),
+        ("surface supprimée", |s, _| s.delete_surface(1)),
+        ("surface dupliquée", |s, _| s.duplicate_surface(2)),
+        ("calques", |s, _| crate::surfaces::move_layer(s, 0, 1)),
+        ("scène enregistrée", |s, _| s.store_scene()),
+        ("scène mise à jour", |s, _| {
+            s.live.set(Setting::SurfaceOpacity(0), Value::Number(0.4));
+            s.update_scene();
+        }),
+        ("scène supprimée", |s, _| s.delete_scene(2)),
+        ("scène renommée", |s, _| s.scenes[1].name = "Pont".to_owned()),
+        ("fondu", |s, _| s.scenes[1].fade = 3.0),
+        ("timeline", |s, _| s.scenes[1].timeline.set_key(Setting::SurfaceOpacity(0), 2.0, Value::Number(0.2))),
+        ("cue", |s, _| {
+            s.selection = [0, 1].into_iter().collect();
+            s.focus = Focus::Fixtures;
+            s.new_cue_from_selection();
+        }),
+        ("cue supprimée", |s, _| s.delete_cue(0)),
+        ("membres", |s, _| crate::inspector_groups::add_fixtures_to_group(s, 0, &[20, 21])),
+        ("groupe", |s, _| {
+            crate::inspector_groups::new_fixture_group(s, "Bloc".to_owned(), None, &[1, 2]);
+        }),
+        ("notes", |s, _| s.notes.push_str("Noir salle à 20 h 58")),
+        ("midi", |s, _| {
+            let control = crate::midi::assignments::ControlRef { device: Some("X-Touch".to_owned()), channel: 1, kind: sl_midi::control::ControlKind::Cc, number: 7 };
+            s.midi_map.assign(crate::model::MidiTarget::master(), control, sl_midi::behaviour::Behaviour::Direct, |_| String::new());
+        }),
+        ("variante", |s, _| s.duplicate_media(4)),
+        ("défaut du média", |s, _| s.library[6].defaults.values[0][0] = 0.9),
+        ("calage", |s, _| s.outputs[1].settings.edges.left.width = 0.2),
+        ("sortie supprimée", |s, _| crate::outputs::ops::delete(s, 1)),
+        ("sortie dupliquée", |s, _| crate::outputs::ops::duplicate(s, 0)),
+        ("écran", |s, _| s.outputs[0].destination = crate::outputs::Destination::Window),
+        ("projecteurs", |s, p| {
+            add(s, p, bars(50, 3), Kind::LedBar, &GroupChoice::Without).unwrap();
+        }),
+        ("adresse", |_, p| p.apply(sl_show::Command::SetAddress(FixtureId(1), Some(Address { universe: 3, channel: 100 }))).unwrap()),
+        ("dépatcher", |_, p| p.apply(sl_show::Command::RemoveFixture(FixtureId(2))).unwrap()),
+        ("plateau", |s, _| {
+            s.resize_stage(Stage::new(30.0, 20.0), Anchor::default()).unwrap();
+        }),
+        ("projecteur déplacé", |s, _| s.elements[3].pos += Vec2::new(0.5, 0.0)),
+        ("revenir à la scène", |s, _| {
+            s.set_by_hand(Setting::FixtureIntensity(0), Value::Number(0.05));
+            s.selection = [0].into_iter().collect();
+            s.focus = Focus::Fixtures;
+            s.revert_selection();
+            s.set_by_hand(Setting::FixtureIntensity(1), Value::Number(0.05));
+        }),
+    ]
+}
+
+#[test]
+fn every_kind_of_edit_is_one_step_undone_and_redone_exactly() {
+    for (name, gesture) in gestures() {
+        let mut bench = Bench::demo();
+        let before = bench.saved();
+        gesture(&mut bench.show, &mut bench.patch);
+        assert!(bench.look(), "{name}: a step");
+        assert!(!bench.look(), "{name}: once");
+        let after = bench.saved();
+        assert_ne!(after, before, "{name}: the gesture changed something saved");
+        let label = bench.history.next_undo().unwrap_or_default().to_owned();
+        assert!(!label.is_empty() && label != labels::GENERIC, "{name}: named « {label} »");
+        assert!(done(&bench.undo()), "{name}: undone");
+        assert_eq!(bench.saved(), before, "{name}: back to before");
+        assert_eq!(bench.history.next_redo(), Some(label.as_str()));
+        assert!(done(&bench.redo()), "{name}: redone");
+        assert_eq!(bench.saved(), after, "{name}: again as the gesture left it");
+        assert!(!bench.look(), "{name}: an undo or a redo is not a step");
+    }
+}
+
+#[test]
+fn a_drag_and_a_slider_are_one_step_each_with_their_name() {
+    let mut bench = Bench::demo();
+    for x in [1.0, 2.0, 3.0] {
+        bench.show.surfaces[1].shape.translate(Vec2::new(x, 0.0));
+    }
+    assert!(bench.look());
+    for value in [0.1, 0.2, 0.3] {
+        bench.show.set_by_hand(Setting::SurfaceOpacity(0), Value::Number(value));
+    }
+    assert!(bench.look());
+    assert_eq!(bench.history.next_undo(), Some("Opacité"));
+    assert!(done(&bench.undo()));
+    assert_eq!(bench.history.next_undo(), Some("Déplacer la surface"));
+    assert!(done(&bench.undo()));
+    assert_eq!(bench.undo(), Answer::Nothing);
+}
+
+#[test]
+fn playing_is_never_a_step() {
+    let mut bench = Bench::demo();
+    let show = &mut bench.show;
+    show.update(0.0);
+    show.launch_scene(1);
+    show.go();
+    show.toggle_cue(0);
+    show.master = 0.4;
+    show.blackout = true;
+    show.video_on = true;
+    show.set_bpm(100.0);
+    show.tap(1.0);
+    show.tap(1.5);
+    show.set_from_controller(Setting::FixtureIntensity(3), Value::Number(0.7));
+    show.set_fade_from_controller(2, 6.0);
+    show.mode = Mode::Live;
+    show.update(2.0);
+    assert!(!bench.look(), "nothing to undo: {:?}", bench.history.next_undo());
+    assert_eq!(bench.undo(), Answer::Nothing);
+}
+
+/// What plays, to compare before and after an undo.
+fn playing(show: &Show) -> (Option<usize>, Vec<usize>, f32, bool, f32, bool) {
+    (show.current_scene, show.active_cues.iter().map(|(i, _)| *i).collect(), show.master, show.blackout, show.bpm, show.fading())
+}
+
+#[test]
+fn undoing_never_touches_what_plays() {
+    let mut bench = Bench::demo();
+    bench.show.surfaces[0].shape.translate(Vec2::new(1.0, 0.0));
+    bench.look();
+    bench.show.notes.push('x');
+    bench.look();
+    let show = &mut bench.show;
+    show.update(0.0);
+    show.launch_scene(3);
+    show.toggle_cue(1);
+    show.master = 0.6;
+    show.set_bpm(90.0);
+    show.set_from_controller(Setting::FixtureIntensity(5), Value::Number(0.2));
+    show.update(0.3);
+    let (before, live) = (playing(&bench.show), bench.show.live.clone());
+    assert!(done(&bench.undo()) && done(&bench.undo()));
+    assert_eq!(playing(&bench.show), before);
+    assert_eq!(bench.show.live, live, "the scene launched stays as it is");
+    assert!(bench.show.held_by_hand(Setting::FixtureIntensity(5)), "the controller still holds it");
+    assert!(done(&bench.redo()) && done(&bench.redo()));
+    assert_eq!(playing(&bench.show), before);
+}
+
+#[test]
+fn values_a_scene_launch_wrote_never_jump_back() {
+    let mut bench = Bench::demo();
+    bench.show.set_by_hand(Setting::FixtureIntensity(0), Value::Number(0.8));
+    bench.show.surfaces[0].shape.translate(Vec2::new(1.0, 0.0));
+    bench.look();
+    bench.show.launch_scene(2);
+    let live = bench.show.live.clone();
+    assert!(done(&bench.undo()), "the surface still moves back");
+    assert_eq!(bench.show.live, live, "the intensity the scene gave stays");
+    assert!(!bench.show.held_by_hand(Setting::FixtureIntensity(0)));
+    // A step that only changed live settings is gone with the launch.
+    bench.show.set_by_hand(Setting::FixtureIntensity(1), Value::Number(0.8));
+    bench.look();
+    bench.show.launch_scene(1);
+    bench.look();
+    assert_eq!(bench.history.next_undo(), None, "{:?}", bench.history.next_undo());
+}
+
+#[test]
+fn a_setting_a_controller_moved_since_stays_the_rest_goes_back() {
+    let mut bench = Bench::demo();
+    let (x, y) = (Setting::FixtureIntensity(0), Setting::FixtureIntensity(1));
+    let y_before = bench.show.live.get(y).cloned();
+    bench.show.set_by_hand(x, Value::Number(0.8));
+    bench.show.set_by_hand(y, Value::Number(0.8));
+    bench.look();
+    bench.show.set_from_controller(x, Value::Number(0.3));
+    assert!(done(&bench.undo()));
+    assert_eq!(bench.show.live.get(x), Some(&Value::Number(0.3)), "the controller's value stays");
+    assert!(bench.show.held_by_hand(x), "and its hold");
+    assert_eq!(bench.show.live.get(y).cloned(), y_before);
+    assert!(!bench.show.held_by_hand(y), "the gesture's own hold goes with it");
+}
+
+#[test]
+fn undoing_a_setting_lets_the_running_cue_show_again() {
+    let mut bench = Bench::demo();
+    let setting = Setting::FixtureIntensity(0);
+    bench.show.cues[0].state.set(setting, Value::Number(1.0));
+    bench.look();
+    bench.show.toggle_cue(0);
+    bench.show.update(0.0);
+    bench.show.set_by_hand(setting, Value::Number(0.2));
+    bench.look();
+    bench.show.update(0.1);
+    assert!((bench.show.output.number(setting, 0.0) - 0.2).abs() < 1e-6, "set by hand: over the cue");
+    assert!(done(&bench.undo()));
+    bench.show.update(0.2);
+    assert!((bench.show.output.number(setting, 0.0) - 1.0).abs() < 1e-6, "the cue as before the gesture");
+    assert!(bench.show.cue_running(0));
+}
+
+#[test]
+fn patch_and_canvas_steps_come_back_in_their_order() {
+    let mut bench = Bench::demo();
+    let start = bench.saved();
+    add(&mut bench.show, &mut bench.patch, bars(30, 2), Kind::LedBar, &GroupChoice::Without).unwrap();
+    bench.look();
+    let added = bench.saved();
+    let last = bench.show.elements.len() - 1;
+    bench.show.elements[last].pos = Pos2::new(1.0, 1.0);
+    bench.look();
+    bench.patch.apply(sl_show::Command::SetAddress(FixtureId(30), Some(Address { universe: 2, channel: 1 }))).unwrap();
+    bench.look();
+    let labels: Vec<String> = (0..3)
+        .map(|_| {
+            let label = bench.history.next_undo().unwrap_or_default().to_owned();
+            assert!(done(&bench.undo()));
+            label
+        })
+        .collect();
+    assert_eq!(labels, ["Adresse DMX", "Déplacer le projecteur", "Ajouter des projecteurs"]);
+    assert_eq!(bench.saved(), start);
+    assert!(done(&bench.redo()));
+    assert_eq!(bench.saved(), added);
+    assert_eq!(bench.show.elements.len(), last + 1);
+}
+
+#[test]
+fn live_refuses_what_moves_the_plan_or_the_patch() {
+    let mut bench = Bench::demo();
+    bench.show.surfaces[0].shape.translate(Vec2::new(1.0, 0.0));
+    bench.look();
+    bench.show.notes.push('x');
+    bench.look();
+    bench.show.mode = Mode::Live;
+    assert!(done(&bench.undo()), "the notes are not the plan");
+    let shape = bench.show.surfaces[0].shape.clone();
+    match bench.undo() {
+        Answer::Refused(why) => assert!(why.contains("Live") && why.contains("Édition"), "{why}"),
+        other => panic!("{other:?}"),
+    }
+    assert_eq!(bench.show.surfaces[0].shape, shape, "nothing moved");
+    assert_eq!(bench.history.next_undo(), Some("Déplacer la surface"), "the step waits for Édition");
+    bench.show.mode = Mode::Edit;
+    assert!(done(&bench.undo()));
+}
+
+#[test]
+fn a_running_cue_is_never_taken_away() {
+    let mut bench = Bench::demo();
+    bench.show.focus = Focus::Fixtures;
+    bench.show.selection = [0].into_iter().collect();
+    bench.show.new_cue_from_selection();
+    bench.look();
+    let cue = bench.show.cues.len() - 1;
+    bench.show.toggle_cue(cue);
+    assert!(matches!(bench.undo(), Answer::Refused(why) if why.contains("joue")));
+    assert_eq!(bench.show.cues.len(), cue + 1);
+    bench.show.toggle_cue(cue);
+    assert!(done(&bench.undo()));
+    assert_eq!(bench.show.cues.len(), cue);
+}
+
+#[test]
+fn undoing_enregistrer_gives_back_the_scene_that_ran() {
+    let mut bench = Bench::demo();
+    bench.show.launch_scene(0);
+    bench.show.scenes[0].timeline.lanes.clear();
+    bench.look();
+    bench.show.store_scene();
+    bench.look();
+    assert_eq!(bench.show.current_scene, Some(5));
+    assert!(done(&bench.undo()));
+    assert_eq!(bench.show.current_scene, Some(0), "Go goes on from it");
+    assert!(done(&bench.redo()));
+    assert_eq!(bench.show.current_scene, Some(5));
+}
+
+#[test]
+fn a_layer_moved_back_keeps_what_each_surface_plays() {
+    let mut bench = Bench::demo();
+    crate::surfaces::move_layer(&mut bench.show, 0, 1);
+    bench.look();
+    bench.show.launch_scene(2);
+    let media = |show: &Show, name: &str| {
+        let i = show.surfaces.iter().position(|s| s.name == name).unwrap();
+        show.live.get(Setting::SurfaceMedia(i)).cloned()
+    };
+    let (screen, wall) = (media(&bench.show, "Écran central"), media(&bench.show, "Mur gauche"));
+    assert!(done(&bench.undo()));
+    assert_eq!(bench.history.next_redo(), Some("Ordre des calques"));
+    assert_eq!((media(&bench.show, "Écran central"), media(&bench.show, "Mur gauche")), (screen, wall), "the scene launched plays on each surface as before");
+    assert_eq!(bench.show.surfaces[0].name, "Écran central");
+}
+
+#[test]
+fn a_name_typed_then_a_slider_are_two_steps() {
+    let mut bench = Bench::demo();
+    bench.show.surfaces[0].name = "Écran".to_owned();
+    // The press that leaves the field: the show is kept aside first.
+    bench.history.keep_aside(&mut bench.show, &mut bench.patch, &[]);
+    bench.show.set_by_hand(Setting::SurfaceOpacity(0), Value::Number(0.5));
+    bench.history.field_left(&mut bench.show, &mut bench.patch, &[]);
+    assert_eq!(bench.history.next_undo(), Some("Nom de la surface"));
+    assert!(bench.look());
+    assert_eq!(bench.history.next_undo(), Some("Opacité"));
+}
+
+#[test]
+fn a_new_show_has_nothing_to_undo() {
+    let mut bench = Bench::demo();
+    bench.show.notes.push('x');
+    bench.look();
+    bench.history = History::new(&mut bench.show, &bench.patch, &[]);
+    assert_eq!((bench.history.next_undo(), bench.history.next_redo()), (None, None));
+}
+
+#[test]
+fn media_from_the_materials_folder_are_not_a_step() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut show = Show::empty(dir.path());
+    let mut patch = sl_show::Show::new();
+    let mut history = History::new(&mut show, &patch, &[]);
+    std::fs::write(dir.path().join("vague.fs"), crate::builtin_shaders::TEMPLATE).unwrap();
+    show.reload_user_materials();
+    history.library_read(&show);
+    assert!(!history.look(&mut show, &mut patch, &[]));
+    // « Nouveau matériau »: the file is written, it comes from the disk.
+    show.new_user_material().unwrap();
+    assert!(!history.look(&mut show, &mut patch, &[]), "{:?}", history.next_undo());
+}
+
+#[test]
+fn every_part_of_the_canvas_file_is_known_to_the_history() {
+    // A new saved field must be undone by the history, or said here to be
+    // playing (master, tempo) or not the history's (the format, the old
+    // MIDI list): add it to the history's snapshot, then here.
+    let bench = Bench::demo();
+    let text = crate::document::to_text(&bench.show, &[]).unwrap();
+    let canvas: serde_json::Value = serde_json::from_str(&text).unwrap();
+    let keys: Vec<&str> = canvas.as_object().unwrap().keys().map(String::as_str).collect();
+    let known = ["bpm", "cues", "elements", "format", "groups", "library", "live", "master", "midi", "midi_map", "notes", "outputs", "scenes", "stage", "surfaces"];
+    assert_eq!(keys, known);
+}
