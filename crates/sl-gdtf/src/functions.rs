@@ -35,8 +35,9 @@ const COARSE_STEP: u16 = 257;
 pub struct Context<'a> {
     /// `AttributeDefinitions`: attribute name → its unit.
     units: HashMap<&'a str, Unit>,
-    /// Wheel name → its place in the type's wheels.
-    wheels: HashMap<String, u16>,
+    /// Wheel name → its place in the type's wheels and its slot count (the
+    /// first wheel of a name, when two share it).
+    wheels: HashMap<String, (u16, usize)>,
 }
 
 impl<'a> Context<'a> {
@@ -48,8 +49,11 @@ impl<'a> Context<'a> {
             .filter(|n| n.has_tag_name("Attribute") && n.parent().is_some_and(|p| p.has_tag_name("Attributes")))
             .filter_map(|n| Some((n.attribute("Name")?, Unit::from_gdtf(n.attribute("PhysicalUnit").unwrap_or("None")))))
             .collect();
-        let wheels = wheels.iter().zip(0u16..).map(|(w, i)| (w.name.clone(), i)).collect();
-        Self { units, wheels }
+        let mut by_name = HashMap::new();
+        for (w, i) in wheels.iter().zip(0u16..) {
+            by_name.entry(w.name.clone()).or_insert((i, w.slots.len()));
+        }
+        Self { units, wheels: by_name }
     }
 
     /// The unit of an attribute: as the file defines it, else as its name
@@ -117,13 +121,15 @@ fn one_function(node: Node<'_, '_>, logical_attribute: &str, context: &Context<'
     let from = node.attribute("DMXFrom").and_then(parse_dmx_value).map_or(0, sl_show::fixture_type::Home::raw);
     let default = node.attribute("Default").and_then(parse_dmx_value).map_or(from, sl_show::fixture_type::Home::raw);
     let name = node.attribute("Name").filter(|n| !n.trim().is_empty()).map_or_else(|| attribute.clone(), |n| n.trim().to_owned());
+    let wheel = node.attribute("Wheel").and_then(|w| context.wheels.get(w).copied());
     let sets = node
         .children()
         .filter(|n| n.has_tag_name("ChannelSet"))
         .take(MAX_SETS)
         .map(|set| {
             let from = set.attribute("DMXFrom").and_then(parse_dmx_value).map_or(from, sl_show::fixture_type::Home::raw);
-            let slot = set.attribute("WheelSlotIndex").and_then(|s| s.trim().parse::<u16>().ok()).and_then(|s| s.checked_sub(1));
+            // A slot only of the function's own wheel, and one it has.
+            let slot = set.attribute("WheelSlotIndex").and_then(|s| s.trim().parse::<u16>().ok()).and_then(|s| s.checked_sub(1)).filter(|s| wheel.is_some_and(|(_, slots)| usize::from(*s) < slots));
             (from, set.attribute("Name").unwrap_or("").trim().to_owned(), physical(set), slot)
         })
         .collect();
@@ -133,7 +139,7 @@ fn one_function(node: Node<'_, '_>, logical_attribute: &str, context: &Context<'
         range: Range::new(from, from),
         default,
         physical: physical(node),
-        wheel: node.attribute("Wheel").and_then(|w| context.wheels.get(w).copied()),
+        wheel: wheel.map(|(index, _)| index),
         depends_on: node.attribute("ModeMaster").filter(|m| !m.is_empty()).map(str::to_owned),
         sets: Vec::new(),
         attribute,
@@ -194,7 +200,9 @@ mod tests {
         );
         let document = roxmltree::Document::parse(&xml).unwrap();
         let fixture = document.root_element();
-        let wheels = [Wheel { name: "Couleurs".to_owned(), slots: Vec::new() }];
+        let slot = |name: &str| sl_show::functions::Slot { name: name.to_owned(), color: None, image: None };
+        // Two wheels of the same name: functions find the first, of 3 slots.
+        let wheels = [Wheel { name: "Couleurs".to_owned(), slots: vec![slot("Blanc"), slot("Rouge"), slot("Orange")] }, Wheel { name: "Couleurs".to_owned(), slots: Vec::new() }];
         let context = Context::read(fixture, &wheels);
         let node = fixture.children().find(|n| n.has_tag_name("DMXChannel")).unwrap();
         let mut warnings = Vec::new();
@@ -227,6 +235,7 @@ mod tests {
               <ChannelSet DMXFrom="14/1" Name="Rouge" WheelSlotIndex="2"/>
               <ChannelSet DMXFrom="23/1" Name=""/>
               <ChannelSet DMXFrom="32/1" Name="Orange" WheelSlotIndex="3"/>
+              <ChannelSet DMXFrom="40/1" Name="Hors roue" WheelSlotIndex="9"/>
             </ChannelFunction>
             <ChannelFunction Name="Arc-en-ciel" Attribute="Color1WheelSpin" DMXFrom="140/1"/>
         </LogicalChannel></DMXChannel>"#;
@@ -234,7 +243,7 @@ mod tests {
         let colours = &functions.all()[0];
         assert_eq!(colours.wheel, Some(0));
         let sets: Vec<(&str, u16, u16, Option<u16>)> = colours.sets.iter().map(|s| (s.name.as_str(), s.range.from / 257, s.range.to / 257, s.slot)).collect();
-        assert_eq!(sets, [("Blanc", 0, 13, Some(0)), ("Rouge", 14, 22, Some(1)), ("Orange", 32, 139, Some(2))]);
+        assert_eq!(sets, [("Blanc", 0, 13, Some(0)), ("Rouge", 14, 22, Some(1)), ("Orange", 32, 39, Some(2)), ("Hors roue", 40, 139, None)], "a slot the wheel lacks is dropped");
         assert_eq!(functions.all()[1].unit, Unit::AngularSpeed, "guessed from its name");
     }
 

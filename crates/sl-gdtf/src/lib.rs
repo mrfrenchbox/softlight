@@ -93,9 +93,10 @@ pub fn read_bytes(bytes: &[u8]) -> Result<Description, GdtfError> {
     let bytes = entry_bytes(&mut archive, &name, MAX_DESCRIPTION_BYTES)?.ok_or(GdtfError::TooLarge)?;
     let xml = String::from_utf8(bytes).map_err(|_| GdtfError::Xml("le texte n'est pas en UTF-8".to_owned()))?;
     // Wheel pictures, by path, whatever the case the archive uses.
-    let names: Vec<String> = archive.file_names().filter_map(Result::ok).map(std::borrow::Cow::into_owned).collect();
+    // The archive's names are mapped once, by their lower-case spelling.
+    let names: std::collections::HashMap<String, String> = archive.file_names().filter_map(Result::ok).map(|n| (n.to_lowercase(), n.into_owned())).collect();
     let mut media = |path: &str| {
-        let found = names.iter().find(|n| n.eq_ignore_ascii_case(path))?;
+        let found = names.get(&path.to_lowercase())?;
         entry_bytes(&mut archive, found, wheels::MAX_IMAGE_BYTES as u64).ok().flatten()
     };
     // Some editors write a byte-order mark the XML parser does not expect.

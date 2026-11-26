@@ -31,7 +31,9 @@ pub fn attribute(gdtf: &str) -> Attribute {
         "Zoom" | "ZoomModeSpot" | "ZoomModeBeam" => Attribute::Zoom,
         "Focus1" | "Focus" => Attribute::Focus,
         name if name.starts_with("Shutter1") => Attribute::Shutter,
-        name if name.starts_with("Control") => Attribute::Control,
+        // The first control channel; the next ones keep their own names, so a
+        // command for one never reaches another (`Control2`…).
+        "Control1" | "Control" => Attribute::Control,
         other => Attribute::Other(other.to_owned()),
     }
 }
@@ -47,6 +49,7 @@ mod tests {
         assert_eq!(attribute("Shutter1Strobe"), Attribute::Shutter);
         assert_eq!(attribute("Gobo1PosRotate"), Attribute::Gobo1Rotation);
         assert_eq!(attribute("Control1"), Attribute::Control);
+        assert_eq!(attribute("Control2"), Attribute::Other("Control2".to_owned()), "its own channel");
     }
 
     #[test]
