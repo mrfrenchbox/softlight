@@ -12,6 +12,8 @@
 //! and by a box's own thread when it looks for its box (`raw_usb::find_in`),
 //! so a route only ever opens a device recognised as its family.
 
+use crate::sunlite;
+
 /// The protocol families softlight drives (one module each).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub enum Family {
@@ -34,6 +36,9 @@ pub enum Family {
     ShowJockey,
     /// DMX4ALL NanoDMX and USB-DMX STAGE-PROFI. See `dmx4all.rs`.
     Dmx4All,
+    /// The old Sunlite / Digital Art System boxes (maker 0x0962): USBDMX2,
+    /// and the SIUDI-DMX OUT by guess. See `sunlite.rs`.
+    Sunlite,
     /// Nicolaudie boxes (Sunlite, Daslight, ADJ myDMX…): their software
     /// unlocks them with a licence check, which softlight never bypasses.
     Nicolaudie,
@@ -41,7 +46,7 @@ pub enum Family {
 
 impl Family {
     /// Every family, for parsing and tests.
-    pub const ALL: [Self; 9] = [Self::Pro, Self::OpenDmx, Self::Udmx, Self::Velleman, Self::Nodle, Self::DmxCreator, Self::ShowJockey, Self::Dmx4All, Self::Nicolaudie];
+    pub const ALL: [Self; 10] = [Self::Pro, Self::OpenDmx, Self::Udmx, Self::Velleman, Self::Nodle, Self::DmxCreator, Self::ShowJockey, Self::Dmx4All, Self::Sunlite, Self::Nicolaudie];
 
     /// How the family is named in a show file. Never change a key: shows
     /// already saved refer to it.
@@ -56,6 +61,7 @@ impl Family {
             Self::DmxCreator => "dmxcreator",
             Self::ShowJockey => "showjockey",
             Self::Dmx4All => "dmx4all",
+            Self::Sunlite => "sunlite",
             Self::Nicolaudie => "nicolaudie",
         }
     }
@@ -77,6 +83,7 @@ impl Family {
             Self::DmxCreator => "DMXCreator",
             Self::ShowJockey => "ShowJockey",
             Self::Dmx4All => "DMX4ALL",
+            Self::Sunlite => "Sunlite USBDMX2",
             Self::Nicolaudie => "Nicolaudie (Sunlite, Daslight)",
         }
     }
@@ -95,7 +102,8 @@ pub struct Recognised {
     pub family: Family,
     /// Other protocols the user may choose instead (a bare FTDI adapter).
     pub alternatives: &'static [Family],
-    /// DMX outputs softlight can drive on it.
+    /// DMX outputs softlight can drive on it (0: none, a box that waits
+    /// for a firmware softlight cannot load; the menus offer it nothing).
     pub ports: u8,
 }
 
@@ -144,7 +152,7 @@ const FTDI_DMX_PRODUCTS: [u16; 4] = [0x6001, 0x6010, 0x6011, DMX4ALL_FTDI];
 /// Boxes with their own numbers: (vendor, product, required maker name,
 /// required product name (prefix), what it is). An empty name is not
 /// checked (numbers used by this box only).
-const OWN_NUMBERS: [(u16, u16, &str, &str, Recognised); 12] = [
+const OWN_NUMBERS: [(u16, u16, &str, &str, Recognised); 15] = [
     (0x04D8, 0xFA63, "", "", box_of("Eurolite USB-DMX512 PRO", Family::Pro)),
     (0x1FC9, 0x0094, "", "", Recognised { model: "DMXking ultraDMX MAX", family: Family::Pro, alternatives: &[], ports: 2 }),
     (0x16C0, 0x05DC, "www.anyma.ch", "uDMX", box_of("Anyma uDMX", Family::Udmx)),
@@ -157,6 +165,13 @@ const OWN_NUMBERS: [(u16, u16, &str, &str, Recognised); 12] = [
     (0x0A30, 0x0002, "", "", box_of("DMXCreator 512 Basic", Family::DmxCreator)),
     (0x0483, 0x57FE, "Showjockey Co.,Ltd", "Showjockey Co.,Ltd.USB TO DMX51", box_of("ShowJockey SJ-DMX-U1", Family::ShowJockey)),
     (0x03EB, 0x2018, "", "", box_of("DMX4ALL NanoDMX / STAGE-PROFI MK3", Family::Dmx4All)),
+    // OLA trusts these numbers alone (`SunliteFactory.cpp`). The SIUDI-DMX
+    // OUT gets the USBDMX2 packets by guess, hence « essai ».
+    (sunlite::VENDOR, sunlite::SIUDI_DMX_OUT, "", "", box_of("Sunlite SIUDI-DMX OUT (essai)", Family::Sunlite)),
+    (sunlite::VENDOR, sunlite::USBDMX2, "", "", box_of("Sunlite USBDMX2", Family::Sunlite)),
+    // Waiting for a firmware softlight cannot load: listed (`list.rs` says
+    // why), with no output to offer.
+    (sunlite::VENDOR, sunlite::USBDMX2_EMPTY, "", "", Recognised { model: "Sunlite USBDMX2 sans micrologiciel", family: Family::Sunlite, alternatives: &[], ports: 0 }),
 ];
 
 /// Nicolaudie's own maker number (Sunlite, Daslight, ESA, ADJ myDMX).
@@ -246,6 +261,20 @@ mod tests {
         assert_eq!(family(0x0A30, 0x0002, "", ""), Some(Family::DmxCreator));
         assert_eq!(family(0x6244, 0x0591, "", "SIUDI"), Some(Family::Nicolaudie));
         assert_eq!(family(0x046D, 0xC52B, "Logitech", "USB Receiver"), None);
+    }
+
+    #[test]
+    fn the_old_sunlite_boxes_are_recognised_by_their_numbers() {
+        // The SIUDI-DMX OUT as read on the real box: no maker name listed,
+        // no serial number.
+        let siudi = recognise(0x0962, 0x1000, "", "SIUDI-DMX OUT").unwrap();
+        assert_eq!((siudi.model, siudi.family, siudi.ports), ("Sunlite SIUDI-DMX OUT (essai)", Family::Sunlite, 1), "driven by guess, and said so");
+        assert_eq!(recognise(0x0962, 0x2001, "", "").map(|r| (r.model, r.family, r.ports)), Some(("Sunlite USBDMX2", Family::Sunlite, 1)));
+        let empty = recognise(0x0962, 0x2000, "", "").unwrap();
+        assert_eq!((empty.model, empty.family, empty.ports), ("Sunlite USBDMX2 sans micrologiciel", Family::Sunlite, 0), "listed, but no output offered");
+        assert_eq!(family(0x0962, 0x3000, "", ""), None);
+        assert!(Family::Sunlite.supported(), "unlike Nicolaudie's later boxes, no licence check");
+        assert!(!needs_maker(0x0962, 0x1000), "numbers of its own");
     }
 
     #[test]

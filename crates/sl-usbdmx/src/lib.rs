@@ -8,7 +8,8 @@
 //! - `udmx.rs`: Anyma uDMX and copies, AVLdiy D512;
 //! - `velleman.rs`, `nodle.rs`: HID boxes (Velleman, Nodle/FX5);
 //! - `dmxcreator.rs`, `showjockey.rs`: raw USB boxes;
-//! - `dmx4all.rs`: DMX4ALL command protocol.
+//! - `dmx4all.rs`: DMX4ALL command protocol;
+//! - `sunlite.rs`: old Sunlite boxes (USBDMX2, SIUDI-DMX OUT by guess).
 //!
 //! They share three ways in: serial ports (`serial.rs`), HID (`hid.rs`)
 //! and raw USB (`raw_usb.rs`). `family.rs` recognises a box (with the maker
@@ -38,6 +39,7 @@ pub mod pro;
 pub mod raw_usb;
 pub mod serial;
 pub mod showjockey;
+pub mod sunlite;
 pub mod udmx;
 pub mod velleman;
 
@@ -60,6 +62,7 @@ pub fn open(id: &BoxId, family: Family) -> Result<Box<dyn Driver>, UsbError> {
         Family::DmxCreator => dmxcreator::open(id),
         Family::ShowJockey => showjockey::open(id),
         Family::Dmx4All => dmx4all::open(id),
+        Family::Sunlite => sunlite::open(id),
         Family::Nicolaudie => Err(UsbError::Unsupported("boîtier verrouillé par la licence de son fabricant".to_owned())),
     }
 }
