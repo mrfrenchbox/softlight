@@ -10,7 +10,7 @@ Au lancement, softlight rouvre le dernier show. **Rien ne part tant que tu ne le
 
 ## L'écran
 
-- **Barre du haut** : menu ☰ (nouveau, ouvrir, enregistrer, show de démo), Édition / Live, les vues (Canevas, Patch, Interfaces), le tempo, puis à droite **Vidéo**, **DMX**, le master (il n'agit que sur les intensités) et le **Noir** d'urgence.
+- **Barre du haut** : menu ☰ (annuler, refaire, nouveau, ouvrir, enregistrer, show de démo), Édition / Live, les vues (Canevas, Patch, Interfaces), le tempo, puis à droite **Vidéo**, **DMX**, le master (il n'agit que sur les intensités) et le **Noir** d'urgence.
 - **À gauche**, un onglet par sorte de chose : Surfaces, Lyres, Fixes, Groupes, Sorties, Médias. Lyres réunit toutes les lyres (spot, beam, wash, hybride). Fixes réunit les projecteurs fixes : barres LED, PAR, gradateurs, blinders, strobes.
 - **Au centre**, le canevas : le plateau vu de dessus (public en bas), les surfaces de projection, les cadres bleus des sorties vidéo, les projecteurs. On peut aussi poser des choses à côté du plateau (un pont de face, un écran latéral).
 - **À droite**, l'inspecteur de ce qui est sélectionné.
@@ -38,7 +38,7 @@ Au lancement, softlight rouvre le dernier show. **Rien ne part tant que tu ne le
 5. **Groupe** : par défaut un nouveau groupe portant le nom des projecteurs. Si l'onglet a déjà un groupe de ce nom, ils le rejoignent. Tu peux aussi choisir un autre groupe de l'onglet, ou « Aucun groupe ». La ligne sous le formulaire dit où ils iront avant que tu cliques.
 6. Sur le plan, ils se rangent en rangées sur 80 % de la largeur du plateau : les lyres aux quatre cinquièmes de la profondeur, les fixes aux trois cinquièmes, les rangées suivantes vers le public. Les barres ne se touchent pas (une tous les 1,25 m). Un nouveau lot se range à la suite des projecteurs déjà posés, dans le patch ou non. Un très gros lot peut dépasser le bord du plateau.
 
-En Live, le patch est verrouillé comme le plan : ni ajout, ni retrait, ni changement d'adresse, ni Patcher / Dépatcher, ni annuler / refaire du patch. La fenêtre « Ajouter des projecteurs » est grisée. Repasse en Édition (touche E) pour changer le patch. Les destinations DMX de la vue Interfaces restent réglables. En Live, softlight n'ouvre pas non plus de fenêtre de fichier (ouvrir, enregistrer sous, GDTF, SVG) : voir « Enregistrer ».
+En Live, le patch est verrouillé comme le plan : ni ajout, ni retrait, ni changement d'adresse, ni Patcher / Dépatcher, ni annuler / refaire ce qui change le patch. La fenêtre « Ajouter des projecteurs » est grisée. Repasse en Édition (touche E) pour changer le patch. Les destinations DMX de la vue Interfaces restent réglables. En Live, softlight n'ouvre pas non plus de fenêtre de fichier (ouvrir, enregistrer sous, GDTF, SVG) : voir « Enregistrer ».
 
 ## Le plan
 
@@ -59,7 +59,7 @@ En Live, le patch est verrouillé comme le plan : ni ajout, ni retrait, ni chang
 
 Tout ce qui est posé suit le point fixe, même verrouillé : projecteurs, surfaces, cadres des sorties, tracé en cours au stylo. C'est la seule exception au cadenas : les sorties montrent ainsi exactement la même image. Les coordonnées en mètres de l'inspecteur changent toutes. La vue suit : le point fixe reste au même endroit de l'écran.
 
-Le plan n'a pas d'annulation : pour revenir, retape l'ancienne taille avec le même point fixe. Réduire le plateau ne coupe rien : ce qui dépasse reste où il est, compté dans la légende et compris dans « Tout voir ».
+Ctrl+Z remet l'ancienne taille et tout ce qui avait bougé (voir « Annuler et refaire »). Réduire le plateau ne coupe rien : ce qui dépasse reste où il est, compté dans la légende et compris dans « Tout voir ».
 
 ### Les nouveaux éléments
 
@@ -218,7 +218,7 @@ Rien n'a encore été essayé sur un vrai contrôleur : les messages viennent de
 | Pad ou bouton sur une scène, une cue, Go, Tap | **Déclenche** | — |
 | Noir, vidéo | **Bascule** | Flash |
 
-- Un réglage piloté au contrôleur compte comme réglé à la main : il passe devant les cues et la scène (pastille « Contrôleur » dans l'inspecteur), jusqu'à ce que tu lances une scène, ou « Revenir à la scène ».
+- Un réglage piloté au contrôleur compte comme réglé à la main : il passe devant les cues et la scène (pastille « À la main » dans l'inspecteur), jusqu'à ce que tu lances une scène, ou « Revenir à la scène ». Comme ce que tu règles dans l'inspecteur (voir « Réglé à la main »).
 - Le MIDI agit aussi quand la fenêtre est cachée ou derrière un autre programme.
 
 ### Le retour
@@ -233,6 +233,30 @@ Rien n'a encore été essayé sur un vrai contrôleur : les messages viennent de
 - Le BPM se tape dans son champ (clic), ou se règle en glissant : de 20 à 300.
 - **Suivre l'horloge MIDI** (vue Interfaces, section MIDI) : le tempo suit une table de mixage ou un séquenceur. Le Tap ne cale alors que le premier temps ; il reprend le tempo dès que l'horloge s'arrête.
 
+## Réglé à la main
+
+La règle de priorité du cahier des charges (4.9) : ce que tu règles à la main passe devant les cues et la timeline de la scène, jusqu'à ce que tu le relâches.
+
+- À la main, c'est un contrôleur MIDI, ou un geste dans l'inspecteur : un curseur, une pastille de couleur, le pixel mapping, une liste, un interrupteur, un média choisi ou glissé sur une surface, un effet, un effet au tempo, le panneau d'un groupe. La pastille de la ligne dit « À la main ».
+- Relâcher : lancer une scène (ou Go), ou **Revenir à la scène** : dans l'en-tête des projecteurs, sous les réglages d'une surface, d'un média et d'un groupe, dans le clic droit d'un projecteur, ou dans la palette. Le réglage reprend la valeur de la scène, et les cues repassent devant.
+- **Animer un réglage** dans une timeline relâche ce réglage : l'animation se voit tout de suite.
+- Lancer une cue dont des réglages sont tenus à la main : la barre d'état le dit (« Cue « Flash » : 2 réglage(s) tenu(s) à la main passent devant elle »).
+- « Mettre à jour la scène » et « Nouvelle cue avec ces réglages » enregistrent les valeurs, sans relâcher.
+
+## Annuler et refaire
+
+- **Ctrl+Z** annule, **Ctrl+Y** ou **Ctrl+Maj+Z** refait (⌘ sur Mac). Aussi dans le menu ☰, qui dit ce qui sera annulé : « Annuler : Déplacer la surface », « Refaire : Intensité »… La barre d'état dit ce qui a été fait.
+- Une seule liste pour tout le show : le plan, les surfaces et leurs découpes, les médias et leurs réglages, les effets, les scènes, les cues, les timelines, les groupes, les sorties et leur calage, l'écran de chaque sortie, le patch, les assignations MIDI, les notes, la taille du plateau, et les réglages de l'inspecteur. La vue Patch n'a plus de boutons à elle.
+- Un geste est une seule étape : un glisser de coin, un glisser de curseur, un nom tapé (validé quand tu quittes le champ), un ajout de projecteurs, un appui long sur une flèche.
+- 200 étapes au plus. La liste repart à zéro quand tu ouvres un autre show (ouvrir n'est pas une étape).
+- **Ce qui se joue ne s'annule pas** et ne bouge pas quand tu annules : lancer une scène, une cue, Go, le master, le noir, le tempo, les fondus en cours, ce que tient un contrôleur. Si tu lances une scène, ce que tu avais changé dans les réglages avant ne revient plus par Ctrl+Z (ce serait un saut de lumière) ; le reste (une surface déplacée, une scène enregistrée…) s'annule toujours. Un réglage qu'un contrôleur a bougé depuis reste où le contrôleur l'a mis.
+- Ctrl+Z ne coupe jamais ce qui joue : annuler la création d'une cue qui joue, d'une scène qui joue son animation, ou d'un média qui passe sur une surface, est refusé, avec une ligne dans la barre d'état. Arrête-la d'abord.
+- Annuler « Enregistrer la scène » rend la main à la scène qui jouait avant (Go repart d'elle), quand elle n'a pas d'animation.
+- En Live : tout s'annule, sauf ce qui touche au plan ou au patch (formes, positions, sorties ajoutées ou supprimées, calage, taille du plateau, projecteurs ajoutés). La barre d'état dit alors de repasser en Édition (touche E). Les noms, les cadenas, les groupes, les écrans des sorties s'annulent en Live.
+- Dans un champ de texte, Ctrl+Z est celui du champ. Pendant un dessin point par point, Ctrl+Z enlève le dernier point.
+- Une sortie revient sur son écran, retrouvé par son nom ; s'il n'est pas branché, elle l'attend en aperçu, et la barre d'état le dit.
+- Un média ajouté (glissé dans la fenêtre, variante) s'enlève ; si d'autres médias sont arrivés après lui entre-temps (un nouveau fichier dans `materiaux`), il reste, et la barre d'état le dit. Un matériau créé par « Nouveau matériau » est un fichier : il ne s'annule pas.
+
 ## Noir d'urgence
 
 **Noir** (ou Ctrl+B, ⌘B sur Mac) coupe toutes les intensités immédiatement, lyres en place ; un deuxième appui rallume. Le raccourci marche pendant la saisie d'un nom, quand une question est ouverte, et depuis une fenêtre de sortie. Une seule exception : tant qu'une fenêtre de fichier du système est ouverte (« Ouvrir… », « Enregistrer sous… », fichier GDTF, import ou export SVG), softlight ne lit plus le clavier. C'est pourquoi ces fenêtres ne s'ouvrent pas en Live (voir « Enregistrer »).
@@ -242,6 +266,7 @@ Rien n'a encore été essayé sur un vrai contrôleur : les messages viennent de
 - Les touches 1 à 9 lancent les scènes d'après la **place** de la touche : elles marchent aussi sur un clavier AZERTY, sans Maj.
 - Suppr (et ⌫ sur Mac) supprime la surface choisie.
 - Origine (fn + ← sur un MacBook) : « Tout voir », aussi pendant un dessin point par point.
+- Ctrl+Z annule, Ctrl+Y (ou Ctrl+Maj+Z) refait : voir « Annuler et refaire ».
 - T : Tap tempo. La touche M de l'essai (« simuler » une assignation MIDI) a disparu.
 
 ## Enregistrer
