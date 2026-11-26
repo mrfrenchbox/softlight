@@ -74,7 +74,7 @@ pub fn min_cycle_seconds(wave: Wave, swing: f32, speed: f32) -> f32 {
         // Twice the sine's swings in one cycle.
         Wave::Double => 2.0 * std::f32::consts::PI,
         // Half a cosine from one level to the next: at most π/2 · A per cycle.
-        Wave::Drift => std::f32::consts::FRAC_PI_2,
+        Wave::Drift | Wave::DriftInverted => std::f32::consts::FRAC_PI_2,
     };
     per_degree * swing / speed.max(f32::EPSILON)
 }

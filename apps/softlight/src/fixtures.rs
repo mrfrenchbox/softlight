@@ -351,6 +351,8 @@ pub enum Wave {
     /// Glides softly from one random level to the next, one per cycle
     /// (« aléatoire doux » of the Palettes panel's movements).
     Drift,
+    /// The drift upside down: the mirror of `Drift` (« Symétrique »).
+    DriftInverted,
 }
 
 impl Wave {
@@ -367,6 +369,7 @@ impl Wave {
             Self::Random => "Aléatoire",
             Self::Double => "Sinus double",
             Self::Drift => "Aléatoire doux",
+            Self::DriftInverted => "Aléatoire doux inversé",
         }
     }
 
@@ -388,6 +391,7 @@ impl Wave {
                 let eased = (1.0 - (f * std::f32::consts::PI).cos()) * 0.5;
                 from + (to - from) * eased
             }
+            Self::DriftInverted => -Self::Drift.at(cycles),
         }
     }
 }

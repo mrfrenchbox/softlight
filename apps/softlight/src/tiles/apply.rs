@@ -9,6 +9,8 @@
 //! Called by the Palettes panel on a click and to draw each tile's badge,
 //! on the window's thread.
 
+use std::collections::HashSet;
+
 use sl_show::Attribute as Real;
 use sl_show::functions::Function;
 
@@ -33,13 +35,13 @@ pub fn changes(show: &Show, targets: &[usize], action: &Action, choices: Choices
     let set = |values: Vec<(Setting, Value)>| values.into_iter().map(|(s, v)| (s, Some(v))).collect();
     match action {
         Action::Mix(rgb) => set(targets.iter().filter(|i| colors::takes_color(show, **i)).flat_map(|i| colors::color_on(show, *i, *rgb)).collect()),
-        Action::Named { attribute, function, range, color } => set(named(show, targets, *attribute, (function, range), *color)),
+        Action::Named { attribute, function, range, color, source } => set(named(show, targets, *attribute, (function, range), *color, *source)),
         Action::Rotate(attribute, way, speed) => numbers(*attribute, course_rules::rotation(show, &row(show, targets, *attribute), *way, *speed)),
         Action::Shutter(choice) => numbers(Attribute::Strobe, shutter(show, targets, choice)),
         Action::Prism(role) => set(prism(show, targets, *role)),
         Action::Frost(on) => numbers(Attribute::Frost, each(show, targets, Attribute::Frost, |c| Some(frost(c, *on)), if *on { 1.0 } else { 0.0 })),
         Action::Zoom(role) => numbers(Attribute::Zoom, each(show, targets, Attribute::Zoom, |c| zoom(c, *role).or(Some(zoom_plain(*role))), zoom_plain(*role))),
-        Action::Program { channel, function, range } => set(program(show, targets, channel, (function, range))),
+        Action::Program { channel, function, range, source } => set(program(show, targets, channel, (function, range), *source)),
         Action::Intensity(level) => targets.iter().filter(|i| show.has_attribute(**i, Attribute::Dimmer)).map(|i| (Setting::FixtureIntensity(*i), Some(Value::Number(*level)))).collect(),
         Action::Position(look) => numbers_by_setting(position(show, targets, *look, choices)),
         Action::Move(pattern) => movement(show, targets, *pattern, choices.shape()),
@@ -105,11 +107,12 @@ fn each(show: &Show, targets: &[usize], attribute: Attribute, pick: impl Fn(&Cou
 
 /// A named range: each fixture's own of that name; for a colour slot,
 /// fixtures without it show its colour their own way.
-fn named(show: &Show, targets: &[usize], attribute: Attribute, (function, range): (&str, &str), color: Option<[u8; 3]>) -> Vec<(Setting, Value)> {
-    let row = row(show, targets, attribute);
-    let found = course_rules::named_range(show, &row, function, range);
+fn named(show: &Show, targets: &[usize], attribute: Attribute, names: (&str, &str), color: Option<[u8; 3]>, source: (usize, f32)) -> Vec<(Setting, Value)> {
     let mut settings: Vec<(Setting, Value)> = Vec::new();
-    for &(i, value) in &found {
+    let mut reached: HashSet<usize> = HashSet::new();
+    for &i in targets {
+        let Some(value) = range_value(show, i, attribute, names, source) else { continue };
+        reached.insert(i);
         settings.push((attr_setting(i, attribute), Value::Number(value)));
         if attribute == Attribute::ColorWheel
             && let Some(rgb) = own_slot_color(show, i, value)
@@ -118,19 +121,43 @@ fn named(show: &Show, targets: &[usize], attribute: Attribute, (function, range)
         }
     }
     if let Some(rgb) = color.filter(|_| attribute == Attribute::ColorWheel) {
-        let others = targets.iter().filter(|i| !found.iter().any(|(f, _)| f == *i) && colors::takes_color(show, **i));
+        let others = targets.iter().filter(|i| !reached.contains(*i) && colors::takes_color(show, **i));
         settings.extend(others.flat_map(|i| colors::color_on(show, *i, rgb)));
     }
     settings
 }
 
-/// The colour of the wheel slot a fixture's colour wheel is on at `value`.
+/// The value of a named range on fixture `index`'s channel for
+/// `attribute`: on the tile's own type, its value there; on another, its
+/// own range of that name (in its function of that name if it has one,
+/// else in the first function holding it), only when the name is unique
+/// in that function — two « Arrêt » in one function cannot be told apart.
+fn range_value(show: &Show, index: usize, attribute: Attribute, (function, range): (&str, &str), (slot, value): (usize, f32)) -> Option<f32> {
+    let course = show.real_types.of(index)?.courses.get(attribute)?;
+    if show.real_types.slot(index) == Some(slot) {
+        return Some(value);
+    }
+    let functions = course.functions.all();
+    let set = functions.iter().find(|f| f.name == function).and_then(|f| unique_set(f, range)).or_else(|| functions.iter().find_map(|f| unique_set(f, range)))?;
+    Some(unit(set.range.middle()))
+}
+
+/// The named range `name` of a function, when no other has that name.
+fn unique_set<'a>(function: &'a Function, name: &str) -> Option<&'a sl_show::functions::NamedRange> {
+    let mut same = function.sets.iter().filter(|s| s.name == name);
+    let first = same.next()?;
+    same.next().is_none().then_some(first)
+}
+
+/// The colour of the wheel slot a fixture's colour wheel is on at `value`:
+/// an open slot is white.
 fn own_slot_color(show: &Show, index: usize, value: f32) -> Option<[u8; 3]> {
     let course = show.real_types.of(index)?.courses.get(Attribute::ColorWheel)?;
     let raw = crate::real_types::courses::raw(value);
     let (_, function) = course.functions.at(raw)?;
-    let slot = function.set_at(raw)?.slot?;
-    course.wheel(function)?.slots.get(usize::from(slot))?.color
+    let set = function.set_at(raw)?;
+    let slot = course.wheel(function)?.slots.get(usize::from(set.slot?))?;
+    slot.color.or_else(|| super::catalog::says_open(&set.name).then_some([255, 255, 255]))
 }
 
 /// The shutter: each fixture's own, from its course; « hors patch », the
@@ -235,14 +262,15 @@ const fn zoom_plain(role: ZoomRole) -> f32 {
 
 /// A programme: on each fixture whose type has that channel, its own range
 /// of that name.
-fn program(show: &Show, targets: &[usize], channel: &str, (function, range): (&str, &str)) -> Vec<(Setting, Value)> {
+fn program(show: &Show, targets: &[usize], channel: &str, names: (&str, &str), source: (usize, f32)) -> Vec<(Setting, Value)> {
     let mut settings = Vec::new();
     for &i in targets {
         let Some(real) = show.real_types.of(i) else { continue };
         let Some(k) = real.extras.iter().position(|e| matches!(e, Real::Other(n) if n == channel)) else { continue };
         let Some(&attribute) = Attribute::EXTRAS.get(k) else { continue };
-        let found = course_rules::named_range(show, &Row { attribute, having: vec![i] }, function, range);
-        settings.extend(found.into_iter().map(|(i, v)| (attr_setting(i, attribute), Value::Number(v))));
+        if let Some(value) = range_value(show, i, attribute, names, source) {
+            settings.push((attr_setting(i, attribute), Value::Number(value)));
+        }
     }
     settings
 }
@@ -255,14 +283,16 @@ fn heads(show: &Show, targets: &[usize]) -> Vec<Vec<usize>> {
 
 /// A ready position: each group aimed from where its heads are.
 fn position(show: &Show, targets: &[usize], look: aim::Look, choices: Choices) -> Vec<(Setting, f32)> {
-    let rig = Rig { width: show.stage.width(), depth: show.stage.depth(), floor: choices.floor, pan_reversed: choices.pan_reversed };
+    let rig = Rig { width: show.stage.width(), depth: show.stage.depth(), floor: choices.floor, pan_reversed: choices.pan_reversed, tilt_reversed: choices.tilt_reversed };
     let mut values = Vec::new();
     for set in heads(show, targets) {
         let group: Vec<Head> = set
             .iter()
             .map(|i| {
                 let limits = show.motion_limits(*i);
-                Head { at: show.elements.get(*i).map_or(egui::Pos2::ZERO, |e| e.pos), pan_degrees: limits.pan.degrees, tilt_degrees: limits.tilt.degrees }
+                // Where the head is now, as the live state sets it.
+                let now = |a: Attribute| show.live.number(Setting::Attr(*i, a), show.attr_default(*i, a));
+                Head { at: show.elements.get(*i).map_or(egui::Pos2::ZERO, |e| e.pos), pan_degrees: limits.pan.degrees, tilt_degrees: limits.tilt.degrees, now: (now(Attribute::Pan), now(Attribute::Tilt)) }
             })
             .collect();
         for (i, (pan, tilt)) in set.iter().zip(aim::aim(look, rig, &group)) {

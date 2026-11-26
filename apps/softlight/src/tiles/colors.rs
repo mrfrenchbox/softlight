@@ -1,6 +1,7 @@
 //! The standard colours of the Palettes panel, and how each fixture takes
 //! a colour: red, green, blue (and white) emitters mix it (the white the
-//! three share goes to the white emitter, `patch_bridge/light.rs`); a
+//! three share goes to the white emitter, `patch_bridge/light.rs`); a white
+//! emitter alone takes the colour's brightness, never black; a
 //! fixture whose only colour is its wheel takes the slot nearest to it
 //! (the user's decided rule, `sl_show::functions::nearest_slot`), and the
 //! plan shows that slot's colour; a fixture « hors patch » shows it on the
@@ -13,6 +14,7 @@ use egui::Color32;
 
 use crate::fixtures::Attribute;
 use crate::model::{Show, attr_setting};
+use crate::real_types::channels::Mixing;
 use crate::real_types::courses::unit;
 use crate::state::{Setting, Value};
 
@@ -52,11 +54,22 @@ fn mixes(show: &Show, index: usize) -> bool {
 /// (with the plan's colour of that slot). Nothing for one that cannot.
 #[must_use]
 pub fn color_on(show: &Show, index: usize, rgb: [u8; 3]) -> Vec<(Setting, Value)> {
-    let color = Color32::from_rgb(rgb[0], rgb[1], rgb[2]);
+    let white_only = show.real_types.of(index).is_some_and(|real| real.color.mixing == Mixing::White);
+    let color = if white_only { grey_of(rgb) } else { Color32::from_rgb(rgb[0], rgb[1], rgb[2]) };
     if mixes(show, index) {
         return vec![(Setting::FixtureColor(index), Value::Color(color))];
     }
     nearest_slot(show, index, rgb)
+}
+
+/// The grey as bright as `rgb` (Rec. 709 luminance): what a white emitter
+/// alone can show of a colour. The DMX bridge gives a white emitter the
+/// white the three colours share, so a pure red would be black on it.
+fn grey_of([r, g, b]: [u8; 3]) -> Color32 {
+    let luminance = 0.2126 * f32::from(r) + 0.7152 * f32::from(g) + 0.0722 * f32::from(b);
+    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)] // 0..=255
+    let level = luminance.round().clamp(0.0, 255.0) as u8;
+    Color32::from_gray(level)
 }
 
 /// A wheel-only fixture's colour wheel on the slot nearest to `rgb`, and

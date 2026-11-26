@@ -16,16 +16,21 @@ use crate::timeline::Timeline;
 use sl_show::{Command, Fixture, FixtureId, Position, builtin};
 
 /// The Hero Spots.
-const HEROES: [usize; 2] = [0, 1];
+pub(super) const HEROES: [usize; 2] = [0, 1];
 /// The LED RGB.
-const RGB: usize = 2;
+pub(super) const RGB: usize = 2;
 /// The LED RGBW.
-const RGBW: usize = 3;
+pub(super) const RGBW: usize = 3;
 /// The Lyre basique.
-const BASIC: usize = 4;
+pub(super) const BASIC: usize = 4;
 
 /// The rig above; whether the BeskydBeam is in it.
-fn rig() -> (Show, bool) {
+pub(super) fn rig() -> (Show, bool) {
+    rig_with(Vec::new())
+}
+
+/// The rig above, then one fixture of each of `extra`, at the end.
+pub(super) fn rig_with(extra: Vec<sl_show::FixtureType>) -> (Show, bool) {
     let mut show = Show::empty(std::path::Path::new("pas-de-materiaux"));
     let mut patch = sl_show::Show::new();
     patch.apply(Command::AddType(hero_spot())).unwrap();
@@ -37,6 +42,10 @@ fn rig() -> (Show, bool) {
     if let Some(beam) = beam {
         patch.apply(Command::AddType(beam)).unwrap();
         fixtures.push(fixture(6, patch.patch().types.len() - 1));
+    }
+    for (k, ty) in extra.into_iter().enumerate() {
+        patch.apply(Command::AddType(ty)).unwrap();
+        fixtures.push(fixture(10 + u32::try_from(k).unwrap(), patch.patch().types.len() - 1));
     }
     add(&mut show, &mut patch, fixtures, Kind::MovingHead, &GroupChoice::Without).unwrap();
     crate::real_types::sync(&mut show, &patch);
@@ -50,12 +59,12 @@ fn rig() -> (Show, bool) {
 }
 
 /// The tile of that family and name.
-fn find(show: &Show, family: Family, label: &str) -> Tile {
+pub(super) fn find(show: &Show, family: Family, label: &str) -> Tile {
     tiles(show).into_iter().find(|t| t.family == family && t.label == label).unwrap_or_else(|| panic!("no tile « {label} » in {family:?}"))
 }
 
 /// Clicks a tile on `selected` (nothing: every fixture), then plays a tick.
-fn click(show: &mut Show, selected: &[usize], tile: &Tile) {
+pub(super) fn click(show: &mut Show, selected: &[usize], tile: &Tile) {
     show.selection = selected.iter().copied().collect();
     let targets = targets(show);
     let changes = changes(show, &targets, &tile.action, Choices::default());
@@ -65,25 +74,25 @@ fn click(show: &mut Show, selected: &[usize], tile: &Tile) {
 }
 
 /// Clicks the tile of that family and name.
-fn play(show: &mut Show, selected: &[usize], family: Family, label: &str) {
+pub(super) fn play(show: &mut Show, selected: &[usize], family: Family, label: &str) {
     let tile = find(show, family, label);
     click(show, selected, &tile);
 }
 
 /// Whether the live state holds the tile of that family and name.
-fn active_named(show: &mut Show, selected: &[usize], family: Family, label: &str) -> bool {
+pub(super) fn active_named(show: &mut Show, selected: &[usize], family: Family, label: &str) -> bool {
     let tile = find(show, family, label);
     active(show, selected, &tile)
 }
 
 /// The DMX value (0..255) of a fixture's attribute.
-fn dmx(show: &Show, i: usize, attribute: Attribute) -> u16 {
+pub(super) fn dmx(show: &Show, i: usize, attribute: Attribute) -> u16 {
     let course = show.real_types.of(i).and_then(|r| r.courses.get(attribute));
     course.map_or_else(|| raw(show.live.number(crate::model::attr_setting(i, attribute), 0.0)) / 257, |c| c.dmx(show.live.number(crate::model::attr_setting(i, attribute), 0.0)))
 }
 
 /// Whether the live state holds `tile` on `selected`.
-fn active(show: &mut Show, selected: &[usize], tile: &Tile) -> bool {
+pub(super) fn active(show: &mut Show, selected: &[usize], tile: &Tile) -> bool {
     show.selection = selected.iter().copied().collect();
     let targets = targets(show);
     is_active(show, &changes(show, &targets, &tile.action, Choices::default()))

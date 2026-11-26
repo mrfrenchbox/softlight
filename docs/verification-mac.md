@@ -110,6 +110,10 @@ Le code a déjà été relu pour macOS et corrigé là où c'était possible san
 - [ ] **Cercle** : le mouvement démarre sans à-coup, tourne au tempo ; un second clic l'arrête en douceur, la tête revient à sa position. Changer la **Taille** et le **Cycle** pendant qu'il tourne. Sur la vraie lyre : elle ne décroche jamais (le cycle est adapté au moteur).
 - [ ] « Nouvelle cue avec ces réglages » après un cercle : relancer la cue après « Revenir à la scène », le cercle revient. Ctrl+Z défait un clic de tuile.
 - [ ] Inspecteur : **Valeurs manuelles** est replié ; ouvert, chaque canal est là, avec ses boutons nommés.
+- [ ] Rien de sélectionné : l'en-tête dit « Tous les projecteurs » en rouge ; « Strobe rapide », « Plein feu » et « Public » posent la question « … sur tous les projecteurs ? » ; Échap annule, Entrée ne fait rien, « Oui, tous » joue. Pendant la question, les raccourcis (espace, chiffres) ne font rien.
+- [ ] **Tout relâcher** : tout revient à la scène, un mouvement lancé s'arrête en douceur.
+- [ ] Un cercle qui tourne : passer à « Huit », ÷2, ×2, changer la taille et la répartition : la lyre ne saute jamais. Ctrl+Z juste après « Stop mouvement » : le mouvement repart en douceur.
+- [ ] Une lyre déjà tournée loin (pan à fond) : « Centre scène » la fait aller par le plus court chemin. « Tilt inversé » si « Public » vise le lointain.
 
 ## 7. Boîtier DMX USB
 

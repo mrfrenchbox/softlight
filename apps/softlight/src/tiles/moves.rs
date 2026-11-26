@@ -134,13 +134,23 @@ pub fn effects(pattern: Pattern, shape: Shape, (k, count): (usize, usize), trave
     let bars = shape.beats.max(0.0) / BEATS_PER_BAR;
     let [pan, tilt] = pattern.axes();
     let pan = pan.map(|(wave, offset)| {
-        // Half the wave's own period further turns it upside down.
-        let mirror = if mirrored { if wave == Wave::Double { 0.25 } else { 0.5 } } else { 0.0 };
+        let (wave, mirror) = if mirrored { mirrored_wave(wave) } else { (wave, 0.0) };
         effect(wave, bars, share(shape.degrees, travel[0]), offset + step + mirror)
     });
     let tilt_bars = if pattern == Pattern::Drift { bars * DRIFT_TILT_STRETCH } else { bars };
     let tilt = tilt.map(|(wave, offset)| effect(wave, tilt_bars, share(shape.degrees, travel[1]), offset + step));
     [pan, tilt]
+}
+
+/// A wave upside down: a sine half its period further, the drift
+/// inverted (it has no period to shift by).
+fn mirrored_wave(wave: Wave) -> (Wave, f32) {
+    match wave {
+        Wave::Double => (wave, 0.25),
+        Wave::Drift => (Wave::DriftInverted, 0.0),
+        Wave::DriftInverted => (Wave::Drift, 0.0),
+        _ => (wave, 0.5),
+    }
 }
 
 /// One axis's effect, adapted to the motor.
@@ -190,7 +200,7 @@ mod tests {
     fn symmetrical_mirrors_the_second_halfs_pan_only() {
         let shape = Shape { spread: Spread::Mirror, ..SHAPE };
         let at = |pattern, k| effects(pattern, shape, (k, 3), HERO);
-        for pattern in [Pattern::Circle, Pattern::Eight, Pattern::Ballyhoo] {
+        for pattern in [Pattern::Circle, Pattern::Eight, Pattern::Ballyhoo, Pattern::Drift] {
             let (first, last) = (at(pattern, 0), at(pattern, 2));
             let middle = at(pattern, 1);
             for beat in [0.3, 1.1, 2.7, 5.0] {

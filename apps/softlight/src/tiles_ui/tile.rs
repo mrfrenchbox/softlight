@@ -36,13 +36,15 @@ pub enum Look {
     Unreachable,
 }
 
-/// Draws `tile` and returns its response (clicks only when reachable).
-pub fn tile_button(ui: &mut Ui, tile: &Tile, look: Look) -> Response {
-    let sense = if look == Look::Unreachable { Sense::hover() } else { Sense::click() };
-    let (rect, response) = ui.allocate_exact_size(SIZE, sense);
+/// Draws `tile` and returns its response and how it looks; `look` is asked
+/// only when the tile is on screen (working it out reads every target), so
+/// a tile scrolled away costs nothing and gives `None`.
+pub fn tile_button(ui: &mut Ui, tile: &Tile, look: impl FnOnce() -> Look) -> (Response, Option<Look>) {
+    let (rect, response) = ui.allocate_exact_size(SIZE, Sense::click());
     if !ui.is_rect_visible(rect) {
-        return response;
+        return (response, None);
     }
+    let look = look();
     let painter = ui.painter_at(rect.expand(1.0));
     let fill = if response.hovered() && look != Look::Unreachable { theme::BG_HOVER } else { theme::BG_CARD };
     painter.rect_filled(rect, CornerRadius::same(theme::RADIUS), fill);
@@ -67,7 +69,7 @@ pub fn tile_button(ui: &mut Ui, tile: &Tile, look: Look) -> Response {
     if look == Look::Unreachable {
         painter.rect_filled(rect, CornerRadius::same(theme::RADIUS), Color32::from_black_alpha(110));
     }
-    response
+    (response, Some(look))
 }
 
 /// What a tile shows above its name.
