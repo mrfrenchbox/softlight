@@ -194,7 +194,7 @@ ffmpeg, version 4.3 ou plus récente (celui de Homebrew sur Mac convient), est c
 
 - **Lecture** : Boucle, Une fois, ou Aller-retour.
 - **Vitesse** : de 0 à 400 %, avec des boutons 0, 50, 100 et 200 %. Changer la vitesse ne fait jamais sauter l'image : la vidéo repart de là où elle est.
-- **Caler sur le tempo** : la partie jouée (de l'entrée à la sortie) dure un nombre de **temps** (1 à 64) au tempo du show ; la vitesse suit le tempo, et un changement de tempo ne fait pas sauter l'image. En aller-retour, c'est le tour entier, l'aller et le retour ensemble, qui dure ce nombre de temps.
+- **Caler sur le tempo** : la partie jouée (de l'entrée à la sortie) dure un nombre de **temps** (1 à 64) au tempo du show ; la vitesse suit le tempo, et un changement de tempo ne fait pas sauter l'image, ni un tap qui replace le début de la mesure. En aller-retour, c'est le tour entier, l'aller et le retour ensemble, qui dure ce nombre de temps.
 - **Entrée** et **Sortie** : la partie jouée, en temps de la vidéo quand sa durée est connue. « Entrée ici », « Sortie ici » les posent à l'instant que la vidéo montre. Une sortie avant l'entrée : les deux sont échangées. Dans une timeline, un point qui glisse d'une clé à l'autre fait défiler la vidéo (en HAP surtout).
 - **À la fin** (en « Une fois ») : garder la dernière image, ou noir.
 - **Au lancement** : « Repartir du point d'entrée » (choix par défaut) ou « Reprendre où elle en était ».

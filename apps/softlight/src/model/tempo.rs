@@ -150,7 +150,8 @@ impl Show {
 
     /// Puts the beat clock on the nearest bar line at `at` (seconds),
     /// moving the running scene's and cues' starts with it: the
-    /// timelines go on without a jump.
+    /// timelines go on without a jump, and so do the videos held to the
+    /// tempo.
     fn align_downbeat(&mut self, at: f64) {
         let since = self.clock_time.map_or(0.0, |before| at - before);
         let bpm = if self.bpm.is_finite() { f64::from(self.bpm.max(0.0)) } else { 0.0 };
@@ -161,6 +162,7 @@ impl Show {
         for (_, started) in &mut self.active_cues {
             *started += shift;
         }
+        self.videos.shift_beats(shift);
     }
 
     /// The tempo typed, kept within `BPM_RANGE`; not a number is ignored.

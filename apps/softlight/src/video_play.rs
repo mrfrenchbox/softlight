@@ -172,6 +172,16 @@ impl VideoPlay {
         head.at = Playhead::start(span_of(self.clips.get(&head.path), &head.playback));
     }
 
+    /// The beat clock was moved by `shift` beats without time going by (a
+    /// tap put it on the bar line): the videos held to the tempo go on
+    /// from where they are, neither jumping ahead nor waiting for the
+    /// clock to come back.
+    pub fn shift_beats(&mut self, shift: f64) {
+        if let Some(last) = &mut self.last {
+            last.beat += shift;
+        }
+    }
+
     /// Two surfaces exchanged their layers: their playheads go with them.
     pub fn swap_surfaces(&mut self, a: usize, b: usize) {
         let swapped = |viewer: Viewer| match viewer {
