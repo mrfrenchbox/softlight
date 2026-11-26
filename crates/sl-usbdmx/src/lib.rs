@@ -18,7 +18,9 @@
 //! from a background thread). The engine (`sl-engine`, `usb_output.rs`)
 //! runs one thread per box: it calls [`open`], then [`Driver::send`] at the
 //! box's own pace, and opens the box again when it is unplugged and
-//! plugged back. Nothing here is called from the window's thread.
+//! plugged back. `probe.rs` describes one device without sending anything
+//! (`sl-test usb-sonde` only). Nothing here is called from the window's
+//! thread.
 //!
 //! The byte layouts come from the free code of OLA and QLC+ and the makers'
 //! public documents (named in each module). No licence check is ever
@@ -36,6 +38,7 @@ pub mod names;
 pub mod nodle;
 pub mod open_dmx;
 pub mod pro;
+pub mod probe;
 pub mod raw_usb;
 pub mod serial;
 pub mod showjockey;
