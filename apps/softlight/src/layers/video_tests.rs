@@ -167,6 +167,22 @@ fn a_picture_is_sent_to_the_card_once_whoever_shows_it() {
 }
 
 #[test]
+fn a_picture_the_card_cannot_take_leaves_the_last_one_s_textures() {
+    let Some(mut bench) = Bench::new() else { return };
+    let pool = Arc::new(Pool::default());
+    bench.draw(flat_yuv((4, 4), [100, 128, 128], YuvColors::default()), (4, 4));
+    let stream = Stream::Thumbnail(PathBuf::from("essai.mov"));
+    let before = bench.textures.uploaded.get(&stream).map(|u| u.serial);
+    assert!(before.is_some());
+    // Fewer bytes than its size says.
+    let broken = Picture::new((4, 4), Pixels::Yuv420 { data: vec![0; 20], colors: YuvColors::default() }, &pool);
+    let clock = Clock { time: 0.0, delta: 0.0, frame: 2, beat: 0.0, bpm: 120.0 };
+    let frame = Frame { device: &bench.card.device, queue: &bench.card.queue, clock, now: 0.0, serial: 2, lead: 0.0 };
+    assert!(bench.textures.upload(&frame, &stream, &broken).is_none());
+    assert_eq!(bench.textures.uploaded.get(&stream).map(|u| u.serial), before, "the last picture's textures stay");
+}
+
+#[test]
 #[ignore = "a measure, not a check: run it with --ignored --nocapture"]
 fn cost_of_a_4k_picture_sent_to_the_card() {
     let Some(mut bench) = Bench::new() else { return };
