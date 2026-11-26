@@ -58,6 +58,47 @@ fn a_file_that_says_nothing_of_its_colours_gets_ffmpeg_s_own() {
 }
 
 #[test]
+fn an_untagged_hd_video_is_taken_as_bt709_and_a_smaller_one_as_bt601() {
+    let matrix = |size: &str| with_track(&format!("h264 (High), yuv420p(progressive), {size}, 25 fps")).colors.matrix;
+    assert_eq!(matrix("1920x1080"), Matrix::Bt709);
+    assert_eq!(matrix("1280x720"), Matrix::Bt709);
+    assert_eq!(matrix("1280x544"), Matrix::Bt709, "cinema shape, HD width");
+    assert_eq!(matrix("960x720"), Matrix::Bt709);
+    assert_eq!(matrix("720x576"), Matrix::Bt601);
+    assert_eq!(matrix("1024x576"), Matrix::Bt601);
+    // What the file says wins.
+    let tagged = with_track("h264, yuv420p(tv, smpte170m), 1920x1080, 25 fps").colors.matrix;
+    assert_eq!(tagged, Matrix::Bt601);
+}
+
+#[test]
+fn where_the_colour_samples_sit_is_read_or_follows_the_format() {
+    let sited = |format: &str| with_track(&format!("h264, {format}, 640x480, 25 fps")).colors.left_sited;
+    assert!(sited("yuv420p(progressive)"), "video: on the left");
+    assert!(!sited("yuvj420p(pc, bt470bg/unknown/unknown)"), "JPEG: between two pixels");
+    assert!(!sited("yuv420p(tv, bt709, progressive, center)"));
+    assert!(sited("yuv420p(tv, bt709, topleft)"));
+    assert!(sited("yuv420p(tv, top first)"), "a field order is no place");
+}
+
+#[test]
+fn a_file_without_a_video_track_says_so_in_french() {
+    assert_eq!(without_track(true, &["At least one output file must be specified".to_owned()]), "pas d'image dans ce fichier");
+    let unreadable = ["[in#0 @ 00] Error opening input: Invalid data found when processing input".to_owned()];
+    assert_eq!(without_track(false, &unreadable), "fichier abîmé ou format inconnu");
+    let mut sound = Description::default();
+    sound.read("Input #0, mp3, from 'file:chanson.mp3':", &mut Vec::new());
+    assert!(sound.read && sound.described().is_none());
+}
+
+#[test]
+fn a_palette_is_not_transparency() {
+    let gif = with_track("gif, pal8(pc), 320x240, 10 fps");
+    assert!(!gif.clip.alpha);
+    assert_eq!(gif.wire, Wire::Rgba, "not planes: RGBA all the same");
+}
+
+#[test]
 fn colours_are_read_however_they_are_written() {
     let colors = |format: &str| with_track(&format!("h264, {format}, 64x48, 25 fps")).colors;
     assert_eq!(colors("yuv420p(tv, smpte170m/unknown/unknown, progressive)").matrix, Matrix::Bt601);
@@ -79,7 +120,7 @@ fn transparent_and_rgb_videos_come_as_rgba() {
     for yuv in ["yuv422p10le", "yuv444p", "nv12", "p010le", "yuvj420p"] {
         assert_eq!(with_track(&format!("hevc, {yuv}, 64x48, 25 fps")).wire, Wire::Yuv, "{yuv}");
     }
-    for alpha in ["bgra", "gbrap10le", "pal8", "ya8"] {
+    for alpha in ["bgra", "gbrap10le", "ya8"] {
         assert!(with_track(&format!("png, {alpha}, 64x48, 25 fps")).clip.alpha, "{alpha}");
     }
 }

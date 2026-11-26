@@ -18,7 +18,7 @@
 //! let span = Span::of(Some(12.0), 0.25, 0.75);
 //! let head = Playhead::start(span);
 //! let pace = Pace::Speed(1.5);
-//! let head = head.advance(pace.step(span, 0.020, 0.0), span, Mode::PingPong);
+//! let head = head.advance(pace.step(span, Mode::PingPong, 0.020, 0.0), span, Mode::PingPong);
 //! assert!((head.time - 3.03).abs() < 1e-9);
 //!
 //! // The pictures, asked for once per frame.

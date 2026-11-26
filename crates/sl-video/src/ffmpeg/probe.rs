@@ -24,6 +24,8 @@ const PATIENCE: Duration = Duration::from_secs(20);
 const LOOK_EVERY: Duration = Duration::from_millis(5);
 /// Longest video taken as true, in seconds.
 const MAX_SECONDS: f64 = 7.0 * 86_400.0;
+/// What is said of a file without a video track.
+const NO_PICTURE: &str = "pas d'image dans ce fichier";
 
 /// A file described, and how its pictures are to be asked for.
 #[derive(Debug, Clone, PartialEq)]
@@ -60,8 +62,15 @@ pub fn describe(path: &Path, program: &Path) -> Result<Described, Failure> {
         return Err(Failure::Because("ffmpeg ne répond pas".to_owned()));
     }
     let (text, errors) = reading.join().unwrap_or_default();
-    text.described()
-        .ok_or_else(|| Failure::Because(pipe::failure_reason(false, &errors)))
+    // A file ffmpeg read, without a video track: sound only, say.
+    let read = text.read;
+    text.described().ok_or_else(|| Failure::Because(without_track(read, &errors)))
+}
+
+/// Why a file gives no video track: none in it, when ffmpeg `read` it; else
+/// what ffmpeg said.
+fn without_track(read: bool, errors: &[String]) -> String {
+    if read { NO_PICTURE.to_owned() } else { pipe::failure_reason(false, errors) }
 }
 
 /// Waits for a process to end, at most `patience`; whether it did.
@@ -89,6 +98,8 @@ struct Description {
     track: Option<Track>,
     /// The last line was about the track kept: its rotation may follow.
     in_track: bool,
+    /// ffmpeg read the file (« Input #0 … »).
+    read: bool,
 }
 
 /// The first video track that is not a cover picture.
@@ -109,7 +120,9 @@ impl Description {
     /// Takes one line into account; error lines (`[demuxer @ …] …`, or
     /// `ffmpeg`'s last words) go to `errors`.
     fn read(&mut self, line: &str, errors: &mut Vec<String>) {
-        if let Some(rest) = line.strip_prefix("  Duration: ") {
+        if line.starts_with("Input #") {
+            self.read = true;
+        } else if let Some(rest) = line.strip_prefix("  Duration: ") {
             self.duration = self.duration.or_else(|| duration(rest));
         } else if let Some(rest) = line.strip_prefix("  Stream #") {
             self.in_track = false;
@@ -200,7 +213,7 @@ fn track(line: &str) -> Option<Track> {
     Some(Track {
         codec,
         format: format.split('(').next().unwrap_or_default().to_owned(),
-        colors: colors(format),
+        colors: colors(format, size(size_part)?),
         size: size(size_part)?,
         pixel_aspect: parts.iter().find_map(|p| pixel_aspect(p)).unwrap_or(1.0),
         rate,
@@ -284,19 +297,30 @@ fn rate(parts: &[String], unit: &str) -> Option<f64> {
     (rate > 0.0 && rate.is_finite()).then_some(rate)
 }
 
-/// What "yuv420p(tv, bt709/bt709/unknown, progressive)" says of the values.
-fn colors(format: &str) -> YuvColors {
+/// Pictures at least this wide or tall whose file names no colour standard
+/// are taken as HD: BT.709, as most players do; smaller ones as SD (BT.601).
+const HD_SIZE: (u32, u32) = (1280, 720);
+
+/// What "yuv420p(tv, bt709/bt709/unknown, progressive, left)" says of the
+/// values of a picture of `size`. What it does not say: JPEG's own formats
+/// use every value and put their colour samples between two pixels, the
+/// others use the TV range with their colour samples on the left; the
+/// standard follows the size (`HD_SIZE`).
+fn colors(format: &str, (w, h): (u32, u32)) -> YuvColors {
     let (name, notes) = format.split_once('(').unwrap_or((format, ""));
+    let jpeg = name.starts_with("yuvj");
+    let hd = w >= HD_SIZE.0 || h >= HD_SIZE.1;
     let mut colors = YuvColors {
-        // JPEG's own formats use every value.
-        full_range: name.starts_with("yuvj"),
-        left_sited: true,
-        ..YuvColors::default()
+        matrix: if hd { Matrix::Bt709 } else { Matrix::Bt601 },
+        full_range: jpeg,
+        left_sited: !jpeg,
     };
     for note in notes.trim_end_matches(')').split(',').map(str::trim) {
         match note {
             "pc" => colors.full_range = true,
             "tv" => colors.full_range = false,
+            "left" | "topleft" | "bottomleft" => colors.left_sited = true,
+            "center" | "top" | "bottom" => colors.left_sited = false,
             other => {
                 let space = other.split('/').next().unwrap_or_default();
                 if let Some(matrix) = Matrix::named(space) {
@@ -310,7 +334,7 @@ fn colors(format: &str) -> YuvColors {
 
 /// Whether a pixel format carries transparency.
 fn has_alpha(format: &str) -> bool {
-    let with_alpha = ["yuva", "rgba", "bgra", "argb", "abgr", "gbrap", "ya8", "ya16", "pal8", "ayuv", "vuya"];
+    let with_alpha = ["yuva", "rgba", "bgra", "argb", "abgr", "gbrap", "ya8", "ya16", "ayuv", "vuya"];
     with_alpha.iter().any(|f| format.starts_with(f))
 }
 

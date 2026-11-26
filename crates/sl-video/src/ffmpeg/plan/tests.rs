@@ -240,6 +240,32 @@ fn a_stopped_video_keeps_its_run_to_go_on_at_once() {
 }
 
 #[test]
+fn a_still_picture_is_one_picture_even_of_a_video_that_fits_in_memory() {
+    // A thumbnail, or a stopped playhead, of a small clip that would be
+    // kept whole if it played.
+    let small = |target| Need { still: true, per_second: 0.0, shown: None, range: (0, 300), total: Some(300), picture_bytes: 384 * 216 * 3 / 2, ..hd(target) };
+    assert!(small(120).whole().is_some(), "it would fit");
+    let one = Run { from: 120, count: 1, stride: 1, keep: false };
+    assert_eq!(plan(&small(120), &[]), Plan { primary: None, keep: vec![], start: Some(one) });
+    // Once shown, nothing more.
+    assert_eq!(plan(&Need { shown: Some(120), ..small(120) }, &[]), Plan::default());
+    // A run kept whole while it played serves it.
+    let all = Run { from: 0, count: 300, stride: 1, keep: true };
+    let done = [Seen { newest: Some(299), ended: true, ..waiting(1, all) }];
+    assert_eq!(plan(&small(120), &done), Plan { primary: Some(1), keep: vec![1], start: None });
+}
+
+#[test]
+fn a_video_found_shorter_keeps_the_part_already_in_memory() {
+    // Kept whole as 300 pictures; the file ended at 297: the run kept
+    // still holds them all, no second one is decoded.
+    let need = |total| Need { range: (0, total), total: Some(total), picture_bytes: 384 * 216 * 3 / 2, ..hd(120) };
+    let all = Run { from: 0, count: 300, stride: 1, keep: true };
+    let done = [Seen { newest: Some(296), ended: true, ..waiting(1, all) }];
+    assert_eq!(plan(&need(297), &done), Plan { primary: Some(1), keep: vec![1], start: None });
+}
+
+#[test]
 fn a_fast_playback_skips_pictures_in_ffmpeg() {
     let need = |per_second: f64| Need { per_second, rate: 60.0, ..hd(0) };
     for (per_second, stride) in [(15.0, 1), (60.0, 1), (119.0, 1), (120.0, 2), (240.0, 4)] {

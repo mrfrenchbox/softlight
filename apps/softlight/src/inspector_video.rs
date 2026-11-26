@@ -145,7 +145,7 @@ fn speed_row(ui: &mut Ui, show: &mut Show, setting: Setting, default: f32, synce
 fn beats_row(ui: &mut Ui, show: &mut Show, setting: Setting, default: f32) {
     setting_row_with(ui, show, VideoKey::Beats.label(), setting, default, &|unit| format!("{:.0} temps", video_settings::beats_of(unit)));
     quick_buttons(ui, show, setting, &BEATS.map(|beats| (unit_of_beats(beats), format!("{beats:.0}"))));
-    hint(ui, &format!("La partie jouée (de l'entrée à la sortie) dure ce nombre de temps, de 1 à {MAX_BEATS:.0} ; en aller-retour, l'aller et le retour durent chacun ce nombre de temps."));
+    hint(ui, &format!("La partie jouée (de l'entrée à la sortie) dure ce nombre de temps, de 1 à {MAX_BEATS:.0} ; en aller-retour, l'aller et le retour ensemble durent ce nombre de temps."));
 }
 
 /// The in or out point: a slider, its time when the length is known, and

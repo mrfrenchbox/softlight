@@ -206,8 +206,9 @@ fn ffmpeg_s_planes_turned_by_the_card_match_ffmpeg_s_own_colours() {
     let dir = tempfile::tempdir().unwrap();
     let clip = dir.path().join("degrade.mp4");
     // Smooth colours (a sharp edge is drawn differently by any two
-    // programs), BT.709, kept without loss.
-    let source = "gradients=size=64x48:rate=25:c0=red:c1=blue:c2=lime:nb_colors=3:duration=1";
+    // programs), always the same ones (`seed`: the source draws them at
+    // random otherwise), BT.709, kept without loss.
+    let source = "gradients=size=64x48:rate=25:c0=red:c1=blue:c2=lime:nb_colors=3:seed=1:duration=1";
     let made = Command::new(ffmpeg)
         .args(["-hide_banner", "-loglevel", "error", "-f", "lavfi", "-i", source, "-vf", "scale=out_color_matrix=bt709:out_range=tv,format=yuv420p"])
         .args(["-colorspace", "bt709", "-color_range", "tv", "-c:v", "libx264", "-qp", "0", "-frames:v", "1"])
@@ -215,10 +216,15 @@ fn ffmpeg_s_planes_turned_by_the_card_match_ffmpeg_s_own_colours() {
         .status()
         .unwrap();
     assert!(made.success());
+    // The file says nothing of where its colour samples sit, which for
+    // H.264 means on the left of each pair of pixels; ffmpeg's own scaler
+    // takes them as between the two unless told (`in_h_chr_pos=0`: on the
+    // left, `in_v_chr_pos=128`: halfway down).
     let reference = Command::new(ffmpeg)
         .args(["-hide_banner", "-loglevel", "error", "-i"])
         .arg(&clip)
-        .args(["-vf", "scale=in_color_matrix=bt709:in_range=tv:flags=bilinear+accurate_rnd+full_chroma_int", "-f", "rawvideo", "-pix_fmt", "rgba", "-"])
+        .args(["-vf", "scale=in_color_matrix=bt709:in_range=tv:in_h_chr_pos=0:in_v_chr_pos=128:flags=bilinear+accurate_rnd+full_chroma_int"])
+        .args(["-f", "rawvideo", "-pix_fmt", "rgba", "-"])
         .output()
         .unwrap();
     assert!(reference.status.success() && reference.stdout.len() == 64 * 48 * 4);
