@@ -96,7 +96,9 @@ Le code a déjà été relu pour macOS et corrigé là où c'était possible san
 - [ ] Hero Spot 90 relue par **Fichier GDTF…** : Position › « Vitesse des moteurs » dit « d'après le fichier GDTF », pan 540°, tilt 270°.
 - [ ] Effet sinus sur le pan, cycle 1 temps, amplitude au maximum, à 120 BPM : la note orange dit « cycle passé à 16 temps » ; le faisceau du plan balaie lentement, et la lyre réelle suit sans décrocher. Décocher « Adapter à la lyre » : la note prévient, le plan montre un petit mouvement, la lyre réelle s'agite.
 - [ ] Un saut de pan d'un bout à l'autre (curseur) : le faisceau du plan met environ 2,5 s à arriver, comme la lyre.
-- [ ] Le canal 5 (Vitesse P/T) reste à 0 pendant l'effet dans le moniteur DMX, sauf si tu le règles.
+- [ ] Le canal 5 (Vitesse P/T) reste à 0 pendant l'effet dans le moniteur DMX, sauf si tu le règles ; l'effet arrêté, il y reste jusqu'à ce que le faisceau du plan soit revenu.
+- [ ] Tempo suivi par une horloge MIDI qui hésite autour de la limite (ou tap répété) : l'effet ne change pas de cycle sans arrêt, ni sur le plan ni sur la lyre, et ne saute jamais.
+- [ ] Taper une vitesse dans « Vitesse des moteurs », puis ⌘Z : la valeur d'avant revient.
 - [ ] Un show enregistré sur le PC avec une vitesse tapée à la main la retrouve sur le Mac.
 
 ## 7. Boîtier DMX USB
