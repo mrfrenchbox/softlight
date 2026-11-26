@@ -29,15 +29,17 @@ use crate::state::{Adjust, Setting};
 pub(super) struct Internal {
     /// Last pass of every surface: picture frame and colour correction.
     pub correction: ShaderSource,
-    /// Plain copy: files into a picture, pictures into the small copy read
-    /// back for pixel mapping.
+    /// Plain copy: files into a picture.
     pub copy: ShaderSource,
+    /// Pictures into the small copy read back for pixel mapping, each pixel
+    /// the average of the area it covers.
+    pub reduce: ShaderSource,
     /// What an effect is shown on when nothing is below it.
     pub rainbow: ShaderSource,
 }
 
 impl Internal {
-    /// Parses the three shaders (built into the program: nothing is read
+    /// Parses the four shaders (built into the program: nothing is read
     /// from disk).
     pub fn new() -> Self {
         let internal = |name: &'static str, text: &str| ShaderSource::new(Origin::BuiltIn(name), text.to_owned(), 0, None);
@@ -45,6 +47,7 @@ impl Internal {
         Self {
             correction: internal("interne:correction", crate::builtin_shaders::CORRECTION),
             copy: internal("interne:copie", crate::builtin_shaders::COPY),
+            reduce: internal("interne:reduction", crate::builtin_shaders::REDUCE),
             rainbow: internal("interne:arc-en-ciel", rainbow),
         }
     }

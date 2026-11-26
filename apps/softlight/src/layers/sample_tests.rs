@@ -12,6 +12,7 @@ use sl_show::{Address, Fixture, FixtureId, Position, builtin};
 
 use super::gpu_tests::{Bench, PATIENCE, built_in, off_screen};
 use super::*;
+use crate::gpu_programs::Clock;
 use crate::canvas_draw::element_body;
 use crate::model::Kind;
 use crate::patch_bridge::{self, GroupChoice};
@@ -113,6 +114,28 @@ fn a_32_pixel_bar_keeps_the_detail_of_the_picture_under_it() {
         }
     }
     assert!(checked >= 10, "{checked} pixels away from an edge");
+}
+
+#[test]
+fn a_detail_finer_than_the_copy_gives_its_average() {
+    // Stripes one pixel wide, white then black, over a whole Full HD
+    // picture: a column of the copy covers 7.5 of them. Read at points, they
+    // give white, black or in between depending on where the point falls (a
+    // grain of video, a star, flickering on the pixels); averaged, a grey.
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("rayures.png");
+    let stripes = image::RgbaImage::from_fn(1920, 1080, |x, _| if x % 2 == 0 { image::Rgba([255, 255, 255, 255]) } else { image::Rgba([0, 0, 0, 255]) });
+    stripes.save(&path).unwrap();
+    let pick = |show: &mut Show| {
+        show.library.push(crate::media::from_file(&path).unwrap());
+        show.library.len() - 1
+    };
+    let Some(mut bench) = Bench::playing(pick) else { return };
+    bench.show.render_quality = crate::render::Quality::High;
+    settle(&mut bench);
+    let red = |i: u8| pixel_map::color_at(&bench.show, bench.layers.sampled(), Pos2::new(0.05 + f32::from(i) * 3.9 / 64.0, 1.5)).unwrap().r();
+    let reds: Vec<u8> = (0..64).map(red).collect();
+    assert!(reds.iter().all(|r| r.abs_diff(128) <= 8), "a grey everywhere: {reds:?}");
 }
 
 #[test]
@@ -242,4 +265,42 @@ fn the_read_back_stays_cheap_at_the_size_chosen() {
     });
     eprintln!("publication {SAMPLE_W} × {SAMPLE_H} : {published:?}");
     assert!(published < Duration::from_millis(2), "{published:?}");
+}
+
+/// What one shrink of a Full HD picture to the copy costs the graphics card
+/// with `source`: 20 of them in a row, the card waited for, the shortest of
+/// 10 such runs divided by 20 (a light measure: 200 small passes).
+fn shrink_cost(rs: &RenderState, source: &crate::media::ShaderSource) -> Duration {
+    const PASSES: u32 = 20;
+    let picture = Target::new(&rs.device, "image", (1920, 1080));
+    let small = Target::new(&rs.device, "copie", (SAMPLE_W, SAMPLE_H));
+    let mut programs = Programs::new(&rs.device);
+    let clock = Clock { time: 0.0, delta: 0.0, frame: 1, beat: 0.0, bpm: 120.0 };
+    let params = Params::default();
+    let mut run = || {
+        let start = Instant::now();
+        programs.begin_frame();
+        let mut encoder = rs.device.create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
+        for _ in 0..PASSES {
+            let pass = Pass { source, params: &params, images: &[&picture.view], target: &small, mix: 1.0 };
+            programs.record(&rs.device, &mut encoder, &pass, &clock);
+        }
+        programs.finish_frame(&rs.queue);
+        rs.queue.submit([encoder.finish()]);
+        let _ = rs.device.poll(wgpu::PollType::wait_indefinitely());
+        start.elapsed()
+    };
+    // The first run builds the shader.
+    run();
+    (0..10).map(|_| run()).min().unwrap_or_default() / PASSES
+}
+
+#[test]
+fn averaging_the_shrink_stays_cheap() {
+    let Some(rs) = off_screen() else { return };
+    let internal = Internal::new();
+    let (copy, reduce) = (shrink_cost(&rs, &internal.copy), shrink_cost(&rs, &internal.reduce));
+    eprintln!("réduction 1920 × 1080 → {SAMPLE_W} × {SAMPLE_H} : copie {copy:?}, moyenne {reduce:?} par surface");
+    // Generous, as above: per surface that moves and per frame.
+    assert!(reduce < Duration::from_millis(1), "{reduce:?}");
 }

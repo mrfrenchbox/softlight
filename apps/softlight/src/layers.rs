@@ -503,7 +503,7 @@ impl Gpu {
         let correction = correction_params(show, index, picture_aspect);
         let pass = Pass { source: &self.internal.correction, params: &correction, images: &[&chain.work[current].view], target: &chain.picture, mix: 1.0 };
         self.programs.record(frame.device, encoder, &pass, &frame.clock);
-        let shrink = Pass { source: &self.internal.copy, params: &Params::default(), images: &[&chain.picture.view], target: &chain.small, mix: 1.0 };
+        let shrink = Pass { source: &self.internal.reduce, params: &Params::default(), images: &[&chain.picture.view], target: &chain.small, mix: 1.0 };
         self.programs.record(frame.device, encoder, &shrink, &frame.clock);
         true
     }

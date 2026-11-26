@@ -45,9 +45,11 @@ pub const BUILTIN: [(&str, &str); 32] = [
 /// Last pass of every surface's picture: its frame (fit, zoom, turn,
 /// shift) and its colour correction.
 pub const CORRECTION: &str = include_str!("../materials/interne-correction.fs");
-/// Plain copy: draws image and video files into a picture, and shrinks
-/// pictures for pixel mapping.
+/// Plain copy: draws image and video files into a picture.
 pub const COPY: &str = include_str!("../materials/interne-copie.fs");
+/// Shrinks pictures for pixel mapping, each pixel the average of the area it
+/// covers.
+pub const REDUCE: &str = include_str!("../materials/interne-reduction.fs");
 
 /// The starting point offered to write a new material
 /// (`Show::new_user_material` writes it to a file).
@@ -84,7 +86,7 @@ mod tests {
 
     #[test]
     fn every_built_in_shader_compiles() {
-        let all = BUILTIN.iter().copied().chain([("correction", CORRECTION), ("copie", COPY), ("modèle", TEMPLATE)]);
+        let all = BUILTIN.iter().copied().chain([("correction", CORRECTION), ("copie", COPY), ("réduction", REDUCE), ("modèle", TEMPLATE)]);
         for (name, source) in all {
             let shader = Shader::parse(source).unwrap_or_else(|e| panic!("{name}: {e}"));
             if let Err(e) = shader.compile() {
@@ -113,6 +115,7 @@ mod tests {
         // the clock, no picture could ever be kept.
         assert!(!Shader::parse(CORRECTION).unwrap().reads_clock);
         assert!(!Shader::parse(COPY).unwrap().reads_clock);
+        assert!(!Shader::parse(REDUCE).unwrap().reads_clock);
         // The rainbow shown below an effect alone moves with the tempo: an
         // effect's thumbnail and preview are never still.
         let rainbow = BUILTIN.iter().find(|(name, _)| *name == "Arc-en-ciel").map(|(_, source)| *source).unwrap();

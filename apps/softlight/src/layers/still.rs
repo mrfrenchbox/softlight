@@ -203,7 +203,7 @@ pub(super) fn surface_fingerprint(show: &Show, index: usize, size: (u32, u32), i
     recipe.shader(&internal.correction)?;
     recipe.params(&correction_params(show, index, picture_aspect));
     recipe.piece(Piece::Shrink);
-    recipe.shader(&internal.copy)?;
+    recipe.shader(&internal.reduce)?;
     Some(recipe.finish())
 }
 
