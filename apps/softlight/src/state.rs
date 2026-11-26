@@ -314,6 +314,13 @@ impl State {
         }
     }
 
+    /// The same values under other settings: `place` gives each setting's
+    /// new one, `None` drops it (a layer moved, or went).
+    #[must_use]
+    pub fn rebound(&self, place: impl Fn(Setting) -> Option<Setting>) -> Self {
+        Self { values: self.values.iter().filter_map(|(s, v)| place(*s).map(|to| (to, v.clone()))).collect() }
+    }
+
     /// State between `self` and `to`, for fades.
     #[must_use]
     pub fn blend(&self, to: &Self, t: f32) -> Self {

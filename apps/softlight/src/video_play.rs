@@ -186,6 +186,19 @@ impl VideoPlay {
         self.left = std::mem::take(&mut self.left).into_iter().map(|((v, path), at)| ((swapped(v), path), at)).collect();
     }
 
+    /// Surfaces changed places behind the playheads' back (a step undone
+    /// or redone put layers back): each playhead goes with its surface, at
+    /// the same instant; those of surfaces no longer there are let go.
+    pub fn renumber_surfaces(&mut self, place: impl Fn(usize) -> Option<usize>) {
+        let moved = |viewer: Viewer| match viewer {
+            Viewer::Surface(i) => place(i).map(Viewer::Surface),
+            Viewer::Preview => Some(Viewer::Preview),
+        };
+        self.seats = std::mem::take(&mut self.seats).into_iter().filter_map(|seat| Some(Seat { viewer: moved(seat.viewer)?, ..seat })).collect();
+        self.brought = std::mem::take(&mut self.brought).into_iter().filter_map(|(v, m)| Some((moved(v)?, m))).collect();
+        self.left = std::mem::take(&mut self.left).into_iter().filter_map(|((v, path), at)| Some(((moved(v)?, path), at))).collect();
+    }
+
     /// Notes what a file is.
     pub fn note_clip(&mut self, path: &Path, clip: ClipInfo) {
         match self.clips.get_mut(path) {

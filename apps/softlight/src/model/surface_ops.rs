@@ -128,7 +128,9 @@ impl Show {
         self.focus = Focus::Surface(new);
     }
 
-    /// Plays a media on a surface (in the live state).
+    /// Plays a media on a surface (in the live state). Not held by hand:
+    /// what a surface plays stays under the cues, so a cue that brings
+    /// another video or a logo still shows (`by_hand.rs`).
     pub fn set_surface_media(&mut self, surface: usize, media: usize) {
         if self
             .library
@@ -148,7 +150,7 @@ impl Show {
 
 /// The same setting for surface `to` instead of its own; a setting that
 /// is not a surface's comes back unchanged.
-const fn rebind_surface(setting: Setting, to: usize) -> Setting {
+pub(crate) const fn rebind_surface(setting: Setting, to: usize) -> Setting {
     match setting {
         Setting::SurfaceMedia(_) => Setting::SurfaceMedia(to),
         Setting::SurfaceEffects(_) => Setting::SurfaceEffects(to),

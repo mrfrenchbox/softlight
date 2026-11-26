@@ -53,6 +53,18 @@ fn pressed_once(ctx: &egui::Context, key: Key) -> bool {
     ctx.input(|i| i.events.iter().any(|e| matches!(e, egui::Event::Key { key: pressed, pressed: true, repeat: false, modifiers, .. } if *pressed == key && modifiers.is_none())))
 }
 
+/// Ctrl+Z undoes, Ctrl+Y or Ctrl+Maj+Z redoes (⌘ on a Mac), the keys
+/// consumed. Read with the other shortcuts, so never while a field has
+/// the keyboard: there Ctrl+Z stays the field's own undo.
+pub fn undo_shortcut(ctx: &egui::Context) -> Option<Action> {
+    let take = |modifiers: Modifiers, key: Key| ctx.input_mut(|i| i.consume_shortcut(&KeyboardShortcut::new(modifiers, key)));
+    // Ctrl+Maj+Z first: Ctrl+Z would also take it.
+    if take(Modifiers::COMMAND | Modifiers::SHIFT, Key::Z) || take(Modifiers::COMMAND, Key::Y) {
+        return Some(Action::Redo);
+    }
+    take(Modifiers::COMMAND, Key::Z).then_some(Action::Undo)
+}
+
 /// Keys 1 to 9 launch the scenes in that place.
 const SCENE_KEYS: [Key; 9] = [Key::Num1, Key::Num2, Key::Num3, Key::Num4, Key::Num5, Key::Num6, Key::Num7, Key::Num8, Key::Num9];
 
@@ -93,6 +105,9 @@ impl crate::DesignApp {
         }
         if self.palette.open || self.palette.help_open {
             return ControlFlow::Break(None);
+        }
+        if let Some(action) = undo_shortcut(ctx) {
+            return ControlFlow::Break(Some(action));
         }
         if take(ctrl(Key::A)) {
             return ControlFlow::Break(Some(Action::SelectAll));
@@ -199,6 +214,23 @@ mod tests {
         };
         assert!(tapped(t(false)));
         assert!(!tapped(t(true)), "the keyboard's repeats are not taps");
+    }
+
+    #[test]
+    fn ctrl_z_undoes_ctrl_y_and_ctrl_shift_z_redo() {
+        let ctx = egui::Context::default();
+        let ctrl = Modifiers { ctrl: true, command: true, ..Modifiers::default() };
+        let read = |key: Key, modifiers: Modifiers| {
+            let event = egui::Event::Key { key, physical_key: None, pressed: true, repeat: false, modifiers };
+            let mut found = None;
+            let mut output = ctx.run_ui(egui::RawInput { events: vec![event], ..Default::default() }, |ui| found = undo_shortcut(ui.ctx()));
+            output.textures_delta.clear();
+            found
+        };
+        assert_eq!(read(Key::Z, ctrl), Some(Action::Undo));
+        assert_eq!(read(Key::Y, ctrl), Some(Action::Redo));
+        assert_eq!(read(Key::Z, Modifiers { shift: true, ..ctrl }), Some(Action::Redo));
+        assert_eq!(read(Key::Z, Modifiers::NONE), None, "Z alone is not undo");
     }
 
     fn key(key: Key) -> egui::Event {

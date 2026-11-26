@@ -1,6 +1,9 @@
 //! Right side bar: everything about what is in focus — fixtures, a surface,
 //! a media, an output, a group, a scene or a cue. Settings changed here go
-//! to the live state; "Mettre à jour" writes them into the current scene.
+//! to the live state, held by hand: they pass over the cues and the
+//! timeline until a scene is launched or « Revenir à la scène »
+//! (`model/by_hand.rs`); "Mettre à jour" writes them into the current
+//! scene.
 //! Shapes, cut-outs and calibration are shared by every scene instead.
 //!
 //! `inspector` is drawn by `DesignApp::side_panels` (`main.rs`) every
@@ -78,6 +81,7 @@ fn media_panel(ui: &mut Ui, show: &mut Show, index: usize, layers: &Layers) {
         hint(ui, "Pour toutes les surfaces qui le jouent, mémorisés dans la scène. Piano : contrôle MIDI · Métronome : bouge au tempo.");
         let defaults = media.defaults;
         crate::inspector_inputs::input_rows(ui, show, index, &defaults, &|key| Setting::MediaParam(index, key));
+        crate::widgets::revert_row(ui, show, |s| matches!(s, Setting::MediaParam(m, _) | Setting::MediaParamFx(m, _) | Setting::MediaVideo(m, _) | Setting::MediaVideoFx(m, _) if m == index));
     }
     if ui
         .button(format!("{}  Dupliquer (variante)", icon::COPY))
@@ -146,6 +150,7 @@ fn surface_panel(ui: &mut Ui, show: &mut Show, index: usize, layers: &Layers) {
         section_header(ui, "Affichage", None);
         setting_row(ui, show, "Opacité", Setting::SurfaceOpacity(index), 1.0);
         crate::inspector_surface::look_settings(ui, show, index);
+        crate::widgets::revert_row(ui, show, |s| crate::model::surface_of(s) == Some(index));
     }
     // Shape, cut-outs and calibration are locked during a show, and by the
     // shape's padlock or its group's, as on the plan (`edit_rules.rs`).
@@ -164,8 +169,7 @@ fn surface_panel(ui: &mut Ui, show: &mut Show, index: usize, layers: &Layers) {
     let mut visible = show.live.get(Setting::SurfaceVisible(index)) != Some(&Value::Flag(false));
     ui.horizontal(|ui| {
         if ui.checkbox(&mut visible, "Visible").changed() {
-            show.live
-                .set(Setting::SurfaceVisible(index), Value::Flag(visible));
+            show.set_by_hand(Setting::SurfaceVisible(index), Value::Flag(visible));
         }
         origin_chip(ui, show, Setting::SurfaceVisible(index));
     });
@@ -230,8 +234,7 @@ fn media_picker(ui: &mut Ui, show: &mut Show, index: usize) {
         origin_chip(ui, show, Setting::SurfaceMedia(index));
     });
     if let Some(choice) = chosen {
-        show.live
-            .set(Setting::SurfaceMedia(index), Value::Media(choice));
+        show.live.set(Setting::SurfaceMedia(index), Value::Media(choice));
     }
 }
 
@@ -438,6 +441,9 @@ fn cue_panel(ui: &mut Ui, show: &mut Show, index: usize) {
         };
         if ui.button(label).clicked() {
             show.toggle_cue(index);
+            if let Some(note) = show.covered_cue_note(index) {
+                crate::files::notify(ui.ctx(), note, false);
+            }
         }
         if ui
             .button(format!("{}  Animation", icon::WAVE_SINE))

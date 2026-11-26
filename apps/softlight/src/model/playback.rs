@@ -30,6 +30,8 @@ impl Show {
         self.current_scene = Some(index);
         self.scene_started = self.beat_clock;
         self.clip = Some(Clip::Scene(index));
+        // Playing, not a step of the undo history (`noted.rs`).
+        self.note_launch();
     }
 
     /// Go: the next scene in the conductor.
@@ -61,20 +63,24 @@ impl Show {
         }
     }
 
-    /// Puts the selected fixtures (or the focused surface) back to what the
-    /// current scene says, dropping changes made since.
+    /// Puts what the inspector shows (the selected fixtures, the focused
+    /// surface, a media's own settings, or a group's fixtures and
+    /// surfaces) back to what the current scene says, dropping changes
+    /// made since and letting go of what is held by hand.
     pub fn revert_selection(&mut self) {
-        // Only what the inspector shows: the selected fixtures, or the surface.
-        let fixtures = if self.focus == Focus::Fixtures { self.selection.clone() } else { BTreeSet::new() };
-        let surface = match self.focus {
-            Focus::Surface(i) => Some(i),
-            _ => None,
+        let (fixtures, surfaces, media): (BTreeSet<usize>, BTreeSet<usize>, Option<usize>) = match self.focus {
+            Focus::Fixtures => (self.selection.clone(), BTreeSet::new(), None),
+            Focus::Surface(i) => (BTreeSet::new(), BTreeSet::from([i]), None),
+            Focus::Media(m) => (BTreeSet::new(), BTreeSet::new(), Some(m)),
+            Focus::Group(g) => (self.group_members(g).collect(), self.group_surfaces(g).collect(), None),
+            _ => (BTreeSet::new(), BTreeSet::new(), None),
         };
         let concerned = |s: Setting| {
             fixture_of(s).is_some_and(|f| fixtures.contains(&f))
-                || (surface.is_some() && surface_of(s) == surface)
+                || surface_of(s).is_some_and(|i| surfaces.contains(&i))
+                || matches!(s, Setting::MediaParam(m, _) | Setting::MediaParamFx(m, _) | Setting::MediaVideo(m, _) | Setting::MediaVideoFx(m, _) if Some(m) == media)
         };
-        // What a controller holds is let go, scene or not.
+        // What is held by hand is let go, scene or not.
         self.release_by_hand(concerned);
         let Some(scene) = self.current_scene.and_then(|i| self.scenes.get(i)) else {
             return;

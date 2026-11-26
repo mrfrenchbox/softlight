@@ -128,6 +128,8 @@ pub fn group_panel(ui: &mut Ui, show: &mut Show, index: usize) {
             show.select_group(index);
         }
     }
+    let concerned = |s: Setting| crate::model::fixture_of(s).is_some_and(|f| fixtures.contains(&f)) || crate::model::surface_of(s).is_some_and(|i| surfaces.contains(&i));
+    crate::widgets::revert_row(ui, show, concerned);
 }
 
 /// The members in order, each removable or moved up one place, then the
@@ -161,7 +163,7 @@ fn members_section(ui: &mut Ui, show: &mut Show, index: usize) {
         if let Member::Surface(surface) = group.members.remove(position)
             && show.live.index(Setting::SurfaceSpan(surface)) == Some(index)
         {
-            show.live.remove(Setting::SurfaceSpan(surface));
+            show.unset_by_hand(Setting::SurfaceSpan(surface));
         }
     }
     let group = &mut show.groups[index];
@@ -190,7 +192,7 @@ fn add_members(ui: &mut Ui, show: &mut Show, index: usize) {
                         let spread = show.group_surfaces(index).next().is_some_and(|s| show.live.index(Setting::SurfaceSpan(s)) == Some(index));
                         show.groups[index].members.push(Member::Surface(surface));
                         if spread {
-                            show.live.set(Setting::SurfaceSpan(surface), Value::Index(Some(index)));
+                            show.set_by_hand(Setting::SurfaceSpan(surface), Value::Index(Some(index)));
                         }
                     }
                 }
@@ -228,9 +230,9 @@ fn surfaces_section(ui: &mut Ui, show: &mut Show, index: usize, surfaces: &[usiz
     if wanted != spread {
         for surface in surfaces {
             if wanted {
-                show.live.set(Setting::SurfaceSpan(*surface), Value::Index(Some(index)));
+                show.set_by_hand(Setting::SurfaceSpan(*surface), Value::Index(Some(index)));
             } else {
-                show.live.remove(Setting::SurfaceSpan(*surface));
+                show.unset_by_hand(Setting::SurfaceSpan(*surface));
             }
         }
     }
@@ -239,7 +241,7 @@ fn surfaces_section(ui: &mut Ui, show: &mut Show, index: usize, surfaces: &[usiz
         ui.label(RichText::new("Opacité de toutes").color(theme::TEXT_MUTED));
         if ui.add(egui::Slider::new(&mut opacity, 0.0..=1.0).show_value(false)).changed() {
             for surface in surfaces {
-                show.live.set(Setting::SurfaceOpacity(*surface), Value::Number(opacity));
+                show.set_by_hand(Setting::SurfaceOpacity(*surface), Value::Number(opacity));
             }
         }
     });

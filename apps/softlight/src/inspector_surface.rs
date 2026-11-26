@@ -33,7 +33,10 @@ pub fn media_settings(ui: &mut Ui, show: &mut Show, index: usize) {
     let overridden = show.live.iter().any(|(s, _)| matches!(s, Setting::SurfaceParam(i, _) | Setting::SurfaceParamFx(i, _) if *i == index));
     ui.horizontal(|ui| {
         if ui.add_enabled(overridden, egui::Button::new(format!("{}  Reprendre les réglages du média", icon::ARROW_COUNTER_CLOCKWISE))).clicked() {
-            show.live = show.live.subset(|s| !matches!(s, Setting::SurfaceParam(i, _) | Setting::SurfaceParamFx(i, _) if i == index));
+            let own: Vec<Setting> = show.live.iter().map(|(s, _)| *s).filter(|s| matches!(s, Setting::SurfaceParam(i, _) | Setting::SurfaceParamFx(i, _) if *i == index)).collect();
+            for setting in own {
+                show.unset_by_hand(setting);
+            }
         }
         if ui.button(format!("{}  Média", icon::FILM_STRIP)).on_hover_text("Ouvrir le média et ses réglages par défaut").clicked() {
             show.focus = Focus::Media(media);
@@ -71,7 +74,7 @@ pub fn look_settings(ui: &mut Ui, show: &mut Show, index: usize) {
         origin_chip(ui, show, setting);
     });
     if chosen != current {
-        show.live.set(setting, Value::Index(Some(chosen)));
+        show.set_by_hand(setting, Value::Index(Some(chosen)));
     }
 }
 

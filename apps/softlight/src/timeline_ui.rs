@@ -5,7 +5,9 @@
 //! up/down for a number); double-click a lane to add a key; right-click a
 //! key to delete it, or a lane to remove it. The header sets looping and
 //! length, and adds a lane (for fixtures, the attributes each one really
-//! has, for the first 8 selected: the menu says so when more are).
+//! has, for the first 8 selected: the menu says so when more are); a lane
+//! added lets go of its setting if it was held by hand, so the animation
+//! shows at once (`model/by_hand.rs`).
 //!
 //! `timeline_editor` is drawn by `scenes_ui::bottom_panel` every frame it
 //! is shown, on the window's thread; it edits the timeline in place
@@ -88,6 +90,7 @@ fn header(ui: &mut Ui, show: &mut Show, title: &str) {
         .iter()
         .map(|(s, _)| show.current_value(*s))
         .collect();
+    let mut animated = None;
     let Some(timeline) = show.clip_timeline_mut() else {
         return;
     };
@@ -133,12 +136,17 @@ fn header(ui: &mut Ui, show: &mut Show, title: &str) {
                 for ((setting, label), value) in candidates.iter().zip(&current) {
                     if ui.selectable_label(false, label).clicked() {
                         add_lane(timeline, *setting, value.clone(), beat);
+                        animated = Some(*setting);
                     }
                 }
             })
             .response
             .on_hover_text("Crée un couloir pour ce réglage, avec une clé à la tête de lecture");
     });
+    // Animated now: held by hand, it would hide the animation.
+    if let Some(setting) = animated {
+        show.set_held(setting, false);
+    }
 }
 
 /// The menu's note when more fixtures are selected than it offers

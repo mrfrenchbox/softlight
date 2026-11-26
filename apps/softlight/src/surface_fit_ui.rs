@@ -114,9 +114,9 @@ fn group_spread(ui: &mut Ui, show: &mut Show, index: usize, in_menu: bool) {
         if ui.button(label).on_hover_text("Toutes les surfaces du groupe montrent chacune leur partie d'une même image").clicked() {
             for s in surfaces {
                 if spread {
-                    show.live.remove(Setting::SurfaceSpan(s));
+                    show.unset_by_hand(Setting::SurfaceSpan(s));
                 } else {
-                    show.live.set(Setting::SurfaceSpan(s), Value::Index(Some(group)));
+                    show.set_by_hand(Setting::SurfaceSpan(s), Value::Index(Some(group)));
                 }
             }
             if in_menu {

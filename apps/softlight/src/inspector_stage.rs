@@ -99,7 +99,7 @@ fn hints(ui: &mut Ui, show: &Show, changes: bool) {
         ui.label(faint(format!("Aujourd'hui {} × {} m · le nouveau contour est en pointillés sur le plan.", stage.width(), stage.depth())));
     }
     ui.label(faint(
-        "Tout ce qui est posé suit le point fixe, même verrouillé : projecteurs, surfaces, cadres des sorties. Les sorties montrent la même image. Pas d'annulation : retape l'ancienne taille avec le même point fixe pour tout remettre."
+        "Tout ce qui est posé suit le point fixe, même verrouillé : projecteurs, surfaces, cadres des sorties. Les sorties montrent la même image. Ctrl+Z remet tout comme avant."
             .to_owned(),
     ));
 }

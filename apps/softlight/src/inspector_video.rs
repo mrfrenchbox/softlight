@@ -57,7 +57,10 @@ pub fn surface_section(ui: &mut Ui, show: &mut Show, surface: usize) {
     let overridden = show.live.iter().any(|(s, _)| own(*s));
     ui.horizontal_wrapped(|ui| {
         if ui.add_enabled(overridden, egui::Button::new(format!("{}  Réglages du média", icon::ARROW_COUNTER_CLOCKWISE))).on_hover_text("Reprendre la lecture réglée sur le média").clicked() {
-            show.live = show.live.subset(|s| !own(s));
+            let own: Vec<Setting> = show.live.iter().map(|(s, _)| *s).filter(|s| own(*s)).collect();
+            for setting in own {
+                show.unset_by_hand(setting);
+            }
         }
         if ui.button(format!("{}  Relancer", icon::PLAY)).on_hover_text("Repart du point d'entrée, avec les surfaces qui jouent pareil").clicked() {
             show.restart_video(Viewer::Surface(surface));
@@ -160,7 +163,7 @@ fn point_row(ui: &mut Ui, show: &mut Show, (key, setting, default): (VideoKey, S
             && let Some(share) = here
         {
             #[allow(clippy::cast_possible_truncation)] // a share of 0 to 1
-            show.live.set(setting, Value::Number(share.clamp(0.0, 1.0) as f32));
+            show.set_by_hand(setting, Value::Number(share.clamp(0.0, 1.0) as f32));
         }
     });
 }
@@ -174,7 +177,7 @@ fn quick_buttons(ui: &mut Ui, show: &mut Show, setting: Setting, values: &[(f32,
         for (unit, name) in values {
             let chosen = matches!(current, Some(Value::Number(v)) if (v - unit).abs() < 1e-4);
             if ui.add(choice_button(chosen, name).small()).clicked() {
-                show.live.set(setting, Value::Number(*unit));
+                show.set_by_hand(setting, Value::Number(*unit));
             }
         }
     });

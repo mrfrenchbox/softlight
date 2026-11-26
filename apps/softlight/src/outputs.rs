@@ -140,7 +140,7 @@ impl OutputKind {
 
 /// One output: a zone of the plan sent to a display, with its calibration.
 /// Shared by every scene, like the geometry.
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Output {
     /// What its window is known by, unlike any other output's of the show and
     /// kept for its whole life (0: none yet, see `with_own_ids`). Never its

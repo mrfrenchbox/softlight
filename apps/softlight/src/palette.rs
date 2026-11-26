@@ -75,6 +75,10 @@ pub enum Action {
     Output(crate::outputs::ops::OutputAction),
     /// Tap tempo (T).
     Tap,
+    /// Undoes the last step of the show (Ctrl+Z, `history.rs`).
+    Undo,
+    /// Redoes the last step undone (Ctrl+Y or Ctrl+Maj+Z).
+    Redo,
 }
 
 /// Whether the palette and the help sheet are open, and what the palette
@@ -94,9 +98,11 @@ pub struct PaletteState {
 }
 
 /// The actions every show has: action, label, shortcut.
-const GENERAL: [(Action, &str, &str); 20] = [
+const GENERAL: [(Action, &str, &str); 22] = [
     (Action::NextScene, "Go : scène suivante", "G"),
     (Action::Tap, "Tap tempo", "T"),
+    (Action::Undo, "Annuler", "Ctrl+Z"),
+    (Action::Redo, "Refaire", "Ctrl+Y"),
     (Action::StoreScene, "Enregistrer une nouvelle scène", "Ctrl+Alt+S"),
     (Action::UpdateScene, "Mettre à jour la scène en cours", "Ctrl+U"),
     (Action::ToggleBlackout, "Noir général", "Ctrl+B"),
