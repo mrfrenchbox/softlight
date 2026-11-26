@@ -3,7 +3,8 @@
 //! and model as the patch names them (a fixture « hors patch » by its
 //! profile's name, maker empty), holding the limits in use and what the
 //! GDTF file said, to go back to it. A type without an entry turns at the
-//! prudent defaults (`Limits::PRUDENT`).
+//! prudent speeds, over the travel its patch type gives, else the prudent
+//! defaults (`Show::motion_limits`).
 //!
 //! Read on every tick (`Show::motion_limits`) and by the inspector; changed
 //! when a GDTF file is read (`deferred.rs`) and by the inspector, on the
@@ -67,12 +68,6 @@ impl MotionTable {
     #[must_use]
     pub fn entry(&self, maker: &str, model: &str) -> Option<&TypeMotion> {
         self.types.iter().find(|t| t.maker == maker && t.model == model)
-    }
-
-    /// A type's limits: its own, else the prudent defaults.
-    #[must_use]
-    pub fn limits(&self, maker: &str, model: &str) -> Limits {
-        self.entry(maker, model).map_or(Limits::PRUDENT, |t| t.limits)
     }
 
     /// Where a type's limits come from.
@@ -157,6 +152,11 @@ mod tests {
     use crate::motion::limits::AxisLimits;
     use sl_gdtf::motion::{Axis, Motion};
 
+    /// A type's limits: its own, else the prudent defaults.
+    fn limits_of(table: &MotionTable, maker: &str, model: &str) -> Limits {
+        table.entry(maker, model).map_or(Limits::PRUDENT, |t| t.limits)
+    }
+
     fn hero() -> Motion {
         Motion { pan: Axis { degrees: Some(540.0), speed: None }, tilt: Axis { degrees: Some(270.0), speed: None }, speed_fast_end: None }
     }
@@ -164,7 +164,7 @@ mod tests {
     #[test]
     fn a_type_without_an_entry_turns_at_the_prudent_defaults() {
         let table = MotionTable::default();
-        assert_eq!(table.limits("Varytec", "Hero Spot 90"), Limits::PRUDENT);
+        assert_eq!(limits_of(&table, "Varytec", "Hero Spot 90"), Limits::PRUDENT);
         assert_eq!(table.source("Varytec", "Hero Spot 90"), Source::Prudent);
         assert!(table.is_empty());
     }
@@ -174,18 +174,18 @@ mod tests {
         let mut table = MotionTable::default();
         let fast_tilt = Motion { tilt: Axis { degrees: Some(220.0), speed: Some(200.0) }, ..hero() };
         table.learn_file("Varytec", "Hero Spot 90", &fast_tilt);
-        assert_eq!(table.limits("Varytec", "Hero Spot 90").tilt, AxisLimits { degrees: 220.0, speed: 200.0 });
+        assert_eq!(limits_of(&table, "Varytec", "Hero Spot 90").tilt, AxisLimits { degrees: 220.0, speed: 200.0 });
         assert_eq!(table.source("Varytec", "Hero Spot 90"), Source::File);
         // Typed by hand: read again, the file does not undo it.
-        let mut mine = table.limits("Varytec", "Hero Spot 90");
+        let mut mine = limits_of(&table, "Varytec", "Hero Spot 90");
         mine.pan.speed = 300.0;
         table.set("Varytec", "Hero Spot 90", mine);
         table.learn_file("Varytec", "Hero Spot 90", &hero());
-        assert_eq!(table.limits("Varytec", "Hero Spot 90").pan.speed, 300.0);
+        assert_eq!(limits_of(&table, "Varytec", "Hero Spot 90").pan.speed, 300.0);
         assert_eq!(table.source("Varytec", "Hero Spot 90"), Source::Hand);
         // Back to the file, as read last.
         table.reset("Varytec", "Hero Spot 90");
-        assert_eq!(table.limits("Varytec", "Hero Spot 90"), Limits::from_gdtf(&hero()));
+        assert_eq!(limits_of(&table, "Varytec", "Hero Spot 90"), Limits::from_gdtf(&hero()));
         assert_eq!(table.source("Varytec", "Hero Spot 90"), Source::File);
     }
 
@@ -215,7 +215,7 @@ mod tests {
         let table = MotionTable { types: vec![entry("A", broken), entry("A", Limits::PRUDENT), entry("B", Limits::PRUDENT)] };
         let (fixed, warnings) = table.repaired();
         assert_eq!(fixed.types.len(), 2, "the second « A » is dropped");
-        assert_eq!(fixed.limits("M", "A").pan.speed, 1.0);
+        assert_eq!(limits_of(&fixed, "M", "A").pan.speed, 1.0);
         assert_eq!(warnings.len(), 2, "{warnings:?}");
         let many = MotionTable { types: (0..MAX_TYPES + 3).map(|i| entry(&i.to_string(), Limits::PRUDENT)).collect() };
         assert_eq!(many.repaired().0.types.len(), MAX_TYPES);

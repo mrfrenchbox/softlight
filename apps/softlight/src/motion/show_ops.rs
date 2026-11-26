@@ -41,11 +41,31 @@ impl Show {
         }
     }
 
-    /// How fast and how far a fixture turns (prudent defaults when its
-    /// type has nothing of its own).
+    /// How fast and how far a fixture turns: its type's entry in the
+    /// table; else the travel its patch type gives (`patch_travel`) at the
+    /// prudent speeds; else the prudent defaults.
     #[must_use]
     pub fn motion_limits(&self, fixture: usize) -> Limits {
-        self.motion_key(fixture).map_or(Limits::PRUDENT, |(maker, model)| self.motion.limits(maker, model))
+        let Some((maker, model)) = self.motion_key(fixture) else { return Limits::PRUDENT };
+        if let Some(entry) = self.motion.entry(maker, model) {
+            return entry.limits;
+        }
+        let mut limits = Limits::PRUDENT;
+        for (axis, attribute) in [(&mut limits.pan, Attribute::Pan), (&mut limits.tilt, Attribute::Tilt)] {
+            axis.degrees = self.patch_travel(fixture, attribute).unwrap_or(axis.degrees);
+        }
+        limits
+    }
+
+    /// The travel in degrees of a patched fixture's pan or tilt, from the
+    /// physical range its type's channel function keeps (GDTF
+    /// `PhysicalFrom` / `PhysicalTo`, saved with the patch): known even
+    /// for a type read before softlight kept its speeds.
+    #[must_use]
+    pub fn patch_travel(&self, fixture: usize, attribute: Attribute) -> Option<f32> {
+        let course = self.real_types.of(fixture)?.courses.get(attribute)?;
+        let span = course.functions.all().iter().find_map(|f| f.physical.filter(|s| !s.flat()))?;
+        Some((span.to - span.from).abs()).filter(|d| super::limits::DEGREES_RANGE.contains(d))
     }
 
     /// The cycle of the effect `state` runs on `attribute` (pan or tilt) of

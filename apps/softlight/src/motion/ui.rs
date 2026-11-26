@@ -120,22 +120,22 @@ pub fn limits_section(ui: &mut Ui, show: &mut Show, selected: &[usize]) {
         return;
     }
     egui::CollapsingHeader::new(RichText::new("Vitesse des moteurs").small().color(theme::TEXT_MUTED)).id_salt("motion-limits").default_open(false).show(ui, |ui| {
-        for (maker, model, title) in types {
-            type_limits(ui, show, &maker, &model, &title);
+        for (maker, model, title, fixture) in types {
+            type_limits(ui, show, (&maker, &model, fixture), &title);
         }
     });
 }
 
 /// Each type of the selection that has pan or tilt, once: maker, model
-/// (as kept in the table) and the name shown.
-fn moving_types(show: &Show, selected: &[usize]) -> Vec<(String, String, String)> {
-    let mut types: Vec<(String, String, String)> = Vec::new();
+/// (as kept in the table), the name shown and one fixture of it.
+fn moving_types(show: &Show, selected: &[usize]) -> Vec<(String, String, String, usize)> {
+    let mut types: Vec<(String, String, String, usize)> = Vec::new();
     for &i in selected {
         if !(show.has_attribute(i, Attribute::Pan) || show.has_attribute(i, Attribute::Tilt)) {
             continue;
         }
         let Some((maker, model)) = show.motion_key(i) else { continue };
-        if types.iter().any(|(m, n, _)| m == maker && n == model) {
+        if types.iter().any(|(m, n, _, _)| m == maker && n == model) {
             continue;
         }
         let title = match (show.real_types.of(i), show.elements.get(i)) {
@@ -143,16 +143,19 @@ fn moving_types(show: &Show, selected: &[usize]) -> Vec<(String, String, String)
             (None, Some(e)) => format!("{} (hors patch)", e.profile.label),
             (None, None) => model.to_owned(),
         };
-        types.push((maker.to_owned(), model.to_owned(), title));
+        types.push((maker.to_owned(), model.to_owned(), title, i));
     }
     types
 }
 
-/// One type's travel and speed, pan then tilt.
-fn type_limits(ui: &mut Ui, show: &mut Show, maker: &str, model: &str, title: &str) {
-    let mut limits = show.motion.limits(maker, model);
+/// One type's travel and speed, pan then tilt; `fixture` is one of its
+/// fixtures in the selection.
+fn type_limits(ui: &mut Ui, show: &mut Show, (maker, model, fixture): (&str, &str, usize), title: &str) {
+    let mut limits = show.motion_limits(fixture);
     let source = show.motion.source(maker, model);
+    let patch_known = show.patch_travel(fixture, Attribute::Pan).is_some() || show.patch_travel(fixture, Attribute::Tilt).is_some();
     let origin = match source {
+        Source::Prudent if patch_known => "course d'après le fichier, vitesse prudente par défaut",
         Source::Prudent => "valeurs prudentes par défaut",
         Source::File => "d'après le fichier GDTF",
         Source::Hand => "réglé à la main",
@@ -164,7 +167,7 @@ fn type_limits(ui: &mut Ui, show: &mut Show, maker: &str, model: &str, title: &s
     if changed {
         show.motion.set(maker, model, limits);
     }
-    if source == Source::Hand && ui.small_button("Revenir aux valeurs d'origine").on_hover_text("Celles du fichier GDTF, sinon les valeurs prudentes").clicked() {
+    if source == Source::Hand && ui.small_button("Revenir aux valeurs d'origine").on_hover_text("Celles du fichier GDTF, sinon la course du patch et les vitesses prudentes").clicked() {
         show.motion.reset(maker, model);
     }
     ui.add_space(theme::UNIT * 0.5);

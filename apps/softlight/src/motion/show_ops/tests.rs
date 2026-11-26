@@ -200,3 +200,35 @@ fn the_limits_are_saved_with_the_show_and_older_shows_open_without() {
     assert_eq!(back.motion_limits(0).tilt.speed, 1.0);
     assert_eq!(warnings.len(), 1, "{warnings:?}");
 }
+
+/// A show with one Hero Spot 90 of the hand-written description in its
+/// 16-channel mode, patched, its type read with or without its speeds
+/// learnt; `None` when the description is not there.
+fn hero_show(learn: bool) -> Option<Show> {
+    use crate::patch_bridge::{GroupChoice, add};
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../gdtf-a-tester/Varytec@Hero_Spot_90@softlight/description.xml");
+    let read = sl_gdtf::description::parse(&std::fs::read_to_string(path).ok()?).ok()?;
+    let mut show = Show::empty(Path::new("pas-de-materiaux"));
+    if learn {
+        show.motion.learn_file(&read.fixture_type.manufacturer, &read.fixture_type.name, &read.motion);
+    }
+    let mut patch = sl_show::Show::new();
+    patch.apply(sl_show::Command::AddType(read.fixture_type)).ok()?;
+    let index = patch.patch().types.len() - 1;
+    let fixture = sl_show::Fixture { id: sl_show::FixtureId(1), name: "Hero".to_owned(), fixture_type: index, mode: 0, address: None, position: sl_show::Position::default() };
+    add(&mut show, &mut patch, vec![fixture], Kind::MovingHead, &GroupChoice::Without).ok()?;
+    crate::real_types::sync(&mut show, &patch);
+    Some(show)
+}
+
+#[test]
+fn a_patched_type_turns_over_its_files_travel_even_read_before() {
+    let Some(show) = hero_show(false) else { return };
+    // Read before softlight kept speeds: the travel is in the patch.
+    assert_eq!(show.patch_travel(0, Attribute::Pan), Some(540.0));
+    assert_eq!(show.patch_travel(0, Attribute::Tilt), Some(270.0));
+    assert_eq!(show.motion_limits(0), Limits::PRUDENT, "540° and 270° at the prudent speeds");
+    let Some(learnt) = hero_show(true) else { return };
+    assert_eq!(learnt.motion.source("Varytec", "Hero Spot 90"), crate::motion::table::Source::File);
+    assert_eq!(learnt.motion_limits(0).tilt, AxisLimits { degrees: 270.0, speed: crate::motion::limits::DEFAULT_TILT_SPEED });
+}
