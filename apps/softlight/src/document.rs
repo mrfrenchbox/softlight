@@ -59,7 +59,9 @@ pub const PART: &str = "canevas";
 /// newer format instead of calling it damaged (it would not know
 /// `MovingHead`), looking for the materials in the wrong folder or
 /// dropping what it does not know on its next save.
-pub const FORMAT: u32 = 5;
+/// 6 (27 November 2026): Palettes panel choices (`tiles`), waves `Double`
+/// and `Drift` in saved effects, which an older softlight cannot read.
+pub const FORMAT: u32 = 6;
 
 /// The canvas as read back.
 #[derive(Debug, Deserialize)]
