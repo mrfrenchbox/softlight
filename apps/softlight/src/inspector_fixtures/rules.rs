@@ -27,7 +27,10 @@ pub struct Row {
 
 impl Row {
     /// The count shown when only part of the `total` selected fixtures
-    /// have it (« 16/40 »); `None` when they all do.
+    /// have it (« 16/40 »); `None` when they all do. The inspector shows
+    /// the same count, narrowed to those a move really reaches
+    /// (`row_tools`, `course_rules::reach`).
+    #[cfg(test)]
     #[must_use]
     pub fn coverage(&self, total: usize) -> Option<String> {
         (self.having.len() < total).then(|| format!("{}/{total}", self.having.len()))

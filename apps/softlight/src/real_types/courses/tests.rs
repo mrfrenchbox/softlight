@@ -20,6 +20,24 @@ pub fn beskyd_beam() -> Option<FixtureType> {
     sl_gdtf::read_file(&path).ok().map(|d| d.fixture_type)
 }
 
+/// Another GDTF model, always there (written here): pan « Pan 1 » over
+/// 360°, tilt « Tilt 1 » over 180°, focus without unit, gobos with other
+/// names, a shutter. Its functions are named unlike the Hero Spot's.
+pub fn other_head() -> FixtureType {
+    let channel = |offset: u8, attribute: &str, functions: &str| format!(r#"<DMXChannel DMXBreak="1" Offset="{offset}"><LogicalChannel Attribute="{attribute}">{functions}</LogicalChannel></DMXChannel>"#);
+    let xml = [
+        channel(1, "Pan", r#"<ChannelFunction Name="Pan 1" Attribute="Pan" DMXFrom="0/1" PhysicalFrom="-180" PhysicalTo="180"/>"#),
+        channel(2, "Tilt", r#"<ChannelFunction Name="Tilt 1" Attribute="Tilt" DMXFrom="0/1" PhysicalFrom="-90" PhysicalTo="90"/>"#),
+        channel(3, "Dimmer", r#"<ChannelFunction Name="Dimmer" DMXFrom="0/1"/>"#),
+        channel(4, "Focus1", r#"<ChannelFunction Name="Netteté" Attribute="Focus1" DMXFrom="0/1"/>"#),
+        channel(5, "Gobo1", r#"<ChannelFunction Name="Gobos" Attribute="Gobo1" DMXFrom="0/1"><ChannelSet DMXFrom="0/1" Name="Open"/><ChannelSet DMXFrom="100/1" Name="Étoile"/></ChannelFunction>"#),
+        channel(6, "Shutter1", r#"<ChannelFunction Name="Closed" DMXFrom="0/1"/><ChannelFunction Name="Open" DMXFrom="128/1"/>"#),
+    ]
+    .concat();
+    let xml = format!(r#"<GDTF><FixtureType Name="Autre lyre" Manufacturer="Test"><DMXModes><DMXMode Name="Standard"><DMXChannels>{xml}</DMXChannels></DMXMode></DMXModes></FixtureType></GDTF>"#);
+    sl_gdtf::description::parse(&xml).unwrap().fixture_type
+}
+
 /// The courses of a type's first mode, for everything it is offered.
 fn courses_of(fixture_type: &FixtureType) -> Courses {
     let mode = &fixture_type.modes[0];

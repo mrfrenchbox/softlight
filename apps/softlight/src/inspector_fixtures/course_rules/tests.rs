@@ -88,7 +88,7 @@ fn a_rotation_turns_each_way_at_a_speed() {
 fn a_plain_channel_follows_a_described_slider() {
     let (show, _) = rig();
     let pan = row_of(&show, Attribute::Pan);
-    let values = within(&show, &pan, "Pan", Within::Physical(0.0));
+    let values = within(&show, &pan, &hero_function(&show, Attribute::Pan, "Pan"), Within::Physical(0.0));
     let hero = given(&values, 0).unwrap();
     assert!((hero - 0.5).abs() < 1e-3, "0° is the middle of -270..270");
     assert_eq!(given(&values, 1), Some(hero), "the Lyre basique's pan moves with it");
@@ -98,11 +98,37 @@ fn a_plain_channel_follows_a_described_slider() {
 fn a_function_and_a_place_within_it() {
     let (show, _) = rig();
     let row = row_of(&show, Attribute::Gobo1);
-    let scroll = function(&show, &row, "Défilement horaire");
+    let scroll = function(&show, &row, &hero_function(&show, Attribute::Gobo1, "Défilement horaire"));
     assert_eq!(dmx(&show, 0, Attribute::Gobo1, given(&scroll, 0).unwrap()), 134, "its default");
     let prism = row_of(&show, Attribute::Prism);
-    let turning = within(&show, &prism, "Prisme tournant", Within::Fraction(1.0));
+    let turning = within(&show, &prism, &hero_function(&show, Attribute::Prism, "Prisme tournant"), Within::Fraction(1.0));
     assert_eq!(dmx(&show, 0, Attribute::Prism, given(&turning, 0).unwrap()), 255);
-    let half = within(&show, &prism, "Prisme tournant", Within::Physical(183.0));
+    let half = within(&show, &prism, &hero_function(&show, Attribute::Prism, "Prisme tournant"), Within::Physical(183.0));
     assert!((194..=196).contains(&dmx(&show, 0, Attribute::Prism, given(&half, 0).unwrap())));
+}
+
+/// The Hero Spot's (fixture 0's) function `name` of `attribute`.
+fn hero_function(show: &Show, attribute: Attribute, name: &str) -> Function {
+    course_of(show, 0, attribute).unwrap().functions.all().iter().find(|f| f.name == name).unwrap().clone()
+}
+
+#[test]
+fn another_model_s_function_of_another_name_moves_too_and_is_counted() {
+    let mut show = Show::empty(std::path::Path::new("pas-de-materiaux"));
+    let mut patch = sl_show::Show::new();
+    for ty in [hero_spot(), crate::real_types::courses::tests::other_head()] {
+        patch.apply(Command::AddType(ty)).unwrap();
+    }
+    let count = patch.patch().types.len();
+    let fixture = |id: u32, ty: usize| Fixture { id: FixtureId(id), name: format!("F{id}"), fixture_type: ty, mode: 0, address: None, position: Position::default() };
+    add(&mut show, &mut patch, vec![fixture(1, count - 2), fixture(2, count - 1)], Kind::MovingHead, &GroupChoice::Without).unwrap();
+    crate::real_types::sync(&mut show, &patch);
+    let tilt = row_of(&show, Attribute::Tilt);
+    let like = hero_function(&show, Attribute::Tilt, "Tilt");
+    let values = within(&show, &tilt, &like, Within::Physical(45.0));
+    let other = given(&values, 1).expect("« Tilt 1 » does the same thing: it moves");
+    assert!((other - 0.75).abs() < 0.01, "45° of -90..90: {other}");
+    assert_eq!(reach(&show, &tilt, &like), 2);
+    let gobo = row_of(&show, Attribute::Gobo1);
+    assert_eq!(reach(&show, &gobo, &hero_function(&show, Attribute::Gobo1, "Défilement horaire")), 1, "the other model cannot scroll its wheel");
 }

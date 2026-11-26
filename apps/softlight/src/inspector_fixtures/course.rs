@@ -46,12 +46,15 @@ pub fn course_row(ui: &mut Ui, show: &mut Show, total: usize, row: &Row, course:
     let rotation = course.rotation;
     let label = super::row_label(show, row);
     let state = describe(course, value, shutter.as_ref());
+    // How many a move reaches: for a plain function, those with a matching one.
+    let current = (shutter.is_none() && rotation.is_none()).then(|| course.functions.at(raw(value)).map(|(_, f)| f)).flatten();
+    let reached = current.map_or(row.having.len(), |f| course_rules::reach(show, row, f));
     let tempo = ui
         .horizontal(|ui| {
             ui.add_sized([LABEL_WIDTH, theme::ROW_HEIGHT], egui::Label::new(RichText::new(label).color(theme::TEXT_MUTED)).truncate());
             ui.label(RichText::new(state).color(theme::TEXT)).on_hover_text("Ce que le canal fait en ce moment");
             ui.label(RichText::new(format!("DMX {}", course.dmx(value))).small().monospace().color(theme::TEXT_FAINT)).on_hover_text("La valeur envoyée, à comparer avec la notice du projecteur");
-            row_tools(ui, show, total, row)
+            row_tools(ui, show, (reached, total), row)
         })
         .inner;
     let values = ui
@@ -187,7 +190,7 @@ fn named_body(ui: &mut Ui, show: &Show, row: &Row, course: &Course, value: f32) 
             for (i, f) in functions.iter().enumerate() {
                 let text = f.depends_on.as_ref().map_or_else(|| f.name.clone(), |other| format!("{} (selon {other})", f.name));
                 if ui.selectable_label(i == index, text).clicked() && i != index {
-                    values = Some(course_rules::function(show, row, &f.name));
+                    values = Some(course_rules::function(show, row, f));
                 }
             }
         });
@@ -202,7 +205,7 @@ fn named_body(ui: &mut Ui, show: &Show, row: &Row, course: &Course, value: f32) 
     }
     let has_course = function.physical.is_some_and(|s| !s.flat());
     if (function.sets.is_empty() || has_course) && let Some(at) = within_slider(ui, function, value) {
-        values = Some(course_rules::within(show, row, &function.name, at));
+        values = Some(course_rules::within(show, row, function, at));
     }
     values
 }

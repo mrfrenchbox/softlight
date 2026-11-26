@@ -38,6 +38,21 @@ fn function_named<'a>(course: &'a Course, name: &str) -> Option<&'a Function> {
     course.functions.all().iter().find(|f| f.name == name)
 }
 
+/// The function of a course that matches `like` (another model's): the
+/// one of the same name, else the first doing the same thing (same GDTF
+/// attribute and unit), so « Zoom » and « Zoom 1 » move together.
+fn matching<'a>(course: &'a Course, like: &Function) -> Option<&'a Function> {
+    function_named(course, &like.name).or_else(|| course.functions.all().iter().find(|f| f.attribute == like.attribute && f.unit == like.unit))
+}
+
+/// How many fixtures of the row a move within `like` reaches: those with a
+/// matching function, and those whose channel is not described (they
+/// follow the first). For the count shown on the line.
+#[must_use]
+pub fn reach(show: &Show, row: &Row, like: &Function) -> usize {
+    row.having.iter().filter(|i| course_of(show, **i, row.attribute).is_none_or(|c| matching(c, like).is_some())).count()
+}
+
 /// A click on the named range `set` of the function `function`: each
 /// fixture goes to the middle of its own range of that name, in its
 /// function of that name if it has one, else in any function.
@@ -51,12 +66,12 @@ pub fn named_range(show: &Show, row: &Row, function: &str, set: &str) -> Values 
 }
 
 /// A function chosen in the row's menu: each fixture goes to its own
-/// function of that name, at the function's default value when it lies
+/// matching function (`matching`), at the function's default value when it lies
 /// in it, else at its middle.
 #[must_use]
-pub fn function(show: &Show, row: &Row, name: &str) -> Values {
+pub fn function(show: &Show, row: &Row, like: &Function) -> Values {
     each(show, row, |course| {
-        let f = function_named(course, name)?;
+        let f = matching(course, like)?;
         Some(unit(if f.range.contains(f.default) { f.default } else { f.range.middle() }))
     })
 }
@@ -71,16 +86,16 @@ pub enum Within {
     Fraction(f32),
 }
 
-/// A move within the function `name`: each fixture's own function of
-/// that name, at the same physical value (or the same part of its range
-/// when it has no physical course).
+/// A move within the function `like` (the first fixture's): each fixture's
+/// own matching function (`matching`), at the same physical value (or the
+/// same part of its range when it has no physical course).
 /// A fixture whose type does not describe the channel (a built-in type, a
 /// type saved before named ranges) takes the first fixture's value, as a
 /// plain slider gives it.
 #[must_use]
-pub fn within(show: &Show, row: &Row, name: &str, at: Within) -> Values {
+pub fn within(show: &Show, row: &Row, like: &Function, at: Within) -> Values {
     let mut values = each(show, row, |course| {
-        let f = function_named(course, name)?;
+        let f = matching(course, like)?;
         let raw = match at {
             Within::Physical(value) => f.raw_for(value).unwrap_or_else(|| f.range.middle()),
             Within::Fraction(fraction) => f.range.at(fraction),
