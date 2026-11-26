@@ -104,6 +104,23 @@ fn speed_and_tempo_are_followed_as_they_are_at_each_moment() {
 }
 
 #[test]
+fn a_tap_that_moves_the_bar_line_neither_jumps_nor_freezes_a_video_on_the_tempo() {
+    // Ten seconds in twenty beats: half a second per beat.
+    let synced = with(|s| s.playback.pace = Pace::Beats(20.0));
+    for shift in [1.5, -1.5] {
+        let mut play = play();
+        play.tick(moment(0.0), &[asks(A, CLIP, synced)]);
+        play.tick(moment(1.0), &[asks(A, CLIP, synced)]);
+        close(time(&play, A), 1.0);
+        // The tap puts the beat clock on the bar line: it moves by `shift`.
+        play.shift_beats(shift);
+        let later = Moment { beat: moment(1.5).beat + shift, ..moment(1.5) };
+        play.tick(later, &[asks(A, CLIP, synced)]);
+        close(time(&play, A), 1.5);
+    }
+}
+
+#[test]
 fn two_surfaces_with_the_same_video_and_settings_share_one_playhead() {
     let mut play = play();
     play.tick(moment(0.0), &[usual(A)]);

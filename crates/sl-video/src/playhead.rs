@@ -113,10 +113,13 @@ pub enum Pace {
 impl Pace {
     /// Seconds of video to move by when `seconds` went by, with `beats`
     /// beats of the show's tempo in them. Never negative, always a number.
+    /// Held to the tempo, the loop lasts the beats: in a ping-pong, the way
+    /// out and the way back together.
     #[must_use]
-    pub fn step(self, span: Span, seconds: f64, beats: f64) -> f64 {
+    pub fn step(self, span: Span, mode: Mode, seconds: f64, beats: f64) -> f64 {
+        let ways = if mode == Mode::PingPong { 2.0 } else { 1.0 };
         let step = match self {
-            Self::Beats(count) if !span.is_open() && count > 0.0 => span.length() * beats / count,
+            Self::Beats(count) if !span.is_open() && count > 0.0 => ways * span.length() * beats / count,
             Self::Beats(_) => seconds,
             Self::Speed(speed) => seconds * speed.clamp(0.0, MAX_SPEED),
         };
@@ -125,8 +128,8 @@ impl Pace {
 
     /// Seconds of video per real second, at `bpm` beats per minute.
     #[must_use]
-    pub fn rate(self, span: Span, bpm: f64) -> f64 {
-        self.step(span, 1.0, bpm / 60.0)
+    pub fn rate(self, span: Span, mode: Mode, bpm: f64) -> f64 {
+        self.step(span, mode, 1.0, bpm / 60.0)
     }
 }
 

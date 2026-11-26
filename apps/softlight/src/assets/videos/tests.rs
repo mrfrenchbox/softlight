@@ -53,8 +53,10 @@ fn clip(frames: u64) -> ClipInfo {
 /// `asked`.
 fn with(stream: Stream, path: &str, status: Status, asked: f64) -> Videos {
     let mut videos = Videos::default();
-    let player = Fake { status, clip: Some(clip(25)), picture: Some(picture()), asked: Arc::default() };
-    videos.playing.insert(stream, Playing { player: Box::new(player), path: PathBuf::from(path), asked, last: None });
+    // A player that failed gives no picture.
+    let picture = (!matches!(status, Status::Failed(_))).then(picture);
+    let player = Fake { status, clip: Some(clip(25)), picture, asked: Arc::default() };
+    videos.playing.insert(stream, Playing::new(Box::new(player), PathBuf::from(path), asked));
     videos
 }
 
@@ -169,4 +171,81 @@ fn every_video_of_the_library_is_looked_at_once() {
     library.push(crate::media::from_file(&path).unwrap());
     videos.learn_library(&library);
     assert_eq!(videos.probed.len(), 1, "once per file");
+}
+
+thread_local! {
+    /// Players made by `opens_failing` on this test's thread.
+    static OPENED: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
+}
+
+fn not_found() -> Status {
+    Status::Failed(Failure::Because("fichier introuvable".to_owned()))
+}
+
+/// Opens a player that fails at once, and counts it.
+fn opens_failing(_: PathBuf, _: Options) -> Box<dyn Decoder> {
+    OPENED.with(|opened| opened.set(opened.get() + 1));
+    Box::new(Fake { status: not_found(), clip: None, picture: None, asked: Arc::default() })
+}
+
+/// Opens a player that plays: the file is there now.
+fn opens_playing(_: PathBuf, _: Options) -> Box<dyn Decoder> {
+    Box::new(Fake { status: Status::Playing, clip: None, picture: Some(picture()), asked: Arc::default() })
+}
+
+const LATE: &str = "clé-usb.mov";
+
+/// Asks for `HEAD`, a video of `LATE`, every frame from `from` up to
+/// `until`; the pictures given.
+fn play(videos: &mut Videos, from: f64, until: f64) -> Vec<Option<Arc<Picture>>> {
+    let mut given = Vec::new();
+    let mut now = from;
+    while now <= until {
+        videos.retire_idle(now);
+        given.push(videos.request(HEAD, Path::new(LATE), &want()));
+        now += QUICK;
+    }
+    given
+}
+
+/// Videos whose `HEAD` failed when opened at 0 s, opened again by `opener`.
+fn failed_with(status: Status, opener: fn(PathBuf, Options) -> Box<dyn Decoder>) -> Videos {
+    let mut videos = with(HEAD, LATE, status, 0.0);
+    videos.opener = Opener(opener);
+    OPENED.with(|opened| opened.set(0));
+    videos
+}
+
+#[test]
+fn a_video_that_could_not_play_is_tried_again_and_starts_by_itself() {
+    let mut videos = failed_with(not_found(), opens_playing);
+    assert!(play(&mut videos, 0.0, RETRY_EVERY - 0.1).iter().all(Option::is_none));
+    assert!(videos.failed(Path::new(LATE)), "asked for all along: still failed");
+    let after = play(&mut videos, RETRY_EVERY, RETRY_EVERY + 0.1);
+    assert!(after.iter().all(Option::is_some), "the drive was plugged in meanwhile");
+    assert!(!videos.failed(Path::new(LATE)));
+}
+
+#[test]
+fn a_video_that_keeps_failing_is_tried_once_every_few_seconds() {
+    let mut videos = failed_with(not_found(), opens_failing);
+    play(&mut videos, 0.0, 4.0 * RETRY_EVERY - 0.1);
+    assert_eq!(OPENED.with(std::cell::Cell::get), 3, "at 5, 10 and 15 s, not at every frame");
+    assert_eq!(videos.error(Path::new(LATE)).as_deref(), Some("fichier introuvable"));
+}
+
+#[test]
+fn while_it_is_tried_again_a_video_still_says_why_it_failed() {
+    let starting: fn(PathBuf, Options) -> Box<dyn Decoder> = |_, _| Box::new(Fake { status: Status::Starting, clip: None, picture: None, asked: Arc::default() });
+    let mut videos = failed_with(not_found(), starting);
+    play(&mut videos, 0.0, RETRY_EVERY + 0.1);
+    assert_eq!(videos.error(Path::new(LATE)).as_deref(), Some("fichier introuvable"), "no blink in the inspector");
+    assert!(videos.failed(Path::new(LATE)));
+}
+
+#[test]
+fn without_ffmpeg_a_video_is_not_tried_again() {
+    let mut videos = failed_with(Status::Failed(Failure::NoFfmpeg), opens_failing);
+    play(&mut videos, 0.0, 3.0 * RETRY_EVERY);
+    assert_eq!(OPENED.with(std::cell::Cell::get), 0, "ffmpeg is looked for once, at start");
 }

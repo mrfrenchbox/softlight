@@ -5,7 +5,10 @@
 //! its pictures; one nobody asked for lately is stopped (`retire_idle`).
 //! A video that cannot be read gives a short reason (`error`), shown by the
 //! media inspector; its thumbnail then leaves it alone (`failed`), so its
-//! player is forgotten like any other, and tries it again now and then.
+//! player is forgotten like any other, and tries it again now and then. A
+//! playhead that still asks for it opens it again every `RETRY_EVERY`
+//! seconds (a file on a drive plugged in late starts by itself), never
+//! more often, and keeps saying why it failed meanwhile.
 //!
 //! What each file is (`ClipInfo`) is learnt in the background, for every
 //! video of the library (`learn_library`, the `sl_video::Prober`), and
@@ -33,6 +36,20 @@ const IDLE_FRAMES: f64 = 3.0;
 const LEARN_EVERY: f64 = 0.5;
 /// Largest picture a thumbnail's player gives (the preview's size).
 const THUMBNAIL_LIMIT: (u32, u32) = (480, 270);
+/// Seconds between two openings of a video that cannot play and is still
+/// asked for: soon enough for a drive plugged in late, rare enough for a
+/// broken file to cost nothing (one opening, one `ffmpeg` at most).
+const RETRY_EVERY: f64 = 5.0;
+
+/// How a player is made: `Player::open`, or a made-up one in tests.
+#[derive(Debug, Clone, Copy)]
+struct Opener(fn(PathBuf, Options) -> Box<dyn Decoder>);
+
+impl Default for Opener {
+    fn default() -> Self {
+        Self(|path, options| Box::new(Player::open(path, options)))
+    }
+}
 
 /// What a player plays for.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
@@ -50,8 +67,47 @@ struct Playing {
     path: PathBuf,
     /// When it was last asked for, in seconds.
     asked: f64,
+    /// When it was opened, in seconds.
+    opened: f64,
     /// The picture it gave last.
     last: Option<Arc<Picture>>,
+    /// Why the file did not play, as last seen: still said while a new
+    /// player tries it again.
+    failure: Option<Failure>,
+}
+
+impl Playing {
+    fn new(player: Box<dyn Decoder>, path: PathBuf, now: f64) -> Self {
+        Self { player, path, asked: now, opened: now, last: None, failure: None }
+    }
+
+    /// Notes whether the player failed, and says whether its file should be
+    /// opened again: it failed (but for `ffmpeg` missing, looked for once
+    /// at start) and was opened `RETRY_EVERY` seconds ago or more.
+    fn try_again(&mut self, now: f64) -> bool {
+        match self.player.status() {
+            Status::Failed(failure) => {
+                let again = failure != Failure::NoFfmpeg && !(0.0..RETRY_EVERY).contains(&(now - self.opened));
+                self.failure = Some(failure);
+                again
+            }
+            Status::Playing => {
+                self.failure = None;
+                false
+            }
+            Status::Starting => false,
+        }
+    }
+
+    /// Why it gives no picture: it failed, or it failed before and is
+    /// being opened again.
+    fn failure(&self) -> Option<Failure> {
+        match self.player.status() {
+            Status::Failed(failure) => Some(failure),
+            Status::Starting => self.failure.clone(),
+            Status::Playing => None,
+        }
+    }
 }
 
 /// Every video player of the show. Owned by `Assets`.
@@ -72,6 +128,7 @@ pub struct Videos {
     reported: HashMap<PathBuf, (Option<u64>, Option<f64>)>,
     /// When the players were last looked at for what they learnt.
     learnt_at: f64,
+    opener: Opener,
 }
 
 /// How long a player nobody asks for is kept, in seconds, when the last
@@ -86,6 +143,12 @@ fn idle_limit(interval: f64) -> f64 {
     if interval.is_finite() { (interval * IDLE_FRAMES).max(IDLE_AFTER) } else { IDLE_AFTER }
 }
 
+/// How players open their files: with the `ffmpeg` found at start, and
+/// HAP's compressed textures handed over as they are when `blocks`.
+fn options(blocks: bool) -> Options {
+    Options { ffmpeg: crate::assets::ffmpeg().map(Path::to_path_buf), blocks }
+}
+
 impl Videos {
     /// Says whether the graphics card takes HAP's compressed textures: the
     /// players started from now on hand them over as they are.
@@ -93,17 +156,23 @@ impl Videos {
         self.blocks = blocks;
     }
 
-    fn options(&self) -> Options {
-        Options { ffmpeg: crate::assets::ffmpeg().map(Path::to_path_buf), blocks: self.blocks }
-    }
-
     /// The best picture of `stream`, a playhead of `path` where `want`
-    /// says: started the first time (its picture comes a moment later).
+    /// says: started the first time (its picture comes a moment later),
+    /// and opened again now and then while it cannot play (`try_again`).
     pub fn request(&mut self, stream: Stream, path: &Path, want: &Want) -> Option<Arc<Picture>> {
-        let now = self.now;
-        if !self.playing.contains_key(&stream) {
-            let player = Player::open(path.to_path_buf(), self.options());
-            self.playing.insert(stream.clone(), Playing { player: Box::new(player), path: path.to_path_buf(), asked: now, last: None });
+        let (now, blocks) = (self.now, self.blocks);
+        match self.playing.get_mut(&stream) {
+            None => {
+                let player = (self.opener.0)(path.to_path_buf(), options(blocks));
+                self.playing.insert(stream.clone(), Playing::new(player, path.to_path_buf(), now));
+            }
+            Some(playing) => {
+                if playing.try_again(now) {
+                    // The new player says nothing yet: the old reason stays.
+                    playing.player = (self.opener.0)(playing.path.clone(), options(blocks));
+                    playing.opened = now;
+                }
+            }
         }
         let playing = self.playing.get_mut(&stream)?;
         playing.asked = now;
@@ -129,7 +198,8 @@ impl Videos {
     /// than that (`idle_limit`), so a video that is not shown stops
     /// decoding. A video that could not start or failed is forgotten the
     /// same way, so it is tried again only when asked for after such a
-    /// pause, never in a loop. Call once per frame, before asking for any
+    /// pause, or every `RETRY_EVERY` seconds while asked for, never in a
+    /// loop. Call once per frame, before asking for any
     /// picture.
     pub fn retire_idle(&mut self, now: f64) {
         let limit = idle_limit(now - self.now);
@@ -163,10 +233,7 @@ impl Videos {
     }
 
     fn failure(&self, path: &Path) -> Option<Failure> {
-        self.playing.values().filter(|p| p.path == path).find_map(|p| match p.player.status() {
-            Status::Failed(failure) => Some(failure),
-            Status::Starting | Status::Playing => None,
-        })
+        self.playing.values().filter(|p| p.path == path).find_map(Playing::failure)
     }
 
     /// Asks for every video file of the library not asked for yet to be
@@ -179,7 +246,7 @@ impl Videos {
         for media in library {
             let Source::File(path) = &media.source else { continue };
             if media.category == Category::Video && self.probed.insert(path.clone()) {
-                let options = self.options();
+                let options = options(self.blocks);
                 self.prober.get_or_insert_with(|| Prober::start(Options { blocks: false, ..options })).ask(path.clone());
             }
         }

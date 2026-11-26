@@ -59,6 +59,11 @@ impl Run {
     const fn holds(&self, picture: u64) -> bool {
         self.from <= picture && picture < self.end()
     }
+
+    /// Whether this run gives every picture of `wanted`, a run kept whole.
+    const fn serves(&self, wanted: Run) -> bool {
+        self.keep && self.stride == 1 && self.from <= wanted.from && self.end() >= wanted.end()
+    }
 }
 
 /// A run going on.
@@ -236,7 +241,7 @@ pub fn primary(need: &Need, seen: &[Seen]) -> Option<u64> {
         return kept().map(|s| s.id);
     }
     let whole = need.whole();
-    let has_it = |s: &&Seen| Some(s.run) == whole && s.newest >= Some(need.target);
+    let has_it = |s: &&Seen| whole.is_some_and(|w| s.run.serves(w)) && s.newest >= Some(need.target);
     if let Some(whole) = seen.iter().find(has_it) {
         return Some(whole.id);
     }
@@ -260,7 +265,9 @@ fn leading<'a>(need: &Need, seen: &'a [Seen]) -> Option<&'a Seen> {
 
 /// What to do for `need`, with these runs going on.
 pub fn plan(need: &Need, seen: &[Seen]) -> Plan {
-    let mut plan = if let Some(run) = need.whole() {
+    let mut plan = if need.still {
+        plan_still(need, seen)
+    } else if let Some(run) = need.whole() {
         plan_whole(need, run, seen)
     } else if need.backwards {
         plan_back(need, seen)
@@ -285,11 +292,25 @@ pub fn plan(need: &Need, seen: &[Seen]) -> Plan {
     plan
 }
 
+/// A picture that stays: that one picture, never more, from a run that has
+/// it if there is one (a stopped playhead, a thumbnail).
+fn plan_still(need: &Need, seen: &[Seen]) -> Plan {
+    let mut plan = Plan::default();
+    let has_it = |s: &&Seen| s.run.holds(need.target) && (s.run.keep || s.leads_to(need.target));
+    match seen.iter().find(has_it) {
+        Some(run) => plan.keep.push(run.id),
+        None if need.shown != Some(need.target) => plan.start = Some(need.forward(need.target)),
+        None => {}
+    }
+    plan
+}
+
 /// Everything in memory: one run, for good. What played until then goes on
-/// until it has pictures.
+/// until it has pictures. A run kept whole that covers
+/// more (the video was found shorter than it said) still serves.
 fn plan_whole(need: &Need, run: Run, seen: &[Seen]) -> Plan {
     let mut plan = Plan::default();
-    match seen.iter().find(|s| s.run == run) {
+    match seen.iter().find(|s| s.run.serves(run)) {
         Some(whole) => {
             plan.keep.push(whole.id);
             if whole.newest.is_none() {

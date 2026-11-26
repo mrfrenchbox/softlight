@@ -63,6 +63,7 @@ Le code a déjà été relu pour macOS et corrigé là où c'était possible san
 - [ ] Réglages de lecture, sur une surface : vitesse 50 % puis 200 %, « Une fois » (dernière image, puis « Noir »), « Aller-retour », points d'entrée et de sortie (« Entrée ici »), « Caler sur le tempo » à 4 temps puis Tap : l'image ne saute jamais quand la vitesse ou le tempo changent. Une scène qui amène la vidéo la relance ; avec « Reprendre où elle en était », elle continue.
 - [ ] Une vidéo H.264 4K (ou la plus grande que tu as), qualité « 4K » dans l'inspecteur d'une sortie : noter si elle saccade, et les images par seconde de la barre d'état ; puis la même en HAP.
 - [ ] Une vidéo transparente (HAP Alpha ou ProRes 4444) au-dessus d'une autre surface : les bords sont propres, sans halo clair.
+- [ ] Un show dont une surface joue une vidéo d'une clé USB, ouvert clé débranchée : « Vidéo illisible », fichier introuvable. Brancher la clé : la vidéo doit démarrer d'elle-même en 5 secondes environ.
 
 ## 6. Réseau et DMX
 

@@ -16,7 +16,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
-use sl_video::convert::{Conversion, Progress};
+use sl_video::convert::{Conversion, Progress, hap_path};
 
 use crate::threads::Worker;
 
@@ -91,6 +91,10 @@ pub fn library_menu(response: &egui::Response, show: &crate::model::Show, media:
 struct Going {
     /// The video's file name, for the status bar.
     name: String,
+    /// The video.
+    source: PathBuf,
+    /// Its copy, once made.
+    copy: PathBuf,
     progress: Arc<Mutex<Progress>>,
     /// Asked from the show still on screen: the copy joins its library.
     for_this_show: bool,
@@ -119,15 +123,25 @@ pub struct Conversions {
 
 impl Conversions {
     /// Starts converting `asked.source` with `ffmpeg`, on a thread of its
-    /// own. `Err`: the thread could not start.
+    /// own. `Err`, said in French: that video, or another one with the same
+    /// copy (`clip.mp4` and `clip.mov`), is being converted already, or the
+    /// thread could not start.
     pub fn start(&mut self, asked: Asked, ffmpeg: &Path) -> Result<(), String> {
-        let name = asked.source.file_name().unwrap_or_default().to_string_lossy().into_owned();
+        let name = file_name(&asked.source);
+        let copy = hap_path(&asked.source);
+        if self.going.iter().any(|going| going.source == asked.source) {
+            return Err(format!("Conversion HAP de « {name} » déjà en cours"));
+        }
+        if self.going.iter().any(|going| going.copy == copy) {
+            return Err(format!("La copie « {} » est déjà en cours, depuis une autre vidéo", file_name(&copy)));
+        }
+        let source = asked.source.clone();
         let progress = Arc::new(Mutex::new(Progress::Running(None)));
         let shared = Arc::clone(&progress);
         let ffmpeg = ffmpeg.to_path_buf();
         let worker = Worker::spawn("softlight conversion HAP", move |stop| convert(&asked, &ffmpeg, &shared, stop))
             .map_err(|e| format!("conversion impossible à démarrer ({e})"))?;
-        self.going.push(Going { name, progress, for_this_show: true, told_at: None, _worker: worker });
+        self.going.push(Going { name, source, copy, progress, for_this_show: true, told_at: None, _worker: worker });
         Ok(())
     }
 
@@ -185,6 +199,11 @@ impl crate::DesignApp {
     }
 }
 
+/// The last part of `path`, for the status bar.
+fn file_name(path: &Path) -> String {
+    path.file_name().unwrap_or_default().to_string_lossy().into_owned()
+}
+
 /// What a conversion of the file `name` says at `progress`, and whether
 /// it is over.
 fn say(name: &str, progress: &Progress, for_this_show: bool) -> (News, bool) {
@@ -192,7 +211,7 @@ fn say(name: &str, progress: &Progress, for_this_show: bool) -> (News, bool) {
         Progress::Running(Some(share)) => (News::Progress(format!("Conversion HAP de « {name} » : {:.0} %", share * 100.0)), false),
         Progress::Running(None) => (News::Progress(format!("Conversion HAP de « {name} »…")), false),
         Progress::Done(copy) => {
-            let copy_name = copy.file_name().unwrap_or_default().to_string_lossy().into_owned();
+            let copy_name = file_name(copy);
             let text = if for_this_show {
                 format!("Copie HAP prête : « {copy_name} », ajoutée à la bibliothèque")
             } else {
@@ -259,6 +278,28 @@ mod tests {
         };
         assert!(failed.contains("ffmpeg n'a pas démarré"), "{failed}");
         assert!(conversions.going.is_empty());
+    }
+
+    #[test]
+    fn a_video_being_converted_is_not_converted_again_meanwhile() {
+        let dir = tempfile::tempdir().unwrap();
+        let source = dir.path().join("boucle.mp4");
+        std::fs::write(&source, b"video").unwrap();
+        let no_ffmpeg = dir.path().join("pas-de-ffmpeg");
+        let asked = |source: &Path| Asked { source: source.to_path_buf(), alpha: false, duration: None };
+        let mut conversions = Conversions::default();
+        conversions.start(asked(&source), &no_ffmpeg).unwrap();
+        let twice = conversions.start(asked(&source), &no_ffmpeg).unwrap_err();
+        assert_eq!(twice, "Conversion HAP de « boucle.mp4 » déjà en cours");
+        let same_copy = conversions.start(asked(&dir.path().join("boucle.mov")), &no_ffmpeg).unwrap_err();
+        assert_eq!(same_copy, "La copie « boucle.hap.mov » est déjà en cours, depuis une autre vidéo");
+        assert_eq!(conversions.going.len(), 1);
+        let give_up = Instant::now() + Duration::from_secs(20);
+        while !conversions.follow().iter().any(|news| matches!(news, News::Failed(_))) {
+            assert!(Instant::now() < give_up);
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        assert!(conversions.start(asked(&source), &no_ffmpeg).is_ok(), "over: it can be asked again");
     }
 
     #[test]

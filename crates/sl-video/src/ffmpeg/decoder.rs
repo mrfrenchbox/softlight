@@ -231,6 +231,11 @@ impl State {
         if self.limit != want.limit {
             // Another picture size: every run starts again.
             self.limit = want.limit;
+            // Buffers of the old size would only take room.
+            core.pool.clear();
+            // The picture shown is of the old size: the one wanted is not there
+            // yet (whoever shows it keeps it meanwhile).
+            self.shown = None;
             return (Plan::default(), std::mem::take(&mut self.segments));
         }
         self.learn();

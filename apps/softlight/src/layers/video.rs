@@ -231,7 +231,8 @@ impl Textures {
     }
 
     /// The textures of `stream`, with `picture` sent to them if it is not
-    /// there yet. `None` when the card cannot take it.
+    /// there yet. `None` when the card cannot take it: the textures of the
+    /// picture before stay, for the next one.
     fn upload(&mut self, frame: &Frame<'_>, stream: &Stream, picture: &Picture) -> Option<&mut Uploaded> {
         let largest = frame.device.limits().max_texture_dimension_2d;
         let (w, h) = picture.size();
@@ -240,9 +241,10 @@ impl Textures {
         }
         let known = self.uploaded.get(stream).is_some_and(|u| u.serial == picture.serial());
         if !known {
+            let (layout, form) = layout_of(frame.device, picture)?;
             let reused = self.uploaded.remove(stream).map(|u| u.planes).unwrap_or_default();
-            let uploaded = send(frame.device, frame.queue, picture, reused)?;
-            self.uploaded.insert(stream.clone(), uploaded);
+            let planes = send(frame.device, frame.queue, layout, reused);
+            self.uploaded.insert(stream.clone(), Uploaded { planes, serial: picture.serial(), form, used: 0 });
         }
         self.uploaded.get_mut(stream)
     }
@@ -272,30 +274,35 @@ fn pass_of(shaders: &Shaders, form: Form) -> (&ShaderSource, Params) {
     }
 }
 
-/// Sends a picture to textures (those of `reused` when they fit). `None`
-/// when its bytes are too few for its size, or the card lacks the
-/// compressed formats.
-fn send(device: &wgpu::Device, queue: &wgpu::Queue, picture: &Picture, reused: Vec<Plane>) -> Option<Uploaded> {
+/// The textures a picture is sent to, and how to read them. `None` when
+/// its bytes are too few for its size, or the card lacks the compressed
+/// formats.
+fn layout_of<'a>(device: &wgpu::Device, picture: &'a Picture) -> Option<(Vec<Layout<'a>>, Form)> {
     let size = picture.size();
     let (layout, form) = match picture.pixels() {
         Pixels::Yuv420 { data, colors } => (yuv_planes(size, data)?, Form::Yuv(*colors, size)),
         Pixels::Rgba { data, .. } => (vec![(size, wgpu::TextureFormat::Rgba8Unorm, data.as_slice(), size.0 as usize * 4, size.1 as usize)], Form::Rgba),
         Pixels::Blocks(blocks) => hap_planes(device, blocks)?,
     };
-    let mut planes = Vec::with_capacity(layout.len());
+    let whole = layout.iter().all(|(_, _, bytes, row, rows)| row.checked_mul(*rows).is_some_and(|needed| bytes.len() >= needed));
+    whole.then_some((layout, form))
+}
+
+/// Sends a picture's planes (`layout_of`) to textures, those of `reused`
+/// when they fit.
+fn send(device: &wgpu::Device, queue: &wgpu::Queue, layout: Vec<Layout<'_>>, reused: Vec<Plane>) -> Vec<Plane> {
     let mut reused = reused.into_iter();
-    for (plane_size, format, bytes, row, rows) in layout {
-        if bytes.len() < row * rows {
-            return None;
-        }
-        let plane = match reused.next() {
-            Some(old) if old.fits(plane_size, format) => old,
-            _ => Plane::new(device, plane_size, format),
-        };
-        plane.write(queue, bytes, row, rows);
-        planes.push(plane);
-    }
-    Some(Uploaded { planes, serial: picture.serial(), form, used: 0 })
+    layout
+        .into_iter()
+        .map(|(plane_size, format, bytes, row, rows)| {
+            let plane = match reused.next() {
+                Some(old) if old.fits(plane_size, format) => old,
+                _ => Plane::new(device, plane_size, format),
+            };
+            plane.write(queue, bytes, row, rows);
+            plane
+        })
+        .collect()
 }
 
 /// One texture to send: its size, format, bytes, bytes per row, rows.

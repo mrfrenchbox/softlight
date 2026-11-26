@@ -171,6 +171,27 @@ mod tests {
     }
 
     #[test]
+    fn a_tap_on_the_tempo_neither_jumps_nor_freezes_a_video_held_to_it() {
+        let (mut show, one, _) = show();
+        show.bpm = 120.0;
+        // A MIDI clock sets the tempo: a tap only puts the bar line.
+        show.tempo.clock_followed = true;
+        // Ten seconds in twenty beats: at 120 BPM, as fast as it is.
+        show.live.set(Setting::MediaVideo(one, VideoKey::TempoSync), Value::Number(1.0));
+        show.live.set(Setting::MediaVideo(one, VideoKey::Beats), Value::Number(crate::video_settings::unit_of_beats(20.0)));
+        show.update(0.5);
+        show.update(3.3); // 6.6 beats since 0: the bar line moves 1.4 on.
+        let before = time(&show, 0);
+        show.tap(3.3);
+        show.update(3.4);
+        close(time(&show, 0), before + 0.1);
+        show.update(5.6); // 12.6 beats: the bar line moves 0.6 back.
+        show.tap(5.6);
+        show.update(6.1);
+        close(time(&show, 0), before + 2.8);
+    }
+
+    #[test]
     fn a_surface_overrides_the_media_s_settings() {
         let (mut show, one, _) = show();
         show.set_surface_media(1, one);

@@ -16,6 +16,8 @@ use crate::colors::YuvColors;
 /// Spent buffers a pool keeps of each kind; more than a decoder holds at
 /// once is only freed.
 const POOL_SIZE: usize = 16;
+/// Most bytes a pool keeps: a few pictures of the largest size.
+const POOL_BYTES: usize = 96 << 20;
 
 /// The pixels of a picture.
 #[derive(Debug)]
@@ -94,10 +96,24 @@ impl Drop for Picture {
 }
 
 /// Spent buffers of a decoder's pictures, filled again by later ones.
+/// At most `POOL_SIZE` of each kind and `POOL_BYTES` in all are kept.
 #[derive(Debug, Default)]
 pub struct Pool {
-    bytes: Mutex<Vec<Vec<u8>>>,
-    frames: Mutex<Vec<sl_hap::Frame>>,
+    bytes: Mutex<Spent<Vec<u8>>>,
+    frames: Mutex<Spent<sl_hap::Frame>>,
+}
+
+/// Buffers kept, each with its bytes, and their total.
+#[derive(Debug)]
+struct Spent<T> {
+    kept: Vec<(T, usize)>,
+    bytes: usize,
+}
+
+impl<T> Default for Spent<T> {
+    fn default() -> Self {
+        Self { kept: Vec::new(), bytes: 0 }
+    }
 }
 
 impl Pool {
@@ -114,26 +130,42 @@ impl Pool {
     }
 
     fn give_bytes(&self, bytes: Vec<u8>) {
-        if bytes.capacity() > 0 {
-            give(&self.bytes, bytes);
+        let size = bytes.capacity();
+        if size > 0 {
+            give(&self.bytes, bytes, size);
         }
     }
 
     /// Takes back a HAP frame that never became a picture.
     pub fn give_frame(&self, frame: sl_hap::Frame) {
-        give(&self.frames, frame);
+        let size = frame.textures().iter().map(|t| t.data().len()).sum();
+        give(&self.frames, frame, size);
+    }
+
+    /// Lets go of every buffer kept (the pictures changed size).
+    pub fn clear(&self) {
+        *lock(&self.bytes) = Spent::default();
+        *lock(&self.frames) = Spent::default();
     }
 }
 
 /// The lock is held for a push or a pop only.
-fn take<T>(spent: &Mutex<Vec<T>>) -> Option<T> {
-    spent.lock().unwrap_or_else(PoisonError::into_inner).pop()
+fn lock<T>(spent: &Mutex<Spent<T>>) -> std::sync::MutexGuard<'_, Spent<T>> {
+    spent.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
-fn give<T>(spent: &Mutex<Vec<T>>, buffer: T) {
-    let mut spent = spent.lock().unwrap_or_else(PoisonError::into_inner);
-    if spent.len() < POOL_SIZE {
-        spent.push(buffer);
+fn take<T>(spent: &Mutex<Spent<T>>) -> Option<T> {
+    let mut spent = lock(spent);
+    let (buffer, size) = spent.kept.pop()?;
+    spent.bytes = spent.bytes.saturating_sub(size);
+    Some(buffer)
+}
+
+fn give<T>(spent: &Mutex<Spent<T>>, buffer: T, size: usize) {
+    let mut spent = lock(spent);
+    if spent.kept.len() < POOL_SIZE && spent.bytes.saturating_add(size) <= POOL_BYTES {
+        spent.kept.push((buffer, size));
+        spent.bytes += size;
     }
 }
 
@@ -187,6 +219,24 @@ mod tests {
         }
         let kept = std::iter::from_fn(|| Some(pool.take_bytes()).filter(|b| !b.is_empty())).count();
         assert_eq!(kept, POOL_SIZE);
+    }
+
+    #[test]
+    fn a_pool_keeps_only_so_many_bytes_and_forgets_them_when_asked() {
+        let pool = Arc::new(Pool::default());
+        // 4K RGBA pictures: 33 MB each.
+        let large = 3840 * 2160 * 4;
+        for _ in 0..POOL_SIZE {
+            pool.give_bytes(Vec::with_capacity(large));
+        }
+        let kept = std::iter::from_fn(|| Some(pool.take_bytes()).filter(|b| b.capacity() > 0)).count();
+        assert_eq!(kept, POOL_BYTES / large, "{} MB at most", POOL_BYTES >> 20);
+        // Taken back, they count no more: room again.
+        pool.give_bytes(Vec::with_capacity(large));
+        assert_eq!(pool.take_bytes().capacity(), large);
+        pool.give_bytes(vec![0; 16]);
+        pool.clear();
+        assert_eq!(pool.take_bytes().capacity(), 0, "cleared");
     }
 
     #[test]

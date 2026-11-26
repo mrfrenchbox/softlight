@@ -170,29 +170,45 @@ fn the_picture_shown_at_the_out_point_is_the_last_one() {
 
 #[test]
 fn a_speed_is_a_factor_of_the_time() {
-    close(Pace::Speed(1.0).step(part(), 0.02, 0.04), 0.02);
-    close(Pace::Speed(0.0).step(part(), 0.02, 0.04), 0.0);
-    close(Pace::Speed(4.0).step(part(), 0.02, 0.04), 0.08);
-    close(Pace::Speed(40.0).step(part(), 0.02, 0.04), 0.08);
-    close(Pace::Speed(-1.0).step(part(), 0.02, 0.04), 0.0);
-    close(Pace::Speed(f64::NAN).step(part(), 0.02, 0.04), 0.0);
-    close(Pace::Speed(1.0).step(part(), f64::NAN, 0.0), 0.0);
-    close(Pace::Speed(1.0).step(part(), -5.0, 0.0), 0.0);
+    close(Pace::Speed(1.0).step(part(), Mode::Loop, 0.02, 0.04), 0.02);
+    close(Pace::Speed(0.0).step(part(), Mode::Loop, 0.02, 0.04), 0.0);
+    close(Pace::Speed(4.0).step(part(), Mode::Loop, 0.02, 0.04), 0.08);
+    close(Pace::Speed(40.0).step(part(), Mode::Loop, 0.02, 0.04), 0.08);
+    close(Pace::Speed(-1.0).step(part(), Mode::Loop, 0.02, 0.04), 0.0);
+    close(Pace::Speed(f64::NAN).step(part(), Mode::Loop, 0.02, 0.04), 0.0);
+    close(Pace::Speed(1.0).step(part(), Mode::Loop, f64::NAN, 0.0), 0.0);
+    close(Pace::Speed(1.0).step(part(), Mode::Loop, -5.0, 0.0), 0.0);
 }
 
 #[test]
 fn held_to_the_tempo_the_part_lasts_its_beats() {
     // Four seconds in eight beats: half a second per beat.
     let pace = Pace::Beats(8.0);
-    close(pace.step(part(), 123.0, 1.0), 0.5);
-    close(pace.step(part(), 0.0, 8.0), 4.0);
+    close(pace.step(part(), Mode::Loop, 123.0, 1.0), 0.5);
+    close(pace.step(part(), Mode::Loop, 0.0, 8.0), 4.0);
     // At 120 BPM eight beats last four seconds: normal speed.
-    close(pace.rate(part(), 120.0), 1.0);
-    close(pace.rate(part(), 60.0), 0.5);
-    close(Pace::Speed(2.0).rate(part(), 60.0), 2.0);
+    close(pace.rate(part(), Mode::Loop, 120.0), 1.0);
+    close(pace.rate(part(), Mode::Loop, 60.0), 0.5);
+    close(Pace::Speed(2.0).rate(part(), Mode::Loop, 60.0), 2.0);
     // Nothing to divide by, or a length not known yet: normal speed.
-    close(Pace::Beats(0.0).step(part(), 0.02, 1.0), 0.02);
-    close(pace.step(Span::OPEN, 0.02, 1.0), 0.02);
+    close(Pace::Beats(0.0).step(part(), Mode::Loop, 0.02, 1.0), 0.02);
+    close(pace.step(Span::OPEN, Mode::Loop, 0.02, 1.0), 0.02);
+}
+
+#[test]
+fn held_to_the_tempo_a_ping_pong_comes_back_in_its_beats() {
+    // Four seconds out, four back, in eight beats: one second per beat.
+    let pace = Pace::Beats(8.0);
+    close(pace.step(part(), Mode::PingPong, 0.0, 1.0), 1.0);
+    close(pace.rate(part(), Mode::PingPong, 60.0), 1.0);
+    let mut head = at(2.0);
+    for _ in 0..8 {
+        head = head.advance(pace.step(part(), Mode::PingPong, 0.5, 1.0), part(), Mode::PingPong);
+    }
+    close(head.time, 2.0);
+    assert!(!head.backwards, "a whole cycle in eight beats");
+    // The speed is not changed by the mode.
+    close(Pace::Speed(1.0).step(part(), Mode::PingPong, 0.5, 1.0), 0.5);
 }
 
 #[test]
@@ -204,7 +220,7 @@ fn eight_beats_later_the_loop_is_where_it_was_whatever_the_tempo_did() {
     let mut turn = 0u32;
     while beats < 8.0 {
         let step = (0.01 + 0.03 * f64::from(turn % 5)).min(8.0 - beats);
-        head = head.advance(pace.step(part(), 0.02, step), part(), Mode::Loop);
+        head = head.advance(pace.step(part(), Mode::Loop, 0.02, step), part(), Mode::Loop);
         beats += step;
         turn += 1;
     }
@@ -223,7 +239,7 @@ fn changing_speed_or_tempo_never_jumps() {
         Pace::Beats(3.0),
     ];
     for (turn, pace) in paces.into_iter().cycle().take(60).enumerate() {
-        let step = pace.step(whole(), 0.02, 0.04);
+        let step = pace.step(whole(), Mode::Loop, 0.02, 0.04);
         assert!(step <= 0.4 + 1e-9, "turn {turn}");
         let next = head.advance(step, whole(), Mode::PingPong);
         assert!(

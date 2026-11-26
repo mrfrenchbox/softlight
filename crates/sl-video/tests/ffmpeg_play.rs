@@ -269,8 +269,16 @@ fn a_file_shorter_than_it_says_loops_at_its_real_end() {
         std::thread::sleep(Duration::from_millis(10));
     }
     assert_eq!(player.clip().unwrap().duration, Some(4.0));
-    let shown = player.request(&want(4.9)).map(|p| number(&p));
-    assert!(shown >= Some(97), "its last picture stays: {shown:?}");
+    // Past the real end: its last picture (a busy computer may still be
+    // bringing it).
+    let last = loop {
+        let shown = player.request(&want(4.9)).map(|p| number(&p));
+        if shown == Some(99) || Instant::now() > give_up {
+            break shown;
+        }
+        std::thread::sleep(Duration::from_millis(10));
+    };
+    assert_eq!(last, Some(99), "its last picture stays");
 }
 
 #[test]

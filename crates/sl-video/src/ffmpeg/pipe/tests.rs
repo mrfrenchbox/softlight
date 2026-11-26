@@ -75,6 +75,11 @@ fn the_header_says_where_the_colours_sit_and_their_range() {
     assert_eq!(colors("C420mpeg2 XCOLORRANGE=LIMITED"), left);
     assert_eq!(colors("C420jpeg XCOLORRANGE=FULL"), full);
     assert_eq!(colors("C420jpeg"), COLORS, "what it does not say stays");
+    // « 420jpeg » is also what ffmpeg writes for a place not known: the
+    // file's own place, as the description said, stays.
+    let mut reader = PictureReader::new(Cursor::new(y4m("C420jpeg", (2, 2), &[0])), Wire::Yuv, left);
+    reader.next_into(&mut Vec::new()).unwrap();
+    assert!(reader.colors().left_sited);
 }
 
 #[test]

@@ -200,7 +200,9 @@ fn yuv_header(line: &str, colors: YuvColors) -> Result<YuvHeader, PipeError> {
                 if !matches!(rest, "420" | "420jpeg" | "420mpeg2" | "420paldv") {
                     return Err(UNEXPECTED);
                 }
-                colors.left_sited = matches!(rest, "420mpeg2" | "420paldv");
+                // ffmpeg writes « 420jpeg » also when the place is not known:
+                // only a place on the left is news.
+                colors.left_sited |= matches!(rest, "420mpeg2" | "420paldv");
             }
             Some('X') if rest == "COLORRANGE=FULL" => colors.full_range = true,
             Some('X') if rest == "COLORRANGE=LIMITED" => colors.full_range = false,
