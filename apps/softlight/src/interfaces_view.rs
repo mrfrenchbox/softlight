@@ -1,7 +1,8 @@
 //! The "Interfaces" view: everything plugged in or reachable, each with
 //! its state: the DMX output and where each universe goes, screens (and
 //! the outputs on them), network cards, Art-Net nodes found, USB DMX
-//! boxes, MIDI controllers (`interfaces_midi.rs`). It answers "does
+//! boxes, MIDI controllers (`interfaces_midi.rs`), gamepads
+//! (`interfaces_pads.rs`). It answers "does
 //! softlight see my equipment?" before anything is sent. Drawn every
 //! frame while open; the lists come from background threads
 //! (`interfaces.rs`, `sl_midi::hub`), so drawing never waits.
@@ -46,6 +47,8 @@ pub struct Seen<'a> {
     pub usb_lines: &'a [UsbLine],
     /// The MIDI controllers.
     pub midi: &'a crate::midi::Midi,
+    /// The gamepads.
+    pub pads: &'a crate::pads::Pads,
 }
 
 /// The DMX output as the view shows it.
@@ -88,6 +91,7 @@ pub fn interfaces(ui: &mut Ui, show: &mut Show, seen: &Seen<'_>, patch: &mut sl_
                 nodes(ui, seen.nodes, seen.discovery_error);
                 usb_boxes(ui, &seen.watched.usb, &patch.outputs().usb, seen.usb_lines);
                 crate::interfaces_midi::midi_section(ui, show, seen.midi);
+                crate::interfaces_pads::pads_section(ui, show, seen.pads);
             });
         });
     });

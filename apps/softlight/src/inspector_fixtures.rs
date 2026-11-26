@@ -32,7 +32,7 @@ use crate::theme;
 use crate::widgets::{LABEL_WIDTH, choice_button, default_effect, effect_editor, empty_state, icon_button, origin_chip, section_header};
 
 /// The colour section, its notes and the « Autres canaux » list.
-mod color;
+pub mod color;
 /// The header: name, real type or models, lock, « Revenir à la scène ».
 mod header;
 /// The rules for a (mixed) selection, as pure functions.
@@ -89,7 +89,10 @@ pub fn fixtures_panel(ui: &mut Ui, show: &mut Show) {
             }
             match family {
                 Family::Color => color::color_section(ui, show, &selected),
-                Family::Position => position_presets(ui, show, &selected),
+                Family::Position => {
+                    crate::joystick::ui::joystick(ui, show, &selected);
+                    position_presets(ui, show, &selected);
+                }
                 _ => {}
             }
             for row in family_rows {
@@ -181,8 +184,9 @@ fn row_tools(ui: &mut Ui, show: &mut Show, (reached, total): (usize, usize), row
     }
     origin_chip(ui, show, attr_setting(first, attribute));
     let midi = show.midi_for(&key);
-    let assigned = midi.is_some();
-    let tip = midi.map_or_else(|| "Assigner à un contrôle MIDI (apprendre)".to_owned(), |c| format!("Assigné à {c}"));
+    let on_pad = show.midi_map.pads.input_of(&key).map(|input| format!(" · manette : {}", input.label())).unwrap_or_default();
+    let assigned = midi.is_some() || !on_pad.is_empty();
+    let tip = midi.map_or_else(|| "Assigner à un contrôle MIDI ou à la manette (apprendre : bouge le contrôle, ou appuie sur un bouton ou une gâchette)".to_owned(), |c| format!("Assigné à {c}")) + &on_pad;
     if icon_button(ui, icon::PIANO_KEYS, &tip, assigned || learning).clicked() {
         show.midi_learn = Some(target);
     }

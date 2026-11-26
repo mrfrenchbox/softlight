@@ -52,6 +52,7 @@ impl MidiMap {
         let mut map = Self { follow_clock, ..Self::default() };
         map.read_assignments(entries(fields.remove("assignments"), MAX_ASSIGNMENTS, "Assignations MIDI", warnings), warnings);
         map.read_devices(entries(fields.remove("devices"), MAX_DEVICES, "Réglages des contrôleurs MIDI", warnings), warnings);
+        map.pads = crate::pads::mapping::PadMap::read(fields.remove("pads"), warnings);
         map
     }
 

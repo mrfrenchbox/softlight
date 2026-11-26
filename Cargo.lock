@@ -4173,6 +4173,7 @@ dependencies = [
  "serde_json",
  "sl-dmx",
  "sl-engine",
+ "sl-gamepad",
  "sl-gdtf",
  "sl-hap",
  "sl-midi",

@@ -26,6 +26,7 @@ serde_json = "1.0.154"
 socket2 = { version = "0.6", features = ["all"] }
 sl-dmx = { path = "../../crates/sl-dmx" }
 sl-engine = { path = "../../crates/sl-engine" }
+sl-gamepad = { path = "../../crates/sl-gamepad" }
 sl-gdtf = { path = "../../crates/sl-gdtf" }
 sl-hap = { path = "../../crates/sl-hap" }
 sl-midi = { path = "../../crates/sl-midi" }

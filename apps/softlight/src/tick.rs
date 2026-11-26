@@ -7,9 +7,10 @@
 //! hidden, held by a file dialog, or waiting for a screen to show an
 //! output window (the lock is free during every such wait, `shell.rs`).
 //!
-//! A tick begins with what the MIDI controllers sent (before the show is
-//! played, so it counts at once) and ends with what they show back
-//! (`crate::midi`): they work with the window hidden too.
+//! A tick begins with what the MIDI controllers (`crate::midi`) and the
+//! gamepads (`crate::pads`) sent (before the show is played, so it counts
+//! at once) and ends with what the MIDI controllers show back: both work
+//! with the window hidden too.
 //!
 //! Methods of `DesignApp`, always under the application's lock, on the
 //! window's thread or the playback thread. A tick touches the show, the
@@ -57,6 +58,8 @@ pub(crate) struct Ticking<'a> {
     pub ticks: &'a mut TickLog,
     /// The MIDI controllers.
     pub midi: &'a mut crate::midi::Midi,
+    /// The gamepads.
+    pub pads: &'a mut crate::pads::Pads,
     /// The last frame's time on egui's clock, and the real time it was
     /// read at: where the show's clock carries on from. `None` until the
     /// window's first frame.
@@ -80,6 +83,7 @@ impl Ticking<'_> {
         let Some(now) = clock_at(self.frame, at, show.now) else { return };
         real_types::sync(show, self.patch);
         self.midi.input(show, now);
+        self.pads.input(show, now);
         show.update(now);
         self.send(show);
         self.ticks.note(at, by);
@@ -130,7 +134,7 @@ impl crate::DesignApp {
     /// The show, and the other parts a tick uses.
     fn ticking(&mut self) -> (&mut Show, Ticking<'_>) {
         let frame = self.frame_start.map(|read_at| (self.last_frame, read_at));
-        let ticking = Ticking { patch: &self.patch, sampled: self.layers.sampled(), buffers: &mut self.buffers, dmx: &mut self.dmx, frames: &mut self.frames, ticks: &mut self.ticks, midi: &mut self.midi, frame };
+        let ticking = Ticking { patch: &self.patch, sampled: self.layers.sampled(), buffers: &mut self.buffers, dmx: &mut self.dmx, frames: &mut self.frames, ticks: &mut self.ticks, midi: &mut self.midi, pads: &mut self.pads, frame };
         (&mut self.show, ticking)
     }
 
@@ -222,9 +226,10 @@ mod tests {
         let mut buffers = patch_bridge::Buffers::default();
         let launched = Instant::now();
         let mut midi = crate::midi::Midi::without_devices();
+        let mut pads = crate::pads::Pads::without_devices();
         // Two ticks far apart, no picture in between: the window is hidden.
         for seconds in [0, 600] {
-            let mut ticking = Ticking { patch: &patch, sampled: &sampled, buffers: &mut buffers, dmx: &mut dmx, frames: &mut frames, ticks: &mut ticks, midi: &mut midi, frame: Some((1.5, launched)) };
+            let mut ticking = Ticking { patch: &patch, sampled: &sampled, buffers: &mut buffers, dmx: &mut dmx, frames: &mut frames, ticks: &mut ticks, midi: &mut midi, pads: &mut pads, frame: Some((1.5, launched)) };
             ticking.tick(&mut show, launched + Duration::from_secs(seconds), Ticker::Thread);
             let universe = frames.universe(1).unwrap();
             assert_eq!([1, 2, 3].map(|c| universe.levels.get(c).unwrap()), [0, 200, 100], "{seconds} s");
@@ -239,7 +244,8 @@ mod tests {
         let (mut dmx, mut frames, mut ticks) = (DmxOutput::default(), sl_engine::Frames::default(), TickLog::default());
         let (sampled, mut buffers) = (Sampled::default(), patch_bridge::Buffers::default());
         let mut midi = crate::midi::Midi::without_devices();
-        let mut ticking = Ticking { patch: &patch, sampled: &sampled, buffers: &mut buffers, dmx: &mut dmx, frames: &mut frames, ticks: &mut ticks, midi: &mut midi, frame: None };
+        let mut pads = crate::pads::Pads::without_devices();
+        let mut ticking = Ticking { patch: &patch, sampled: &sampled, buffers: &mut buffers, dmx: &mut dmx, frames: &mut frames, ticks: &mut ticks, midi: &mut midi, pads: &mut pads, frame: None };
         let launched = Instant::now();
         let after = |ms: u64| launched + Duration::from_millis(ms);
         // The playback thread wakes while the window is still being made:

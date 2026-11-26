@@ -130,6 +130,10 @@ pub struct MidiMap {
     pub devices: Vec<DeviceSetting>,
     /// Whether the tempo follows a running MIDI clock.
     pub follow_clock: bool,
+    /// What the gamepads do (`crate::pads`); written only when it is not
+    /// the « Lyres » preset, so shows without it open and save unchanged.
+    #[serde(skip_serializing_if = "crate::pads::mapping::PadMap::is_preset")]
+    pub pads: crate::pads::mapping::PadMap,
 }
 
 impl MidiMap {
@@ -163,6 +167,10 @@ impl MidiMap {
     /// A surface layer moved (or went): the assignments of its settings
     /// follow; `rebound` gives the new setting, or `None` to drop it.
     pub fn rebind_settings(&mut self, rebound: impl Fn(Setting) -> Option<Setting>) {
+        self.pads.retarget(|t| match t.drives {
+            Drives::Setting(setting) => Some(t.clone().with(Drives::Setting(rebound(setting)?))),
+            _ => Some(t.clone()),
+        });
         self.assignments = self
             .assignments
             .drain(..)
@@ -182,6 +190,13 @@ impl MidiMap {
     /// last stays, as when a target is assigned again. Settings of one
     /// fixture follow through `rebind_settings`.
     pub fn fixtures_renumbered(&mut self, place: impl Fn(usize) -> Option<usize>) {
+        self.pads.retarget(|t| match &t.drives {
+            Drives::Attribute { attribute, fixtures } => {
+                let moved: Vec<usize> = fixtures.iter().filter_map(|f| place(*f)).collect();
+                (!moved.is_empty()).then(|| t.clone().with(Drives::Attribute { attribute: *attribute, fixtures: moved }))
+            }
+            _ => Some(t.clone()),
+        });
         let moved: Vec<Assignment> = self
             .assignments
             .drain(..)
@@ -228,6 +243,7 @@ impl MidiMap {
             std::cmp::Ordering::Equal => None,
             std::cmp::Ordering::Greater => Some(i - 1),
         };
+        self.pads.retarget(|t| remap(&t.drives, &shift).map(|drives| t.clone().with(drives)));
         self.assignments = self
             .assignments
             .drain(..)
