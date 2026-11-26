@@ -83,8 +83,18 @@ impl crate::DesignApp {
             // The add dialog may name a fixture type that is gone.
             self.patch_view.add = None;
         }
+        if matches!(answer, Answer::Done { .. }) {
+            self.forget_numbers();
+        }
         let (text, error) = said(&answer, way);
         self.files.tell(text, error);
+    }
+
+    /// Fixtures or surfaces may have changed numbers (a deletion, an undo,
+    /// a redo): the menus and flashes kept by number forget them.
+    pub(crate) fn forget_numbers(&mut self) {
+        self.canvas.forget_numbers();
+        self.sidebar.forget_numbers();
     }
 
     /// Another show is in place: a new history, nothing to undo.

@@ -178,9 +178,11 @@ impl MidiMap {
     /// Canvas fixtures changed places (some deleted): an attribute driven
     /// on several fixtures follows them, `place` giving each one's new
     /// number (`None`: gone); an assignment left with no fixture goes.
-    /// Settings of one fixture follow through `rebind_settings`.
+    /// Two left driving the same fixtures are one target: the one made
+    /// last stays, as when a target is assigned again. Settings of one
+    /// fixture follow through `rebind_settings`.
     pub fn fixtures_renumbered(&mut self, place: impl Fn(usize) -> Option<usize>) {
-        self.assignments = self
+        let moved: Vec<Assignment> = self
             .assignments
             .drain(..)
             .filter_map(|mut a| {
@@ -195,6 +197,10 @@ impl MidiMap {
                 Some(a)
             })
             .collect();
+        let mut seen = std::collections::HashSet::new();
+        let mut kept: Vec<Assignment> = moved.into_iter().rev().filter(|a| seen.insert(a.target.key.clone())).collect();
+        kept.reverse();
+        self.assignments = kept;
     }
 
     /// Scene `index` was deleted: its assignments go, the later scenes'
@@ -448,5 +454,23 @@ mod tests {
         assert_eq!(behaviours_for(&Drives::Scene(1)), [Behaviour::Trigger]);
         assert_eq!(behaviours_for(&Drives::Master)[0], Behaviour::Pickup);
         assert!(behaviours_for(&Drives::Blackout).contains(&Behaviour::Flash));
+    }
+
+    #[test]
+    fn two_assignments_that_become_the_same_target_keep_the_latest() {
+        use crate::fixtures::Attribute;
+        let mut map = MidiMap::default();
+        map.assign(MidiTarget::attribute(Attribute::Pan, vec![0, 1], "Pan"), cc("X-Touch", 1), Behaviour::Pickup, name);
+        map.assign(MidiTarget::attribute(Attribute::Pan, vec![0, 2], "Pan"), cc("X-Touch", 2), Behaviour::Pickup, name);
+        map.assign(MidiTarget::attribute(Attribute::Tilt, vec![3, 4], "Tilt"), cc("X-Touch", 3), Behaviour::Pickup, name);
+        // Fixtures 1 and 2 deleted: both pans drive fixture 0 alone now.
+        map.fixtures_renumbered(|i| match i {
+            0 => Some(0),
+            1 | 2 => None,
+            other => Some(other - 2),
+        });
+        let keys: Vec<&str> = map.assignments.iter().map(|a| a.target.key.as_str()).collect();
+        assert_eq!(keys, ["Pan:[0]", "Tilt:[1, 2]"], "one assignment per target");
+        assert_eq!(map.for_target("Pan:[0]").map(|a| a.control.number), Some(2), "the one made last");
     }
 }

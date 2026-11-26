@@ -138,6 +138,16 @@ pub struct CanvasState {
 }
 
 impl CanvasState {
+    /// Fixtures or surfaces changed numbers (a deletion, an undo, a
+    /// redo): forgets what it kept by number (the fixture « Localiser »
+    /// flashes, the menu's target, a right press going on), so nothing
+    /// lands on the one that took the number.
+    pub fn forget_numbers(&mut self) {
+        self.locate = None;
+        self.context_target = None;
+        self.right = crate::right_click::RightPress::default();
+    }
+
     /// « Tout voir »: frames the stage and everything placed on the next
     /// frame.
     pub fn show_all(&mut self) {
@@ -633,5 +643,16 @@ mod tests {
         // A large one keeps its own size plus the margin.
         let spot = Rect::from_center_size(Pos2::ZERO, Vec2::splat(40.0));
         assert_eq!(hit_area(spot), spot.expand(HIT_MARGIN));
+    }
+
+    #[test]
+    fn numbers_kept_for_fixtures_are_forgotten_after_a_deletion() {
+        let mut state = CanvasState { locate: Some((4, 12.0)), context_target: Some(Hit::Fixture(4)), ..CanvasState::default() };
+        let press = crate::right_click::Button { pressed: true, down: true, released: false };
+        state.right.follow(press, || Some(Hit::Fixture(4)));
+        state.forget_numbers();
+        assert_eq!((state.locate, state.context_target), (None, None));
+        let release = crate::right_click::Button { pressed: false, down: false, released: true };
+        assert_eq!(state.right.follow(release, || None), None, "the press going on is forgotten");
     }
 }

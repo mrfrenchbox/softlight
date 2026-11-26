@@ -166,7 +166,8 @@ fn show_actions(show: &Show, list: &mut Vec<(Action, String, &'static str)>) {
         }
     }
     list.extend(crate::outputs::ops::palette_entries(show).into_iter().map(|(action, label)| (Action::Output(action), label, "")));
-    if show.focus == crate::model::Focus::Fixtures && !show.selection.is_empty() {
+    // Like the Delete key: the plan's selection, shown on the plan.
+    if crate::keys::deletes_fixtures(show) {
         list.push((Action::DeleteFixtures, format!("Supprimer les projecteurs sélectionnés ({})", show.selection.len()), "Suppr"));
     }
 }
@@ -393,3 +394,21 @@ const MAC_CANVAS_KEYS: [(&str, &str); 9] = [
     ("Maj + clic", "Ajouter à la sélection"),
     ("Double-clic", "Sélectionner tout le groupe"),
 ];
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn deleting_fixtures_is_offered_only_on_the_plan_with_a_selection() {
+        let offered = |show: &Show| actions(show).iter().any(|(action, _, _)| matches!(action, Action::DeleteFixtures));
+        let mut show = Show::demo(std::path::Path::new("pas-de-medias"), std::path::Path::new("pas-de-materiaux"));
+        assert!(!offered(&show), "nothing selected");
+        show.selection = [1, 4].into_iter().collect();
+        assert!(offered(&show));
+        show.view = crate::model::View::Patch;
+        assert!(!offered(&show), "the Patch view has its own selection and its own « Supprimer »");
+        show.view = crate::model::View::Outputs;
+        assert!(!offered(&show));
+    }
+}

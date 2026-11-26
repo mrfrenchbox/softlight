@@ -52,6 +52,16 @@ pub struct SidebarState {
     pub menu_for: Option<usize>,
 }
 
+impl SidebarState {
+    /// Fixtures changed numbers (a deletion, an undo, a redo): forgets the
+    /// row whose menu is open and a right press going on, so no menu
+    /// opens on the fixture that took the number.
+    pub fn forget_numbers(&mut self) {
+        self.menu_for = None;
+        self.right = crate::right_click::RightPress::default();
+    }
+}
+
 /// The tabs, in order: which, icon, name, and what it holds when the name
 /// alone does not say it.
 const TABS: [(Tab, &str, &str, &str); 6] = [
@@ -309,5 +319,14 @@ mod tests {
         frame(&ctx, &mut show, 0.4, vec![egui::Event::PointerMoved(at)]);
         frame(&ctx, &mut show, 0.45, vec![button(at, false)]);
         assert_ne!(show.focus, Focus::Media(0), "letting go of a drag is not a click");
+    }
+
+    #[test]
+    fn the_row_menu_is_forgotten_after_a_deletion() {
+        let mut state = SidebarState { menu_for: Some(3), ..SidebarState::default() };
+        state.right.follow(crate::right_click::Button { pressed: true, down: true, released: false }, || Some(3));
+        state.forget_numbers();
+        assert_eq!(state.menu_for, None);
+        assert_eq!(state.right.follow(crate::right_click::Button { pressed: false, down: false, released: true }, || None), None);
     }
 }

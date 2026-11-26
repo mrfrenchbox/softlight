@@ -22,7 +22,7 @@ Au lancement, softlight rouvre le dernier show. **Rien ne part tant que tu ne le
 - Un même modèle patché dans deux modes a une pastille par mode, car ses réglages diffèrent. Si deux fabricants ont un modèle du même nom, le fabricant s'ajoute au nom.
 - Une pastille ne change que l'affichage, jamais la sélection : tu peux filtrer pendant qu'un look tourne. La recherche par nom s'ajoute au filtre.
 - Sous « Tout », chaque modèle a son titre avec **Sélectionner les N**, qui sélectionne exactement ce qui est listé. Ranger la liste ne change pas l'ordre des projecteurs dans le show, qui compte pour les groupes et les vagues d'effets.
-- Un projecteur **hors patch** est sur le plan sans être dans le patch (tout le show de démo, ou un projecteur retiré du patch). Il est rangé d'après son profil type : « Spot (hors patch) », « Wash (hors patch) », ou « Barre (hors patch) » dans Fixes.
+- Un projecteur **hors patch** est sur le plan sans être dans le patch (tout le show de démo, ou un projecteur laissé sur le plan par une ancienne version ; la vue Patch les liste sous son tableau). Il est rangé d'après son profil type : « Spot (hors patch) », « Wash (hors patch) », ou « Barre (hors patch) » dans Fixes.
 - **Nouveau groupe avec la sélection** prend le nom du modèle quand la sélection n'en contient qu'un (« MAC Aura XB 2 » si le groupe « MAC Aura XB » existe déjà). Sinon « Lyres N » ou « Fixes N ».
 - L'onglet **Fixes** marche pareil (infobulle de l'onglet : barres LED, PAR, gradateurs, blinders, strobes).
 - Sur le plan, dans l'onglet Lyres, les spots et les wash se déplacent ensemble. Une lyre a le dessin spot (petit corps) si son vrai type a un gobo, un prisme ou un iris ; sinon le dessin wash (corps plus large, avec un halo).
@@ -31,11 +31,11 @@ Au lancement, softlight rouvre le dernier show. **Rien ne part tant que tu ne le
 
 ## Supprimer des projecteurs
 
-« Supprimer » retire les projecteurs **du plan et du patch** d'un seul coup. (Dans la vue Patch, « Retirer » ne fait que dépatcher : le projecteur reste sur le plan, « hors patch ».)
+« Supprimer » retire les projecteurs **du plan et du patch** d'un seul coup, d'où que tu le fasses : supprimer sur le plan les enlève du patch, supprimer dans la vue Patch les enlève du plan. Seul **Dépatcher** (vue Patch) garde le projecteur, sans adresse.
 
-1. Sélectionne-les (clic, Maj + clic, lasso, ou « Sélectionner les N »).
-2. Au choix : **Suppr** ou **⌫** sur le plan ; clic droit sur l'un d'eux, sur le plan ou dans la liste, **Supprimer (N)** ; le bouton **Supprimer** en haut de l'inspecteur ; ou « Supprimer les projecteurs sélectionnés » dans la palette (Ctrl+K).
-3. softlight demande « Supprimer 3 projecteurs ? » : **Supprimer** (Entrée) ou **Annuler** (Échap). La case **Ne plus demander** supprime ensuite sans question, sur cet ordinateur ; pour remettre la question, menu ☰, case « Demander avant de supprimer des projecteurs ».
+1. Sélectionne-les (clic, Maj + clic, lasso, ou « Sélectionner les N »), sur le plan ou dans la vue Patch.
+2. Au choix : **Suppr** ou **⌫** sur le plan ; clic droit sur l'un d'eux, sur le plan ou dans la liste, **Supprimer (N)** ; le bouton **Supprimer** en haut de l'inspecteur ; « Supprimer les projecteurs sélectionnés » dans la palette (Ctrl+K, quand le plan est affiché) ; ou, dans la vue Patch, le bouton **Supprimer** ou la touche **Suppr**.
+3. softlight demande « Supprimer 3 projecteurs ? » : **Supprimer** (Entrée) ou **Annuler** (Échap). Tant que la question est là, rien d'autre ne réagit (ni raccourci, ni palette), et une touche Entrée ou Suppr gardée enfoncée ne supprime rien : il faut une nouvelle pression. Entrée sur la case ou sur « Annuler » (après Tab) ne supprime pas. La case **Ne plus demander** supprime ensuite sans question, sur cet ordinateur ; pour remettre la question, menu ☰, case « Demander avant de supprimer des projecteurs ». Si le show change pendant la question, rien n'est supprimé.
 4. La barre d'état dit « 3 projecteurs supprimés (Ctrl+Z pour annuler) ».
 
 - **Ctrl+Z** les remet en une seule fois, à leur place dans les listes, avec leur adresse dans le patch, leurs groupes, leurs valeurs dans chaque scène et chaque cue, leurs pistes de timeline et leurs assignations MIDI.
@@ -47,10 +47,22 @@ Au lancement, softlight rouvre le dernier show. **Rien ne part tant que tu ne le
 
 1. Dans l'onglet Lyres ou Fixes : **Ajouter des projecteurs** (ou vue Patch → Ajouter).
 2. Le type : intégré (gradateur, LED RGB, RGBW, lyre basique, barres LED de 8, 16 ou 32 pixels) ou **Fichier GDTF…** (le fichier du fabricant, sur gdtf-share.com). Dans un show enregistré avant les barres LED, elles sont à la fin de la liste : en choisir une l'ajoute au patch.
-3. Mode, onglet du canevas, nombre, premier numéro, nom, adresse de départ (« Première libre » trouve la place). Ils sont adressés à la suite et passent à l'univers suivant quand l'un est plein.
+3. Mode, onglet du canevas, nombre, premier numéro, nom, puis l'adresse : **Patcher** (décoché, ils arrivent sans adresse), **Univers** et **Adresse de départ** (de 1 à 512), avec à côté les canaux pris (« 1 → 11, 11 canaux chacun ») ; « Première libre » trouve la place. Ils sont adressés à la suite et passent à l'univers suivant quand l'un est plein.
 4. **Onglet du canevas** (« Lyres » ou « Fixes ») suit le type choisi : un type avec pan ou tilt va dans Lyres ; sans pan ni tilt (PAR LED, gradateur, blinder, strobe), dans Fixes. Un clic sur l'autre bouton le fixe. Depuis la vue Patch aussi.
 5. **Groupe** : par défaut un nouveau groupe portant le nom des projecteurs. Si l'onglet a déjà un groupe de ce nom, ils le rejoignent. Tu peux aussi choisir un autre groupe de l'onglet, ou « Aucun groupe ». La ligne sous le formulaire dit où ils iront avant que tu cliques.
 6. Sur le plan, ils se rangent en rangées sur 80 % de la largeur du plateau : les lyres aux quatre cinquièmes de la profondeur, les fixes aux trois cinquièmes, les rangées suivantes vers le public. Les barres ne se touchent pas (une tous les 1,25 m). Un nouveau lot se range à la suite des projecteurs déjà posés, dans le patch ou non. Un très gros lot peut dépasser le bord du plateau.
+
+## La vue Patch
+
+Un projecteur du patch par ligne, sous des titres de colonnes : **N°**, **Nom**, **Type**, **Mode**, **Univers**, **Adresse**, **Canaux**, puis Patcher / Dépatcher, **Canevas** (l'onglet où il est sur le plan) et, s'il y a un souci, une alerte.
+
+- **Univers** et **Adresse** (de 1 à 512) se règlent séparément, en glissant ou en tapant le nombre. La nouvelle adresse s'applique quand tu lâches le nombre ou quitte le champ. **Canaux** dit ce que le projecteur prend à partir de là : « 17 → 64, 48 canaux ».
+- Une adresse qui chevaucherait un autre projecteur, ou qui dépasserait le canal 512, n'est pas appliquée : la ligne le dit en orange (« Chevauche le n° 12 « Spot 3 » (univers 1, 33 → 71, 39 canaux) », « Dépasse l'univers : finirait au canal 515 (512 au plus) ») et le champ revient à l'adresse d'avant. Pendant que tu glisses, Canaux passe en orange dès que l'adresse ne tient pas.
+- Clic sur le numéro ou le nom : sélectionne la ligne ; Ctrl ou Maj + clic en ajoute ou en retire.
+- **Supprimer** (ou la touche Suppr) : enlève la sélection **du patch et du plan**, avec la même question, les mêmes refus (Live, cadenas) et la même annulation (Ctrl+Z) que sur le plan. Voir « Supprimer des projecteurs ».
+- **Dépatcher** : enlève seulement l'adresse. Le projecteur reste dans le patch et sur le plan, mais ne reçoit plus de DMX. **Patcher** lui redonne la première adresse libre de l'univers 1.
+- Sous le tableau, **Sur le plan, hors patch (N)** (replié) liste les projecteurs du plan qui ne sont pas dans le patch : ceux du show de démo, ou ceux qu'une ancienne version laissait sur le plan après « Retirer ». Chacun a son bouton **Supprimer**, et « Supprimer les N » les enlève tous du plan, avec la même question.
+- Le résumé « U1.017 » reste utilisé ailleurs (liste des projecteurs, ligne sous la fenêtre d'ajout) : univers 1, adresse 17.
 
 En Live, le patch est verrouillé comme le plan : ni ajout, ni retrait, ni changement d'adresse, ni Patcher / Dépatcher, ni annuler / refaire ce qui change le patch. La fenêtre « Ajouter des projecteurs » est grisée. Repasse en Édition (touche E) pour changer le patch. Les destinations DMX de la vue Interfaces restent réglables. En Live, softlight n'ouvre pas non plus de fenêtre de fichier (ouvrir, enregistrer sous, GDTF, SVG) : voir « Enregistrer ».
 
@@ -376,7 +388,7 @@ La règle de priorité du cahier des charges (4.9) : ce que tu règles à la mai
 ## Clavier
 
 - Les touches 1 à 9 lancent les scènes d'après la **place** de la touche : elles marchent aussi sur un clavier AZERTY, sans Maj.
-- Suppr (et ⌫ sur Mac) supprime la surface choisie ; quand ce sont des projecteurs qui sont sélectionnés sur le plan, il les supprime (plan et patch, après la question si elle est active : voir « Supprimer des projecteurs »). Jamais pendant la saisie d'un nom.
+- Suppr (et ⌫ sur Mac) supprime la surface choisie ; quand ce sont des projecteurs qui sont sélectionnés sur le plan, il les supprime (plan et patch, après la question si elle est active : voir « Supprimer des projecteurs »). Dans la vue Patch, il supprime les lignes sélectionnées (même question), jamais une surface. Une touche gardée enfoncée ne compte qu'une fois. Jamais pendant la saisie d'un nom.
 - Origine (fn + ← sur un MacBook) : « Tout voir », aussi pendant un dessin point par point.
 - Ctrl+Z annule, Ctrl+Y (ou Ctrl+Maj+Z) refait : voir « Annuler et refaire ».
 - T : Tap tempo. La touche M de l'essai (« simuler » une assignation MIDI) a disparu.
