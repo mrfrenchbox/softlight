@@ -396,6 +396,36 @@ fn a_name_typed_then_a_slider_are_two_steps() {
 }
 
 #[test]
+fn an_output_goes_back_to_its_screen_found_by_name() {
+    use crate::output_window::Monitor;
+    use crate::outputs::Destination;
+    let screen = |name: &str| Monitor { name: name.to_owned(), width: 1920, height: 1080, primary: name == "Portable", refresh_hz: 60.0 };
+    let (before, after) = (vec![screen("Portable"), screen("EPSON")], vec![screen("EPSON"), screen("Portable")]);
+    let mut bench = Bench::demo();
+    bench.history = History::new(&mut bench.show, &bench.patch, &before);
+    bench.show.outputs[1].destination = Destination::Monitor(1);
+    assert!(bench.history.look(&mut bench.show, &mut bench.patch, &before));
+    bench.show.outputs[1].destination = Destination::Window;
+    assert!(bench.history.look(&mut bench.show, &mut bench.patch, &before));
+    assert_eq!(bench.history.next_undo(), Some("Écran de la sortie"));
+    // The system numbers the screens the other way now.
+    crate::output_window::follow_screens(&before, &after, &mut bench.show.outputs);
+    bench.history.screens_listed(&bench.show, &after);
+    assert!(!bench.history.look(&mut bench.show, &mut bench.patch, &after), "following screens is not a step");
+    assert!(done(&bench.history.undo(&mut bench.show, &mut bench.patch, &after)));
+    assert_eq!(bench.show.outputs[1].destination, Destination::Monitor(0), "EPSON, wherever it is");
+    assert!(done(&bench.history.undo(&mut bench.show, &mut bench.patch, &after)));
+    assert_eq!(bench.show.outputs[1].destination, Destination::Preview);
+    // Redone with the projector unplugged: it waits for it, and says so.
+    let alone = vec![screen("Portable")];
+    match bench.history.redo(&mut bench.show, &mut bench.patch, &alone) {
+        Answer::Done { notes, .. } => assert!(notes.iter().any(|n| n.contains("EPSON")), "{notes:?}"),
+        other => panic!("{other:?}"),
+    }
+    assert_eq!(bench.show.outputs[1].awaited_screen.as_ref().map(|s| s.name.as_str()), Some("EPSON"));
+}
+
+#[test]
 fn a_new_show_has_nothing_to_undo() {
     let mut bench = Bench::demo();
     bench.show.notes.push('x');
@@ -417,6 +447,25 @@ fn media_from_the_materials_folder_are_not_a_step() {
     // « Nouveau matériau »: the file is written, it comes from the disk.
     show.new_user_material().unwrap();
     assert!(!history.look(&mut show, &mut patch, &[]), "{:?}", history.next_undo());
+}
+
+#[test]
+fn a_media_added_stays_when_others_came_after_it() {
+    let mut bench = Bench::demo();
+    bench.show.duplicate_media(2);
+    bench.look();
+    let count = bench.show.library.len();
+    // A file of the materials folder joins meanwhile (read from the disk).
+    let from_disk = bench.show.library[3].clone();
+    bench.show.library.push(from_disk);
+    bench.history.library_read(&bench.show);
+    match bench.undo() {
+        Answer::Done { notes, .. } => assert!(notes.iter().any(|n| n.contains("reste dans la bibliothèque")), "{notes:?}"),
+        other => panic!("{other:?}"),
+    }
+    assert_eq!(bench.show.library.len(), count + 1, "nothing changed places");
+    assert!(done(&bench.redo()));
+    assert_eq!(bench.show.library.len(), count + 1);
 }
 
 #[test]

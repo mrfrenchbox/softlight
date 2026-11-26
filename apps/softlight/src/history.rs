@@ -205,9 +205,19 @@ impl History {
     }
 
     /// The screens were listed again: outputs followed their screens, which
-    /// is not a step.
+    /// is not a step. Only where they are sent is noted: a gesture on an
+    /// output going on stays the user's.
     pub fn screens_listed(&mut self, show: &Show, monitors: &[Monitor]) {
-        self.base.outputs.clone_from(&show.outputs);
+        for noted in &mut self.base.outputs {
+            if let Some(output) = show.outputs.iter().find(|o| o.id == noted.id) {
+                noted.destination = output.destination;
+                noted.awaited_screen.clone_from(&output.awaited_screen);
+                noted.screen_pixels = output.screen_pixels;
+                if let (Some(wall), Some(now)) = (&mut noted.led, &output.led) {
+                    wall.input = now.input;
+                }
+            }
+        }
         self.base.screens = snapshot::screens(&show.outputs, monitors);
     }
 
