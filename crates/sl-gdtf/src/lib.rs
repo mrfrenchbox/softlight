@@ -27,6 +27,9 @@ const MAX_DESCRIPTION_BYTES: u64 = 16 * 1024 * 1024;
 /// are a few megabytes).
 const MAX_FILE_BYTES: u64 = 256 * 1024 * 1024;
 
+/// Reasons of refused modes a message shows at most.
+const SHOWN_REASONS: usize = 3;
+
 /// Why a GDTF file cannot be read.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum GdtfError {
@@ -42,9 +45,9 @@ pub enum GdtfError {
     Xml(String),
     /// The XML has no `FixtureType` element.
     NoFixtureType,
-    /// No DMX mode softlight can offer (none at all, or every one refused:
-    /// the reasons are not kept).
-    NoModes,
+    /// No DMX mode softlight can offer: none at all, or every one refused,
+    /// with the reason of each.
+    NoModes(Vec<String>),
 }
 
 impl std::fmt::Display for GdtfError {
@@ -56,7 +59,8 @@ impl std::fmt::Display for GdtfError {
             Self::NoDescription => write!(f, "le fichier GDTF ne contient pas de description.xml"),
             Self::Xml(e) => write!(f, "description.xml illisible : {e}"),
             Self::NoFixtureType => write!(f, "aucun type de projecteur dans le fichier"),
-            Self::NoModes => write!(f, "aucun mode DMX dans le fichier"),
+            Self::NoModes(refused) if refused.is_empty() => write!(f, "aucun mode DMX dans le fichier"),
+            Self::NoModes(refused) => write!(f, "aucun mode DMX utilisable dans le fichier : {}", refused.iter().take(SHOWN_REASONS).cloned().collect::<Vec<_>>().join(" ; ")),
         }
     }
 }

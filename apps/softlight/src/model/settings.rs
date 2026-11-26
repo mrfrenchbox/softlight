@@ -8,6 +8,7 @@
 //! by the MIDI feedback in the tick; nothing here changes the show.
 
 use super::*;
+use crate::state::VideoKey;
 
 /// How many selected fixtures « Animer un réglage » offers (the first ones,
 /// by number): the menu says so when more are selected.
@@ -129,6 +130,10 @@ impl Show {
             Setting::SurfaceAdjustFx(i, a) => format!("{} · tempo sur {}", surface(i), a.label().to_lowercase()),
             Setting::MediaParam(m, key) => format!("{} · {}", media_name(m), self.input_label(Some(m), key)),
             Setting::MediaParamFx(m, key) => format!("{} · tempo sur {}", media_name(m), self.input_label(Some(m), key)),
+            Setting::SurfaceVideo(i, key) => format!("{} · {}", surface(i), key.label().to_lowercase()),
+            Setting::SurfaceVideoFx(i, key) => format!("{} · tempo sur {}", surface(i), key.label().to_lowercase()),
+            Setting::MediaVideo(m, key) => format!("{} · {}", media_name(m), key.label().to_lowercase()),
+            Setting::MediaVideoFx(m, key) => format!("{} · tempo sur {}", media_name(m), key.label().to_lowercase()),
         }
     }
 
@@ -143,10 +148,14 @@ impl Show {
                 let mut list = vec![Setting::SurfaceOpacity(i)];
                 if let Some(m) = self.live.media(Setting::SurfaceMedia(i)) {
                     list.extend(self.number_inputs(m).map(|key| Setting::SurfaceParam(i, key)));
+                    if self.video_file(m).is_some() {
+                        list.extend(VideoKey::ALL.map(|key| Setting::SurfaceVideo(i, key)));
+                    }
                 }
                 list.extend(crate::state::Adjust::ALL.map(|a| Setting::SurfaceAdjust(i, a)));
                 list
             }
+            Focus::Media(m) if self.video_file(m).is_some() => VideoKey::ALL.map(|key| Setting::MediaVideo(m, key)).to_vec(),
             Focus::Media(m) => self.media_param_settings(m),
             Focus::Fixtures => self
                 .selection
@@ -201,6 +210,11 @@ impl Show {
             Setting::SurfaceParam(s, key) => {
                 let media = self.output.media(Setting::SurfaceMedia(s)).unwrap_or(0);
                 Value::Number(self.surface_params(s, media).number(key.index()))
+            }
+            Setting::MediaVideo(m, key) => Value::Number(self.media_video(m, key)),
+            Setting::SurfaceVideo(s, key) => {
+                let media = self.output.media(Setting::SurfaceMedia(s)).unwrap_or(0);
+                Value::Number(self.surface_video(s, media, key))
             }
             Setting::Attr(i, a) => Value::Number(self.attr(i, a)),
             Setting::FixtureIntensity(_) => Value::Number(self.output.number(setting, 0.0)),

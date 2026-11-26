@@ -57,6 +57,11 @@ Le code a déjà été relu pour macOS et corrigé là où c'était possible san
 - [ ] Cliquer chaque matériau de la bibliothèque : ni image noire ni « erreur dans le code » ; copier les lignes « shader … » ou « carte graphique : … » du Terminal s'il y en a. Comparer les couleurs avec le PC.
 - [ ] « Nouveau matériau » ouvre TextEdit : avant d'écrire, désactiver Édition > Substitutions > Guillemets intelligents et Correction automatique, sinon l'en-tête du matériau casse.
 - [ ] Lecture des vidéos HAP, le décodeur seul : dans Terminal, `cargo test -p sl-hap` doit finir sans échec. Puis `cargo test --release -p sl-hap --test bench -- --ignored --nocapture` et copier les lignes affichées : c'est le temps que le Mac met à lire une image HAP.
+- [ ] Le lecteur vidéo, sans fenêtre : `SOFTLIGHT_REQUIRE_GPU=1 SOFTLIGHT_REQUIRE_FFMPEG=1 cargo test -p sl-video -p softlight` doit finir sans échec. Copier la ligne « écarts HAP carte / processeur » de `cargo test -p softlight video_tests -- --nocapture` : elle dit si la puce Apple décompresse les images HAP elle-même (textures BC). Si un test dit « carte sans textures compressées BC », les vidéos HAP passent par le processeur : le noter. Puis la mesure 4K : `cargo test --release -p sl-video --test ffmpeg_play -- --ignored --nocapture` (ligne « 4K60 H.264 ») et `cargo test -p softlight cost_of_a_4k -- --ignored --nocapture`.
+- [ ] Une vidéo **HAP** (en faire une avec un clic droit « Convertir en HAP » sur une vidéo de la démo, mode Édition : la barre d'état montre l'avancement, puis la copie `….hap.mov` apparaît dans la bibliothèque) : elle joue, même sans ffmpeg ; ses couleurs sont celles de la vidéo d'origine.
+- [ ] Réglages de lecture, sur une surface : vitesse 50 % puis 200 %, « Une fois » (dernière image, puis « Noir »), « Aller-retour », points d'entrée et de sortie (« Entrée ici »), « Caler sur le tempo » à 4 temps puis Tap : l'image ne saute jamais quand la vitesse ou le tempo changent. Une scène qui amène la vidéo la relance ; avec « Reprendre où elle en était », elle continue.
+- [ ] Une vidéo H.264 4K (ou la plus grande que tu as), qualité « 4K » dans l'inspecteur d'une sortie : noter si elle saccade, et les images par seconde de la barre d'état ; puis la même en HAP.
+- [ ] Une vidéo transparente (HAP Alpha ou ProRes 4444) au-dessus d'une autre surface : les bords sont propres, sans halo clair.
 
 ## 6. Réseau et DMX
 
@@ -68,9 +73,10 @@ Le code a déjà été relu pour macOS et corrigé là où c'était possible san
 
 ### Pixel mapping et barres LED
 
-- [ ] Dans Terminal : `SOFTLIGHT_REQUIRE_GPU=1 cargo test -q -p softlight sample_tests -- --nocapture --test-threads=1`. Les 5 tests passent ; copier les lignes « relecture … » (sur le PC : 3 à 5 µs pour 256 × 144). Ces tests n'ouvrent aucune fenêtre.
+- [ ] Dans Terminal : `SOFTLIGHT_REQUIRE_GPU=1 cargo test -q -p softlight sample_tests -- --nocapture --test-threads=1`. Les 7 tests passent ; copier les lignes « relecture … » (sur le PC : 3 à 5 µs pour 256 × 144) et « réduction … » (sur le PC, GTX 1060 : copie 21 à 25 µs, moyenne 78 µs). Ces tests n'ouvrent aucune fenêtre.
 - [ ] Une surface qui joue « Dégradé », vitesse à 0. Ajouter une « Barre LED RGB 32 pixels », la poser au milieu de la surface, cocher **Pixel mapping**, intensité à 100 % : la barre montre le dégradé sur le plan, dans le même sens que la surface (pas retourné, pas à l'envers), et le moniteur DMX montre le même sens, canaux 1, 4, 7…
-- [ ] Même chose avec une vidéo, sur une vraie barre : les pixels suivent l'image, sans à-coup.
+- [ ] Même chose avec une vidéo, sur une vraie barre : les pixels suivent l'image, sans à-coup, et ne scintillent pas sur le grain fin de la vidéo.
+- [ ] « Barre LED RGB 32 pixels » en mode « Gradateur + pixels », couleur blanche, intensité 100 %, master à 50 % : le moniteur DMX montre le gradateur à 128 et les couleurs à 255 (le master compte une fois).
 - [ ] Réduire softlight dans le Dock : la barre garde les couleurs de la dernière image, et un fondu d'intensité continue. Le rouvrir : la barre suit de nouveau.
 - [ ] Avec 6 à 8 surfaces qui bougent et quelques barres : le compteur d'images/s ne descend pas.
 
@@ -81,6 +87,7 @@ Le code a déjà été relu pour macOS et corrigé là où c'était possible san
 - [ ] Lui donner un univers (« + Destination »), démarrer le DMX : « envoi en cours · N img/s », environ 40 pour un ENTTEC Pro, environ 33 pour un câble Open DMX. 3 ou 4 img/s sur un Open DMX : macOS tient la coupure trop longtemps, à signaler.
 - [ ] Débrancher puis rebrancher le boîtier : l'envoi doit reprendre seul en 1 à 2 s.
 - [ ] Boîtier HID (Velleman, Nodle) : accepter « Surveillance de l'entrée » pour Terminal si macOS la demande.
+- [ ] Si le Sunlite SIUDI-DMX OUT est du voyage : `cargo run --release -p sl-test -- usb-sonde --vid 0962 --pid 1000` doit lire ses descripteurs sans pilote. « aucune configuration active » est possible (macOS laisse ces boîtiers ainsi, softlight les configure en les ouvrant) ; le chenillard (`usb-chenillard`) doit alors quand même ouvrir le boîtier.
 
 ## 7 bis. Contrôleurs MIDI
 

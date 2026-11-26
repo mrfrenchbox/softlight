@@ -1,0 +1,190 @@
+//! What pixel mapping needs of each surface, worked out once for all the
+//! points it then looks up: the visible surfaces, topmost first, with the
+//! area each can cover, its perspective, the area its picture is spread
+//! over, its opacity and its picture. Without it, every point (each pixel of
+//! each LED bar, several thousand in a big show) would read the state again,
+//! solve the perspective of every surface again, and build the area of the
+//! group a picture is spread over again.
+//!
+//! Read again before each use (`PixelMap::new`): once per tick for the DMX,
+//! on the window's and playback threads, and once per frame for the plan.
+//! The memory is kept between two reads.
+
+use egui::{Pos2, Rect, Vec2};
+
+use super::Sampled;
+use crate::layers::surface_visible;
+use crate::model::Show;
+use crate::state::Setting;
+use crate::warp::Homography;
+
+/// The visible surfaces as pixel mapping reads them, topmost first.
+#[derive(Debug, Default)]
+pub struct Placements {
+    surfaces: Vec<Placed>,
+}
+
+/// One visible surface.
+#[derive(Debug)]
+pub(super) struct Placed {
+    /// Its index in the show.
+    index: usize,
+    /// It is a mask: black for everything below.
+    pub mask: bool,
+    /// Where it can cover a point, at most.
+    area: Rect,
+    /// For a quad without a fine warp: from the stage to its own
+    /// coordinates. `None` for the others, searched for (`covered_at`).
+    inverse: Option<Homography>,
+    /// The area its picture is spread over, when it is its group's.
+    spread: Option<Rect>,
+    /// 0 to 1.
+    pub opacity: f32,
+    /// Its picture in `Sampled`; `None` without one.
+    pub picture: Option<usize>,
+}
+
+impl Placements {
+    /// Reads the surfaces of `show` (and the pictures they have) again.
+    pub(super) fn read(&mut self, show: &Show, sampled: &Sampled) {
+        self.surfaces.clear();
+        for (index, surface) in show.surfaces.iter().enumerate().rev().filter(|(i, _)| surface_visible(show, *i)) {
+            self.surfaces.push(Placed {
+                index,
+                mask: surface.mask,
+                area: surface.reach_bounds(),
+                inverse: surface.flat_corners().and_then(Homography::square_to_quad).and_then(|h| h.inverse()),
+                spread: show.output.index(Setting::SurfaceSpan(index)).map(|_| show.picture_bounds(index)),
+                opacity: show.output.number(Setting::SurfaceOpacity(index), 1.0).clamp(0.0, 1.0),
+                picture: sampled.picture_index(surface.id),
+            });
+        }
+    }
+
+    /// The topmost surface that covers a stage point, and where that is in
+    /// its own coordinates (0..1).
+    pub(super) fn find(&self, show: &Show, pos: Pos2) -> Option<(&Placed, Pos2)> {
+        self.surfaces.iter().find_map(|placed| placed.covered_at(show, pos).map(|uv| (placed, uv)))
+    }
+}
+
+impl Placed {
+    /// As `Surface::covered_at`, with the area and the perspective known.
+    fn covered_at(&self, show: &Show, pos: Pos2) -> Option<Pos2> {
+        if !self.area.contains(pos) {
+            return None;
+        }
+        let surface = show.surfaces.get(self.index)?;
+        let Some(inverse) = &self.inverse else { return surface.covered_at(pos) };
+        if !surface.shape.contains(pos) {
+            return None;
+        }
+        let uv = inverse.apply(pos);
+        if !(uv.x.is_finite() && uv.y.is_finite()) {
+            return surface.covered_at(pos);
+        }
+        (!surface.cutouts.iter().any(|c| c.contains(uv))).then_some(uv)
+    }
+
+    /// Where a point covered by it, at `uv` of the surface, is in its
+    /// picture (0..1): in the same place unless it is spread over a group.
+    pub fn in_picture(&self, pos: Pos2, uv: Pos2) -> Pos2 {
+        // Same order as the drawn mesh: spread over the group, then the frame.
+        let Some(bounds) = self.spread else { return uv };
+        let size = bounds.size().max(Vec2::splat(1e-3));
+        Pos2::new((pos.x - bounds.left()) / size.x, (pos.y - bounds.top()) / size.y)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::state::Value;
+    use crate::surfaces::{Cutout, Shape, Surface};
+    use crate::warp::WarpGrid;
+    use std::path::Path;
+
+    fn quad(corners: [(f32, f32); 4]) -> Shape {
+        Shape::Quad(corners.map(|(x, y)| Pos2::new(x, y)))
+    }
+
+    /// A show of every kind of surface, some over others.
+    fn varied() -> Show {
+        let mut show = Show::empty(Path::new("pas-de-materiaux"));
+        let mut add = |shape: Shape| {
+            show.add_surface(Surface::new("S", shape));
+            show.surfaces.len() - 1
+        };
+        add(quad([(0.0, 0.0), (6.0, 0.3), (5.0, 4.0), (0.5, 3.5)])); // seen at an angle
+        add(quad([(2.0, 2.0), (7.0, 2.0), (2.0, 7.0), (7.0, 7.0)])); // twisted
+        add(quad([(8.0, 0.0), (10.0, 0.0), (8.5, 0.5), (8.0, 3.0)])); // concave
+        add(Shape::Triangle([Pos2::new(0.0, 5.0), Pos2::new(3.0, 5.0), Pos2::new(1.5, 8.0)]));
+        add(Shape::Ellipse { center: Pos2::new(9.0, 6.0), radius: Vec2::new(2.0, 1.0) });
+        let warped = add(quad([(4.0, 3.0), (8.0, 3.4), (8.2, 6.0), (3.8, 5.5)]));
+        let cut = add(quad([(1.0, 1.0), (4.0, 1.0), (4.0, 3.0), (1.0, 3.0)]));
+        let mask = add(quad([(5.0, 5.0), (6.0, 5.0), (6.0, 6.0), (5.0, 6.0)]));
+        let hidden = add(quad([(0.0, 0.0), (12.0, 0.0), (12.0, 9.0), (0.0, 9.0)]));
+        let mut grid = WarpGrid::new(4, 3);
+        for (offset, (x, y)) in grid.offsets.iter_mut().zip([(-0.3, 0.1), (0.4, -0.1), (0.0, 0.25), (0.15, 0.0)].into_iter().cycle()) {
+            *offset = Vec2::new(x, y);
+        }
+        show.surfaces[warped].warp = Some(grid);
+        show.surfaces[cut].cutouts.push(Cutout::centered());
+        show.surfaces[mask].mask = true;
+        show.output.set(Setting::SurfaceVisible(hidden), Value::Flag(false));
+        show
+    }
+
+    #[test]
+    fn the_surface_found_is_the_one_the_plain_search_finds() {
+        let show = varied();
+        let mut placed_all = Placements::default();
+        placed_all.read(&show, &Sampled::default());
+        let mut found = 0;
+        for (col, row) in (0..140u8).flat_map(|col| (0..100u8).map(move |row| (col, row))) {
+            let pos = Pos2::new(f32::from(col) * 0.1 - 1.0, f32::from(row) * 0.1 - 1.0);
+            let plain = show.surfaces.iter().enumerate().rev().filter(|(i, _)| surface_visible(&show, *i)).find_map(|(i, s)| s.covered_at(pos).map(|uv| (i, uv)));
+            let quick = placed_all.find(&show, pos).map(|(placed, uv)| (placed.index, uv));
+            assert_eq!(quick, plain, "{pos:?}");
+            found += usize::from(plain.is_some());
+        }
+        assert!(found > 3000, "{found} points on surfaces");
+        let mask = placed_all.find(&show, Pos2::new(5.5, 5.5)).map(|(placed, _)| placed.mask);
+        assert_eq!(mask, Some(true));
+    }
+
+    #[test]
+    fn it_is_read_again_in_the_same_memory() {
+        let mut show = varied();
+        let mut placed_all = Placements::default();
+        placed_all.read(&show, &Sampled::default());
+        let count = placed_all.surfaces.len();
+        assert_eq!(count, show.surfaces.len() - 1, "the hidden one is left out");
+        // Deleted, hidden: the next read no longer has them. (The state of
+        // the output is made again by the next tick: here, by hand.)
+        show.delete_surface(0);
+        show.output = crate::state::State::default();
+        for hidden in [0, show.surfaces.len() - 1] {
+            show.output.set(Setting::SurfaceVisible(hidden), Value::Flag(false));
+        }
+        placed_all.read(&show, &Sampled::default());
+        assert_eq!(placed_all.surfaces.len(), count - 2);
+        assert!(placed_all.surfaces.iter().all(|p| p.index < show.surfaces.len()));
+    }
+
+    #[test]
+    fn a_picture_spread_over_a_group_uses_its_area() {
+        let mut show = Show::empty(Path::new("pas-de-materiaux"));
+        show.add_surface(Surface::new("Gauche", quad([(0.0, 0.0), (2.0, 0.0), (2.0, 2.0), (0.0, 2.0)])));
+        show.add_surface(Surface::new("Droite", quad([(6.0, 0.0), (8.0, 0.0), (8.0, 2.0), (6.0, 2.0)])));
+        show.groups.push(crate::model::Group { name: "G".to_owned(), kind: None, members: vec![crate::model::Member::Surface(0), crate::model::Member::Surface(1)], locked: false });
+        show.output.set(Setting::SurfaceSpan(0), Value::Index(Some(0)));
+        let mut placed_all = Placements::default();
+        placed_all.read(&show, &Sampled::default());
+        let (placed, uv) = placed_all.find(&show, Pos2::new(1.0, 1.0)).unwrap();
+        let in_picture = placed.in_picture(Pos2::new(1.0, 1.0), uv);
+        assert!((in_picture.x - 0.125).abs() < 1e-5 && (in_picture.y - 0.5).abs() < 1e-5, "{in_picture:?}");
+        let (alone, uv) = placed_all.find(&show, Pos2::new(7.0, 1.0)).unwrap();
+        assert!((alone.in_picture(Pos2::new(7.0, 1.0), uv) - Pos2::new(0.5, 0.5)).length() < 1e-5);
+    }
+}

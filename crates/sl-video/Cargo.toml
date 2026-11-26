@@ -1,0 +1,16 @@
+[package]
+name = "sl-video"
+description = "softlight's video player engine: playhead maths, HAP and ffmpeg decoding, conversion to HAP (no interface, no graphics card)"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+sl-hap = { path = "../sl-hap" }
+
+[dev-dependencies]
+tempfile = "3.27.0"
+
+[lints]
+workspace = true

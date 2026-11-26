@@ -7,7 +7,7 @@
 //! (`timeline_ui.rs`) changes them. Beats follow the show's tempo
 //! (`Show::bpm`).
 
-use crate::state::{Setting, State, Value};
+use crate::state::{Setting, State, Value, VideoKey};
 
 /// Lengths offered for a timeline, in beats (1, 2, 4 and 8 bars).
 pub const LENGTHS: [f32; 4] = [4.0, 8.0, 16.0, 32.0];
@@ -132,7 +132,10 @@ impl Lane {
             let (a, b) = (&pair[0], &pair[1]);
             if beat <= b.beat {
                 let span = (b.beat - a.beat).max(1e-3);
-                return Some(a.value.blend(&b.value, (beat - a.beat) / span));
+                let t = (beat - a.beat) / span;
+                // A choice (a video's mode…) changes at its key.
+                let steps = self.setting.video_key().is_some_and(VideoKey::steps);
+                return Some(a.value.blend(&b.value, if steps { t.floor() } else { t }));
             }
         }
         self.keys.last().map(|k| k.value.clone())

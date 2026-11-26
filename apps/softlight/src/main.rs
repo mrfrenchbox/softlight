@@ -71,6 +71,8 @@ mod fine_mesh;
 mod fixture_models;
 mod fixtures;
 mod frame_pace;
+#[cfg(test)]
+mod gpu_bench;
 mod gpu_choice;
 mod gpu_programs;
 mod inspector;
@@ -81,6 +83,7 @@ mod inspector_library;
 mod inspector_output;
 mod inspector_stage;
 mod inspector_surface;
+mod inspector_video;
 mod interfaces;
 mod interfaces_midi;
 mod interfaces_view;
@@ -116,6 +119,7 @@ mod sidebar;
 mod state;
 mod surface_draw;
 mod surface_fit_ui;
+mod surface_id;
 mod surfaces;
 mod svg;
 mod theme;
@@ -123,6 +127,9 @@ mod threads;
 mod tick;
 mod timeline;
 mod timeline_ui;
+mod video_convert;
+mod video_play;
+mod video_settings;
 mod warp;
 mod widgets;
 
@@ -205,8 +212,12 @@ struct DesignApp {
     dmx: dmx_output::DmxOutput,
     /// What the DMX monitor shows: the frames last computed.
     frames: sl_engine::Frames,
+    /// What making the DMX works out at each tick, to reuse its memory.
+    buffers: patch_bridge::Buffers,
     /// The patch view's state (selection, add dialog).
     patch_view: patch_view::PatchViewState,
+    /// HAP copies of videos being made (`video_convert`).
+    conversions: video_convert::Conversions,
     /// Cap on frames per second, to spare the CPU and graphics card (set in
     /// the status bar; `None`: no cap).
     fps_limit: Option<u32>,
@@ -323,6 +334,8 @@ impl DesignApp {
             patch,
             dmx: dmx_output::DmxOutput::default(),
             frames: sl_engine::Frames::default(),
+            buffers: patch_bridge::Buffers::default(),
+            conversions: video_convert::Conversions::default(),
             patch_view: patch_view::PatchViewState::default(),
             fps_limit: start.fps_limit,
             last_reload: 0.0,
@@ -360,6 +373,7 @@ impl DesignApp {
         self.assets = Assets::default();
         self.layers.forget_show();
         self.midi.show_replaced();
+        self.conversions.forget_show();
     }
 
     /// Carries out an action asked by a shortcut or the palette. In Live
@@ -466,6 +480,7 @@ impl DesignApp {
         if let Some(kind) = add_fixtures::take_request(ui.ctx()).filter(|_| self.show.patch_editable()) {
             self.patch_view.add = Some(add_fixtures::AddDialog::new(&self.patch, kind));
         }
+        self.follow_conversions(ui.ctx());
         if let Some(message) = add_fixtures::add_dialog(ui.ctx(), &mut self.patch_view.add, &mut self.show, &mut self.patch) {
             self.patch_view.message = Some(message);
         }
@@ -593,6 +608,11 @@ impl DesignApp {
         self.timings.lap(perf::Part::Prepare);
         if let Some(render_state) = frame.wgpu_render_state() {
             self.layers.update(render_state, &self.show, &mut self.assets, now);
+        }
+        // What is known of the videos, for their playheads.
+        self.assets.videos.learn_library(&self.show.library);
+        for (path, clip) in self.assets.videos.learnt() {
+            self.show.videos.note_clip(&path, clip);
         }
         self.timings.lap(perf::Part::Pictures);
     }

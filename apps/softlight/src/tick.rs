@@ -47,6 +47,8 @@ pub(crate) struct Ticking<'a> {
     pub patch: &'a sl_show::Show,
     /// The canvas pictures as last read back, for pixel mapping.
     pub sampled: &'a Sampled,
+    /// What making the DMX works out, its memory kept between two ticks.
+    pub buffers: &'a mut patch_bridge::Buffers,
     /// The DMX output.
     pub dmx: &'a mut DmxOutput,
     /// The frames last computed, for the DMX monitor.
@@ -91,7 +93,7 @@ impl Ticking<'_> {
         // nothing changed).
         real_types::sync(show, self.patch);
         patch_bridge::sync_addresses(show, self.patch);
-        *self.frames = patch_bridge::frames(show, self.patch, self.sampled);
+        *self.frames = patch_bridge::frames(show, self.patch, self.sampled, self.buffers);
         self.dmx.set_blackout(show.blackout);
         if self.dmx.is_on() {
             self.dmx.sync(self.patch.outputs(), self.frames.clone());
@@ -128,7 +130,7 @@ impl crate::DesignApp {
     /// The show, and the other parts a tick uses.
     fn ticking(&mut self) -> (&mut Show, Ticking<'_>) {
         let frame = self.frame_start.map(|read_at| (self.last_frame, read_at));
-        let ticking = Ticking { patch: &self.patch, sampled: self.layers.sampled(), dmx: &mut self.dmx, frames: &mut self.frames, ticks: &mut self.ticks, midi: &mut self.midi, frame };
+        let ticking = Ticking { patch: &self.patch, sampled: self.layers.sampled(), buffers: &mut self.buffers, dmx: &mut self.dmx, frames: &mut self.frames, ticks: &mut self.ticks, midi: &mut self.midi, frame };
         (&mut self.show, ticking)
     }
 
@@ -215,13 +217,14 @@ mod tests {
         show.live.set(Setting::FixturePixelMap(0), Value::Flag(true));
         show.live.set(Setting::FixtureIntensity(0), Value::Number(1.0));
         let mut sampled = Sampled::default();
-        sampled.publish([ReadBack { shown: true, serial: 1, size: (1, 1), colors: &[[0, 200, 100, 255]] }].into_iter());
+        sampled.publish(std::iter::once(ReadBack::shown(show.surfaces[0].id, 1, (1, 1), &[[0, 200, 100, 255]])));
         let (mut dmx, mut frames, mut ticks) = (DmxOutput::default(), sl_engine::Frames::default(), TickLog::default());
+        let mut buffers = patch_bridge::Buffers::default();
         let launched = Instant::now();
         let mut midi = crate::midi::Midi::without_devices();
         // Two ticks far apart, no picture in between: the window is hidden.
         for seconds in [0, 600] {
-            let mut ticking = Ticking { patch: &patch, sampled: &sampled, dmx: &mut dmx, frames: &mut frames, ticks: &mut ticks, midi: &mut midi, frame: Some((1.5, launched)) };
+            let mut ticking = Ticking { patch: &patch, sampled: &sampled, buffers: &mut buffers, dmx: &mut dmx, frames: &mut frames, ticks: &mut ticks, midi: &mut midi, frame: Some((1.5, launched)) };
             ticking.tick(&mut show, launched + Duration::from_secs(seconds), Ticker::Thread);
             let universe = frames.universe(1).unwrap();
             assert_eq!([1, 2, 3].map(|c| universe.levels.get(c).unwrap()), [0, 200, 100], "{seconds} s");
@@ -234,9 +237,9 @@ mod tests {
         show.bpm = 120.0;
         let patch = sl_show::Show::new();
         let (mut dmx, mut frames, mut ticks) = (DmxOutput::default(), sl_engine::Frames::default(), TickLog::default());
-        let sampled = Sampled::default();
+        let (sampled, mut buffers) = (Sampled::default(), patch_bridge::Buffers::default());
         let mut midi = crate::midi::Midi::without_devices();
-        let mut ticking = Ticking { patch: &patch, sampled: &sampled, dmx: &mut dmx, frames: &mut frames, ticks: &mut ticks, midi: &mut midi, frame: None };
+        let mut ticking = Ticking { patch: &patch, sampled: &sampled, buffers: &mut buffers, dmx: &mut dmx, frames: &mut frames, ticks: &mut ticks, midi: &mut midi, frame: None };
         let launched = Instant::now();
         let after = |ms: u64| launched + Duration::from_millis(ms);
         // The playback thread wakes while the window is still being made:

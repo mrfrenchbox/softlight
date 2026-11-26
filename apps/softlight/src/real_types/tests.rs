@@ -99,13 +99,13 @@ fn an_rgbw_head_shows_rgbw_and_lists_its_other_channels() {
 
 /// The DMX of the show now, with no picture on the canvas.
 fn frames(show: &Show, patch: &sl_show::Show) -> sl_engine::Frames {
-    crate::patch_bridge::frames(show, patch, &Sampled::default())
+    crate::patch_bridge::frames(show, patch, &Sampled::default(), &mut crate::patch_bridge::Buffers::default())
 }
 
 #[test]
 fn a_bar_s_type_names_its_pixels() {
     let (show, _) = rig_of(Vec::new(), &[builtin::RGB, builtin::LED_BAR_RGB_16]);
-    assert_eq!(show.real_types.of(1).map(|t| t.light.pixels), Some(16));
+    assert_eq!(show.real_types.of(1).map(|t| t.light.pixels()), Some(16));
     assert_eq!(show.type_line(1), "Générique · Barre LED RGB 16 pixels · Pixels · 48 canaux · 16 pixels");
     assert_eq!(show.type_line(0), "Générique · LED RGB · 3 canaux · 3 canaux", "no pixels: as before");
     assert_eq!(show.color_label(1), "RGB");

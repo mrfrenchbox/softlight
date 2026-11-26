@@ -9,7 +9,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 use sl_engine::{Family, Frames, MAX_PORTS, Opener, UniverseFrame, UsbOutput, UsbStart, UsbState};
-use sl_usbdmx::{Access, FoundBox};
+use sl_usbdmx::{Access, FoundBox, sunlite};
 
 /// The universe number the tool sends (any number works: the box gets it
 /// on its first output).
@@ -34,6 +34,9 @@ pub fn list() -> Result<(), String> {
         if !found.recognised.alternatives.is_empty() {
             println!("   ne dit pas ce qu'il est : ajoute --protocole open-dmx (câble Open DMX, par défaut) ou --protocole pro (Eurolite PRO MK2)");
         }
+        if (found.id.vendor, found.id.product) == (sunlite::VENDOR, sunlite::SIUDI_DMX_OUT) {
+            println!("   protocole deviné (essai) : « sl-test usb-sonde --boitier {} » le décrit sans rien lui envoyer", n + 1);
+        }
     }
     Ok(())
 }
@@ -44,7 +47,7 @@ pub fn chase(which: usize, protocol: Option<&str>, (first, count): (u16, u16), d
     let listing = sl_usbdmx::list()?;
     let found: &FoundBox = which.checked_sub(1).and_then(|i| listing.boxes.get(i)).ok_or_else(|| format!("pas de boîtier n° {which} : « sl-test usb » les liste"))?;
     let family = match protocol {
-        Some(key) => Family::from_key(key).ok_or_else(|| format!("protocole « {key} » inconnu (open-dmx, pro, udmx, velleman, nodle, dmxcreator, showjockey, dmx4all)"))?,
+        Some(key) => Family::from_key(key).filter(|f| f.supported()).ok_or_else(|| format!("protocole « {key} » inconnu ({})", protocol_keys()))?,
         None => found.recognised.family,
     };
     let id = found.id.clone();
@@ -78,6 +81,11 @@ pub fn chase(which: usize, protocol: Option<&str>, (first, count): (u16, u16), d
     Ok(())
 }
 
+/// The protocols `--protocole` takes: every family softlight drives.
+fn protocol_keys() -> String {
+    Family::ALL.iter().filter(|f| f.supported()).map(|f| f.key()).collect::<Vec<_>>().join(", ")
+}
+
 /// Universe 1 with `levels` set (channels outside 1..=512 are left out).
 /// Every channel the chase lights counts as an intensity, so the light cut
 /// at the end turns it off.
@@ -98,5 +106,17 @@ fn describe(state: &UsbState) -> String {
         UsbState::Sending => "envoi en cours".to_owned(),
         UsbState::Waiting(why) => format!("en attente : {why} (nouvel essai chaque seconde)"),
         UsbState::Stopped => "envoi arrêté tout seul : relance la commande".to_owned(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_protocol_softlight_drives_can_be_asked_for() {
+        let keys = protocol_keys();
+        assert!(keys.contains("open-dmx") && keys.contains("pro") && keys.contains("sunlite"), "{keys}");
+        assert!(!keys.contains("nicolaudie"), "never driven");
     }
 }

@@ -3943,6 +3943,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "sl-video"
+version = "0.1.0"
+dependencies = [
+ "sl-hap",
+ "tempfile",
+]
+
+[[package]]
 name = "slab"
 version = "0.4.12"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -4075,10 +4083,12 @@ dependencies = [
  "sl-dmx",
  "sl-engine",
  "sl-gdtf",
+ "sl-hap",
  "sl-midi",
  "sl-show",
  "sl-store",
  "sl-usbdmx",
+ "sl-video",
  "socket2",
  "tempfile",
  "thread-priority",

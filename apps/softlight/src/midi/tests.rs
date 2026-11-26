@@ -401,8 +401,8 @@ fn a_tick_of_the_playback_thread_applies_and_answers_the_controllers() {
     let patch = sl_show::Show::new();
     let (mut dmx, mut frames, mut ticks) = (crate::dmx_output::DmxOutput::default(), sl_engine::Frames::default(), crate::perf::TickLog::default());
     let frame = Some((bench.now, Instant::now()));
-    let sampled = crate::pixel_map::Sampled::default();
-    let mut ticking = crate::tick::Ticking { patch: &patch, sampled: &sampled, dmx: &mut dmx, frames: &mut frames, ticks: &mut ticks, midi: &mut bench.midi, frame };
+    let (sampled, mut buffers) = (crate::pixel_map::Sampled::default(), crate::patch_bridge::Buffers::default());
+    let mut ticking = crate::tick::Ticking { patch: &patch, sampled: &sampled, buffers: &mut buffers, dmx: &mut dmx, frames: &mut frames, ticks: &mut ticks, midi: &mut bench.midi, frame };
     ticking.tick(&mut bench.show, Instant::now(), crate::perf::Ticker::Thread);
     assert!((bench.intensity(0) - 8192.0 / 16383.0).abs() < 1e-3, "the window hidden, the fader still drives the light");
     assert!(!bench.fake.sent(X_TOUCH).is_empty(), "and the controller is answered");

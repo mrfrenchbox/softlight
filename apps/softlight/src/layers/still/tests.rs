@@ -105,7 +105,6 @@ fn a_picture_that_does_not_read_the_clock_has_a_fingerprint() {
 fn a_picture_that_moves_has_no_fingerprint() {
     assert_eq!(print(&show_playing("Plasma"), 0), None, "follows the beat");
     assert_eq!(print(&show_playing("Caméra USB"), 0), None, "follows the time");
-    assert_eq!(print(&show_playing_file("clip.mp4"), 0), None, "a video, even with a picture decoded");
     let mut with_moving_effect = show_playing_file("logo.png");
     add_effect(&mut with_moving_effect, "Teinte", 0.5);
     refresh(&mut with_moving_effect);
@@ -296,7 +295,7 @@ fn a_thumbnail_is_still_for_an_image_or_a_shader_that_does_not_read_the_clock() 
     assert_eq!(whole_fingerprint(&image, &image.defaults, (96, 54), &internal, &mut |_| None), None, "not decoded yet");
     assert_ne!(whole_fingerprint(&image, &image.defaults, (96, 54), &internal, &mut |_| Some(ImageState { version: 2, ..DECODED })), picture);
     let video = crate::media::from_file(Path::new("clip.mp4")).unwrap();
-    assert_eq!(whole(&video, &video.defaults, &internal), None, "the preview keeps playing a video");
+    assert!(whole(&video, &video.defaults, &internal).is_some(), "a video's preview shows one picture at a time");
 }
 
 #[test]
@@ -360,8 +359,8 @@ fn a_video_s_thumbnail_is_one_picture_of_its_file() {
     assert_eq!(thumb(&clip), base, "the same for as long as the show is open, whatever happens to the file");
     let other = crate::media::from_file(Path::new("autre.mp4")).unwrap();
     assert_ne!(thumb(&other), base, "another file");
-    // The large preview keeps playing it.
-    assert_eq!(whole(&clip, &clip.defaults, &Internal::new()), None);
+    // The large preview plays it: its own picture each time.
+    assert_ne!(whole(&clip, &clip.defaults, &Internal::new()), base);
 }
 
 #[test]
@@ -467,6 +466,22 @@ fn a_setting_moved_by_a_timeline_changes_the_fingerprint_as_time_goes() {
     let (first, second) = prints_half_a_second_apart(&mut show);
     assert!(first.is_some() && second.is_some(), "still at each instant: {first:?}, {second:?}");
     assert_ne!(first, second, "the timeline moved the setting");
+}
+
+#[test]
+fn a_video_is_drawn_again_for_each_of_its_pictures_only() {
+    let show = show_playing_file("clip.mp4");
+    let with = |state: Option<ImageState>| surface_fingerprint(&show, 0, SIZE, &Internal::new(), &mut |_| state);
+    assert_eq!(with(None), None, "no picture yet: nothing kept");
+    let first = with(Some(ImageState { size: (1920, 1080), version: 41 }));
+    assert!(first.is_some(), "a paused video, or one slower than the screen, is not drawn twice");
+    assert_eq!(with(Some(ImageState { size: (1920, 1080), version: 41 })), first);
+    assert_ne!(with(Some(ImageState { size: (1920, 1080), version: 42 })), first, "its next picture");
+    assert_ne!(with(Some(ImageState::BLACK)), first, "over, and black");
+    // An image with the same numbers is another picture.
+    let image = show_playing_file("clip.png");
+    let same = surface_fingerprint(&image, 0, SIZE, &Internal::new(), &mut |_| Some(ImageState { size: (1920, 1080), version: 41 }));
+    assert_ne!(same, first);
 }
 
 #[test]

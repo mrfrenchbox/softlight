@@ -5,23 +5,16 @@
 //! level never dims white, a soft edge has no visible step, a keystone puts
 //! the picture's corners where they were moved.
 //!
-//! They share one device and run one at a time: several devices opened
-//! together on one card, by several test programs, can make a driver stop
-//! answering. For the same reason a read-back waits a bounded time, so a
-//! card that does not answer fails the test instead of holding it for ever.
-//!
-//! A test that cannot run (no graphics card) says so on the error stream
-//! and passes; with `SOFTLIGHT_REQUIRE_GPU` set it fails, as in
-//! `layers::gpu_tests`.
+//! The card is lent by `gpu_bench`, one test at a time, every wait bounded;
+//! a test that cannot run passes, or fails with `SOFTLIGHT_REQUIRE_GPU`.
 
 use std::path::Path;
-use std::sync::{Mutex, MutexGuard, OnceLock, PoisonError};
-use std::time::Duration;
 
 use eframe::egui_wgpu::{Renderer, RendererOptions, ScreenDescriptor};
 use egui::{Pos2, Rect, Vec2};
 
 use super::*;
+use crate::gpu_bench;
 use crate::layers::Layers;
 use crate::model::Show;
 use crate::outputs::{Edge, LedWall, Output, OutputKind, Side};
@@ -30,8 +23,6 @@ use crate::outputs::{Edge, LedWall, Output, OutputKind, Side};
 /// of 256 bytes, as a read-back copy wants.
 const SIZE: (u32, u32) = (512, 288);
 const TARGET: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
-/// Longest wait for the card to finish one picture.
-const PATIENCE: Duration = Duration::from_secs(20);
 
 /// What an output drew, read back.
 struct Picture {
@@ -50,27 +41,11 @@ impl Picture {
     }
 }
 
-/// The card, reached off screen: a device and its queue, opened once for
-/// every test here. `None` without a graphics card.
-static CARD: OnceLock<Option<Mutex<(wgpu::Device, wgpu::Queue)>>> = OnceLock::new();
-
-/// The card, for one test at a time; `None` without one (then said, or a
-/// failure when these tests are required).
-fn card() -> Option<MutexGuard<'static, (wgpu::Device, wgpu::Queue)>> {
-    let card = CARD.get_or_init(|| {
-        let instance = wgpu::Instance::default();
-        let adapter = pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions::default())).ok()?;
-        pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor::default())).ok().map(Mutex::new)
-    });
-    let Some(card) = card else {
-        let required = std::env::var_os("SOFTLIGHT_REQUIRE_GPU").is_some_and(|v| !v.is_empty() && v != "0");
-        assert!(!required, "output_view::gpu_tests : pas de carte graphique, alors que SOFTLIGHT_REQUIRE_GPU demande ces tests");
-        eprintln!("output_view::gpu_tests : pas de carte graphique, test sauté");
-        return None;
-    };
-    // A test that failed while it held the card leaves it usable.
-    Some(card.lock().unwrap_or_else(PoisonError::into_inner))
+/// The card, for one test at a time; `None` without one.
+fn card() -> Option<gpu_bench::Lent> {
+    gpu_bench::card("output_view::gpu_tests")
 }
+
 /// `output` drawn at `SIZE` in an empty show, read back; `None` without
 /// a graphics card.
 fn draw_output(output: &Output) -> Option<Picture> {
@@ -81,7 +56,7 @@ fn draw_output(output: &Output) -> Option<Picture> {
 /// graphics card.
 fn draw_output_of(show: &Show, output: &Output) -> Option<Picture> {
     let card = card()?;
-    let (device, queue) = &*card;
+    let (device, queue) = (&card.device, &card.queue);
     let mut renderer = Renderer::new(device, TARGET, RendererOptions::default());
     let jobs = paint_jobs(show, output, |id, delta| renderer.update_texture(device, queue, id, delta));
     let target = device.create_texture(&wgpu::TextureDescriptor {
@@ -151,10 +126,9 @@ fn read_back(device: &wgpu::Device, queue: &wgpu::Queue, mut encoder: wgpu::Comm
     });
     let layout = wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(SIZE.0 * 4), rows_per_image: Some(SIZE.1) };
     encoder.copy_texture_to_buffer(target.as_image_copy(), wgpu::TexelCopyBufferInfo { buffer: &buffer, layout }, extent());
-    let submitted = queue.submit(std::iter::once(encoder.finish()));
+    queue.submit([encoder.finish()]);
     buffer.map_async(wgpu::MapMode::Read, .., |result| assert!(result.is_ok()));
-    let answered = device.poll(wgpu::PollType::Wait { submission_index: Some(submitted), timeout: Some(PATIENCE) });
-    assert!(answered.is_ok(), "the card did not answer in time: {answered:?}");
+    gpu_bench::finished(device);
     let pixels = buffer.slice(..).get_mapped_range().unwrap().as_chunks::<4>().0.to_vec();
     Picture { pixels }
 }

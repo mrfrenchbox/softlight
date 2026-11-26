@@ -52,6 +52,7 @@ mod settings;
 mod stage;
 mod surface_ops;
 mod tempo;
+mod video;
 
 pub use crate::midi::MidiTarget;
 pub use settings::ANIMATABLE_FIXTURES;
@@ -380,6 +381,8 @@ pub struct Show {
     by_hand: BTreeSet<Setting>,
     /// Tap tempo, and whether a MIDI clock sets the tempo.
     pub tempo: Tempo,
+    /// The playheads of the videos, moved at every tick (never saved).
+    pub videos: crate::video_play::VideoPlay,
     /// Current time, kept so scene and cue actions can be called anywhere.
     /// In seconds: egui's clock at the last frame, carried on by the real
     /// time since (`DesignApp::clock`); it never goes backwards.
@@ -458,6 +461,7 @@ impl Show {
             midi_map: crate::midi::MidiMap::default(),
             by_hand: BTreeSet::new(),
             tempo: Tempo::default(),
+            videos: crate::video_play::VideoPlay::default(),
             now: 0.0,
             aids: EditAids::default(),
             render_quality: crate::render::Quality::Sharp,
@@ -681,7 +685,9 @@ pub const fn surface_of(setting: Setting) -> Option<usize> {
         | Setting::SurfaceAdjust(i, _)
         | Setting::SurfaceBlend(i)
         | Setting::SurfaceOpacityFx(i)
-        | Setting::SurfaceAdjustFx(i, _) => Some(i),
+        | Setting::SurfaceAdjustFx(i, _)
+        | Setting::SurfaceVideo(i, _)
+        | Setting::SurfaceVideoFx(i, _) => Some(i),
         _ => None,
     }
 }
@@ -714,6 +720,8 @@ pub const fn effect_setting(setting: Setting) -> Option<Setting> {
         Setting::SurfaceOpacity(i) => Some(Setting::SurfaceOpacityFx(i)),
         Setting::SurfaceAdjust(i, a) => Some(Setting::SurfaceAdjustFx(i, a)),
         Setting::MediaParam(m, key) => Some(Setting::MediaParamFx(m, key)),
+        Setting::SurfaceVideo(i, key) if key.takes_tempo_effect() => Some(Setting::SurfaceVideoFx(i, key)),
+        Setting::MediaVideo(m, key) if key.takes_tempo_effect() => Some(Setting::MediaVideoFx(m, key)),
         _ => None,
     }
 }

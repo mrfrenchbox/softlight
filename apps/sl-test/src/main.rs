@@ -7,6 +7,8 @@
 //! sl-test canal --sacn --univers 1 --canal 1 --valeur 255
 //! sl-test usb                            list the USB DMX boxes plugged in
 //! sl-test usb-chenillard --boitier 1 --debut 1 --nombre 8
+//! sl-test usb-sonde --vid 0962 --pid 1000 --fichier sonde.txt
+//!                                        describe a USB device, sending nothing
 //! sl-test lire-gdtf fichier.gdtf         show what softlight reads from a GDTF file
 //! ```
 //!
@@ -19,6 +21,7 @@
 #![allow(clippy::print_stdout)]
 
 mod discover;
+mod probe;
 mod usb;
 
 use std::net::Ipv4Addr;
@@ -103,6 +106,24 @@ enum Command {
         #[arg(long, default_value_t = 30)]
         secondes: u64,
     },
+    /// Décrit un appareil USB sans rien lui envoyer : descripteurs, chaînes, pilote, ouverture possible.
+    UsbSonde {
+        /// Numéro du boîtier, comme « sl-test usb » le donne.
+        #[arg(long)]
+        boitier: Option<usize>,
+        /// Numéro USB du fabricant, en hexadécimal (0962), même pour un appareil non reconnu.
+        #[arg(long, value_parser = probe::parse_hex)]
+        vid: Option<u16>,
+        /// Numéro USB du produit, en hexadécimal (1000).
+        #[arg(long, value_parser = probe::parse_hex)]
+        pid: Option<u16>,
+        /// Demande aussi à la puce si c'est un Cypress EZ-USB (une lecture d'un octet, aucune écriture).
+        #[arg(long)]
+        ezusb: bool,
+        /// Écrit aussi le rapport dans ce fichier.
+        #[arg(long)]
+        fichier: Option<std::path::PathBuf>,
+    },
 }
 
 /// Where to send.
@@ -136,6 +157,7 @@ fn main() {
         Command::UsbChenillard { boitier, protocole, debut, nombre, secondes } => {
             check_channels(debut, nombre).and_then(|()| usb::chase(boitier, protocole.as_deref(), (debut, nombre), Duration::from_secs(secondes), &stop_on_ctrl_c()))
         }
+        Command::UsbSonde { boitier, vid, pid, ezusb, fichier } => probe::run(boitier, (vid, pid), ezusb, fichier.as_deref()),
     };
     if let Err(e) = result {
         println!("Erreur : {e}");

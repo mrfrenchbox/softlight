@@ -45,6 +45,7 @@ mod passes;
 #[cfg(test)]
 mod sample_tests;
 mod still;
+mod video;
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -60,8 +61,11 @@ use crate::gpu_programs::{Clock, Pass, Programs, Target};
 use crate::media::{Category, Media, Params, Source};
 use crate::model::{Focus, Show, Tab};
 use crate::pixel_map::{self, SAMPLE_H, SAMPLE_W, Sampled};
+use crate::surface_id::SurfaceId;
 use crate::state::{Setting, Value};
-use passes::{Internal, aspect_of, correction_params, draw_media, draw_whole};
+use passes::{Internal, Sources, aspect_of, correction_params, draw_media, draw_whole};
+use video::{Shot, shot, thumbnail_shot};
+use crate::video_play::Viewer;
 use still::{Done, Fingerprint, ImageState, asks_video, is_newer, keeps, kept_after_draw, surface_fingerprint, thumbnail_fingerprint, video_file, whole_fingerprint};
 
 pub use still::Work;
@@ -92,6 +96,8 @@ struct ReadBack {
     /// The frame that copy was made in: of two copies that come back
     /// together, the later one's colours are the ones kept.
     serial: u64,
+    /// The surface that copy is the picture of.
+    owner: Option<SurfaceId>,
 }
 
 /// Everything one surface needs on the graphics card.
@@ -113,8 +119,13 @@ struct SurfaceChain {
     pending: Option<usize>,
     /// Latest colours read back, `SAMPLE_W` × `SAMPLE_H`, top row first.
     samples: Vec<[u8; 4]>,
-    /// The frame the copy in `samples` was made in (0: none yet).
+    /// The frame the copy in `samples` was made in (0: none yet), and the
+    /// surface it is the picture of.
     sampled: u64,
+    sampled_of: Option<SurfaceId>,
+    /// The surface shown here now: the chains keep their places when layers
+    /// move, the surfaces do not.
+    occupant: Option<SurfaceId>,
     /// Whether the surface has a picture this frame: drawn, or kept.
     drawn: bool,
     /// The fingerprint of the still picture in `picture`, once it was drawn
@@ -164,9 +175,9 @@ struct Gpu {
     programs: Programs,
     /// One per surface, in the show's order.
     chains: Vec<SurfaceChain>,
-    /// Image and video files as textures, by path, with the picture
-    /// version last uploaded.
-    sources: HashMap<PathBuf, (Target, u64)>,
+    /// Image files as textures, by path, with the picture version last
+    /// uploaded; video pictures by player (`video.rs`).
+    sources: Sources,
     /// Library thumbnails by media index.
     thumbs: HashMap<usize, Thumb>,
     /// Where a thumbnail's media is drawn first: stretched, or the rainbow
@@ -199,6 +210,8 @@ pub struct Layers {
     /// The latest small copy of each surface's picture: what pixel-mapped
     /// fixtures read (the plan, the DMX).
     sampled: Sampled,
+    /// The time video pictures are chosen by, without the frames' jitter.
+    smooth: sl_video::SmoothClock,
 }
 
 /// What a pass needs from the frame, borrowed once.
@@ -209,6 +222,10 @@ struct Frame<'a> {
     clock: Clock,
     /// The frame's time, in seconds (egui's clock).
     now: f64,
+    /// Frames computed so far.
+    serial: u64,
+    /// Seconds ahead of its playhead a video picture is taken.
+    lead: f64,
 }
 
 impl Layers {
@@ -235,7 +252,10 @@ impl Layers {
             gpu.release(&mut rs.renderer.write());
         }
         let gpu = self.gpu.get_or_insert_with(|| Gpu::new(&rs.device));
-        let frame = Frame { device: &rs.device, queue: &rs.queue, clock, now };
+        let lead = self.smooth.tick(now) - now + video::LEAD;
+        gpu.sources.videos.forget_unused(self.frame);
+        assets.videos.set_blocks(rs.device.features().contains(wgpu::Features::TEXTURE_COMPRESSION_BC));
+        let frame = Frame { device: &rs.device, queue: &rs.queue, clock, now, serial: self.frame, lead };
         gpu.programs.begin_frame();
         let mut encoder = rs.device.create_command_encoder(&wgpu::CommandEncoderDescriptor { label: Some("pictures") });
         gpu.fit_chains(rs, show.surfaces.len(), show.render_quality.size());
@@ -253,8 +273,11 @@ impl Layers {
         gpu.programs.finish_frame(&rs.queue);
         rs.queue.submit([encoder.finish()]);
         gpu.after_submit(&rs.device, self.frame);
-        let size = (SAMPLE_W, SAMPLE_H);
-        self.sampled.publish(gpu.chains.iter().map(|chain| pixel_map::ReadBack { shown: chain.drawn, serial: chain.sampled, size, colors: &chain.samples }));
+        let reads = gpu.chains.iter().zip(&show.surfaces).map(|(chain, surface)| {
+            let copy = chain.sampled_of.map(|owner| pixel_map::CopyRead { owner, serial: chain.sampled, size: (SAMPLE_W, SAMPLE_H), colors: &chain.samples });
+            pixel_map::ReadBack { surface: surface.id, shown: chain.drawn, copy }
+        });
+        self.sampled.publish(reads);
         self.note_video_error(show, assets);
     }
 
@@ -273,7 +296,7 @@ impl Layers {
     }
 
     /// Copies why the video in focus cannot play, once its preview asked
-    /// for its picture this frame; allocates only when the reason changes.
+    /// for its picture this frame.
     fn note_video_error(&mut self, show: &Show, assets: &Assets) {
         let found = match show.focus {
             Focus::Media(index) => show.library.get(index).and_then(|media| match &media.source {
@@ -286,8 +309,8 @@ impl Layers {
             self.video_error = None;
             return;
         };
-        if self.video_error.as_ref().is_none_or(|(p, r)| p != path || r != reason) {
-            self.video_error = Some((path.clone(), reason.to_owned()));
+        if self.video_error.as_ref().is_none_or(|(p, r)| p != path || *r != reason) {
+            self.video_error = Some((path.clone(), reason));
         }
     }
 
@@ -341,7 +364,7 @@ impl Layers {
     pub fn media_aspect(&self, media: &Media) -> f32 {
         const DRAWN: f32 = 16.0 / 9.0;
         match &media.source {
-            Source::File(path) => self.pictures().and_then(|g| g.sources.get(path)).map_or(DRAWN, |(t, _)| aspect_of(t.size)),
+            Source::File(path) => self.pictures().and_then(|g| g.sources.images.get(path).map(|(t, _)| aspect_of(t.size)).or_else(|| g.sources.videos.aspect(path))).unwrap_or(DRAWN),
             Source::Shader(_) => DRAWN,
         }
     }
@@ -369,7 +392,7 @@ impl Gpu {
         Self {
             programs: Programs::new(device),
             chains: Vec::new(),
-            sources: HashMap::new(),
+            sources: Sources::default(),
             thumbs: HashMap::new(),
             thumb_work: Target::new(device, "thumb work", THUMB),
             preview: None,
@@ -390,7 +413,8 @@ impl Gpu {
         if let Some(preview) = self.preview.take() {
             renderer.free_texture(&preview.id);
         }
-        self.sources.clear();
+        self.sources.images.clear();
+        self.sources.videos.clear();
     }
 
     /// One chain per surface, at the chosen picture size. The chains of
@@ -423,6 +447,8 @@ impl Gpu {
                 pending: None,
                 samples: Vec::new(),
                 sampled: 0,
+                sampled_of: None,
+                occupant: None,
                 drawn: false,
                 kept: None,
             });
@@ -438,20 +464,32 @@ impl Gpu {
     /// the result is sent back for pixel mapping.
     fn draw_surface(&mut self, frame: &Frame<'_>, encoder: &mut wgpu::CommandEncoder, show: &Show, assets: &mut Assets, index: usize) -> Done {
         let Some(chain) = self.chains.get_mut(index) else { return Done::Nothing };
-        chain.drawn = false;
+        let had_picture = std::mem::take(&mut chain.drawn);
         chain.pending = None;
-        // Put back below only if this frame wants that very picture.
-        let kept = chain.kept.take();
+        let surface = show.surfaces.get(index).map(|s| s.id);
+        let moved_in = std::mem::replace(&mut chain.occupant, surface) != surface;
+        // Put back below only if this frame wants that very picture; never
+        // for a surface that was not there: its copy read back would be the
+        // other's.
+        let kept = chain.kept.take().filter(|_| !moved_in);
         if !surface_visible(show, index) || show.surfaces.get(index).is_none_or(|s| s.mask) {
             return Done::Nothing;
         }
-        let wanted = surface_fingerprint(show, index, chain.picture.size, &self.internal, &mut |path| image_state(assets, path));
+        let shot = surface_shot(show, assets, index, frame.lead);
+        if had_picture && matches!(shot, Some(Shot::Waiting)) {
+            // A video that starts: the picture that was there stays.
+            chain.drawn = true;
+            return Done::Kept;
+        }
+        let video = shot.as_ref().map(Shot::state);
+        let mut lookup = |path: &Path| video.unwrap_or_else(|| image_state(assets, path));
+        let wanted = surface_fingerprint(show, index, chain.picture.size, &self.internal, &mut lookup);
         if keeps(wanted, kept) {
             chain.drawn = true;
             chain.kept = kept;
             return Done::Kept;
         }
-        if !self.record_surface(frame, encoder, show, assets, index) {
+        if !self.record_surface(frame, encoder, show, assets, (index, shot.as_ref())) {
             return Done::Nothing;
         }
         let complete = !self.programs.ran_out();
@@ -466,12 +504,12 @@ impl Gpu {
     /// colour correction pass, then the small copy to read back. `false`
     /// when the surface plays nothing or its media cannot be drawn: it has
     /// no picture then.
-    fn record_surface(&mut self, frame: &Frame<'_>, encoder: &mut wgpu::CommandEncoder, show: &Show, assets: &mut Assets, index: usize) -> bool {
+    fn record_surface(&mut self, frame: &Frame<'_>, encoder: &mut wgpu::CommandEncoder, show: &Show, assets: &mut Assets, (index, shot): (usize, Option<&Shot<'_>>)) -> bool {
         let Some(chain) = self.chains.get(index) else { return false };
         let Some((media_index, media)) = show.output.media(Setting::SurfaceMedia(index)).and_then(|m| show.library.get(m).map(|e| (m, e))) else { return false };
         let params = show.surface_params(index, media_index);
         let mut current = 0;
-        let Some(picture_aspect) = draw_media(&mut self.programs, &mut self.sources, &self.internal, frame, encoder, assets, media, &params, &chain.work[0]) else {
+        let Some(picture_aspect) = draw_media(&mut self.programs, &mut self.sources, &self.internal, frame, encoder, assets, (media, shot), &params, &chain.work[0]) else {
             return false;
         };
         for slot in show.output.effects(Setting::SurfaceEffects(index)) {
@@ -486,7 +524,7 @@ impl Gpu {
         let correction = correction_params(show, index, picture_aspect);
         let pass = Pass { source: &self.internal.correction, params: &correction, images: &[&chain.work[current].view], target: &chain.picture, mix: 1.0 };
         self.programs.record(frame.device, encoder, &pass, &frame.clock);
-        let shrink = Pass { source: &self.internal.copy, params: &Params::default(), images: &[&chain.picture.view], target: &chain.small, mix: 1.0 };
+        let shrink = Pass { source: &self.internal.reduce, params: &Params::default(), images: &[&chain.picture.view], target: &chain.small, mix: 1.0 };
         self.programs.record(frame.device, encoder, &shrink, &frame.clock);
         true
     }
@@ -515,7 +553,8 @@ impl Gpu {
             if video.is_some() && !asks_video(thumb.failed_at, frame.now) {
                 continue;
             }
-            let drawn = draw_whole(&mut self.programs, &mut self.sources, &self.internal, frame, encoder, assets, media, &params, &self.thumb_work, &thumb.target);
+            let shot = video.map(|path| thumbnail_shot(assets, path));
+            let drawn = draw_whole(&mut self.programs, &mut self.sources, &self.internal, frame, encoder, assets, (media, shot.as_ref()), &params, &self.thumb_work, &thumb.target);
             thumb.kept = kept_after_draw(wanted, drawn && !self.programs.ran_out(), true);
             if let Some(path) = video {
                 // Just asked for: whether it failed is known.
@@ -537,7 +576,7 @@ impl Gpu {
             let Some(path) = video_file(media) else { continue };
             if self.thumbs.get(&index).is_some_and(|thumb| thumb.kept.is_none() && thumb.failed_at.is_none()) {
                 // Only the request counts here; the next pass draws it.
-                let _ = assets.frame(path, true);
+                let _ = assets.videos.thumbnail(path);
             }
         }
     }
@@ -553,11 +592,14 @@ impl Gpu {
             Preview { target, id, work: Target::new(&rs.device, "preview work", PREVIEW), kept: None }
         });
         let params = show.media_params(index);
-        let wanted = whole_fingerprint(media, &params, PREVIEW, &self.internal, &mut |path| image_state(assets, path));
+        let shot = show.video_file(index).map(|_| shot(assets, show, Viewer::Preview, frame.lead));
+        let video = shot.as_ref().map(Shot::state);
+        let mut lookup = |path: &Path| video.unwrap_or_else(|| image_state(assets, path));
+        let wanted = whole_fingerprint(media, &params, PREVIEW, &self.internal, &mut lookup);
         if keeps(wanted, preview.kept) {
             return;
         }
-        let drawn = draw_whole(&mut self.programs, &mut self.sources, &self.internal, frame, encoder, assets, media, &params, &preview.work, &preview.target);
+        let drawn = draw_whole(&mut self.programs, &mut self.sources, &self.internal, frame, encoder, assets, (media, shot.as_ref()), &params, &preview.work, &preview.target);
         preview.kept = kept_after_draw(wanted, drawn && !self.programs.ran_out(), true);
     }
 
@@ -593,6 +635,7 @@ impl SurfaceChain {
     fn start_copy(&mut self, encoder: &mut wgpu::CommandEncoder) -> bool {
         let Some(slot) = self.ring.iter().position(|r| !r.in_flight) else { return false };
         copy_to_buffer(encoder, &self.small, &self.ring[slot].buffer);
+        self.ring[slot].owner = self.occupant;
         self.pending = Some(slot);
         true
     }
@@ -607,7 +650,7 @@ impl SurfaceChain {
                 continue;
             }
             let read = match read_back.state.load(Ordering::Acquire) {
-                MAPPED => read_colours(read_back, &mut self.samples, &mut self.sampled),
+                MAPPED => read_colours(read_back, &mut self.samples, (&mut self.sampled, &mut self.sampled_of)),
                 FAILED => false,
                 _ => continue,
             };
@@ -621,16 +664,18 @@ impl SurfaceChain {
 
 /// Reads a copy the graphics card finished, then gives its buffer back.
 /// Its colours replace `samples` only when the copy is newer than the one
-/// they hold (`sampled`, the frame of that one, brought up to date);
-/// `samples` is filled in place, without allocating once it has its size.
-/// `false` when the colours could not be read.
-fn read_colours(read_back: &ReadBack, samples: &mut Vec<[u8; 4]>, sampled: &mut u64) -> bool {
+/// they hold (`sampled`, the frame of that one and the surface it was the
+/// picture of, brought up to date); `samples` is filled in place, without
+/// allocating once it has its size. `false` when the colours could not be
+/// read.
+fn read_colours(read_back: &ReadBack, samples: &mut Vec<[u8; 4]>, (sampled, sampled_of): (&mut u64, &mut Option<SurfaceId>)) -> bool {
     let read = match read_back.buffer.slice(..).get_mapped_range() {
         Ok(view) => {
             if is_newer(read_back.serial, *sampled) {
                 samples.clear();
                 samples.extend_from_slice(view.as_chunks::<4>().0);
                 *sampled = read_back.serial;
+                *sampled_of = read_back.owner;
             }
             true
         }
@@ -643,7 +688,15 @@ fn read_colours(read_back: &ReadBack, samples: &mut Vec<[u8; 4]>, sampled: &mut 
 /// The decoded picture of an image file, as the fingerprints need it. The
 /// first call for a file decodes it, which blocks, as drawing it would.
 fn image_state(assets: &mut Assets, path: &Path) -> Option<ImageState> {
-    assets.frame(path, false).map(|picture| ImageState { size: picture.size, version: picture.version })
+    assets.image(path).map(|picture| ImageState { size: picture.size, version: picture.version })
+}
+
+/// What the video of a surface gives this frame; `None` when it plays no
+/// video.
+fn surface_shot<'a>(show: &'a Show, assets: &mut Assets, index: usize, lead: f64) -> Option<Shot<'a>> {
+    let media = show.output.media(Setting::SurfaceMedia(index))?;
+    show.video_file(media)?;
+    Some(shot(assets, show, Viewer::Surface(index), lead))
 }
 
 /// One free read-back buffer of a surface's ring.
@@ -658,6 +711,7 @@ fn read_back(device: &wgpu::Device) -> ReadBack {
         state: Arc::new(AtomicU8::new(PENDING)),
         in_flight: false,
         serial: 0,
+        owner: None,
     }
 }
 
