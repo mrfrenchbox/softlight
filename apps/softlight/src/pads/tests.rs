@@ -201,3 +201,16 @@ fn a_stick_is_never_learnt_and_nothing_moves_while_learning() {
     assert!(show.midi_learn.is_some());
     assert_eq!(show.base_number(Setting::Attr(0, Attribute::Pan)), pan);
 }
+
+#[test]
+fn the_pads_map_is_saved_with_the_show_only_when_changed() {
+    let mut show = Show::empty(Path::new("pas-de-materiaux"));
+    let plain = crate::document::to_text(&show, &[]).unwrap();
+    assert!(!plain.contains("\"pads\""), "the preset is not written: older shows save unchanged");
+    show.midi_map.pads.set(PadInput::Button(Button::Home), PadAction::Blackout);
+    show.midi_map.pads.set_on("Xbox Wireless Controller", false);
+    let text = crate::document::to_text(&show, &[]).unwrap();
+    let (back, warnings) = crate::document::from_text(&text, Path::new("pas-de-materiaux"), &[]).unwrap();
+    assert!(warnings.is_empty(), "{warnings:?}");
+    assert_eq!(back.midi_map.pads, show.midi_map.pads);
+}
