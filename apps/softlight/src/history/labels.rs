@@ -20,7 +20,10 @@ pub const GENERIC: &str = "Modifier le show";
 /// The step's name.
 #[must_use]
 pub fn label(step: &Step) -> String {
+    // Fixtures deleted also leave the patch: the deletion says more.
+    let deleted = step.elements.as_ref().filter(|e| e.grew() == Some(false)).map(|e| if e.count() == 1 { "Supprimer le projecteur" } else { "Supprimer les projecteurs" });
     let named = [
+        deleted,
         step.stage.as_ref().map(|_| "Taille du plateau"),
         step.patch.as_ref().map(|p| patch(&p.before, &p.after)),
         step.elements.as_ref().map(elements),
@@ -67,7 +70,7 @@ fn first_of<T>(pair: &Pair<T>, parts: &[Part<T>]) -> Option<&'static str> {
 fn elements(edit: &ListEdit<Element>) -> &'static str {
     match edit {
         ListEdit::Splice { before, after, .. } if after.len() > before.len() => "Ajouter des projecteurs",
-        ListEdit::Splice { .. } => "Projecteurs",
+        ListEdit::Splice { .. } | ListEdit::Scattered { .. } => "Projecteurs",
         ListEdit::InPlace(changes) => {
             let moved = changes.iter().filter(|(_, p)| p.before.pos != p.after.pos).count();
             match moved {
@@ -89,7 +92,8 @@ fn surfaces(step: &Step) -> Option<&'static str> {
     Some(match step.surfaces.as_ref()? {
         ListEdit::Splice { before, after, .. } if after.len() > before.len() + 1 => "Ajouter des surfaces",
         ListEdit::Splice { before, after, .. } if after.len() > before.len() => "Ajouter une surface",
-        ListEdit::Splice { .. } => "Supprimer la surface",
+        ListEdit::Scattered { removed: false, .. } => "Ajouter des surfaces",
+        ListEdit::Splice { .. } | ListEdit::Scattered { .. } => "Supprimer la surface",
         ListEdit::InPlace(changes) => changes.first().and_then(|(_, p)| surface(p)).unwrap_or("Surface"),
     })
 }
@@ -123,7 +127,8 @@ fn moved_whole(before: &Surface, after: &Surface) -> bool {
 fn outputs(edit: &ListEdit<Output>) -> &'static str {
     match edit {
         ListEdit::Splice { before, after, .. } if after.len() > before.len() => "Ajouter une sortie",
-        ListEdit::Splice { .. } => "Supprimer la sortie",
+        ListEdit::Scattered { removed: false, .. } => "Ajouter une sortie",
+        ListEdit::Splice { .. } | ListEdit::Scattered { .. } => "Supprimer la sortie",
         ListEdit::InPlace(changes) => changes
             .first()
             .and_then(|(_, p)| {
@@ -160,7 +165,8 @@ const CUE: ClipWords = ClipWords { added: "Nouvelle cue", removed: "Supprimer la
 fn clips<T: super::edit::Item<Edit = ClipEdit>>(edit: &ListEdit<T>, words: &ClipWords) -> &'static str {
     match edit {
         ListEdit::Splice { before, after, .. } if after.len() > before.len() => words.added,
-        ListEdit::Splice { .. } => words.removed,
+        ListEdit::Scattered { removed: false, .. } => words.added,
+        ListEdit::Splice { .. } | ListEdit::Scattered { .. } => words.removed,
         ListEdit::InPlace(changes) => match changes.first().map(|(_, e)| e) {
             Some(e) if !e.state.is_empty() => words.state,
             Some(e) if e.timeline.is_some() => words.timeline,
@@ -173,7 +179,8 @@ fn clips<T: super::edit::Item<Edit = ClipEdit>>(edit: &ListEdit<T>, words: &Clip
 fn groups(edit: &ListEdit<Group>) -> &'static str {
     match edit {
         ListEdit::Splice { before, after, .. } if after.len() > before.len() => "Nouveau groupe",
-        ListEdit::Splice { .. } => "Supprimer le groupe",
+        ListEdit::Scattered { removed: false, .. } => "Nouveau groupe",
+        ListEdit::Splice { .. } | ListEdit::Scattered { .. } => "Supprimer le groupe",
         ListEdit::InPlace(changes) => changes
             .first()
             .and_then(|(_, p)| first_of(p, &[("Membres du groupe", |a, b| a.members != b.members), ("Nom du groupe", |a, b| a.name != b.name), ("Cadenas du groupe", |a, b| a.locked != b.locked)]))

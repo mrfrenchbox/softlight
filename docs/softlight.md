@@ -26,8 +26,22 @@ Au lancement, softlight rouvre le dernier show. **Rien ne part tant que tu ne le
 - **Nouveau groupe avec la sélection** prend le nom du modèle quand la sélection n'en contient qu'un (« MAC Aura XB 2 » si le groupe « MAC Aura XB » existe déjà). Sinon « Lyres N » ou « Fixes N ».
 - L'onglet **Fixes** marche pareil (infobulle de l'onglet : barres LED, PAR, gradateurs, blinders, strobes).
 - Sur le plan, dans l'onglet Lyres, les spots et les wash se déplacent ensemble. Une lyre a le dessin spot (petit corps) si son vrai type a un gobo, un prisme ou un iris ; sinon le dessin wash (corps plus large, avec un halo).
-- Clic droit sur un projecteur : « Sélectionner les MAC Aura XB (24) », sous « Sélectionner tout le groupe ». La palette (Ctrl+K) propose le même texte.
+- **Clic droit sur un projecteur**, sur le plan ou dans la liste Lyres ou Fixes : le même menu aux deux endroits. « Sélectionner tout le groupe », « Sélectionner les MAC Aura XB (24) », « Localiser (faire clignoter) », « Revenir à la scène », « Nouvelle cue avec ces réglages », et en dernier, en rouge, **Supprimer (N)**. Le clic droit choisit le projecteur dès que le bouton descend, et le menu s'ouvre quand tu le relâches, même si la souris a un peu glissé ou si tu as gardé le bouton enfoncé. Si le projecteur faisait partie de la sélection, le menu agit sur toute la sélection ; sinon il le sélectionne seul. La palette (Ctrl+K) propose les mêmes « Sélectionner les… ».
 - Dans le show de démo, les spots sont dans le groupe « Lyres face » et les wash dans « Lyres contre ».
+
+## Supprimer des projecteurs
+
+« Supprimer » retire les projecteurs **du plan et du patch** d'un seul coup. (Dans la vue Patch, « Retirer » ne fait que dépatcher : le projecteur reste sur le plan, « hors patch ».)
+
+1. Sélectionne-les (clic, Maj + clic, lasso, ou « Sélectionner les N »).
+2. Au choix : **Suppr** ou **⌫** sur le plan ; clic droit sur l'un d'eux, sur le plan ou dans la liste, **Supprimer (N)** ; le bouton **Supprimer** en haut de l'inspecteur ; ou « Supprimer les projecteurs sélectionnés » dans la palette (Ctrl+K).
+3. softlight demande « Supprimer 3 projecteurs ? » : **Supprimer** (Entrée) ou **Annuler** (Échap). La case **Ne plus demander** supprime ensuite sans question, sur cet ordinateur ; pour remettre la question, menu ☰, case « Demander avant de supprimer des projecteurs ».
+4. La barre d'état dit « 3 projecteurs supprimés (Ctrl+Z pour annuler) ».
+
+- **Ctrl+Z** les remet en une seule fois, à leur place dans les listes, avec leur adresse dans le patch, leurs groupes, leurs valeurs dans chaque scène et chaque cue, leurs pistes de timeline et leurs assignations MIDI.
+- Les autres projecteurs gardent tout ce qu'ils avaient : réglages, groupes, scènes, cues, timeline, MIDI, réglé à la main. Leur numéro interne change, rien d'autre.
+- Un projecteur qu'une scène ou une cue fait jouer n'est simplement plus envoyé. Un groupe vidé reste, vide : supprime-le si tu n'en veux plus. Une assignation MIDI qui ne pilotait que des projecteurs supprimés s'en va avec eux.
+- Refusé, avec une ligne dans la barre d'état : en **Live** (repasse en Édition, touche E), et pour un projecteur **verrouillé** (son cadenas ou celui de son groupe). Rien n'est alors supprimé, même parmi les autres de la sélection.
 
 ## Ajouter des projecteurs
 
@@ -46,7 +60,9 @@ En Live, le patch est verrouillé comme le plan : ni ajout, ni retrait, ni chang
 - Un show s'ouvre ainsi cadré. La vue se recadre tant que la fenêtre prend sa taille, jusqu'à ton premier zoom ou déplacement.
 - Le zoom : **100 % = le plateau remplit la vue**. La molette dézoome jusqu'à ce que tout le plan ne fasse plus qu'un quart de la vue, en largeur comme en hauteur. Elle zoome aussi près que « Zoomer sur la surface ». Pas de saut après « Tout voir ».
 - La grille s'adapte au zoom, de 10 cm à 100 m et plus. Son pas est écrit dans la barre du plan, à côté du pourcentage (« 100 % · grille 1 m »), et dans la légende sous le plan : « Plateau 20 × 12 m · grille 1 m · public en bas · cadres bleus pointillés : zones diffusées par les sorties ». Quand des éléments dépassent du plateau, la légende ajoute « · 3 éléments hors plateau ».
-- Une barre LED pixel par pixel est dessinée avec ses pixels, chacun de sa couleur. De plus loin, ils se touchent ; de très loin, la barre devient un trait d'une seule couleur, et chaque projecteur reste un point visible et cliquable.
+- Une barre LED pixel par pixel est dessinée avec ses pixels, chacun de sa couleur. De plus loin, ils se touchent ; de très loin, la barre devient un trait d'une seule couleur, et chaque projecteur reste un point visible et cliquable. Autour d'un projecteur, la zone qui le prend fait toujours au moins 16 points de côté : une barre vue de loin, même fine comme un trait, se clique et se clique-droit facilement.
+- Laisse le pointeur immobile une demi-seconde sur un projecteur : une petite étiquette dit son nom, son groupe, son adresse et sa sortie. Elle se pose à côté du pointeur, jamais dessous, disparaît dès qu'un bouton est enfoncé ou qu'un menu est ouvert, et ne prend jamais le clic : tu peux toujours cliquer ou faire un clic droit sur le projecteur.
+- **Clic droit** sur le plan : sur un projecteur (voir « Lyres et Fixes »), sur une surface (ajustements, zoom, actions de la surface), sur le cadre d'une sortie (dupliquer, changer de type, supprimer), sur le vide (ajouter une surface, Tout voir, taille du plateau, tout sélectionner). Ce qui est sous le pointeur quand le bouton descend décide du menu ; il s'ouvre au relâcher. La molette enfoncée et Espace + glisser déplacent toujours la vue.
 - **Sur Windows** : la molette zoome (souris comme pavé tactile) ; Espace + glisser ou la molette enfoncée déplacent la vue.
 - **Sur Mac** : deux doigts sur le trackpad déplacent le plan, pincer zoome. Une molette de souris zoome, Espace + glisser déplace. Une Magic Mouse, et certains pilotes de souris à défilement doux, déplacent le plan au lieu de zoomer. Ctrl (ou ⌘) + molette zoome toujours.
 
@@ -311,7 +327,7 @@ La règle de priorité du cahier des charges (4.9) : ce que tu règles à la mai
 ## Clavier
 
 - Les touches 1 à 9 lancent les scènes d'après la **place** de la touche : elles marchent aussi sur un clavier AZERTY, sans Maj.
-- Suppr (et ⌫ sur Mac) supprime la surface choisie.
+- Suppr (et ⌫ sur Mac) supprime la surface choisie ; quand ce sont des projecteurs qui sont sélectionnés sur le plan, il les supprime (plan et patch, après la question si elle est active : voir « Supprimer des projecteurs »). Jamais pendant la saisie d'un nom.
 - Origine (fn + ← sur un MacBook) : « Tout voir », aussi pendant un dessin point par point.
 - Ctrl+Z annule, Ctrl+Y (ou Ctrl+Maj+Z) refait : voir « Annuler et refaire ».
 - T : Tap tempo. La touche M de l'essai (« simuler » une assignation MIDI) a disparu.

@@ -79,6 +79,9 @@ pub enum Action {
     Undo,
     /// Redoes the last step undone (Ctrl+Y or Ctrl+Maj+Z).
     Redo,
+    /// Deletes the selected fixtures from the plan and the patch (Suppr or
+    /// ⌫ on the plan), after the question if it is on (`fixture_delete`).
+    DeleteFixtures,
 }
 
 /// Whether the palette and the help sheet are open, and what the palette
@@ -163,6 +166,9 @@ fn show_actions(show: &Show, list: &mut Vec<(Action, String, &'static str)>) {
         }
     }
     list.extend(crate::outputs::ops::palette_entries(show).into_iter().map(|(action, label)| (Action::Output(action), label, "")));
+    if show.focus == crate::model::Focus::Fixtures && !show.selection.is_empty() {
+        list.push((Action::DeleteFixtures, format!("Supprimer les projecteurs sélectionnés ({})", show.selection.len()), "Suppr"));
+    }
 }
 
 /// Shortcut labels for scenes 1 to 9.
@@ -363,7 +369,9 @@ fn canvas_keys() -> &'static [(&'static str, &'static str)] {
 }
 
 /// The canvas gestures on Windows (and Linux).
-const CANVAS_KEYS: [(&str, &str); 6] = [
+const CANVAS_KEYS: [(&str, &str); 8] = [
+    ("Clic droit", "Actions sur ce qui est sous le pointeur"),
+    ("Suppr ou ⌫", "Supprimer les projecteurs sélectionnés"),
     ("Molette", "Zoomer sur le plan"),
     ("Espace + glisser", "Déplacer la vue"),
     ("Molette enfoncée", "Déplacer la vue"),
@@ -374,7 +382,9 @@ const CANVAS_KEYS: [(&str, &str); 6] = [
 
 /// The canvas gestures on a Mac, trackpad first. A Magic Mouse scrolls
 /// like a trackpad: it moves the plan too.
-const MAC_CANVAS_KEYS: [(&str, &str); 7] = [
+const MAC_CANVAS_KEYS: [(&str, &str); 9] = [
+    ("Clic droit", "Actions sur ce qui est sous le pointeur"),
+    ("⌫", "Supprimer les projecteurs sélectionnés"),
     ("Deux doigts", "Déplacer la vue (trackpad)"),
     ("Pincer", "Zoomer sur le plan (trackpad)"),
     ("Molette", "Zoomer sur le plan (souris)"),

@@ -4,7 +4,8 @@
 //! several models one chip per model (« MegaPointe × 16 · MAC Aura XB ×
 //! 24 »: a click keeps only that model in the selection, Maj + clic takes
 //! it out), a warning when softlight cannot set a fixture's light, one
-//! lock for the whole selection, and « Revenir à la scène ».
+//! lock for the whole selection, « Supprimer » (plan and patch,
+//! `fixture_delete`), and « Revenir à la scène ».
 //!
 //! Drawn by `fixtures_panel` every frame while fixtures have the focus, on
 //! the window's thread.
@@ -31,12 +32,26 @@ pub fn header(ui: &mut Ui, show: &mut Show) {
         ui.label(RichText::new(format!("{} Ni gradateur, ni couleur, ni blanc : softlight ne règle pas la lumière de {}", icon::WARNING, rules::fixtures_text(dark, selected.len()))).small().color(theme::WARN));
     }
     let mut locked = selected.iter().all(|i| show.elements.get(*i).is_some_and(|e| e.locked));
-    if ui.checkbox(&mut locked, "Verrouiller la position sur le plan").changed() {
-        for i in &selected {
-            if let Some(e) = show.elements.get_mut(*i) {
-                e.locked = locked;
+    let mut delete = false;
+    ui.horizontal(|ui| {
+        if ui.checkbox(&mut locked, "Verrouiller la position sur le plan").changed() {
+            for i in &selected {
+                if let Some(e) = show.elements.get_mut(*i) {
+                    e.locked = locked;
+                }
             }
         }
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            let button = egui::Button::new(RichText::new(format!("{}  Supprimer", icon::TRASH)).color(theme::DANGER)).small();
+            delete = ui
+                .add_enabled(show.patch_editable(), button)
+                .on_hover_text("Retire la sélection du plan et du patch (Suppr ; Ctrl+Z pour annuler)")
+                .on_disabled_hover_text(crate::edit_rules::DELETE_LOCKED)
+                .clicked();
+        });
+    });
+    if delete {
+        crate::fixture_delete::request(ui.ctx(), selected.iter().copied());
     }
     let modified = show
         .live

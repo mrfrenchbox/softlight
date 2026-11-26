@@ -102,6 +102,10 @@ impl Show {
 /// What the patch's buttons say while Live locks the patch.
 pub const PATCH_LOCKED: &str = "Patch verrouillé en Live : repasse en Édition (touche E) pour ajouter, retirer ou réadresser des projecteurs.";
 
+/// What the status bar and the greyed « Supprimer » entries say while Live
+/// locks the patch (`fixture_delete`).
+pub const DELETE_LOCKED: &str = "Mode Live : repasse en Édition (touche E) pour supprimer des projecteurs.";
+
 /// What the status bar and the greyed menu entries say when Live refuses
 /// to open a file dialog (`Show::file_dialogs_allowed`).
 pub const FILE_DIALOG_LOCKED: &str = "Mode Live : repasse en Édition (touche E) pour ouvrir, enregistrer sous, importer ou exporter un fichier.";

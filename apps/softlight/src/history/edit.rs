@@ -297,6 +297,12 @@ pub enum ListEdit<T: Item> {
     /// put in (one of the two is empty); the other items kept their order,
     /// some changed in place: `changed`, numbered as after the gesture.
     Splice { at: usize, before: Vec<T>, after: Vec<T>, changed: Vec<(usize, T::Edit)> },
+    /// Items taken out from several places (`removed`; `places` numbered
+    /// as before the gesture), or put in at several places (`places`
+    /// numbered as after it), the others left as they were: fixtures
+    /// deleted from anywhere in the list. `items` follow `places`;
+    /// `changed` is empty when `list_edit` makes one.
+    Scattered { places: Vec<usize>, items: Vec<T>, removed: bool, changed: Vec<(usize, T::Edit)> },
 }
 
 /// Above this many item comparisons, a run added or taken out among
@@ -324,9 +330,39 @@ pub fn list_edit<T: Item>(before: &[T], after: &[T]) -> Option<ListEdit<T>> {
         let found = if removing { T::edit(other, item).map(|e| (i, e)) } else { T::edit(item, other).map(|e| (counterpart(i), e)) };
         changed.extend(found);
     }
+    if !changed.is_empty()
+        && let Some(places) = scattered(long, short)
+    {
+        // Several runs, nothing changed in place: what each item is
+        // follows exactly (fixtures deleted from here and there).
+        let items = places.iter().map(|p| long[*p].clone()).collect();
+        return Some(ListEdit::Scattered { places, items, removed: removing, changed: Vec::new() });
+    }
     let block = long[at..at + run].to_vec();
     let (before, after) = if removing { (block, Vec::new()) } else { (Vec::new(), block) };
     Some(ListEdit::Splice { at, before, after, changed })
+}
+
+/// The places of `long` that `short` lacks, when `short` is `long` with
+/// only those items taken out (the first match of each item is taken: two
+/// equal items are told apart by nothing). `None` otherwise.
+fn scattered<T: PartialEq>(long: &[T], short: &[T]) -> Option<Vec<usize>> {
+    let mut next = 0;
+    let mut places = Vec::with_capacity(long.len() - short.len());
+    for (index, item) in long.iter().enumerate() {
+        if short.get(next) == Some(item) {
+            next += 1;
+        } else {
+            places.push(index);
+        }
+    }
+    (next == short.len()).then_some(places)
+}
+
+/// Whether a scattered edit takes its items out going `way` (or puts them
+/// back).
+const fn takes_out(removed: bool, way: Way) -> bool {
+    removed == matches!(way, Way::Redo)
 }
 
 /// Where the run of `long` that `short` lacks is: the place that leaves
@@ -357,6 +393,12 @@ impl<T: Item> ListEdit<T> {
                 let len_after = if way == Way::Undo { list.len() } else { (list.len() + after.len()).saturating_sub(before.len()) };
                 at + there.len() <= list.len() && changed.iter().all(|(i, _)| *i < len_after)
             }
+            Self::Scattered { places, removed, changed, .. } => {
+                // Taking out, the places are in the list as it is; putting
+                // back, in the list as it will be.
+                let longest = if takes_out(*removed, way) { list.len() } else { list.len() + places.len() };
+                places.last().is_none_or(|last| *last < longest) && changed.iter().all(|(i, _)| *i < longest)
+            }
         }
     }
 
@@ -376,6 +418,25 @@ impl<T: Item> ListEdit<T> {
                     put_changes(list, changed, way);
                 }
             }
+            Self::Scattered { places, items, removed, changed } => {
+                if way == Way::Undo {
+                    put_changes(list, changed, way);
+                }
+                if takes_out(*removed, way) {
+                    for place in places.iter().rev() {
+                        if *place < list.len() {
+                            list.remove(*place);
+                        }
+                    }
+                } else {
+                    for (place, item) in places.iter().zip(items) {
+                        list.insert((*place).min(list.len()), item.clone());
+                    }
+                }
+                if way == Way::Redo {
+                    put_changes(list, changed, way);
+                }
+            }
         }
     }
 
@@ -388,20 +449,41 @@ impl<T: Item> ListEdit<T> {
                 let (gone, new) = if way == Way::Undo { (after.len(), before.len()) } else { (before.len(), after.len()) };
                 Renumber::Splice { at: *at, gone, new }
             }
+            Self::Scattered { places, removed, .. } if takes_out(*removed, way) => Renumber::Removed(places.clone()),
+            Self::Scattered { places, .. } => Renumber::Inserted(places.clone()),
+        }
+    }
+
+    /// Whether items were added (`Some(true)`) or taken out
+    /// (`Some(false)`) by the gesture; `None`: only changed in place.
+    pub fn grew(&self) -> Option<bool> {
+        match self {
+            Self::InPlace(_) => None,
+            Self::Splice { before, after, .. } => Some(after.len() > before.len()),
+            Self::Scattered { removed, .. } => Some(!removed),
+        }
+    }
+
+    /// How many items were added or taken out by the gesture.
+    pub fn count(&self) -> usize {
+        match self {
+            Self::InPlace(_) => 0,
+            Self::Splice { before, after, .. } => before.len().abs_diff(after.len()),
+            Self::Scattered { places, .. } => places.len(),
         }
     }
 
     /// The items changed in place, numbered as after the gesture.
     pub fn changed(&self) -> &[(usize, T::Edit)] {
         match self {
-            Self::InPlace(changes) | Self::Splice { changed: changes, .. } => changes,
+            Self::InPlace(changes) | Self::Splice { changed: changes, .. } | Self::Scattered { changed: changes, .. } => changes,
         }
     }
 
     /// The same, to forget part of them.
     pub fn changed_mut(&mut self) -> &mut Vec<(usize, T::Edit)> {
         match self {
-            Self::InPlace(changes) | Self::Splice { changed: changes, .. } => changes,
+            Self::InPlace(changes) | Self::Splice { changed: changes, .. } | Self::Scattered { changed: changes, .. } => changes,
         }
     }
 
@@ -414,6 +496,7 @@ impl<T: Item> ListEdit<T> {
         match self {
             Self::InPlace(_) => changes,
             Self::Splice { before, after, .. } => changes + before.iter().chain(after).map(Item::weight).sum::<usize>(),
+            Self::Scattered { items, .. } => changes + items.iter().map(Item::weight).sum::<usize>(),
         }
     }
 }
@@ -470,6 +553,33 @@ mod tests {
         edit.put(&mut list, Way::Redo);
         assert_eq!(names(&list), ["A", "C"]);
         assert_eq!(edit.renumber(Way::Undo).place(1), Some(2));
+    }
+
+    #[test]
+    fn items_taken_from_here_and_there_come_back_each_in_its_place() {
+        let before: Vec<Group> = ["A", "B", "C", "D", "E", "F"].map(group).into();
+        let after: Vec<Group> = ["A", "C", "E"].map(group).into();
+        let edit = list_edit(&before, &after).unwrap();
+        assert!(matches!(&edit, ListEdit::Scattered { places, removed: true, .. } if *places == [1, 3, 5]), "{edit:?}");
+        assert_eq!((edit.grew(), edit.count()), (Some(false), 3));
+        let mut list = after.clone();
+        assert!(edit.fits(&list, Way::Undo));
+        edit.put(&mut list, Way::Undo);
+        assert_eq!(names(&list), ["A", "B", "C", "D", "E", "F"]);
+        assert!(edit.fits(&list, Way::Redo));
+        edit.put(&mut list, Way::Redo);
+        assert_eq!(names(&list), ["A", "C", "E"]);
+        assert_eq!(edit.renumber(Way::Redo).place(4), Some(2));
+        assert_eq!(edit.renumber(Way::Undo).place(2), Some(4));
+        // The other way round: items put in here and there.
+        let edit = list_edit(&after, &before).unwrap();
+        assert!(matches!(&edit, ListEdit::Scattered { removed: false, .. }));
+        let mut list = before.clone();
+        edit.put(&mut list, Way::Undo);
+        assert_eq!(names(&list), ["A", "C", "E"]);
+        // One run with a change beside it stays a splice and a change.
+        let renamed: Vec<Group> = ["A", "X", "E", "F"].map(group).into();
+        assert!(matches!(list_edit(&before, &renamed), Some(ListEdit::Splice { .. })));
     }
 
     #[test]

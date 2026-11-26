@@ -178,6 +178,14 @@ impl RealTypes {
         self.addresses = None;
     }
 
+    /// The elements changed places (fixtures deleted): the table is built
+    /// again at the next `sync`, and the address labels written again,
+    /// whatever the patch's revision and the element count say.
+    pub fn outdated(&mut self) {
+        self.stamp = None;
+        self.addresses = None;
+    }
+
     /// The slot of `found`, adding it when it is new. Two types are one
     /// only when everything matches: a GDTF file imported twice is one
     /// type, two revisions of a file with different channels are two.

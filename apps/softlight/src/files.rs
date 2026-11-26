@@ -116,6 +116,25 @@ impl Files {
     pub fn tell(&mut self, text: impl Into<String>, error: bool) {
         self.message = Some((text.into(), error, Instant::now()));
     }
+
+    /// Whether to ask before deleting fixtures (a preference of this
+    /// computer, `fixture_delete`).
+    #[must_use]
+    pub const fn asks_before_deleting(&self) -> bool {
+        !self.preferences.delete_without_asking
+    }
+
+    /// Turns the question before deleting fixtures on or off, and keeps it
+    /// in the preferences (a small file, written at once).
+    pub fn ask_before_deleting(&mut self, ask: bool) {
+        if self.asks_before_deleting() == ask {
+            return;
+        }
+        self.preferences.delete_without_asking = !ask;
+        if let Err(e) = self.preferences.save(&self.folders.settings) {
+            self.error(format!("préférences non enregistrées : {e}"));
+        }
+    }
 }
 
 /// Where a view leaves a line for the status bar (`notify`).

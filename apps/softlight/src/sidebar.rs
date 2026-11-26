@@ -44,6 +44,12 @@ pub struct SidebarState {
     /// changes what the list shows, never the selection. `None`, another
     /// tab, or a model no longer there: « Tout ».
     pub model: Option<(Tab, ModelKey)>,
+    /// The fixture row a right press chose in the Lyres or Fixes list
+    /// (`right_click`), by canvas number.
+    pub right: crate::right_click::RightPress<usize>,
+    /// The row whose menu opens this frame (chosen on the last frame's
+    /// release).
+    pub menu_for: Option<usize>,
 }
 
 /// The tabs, in order: which, icon, name, and what it holds when the name
