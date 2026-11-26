@@ -268,7 +268,7 @@ Rien n'a encore été essayé sur un vrai contrôleur : les messages viennent de
 
 ## Tempo
 
-- **Tap** (bouton du haut, touche **T**, ou un pad MIDI) : le tempo est la moyenne de tes 8 derniers appuis. Une pause de plus de 2 s recommence ; un appui très décalé est ignoré, deux appuis décalés qui s'accordent font un nouveau tempo. Le dernier appui cale le premier temps de la mesure : les effets suivent, les timelines en cours ne sautent pas.
+- **Tap** (bouton du haut, touche **T**, ou un pad MIDI) : le tempo est la moyenne de tes 8 derniers appuis. Une pause de plus de 2 s recommence ; un appui très décalé est ignoré ; s'il était juste un temps manqué, l'appui suivant reprend au même tempo sans perdre la moyenne ; deux appuis décalés qui s'accordent sur un autre tempo en font un nouveau. Le dernier appui cale le premier temps de la mesure : les effets suivent, les timelines en cours ne sautent pas.
 - Le BPM se tape dans son champ (clic), ou se règle en glissant : de 20 à 300.
 - **Suivre l'horloge MIDI** (vue Interfaces, section MIDI) : le tempo suit une table de mixage ou un séquenceur. Le Tap ne cale alors que le premier temps ; il reprend le tempo dès que l'horloge s'arrête.
 
