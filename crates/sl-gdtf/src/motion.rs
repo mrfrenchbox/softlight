@@ -52,26 +52,79 @@ impl Motion {
     }
 }
 
-/// Reads the movement of the `FixtureType` node: the first channel
-/// function of each kind with readable values wins.
+/// Reads the movement of the `FixtureType` node. For pan and tilt, the
+/// function covering most of its channel wins (a pan whose first half is
+/// a position and second half an endless turn is read from the first);
+/// for the speed channel, the first readable function.
 #[must_use]
 pub fn read(fixture: Node<'_, '_>) -> Motion {
     let mut motion = Motion::default();
     let mut channel_speed = None;
-    let functions = fixture.descendants().filter(|n| n.has_tag_name("ChannelFunction"));
-    for function in functions {
-        match function_attribute(function) {
-            Some("Pan") => fill_axis(&mut motion.pan, function),
-            Some("Tilt") => fill_axis(&mut motion.tilt, function),
-            Some(name @ ("PositionMSpeed" | "PanTiltSpeed")) => read_speed_channel(&mut motion, &mut channel_speed, fixture, name, function),
-            _ => {}
+    // Pan then tilt: the widest function read so far, with its share.
+    let mut widest: [Option<(f64, Axis)>; 2] = [None, None];
+    for logical in fixture.descendants().filter(|n| n.has_tag_name("LogicalChannel")) {
+        let functions: Vec<Node<'_, '_>> = logical.children().filter(|n| n.has_tag_name("ChannelFunction")).collect();
+        for (n, function) in functions.iter().enumerate() {
+            match function_attribute(*function) {
+                Some(name @ ("Pan" | "Tilt")) => {
+                    let Some(share) = dmx_share(*function, functions.get(n + 1).copied()) else { continue };
+                    let Some(axis) = function_axis(*function, share) else { continue };
+                    let slot = &mut widest[usize::from(name == "Tilt")];
+                    if slot.is_none_or(|(known, _)| share > known) {
+                        *slot = Some((share, axis));
+                    }
+                }
+                Some(name @ ("PositionMSpeed" | "PanTiltSpeed")) => read_speed_channel(&mut motion, &mut channel_speed, fixture, name, *function),
+                _ => {}
+            }
         }
     }
+    let [pan, tilt] = widest;
+    motion.pan = pan.map(|(_, axis)| axis).unwrap_or_default();
+    motion.tilt = tilt.map(|(_, axis)| axis).unwrap_or_default();
     // An axis's own full-travel time wins over the speed channel's.
     for axis in [&mut motion.pan, &mut motion.tilt] {
         axis.speed = axis.speed.or(channel_speed);
     }
     motion
+}
+
+/// The share of its channel (0..1] a function covers: from its `DMXFrom`
+/// to the next function's (or the end). `None` for a function that covers
+/// nothing (out of order, unreadable).
+fn dmx_share(function: Node<'_, '_>, next: Option<Node<'_, '_>>) -> Option<f64> {
+    let from = dmx_fraction(function.attribute("DMXFrom").unwrap_or("0/1"))?;
+    let end = next.and_then(|n| dmx_fraction(n.attribute("DMXFrom")?)).unwrap_or(1.0);
+    Some(end - from).filter(|share| *share > 0.0 && *share <= 1.0)
+}
+
+/// A GDTF DMX value « value/bytes » (or a plain 8-bit number) as a share
+/// of the channel's whole range (0..1).
+fn dmx_fraction(text: &str) -> Option<f64> {
+    let (value, bytes) = match text.split_once('/') {
+        Some((v, b)) => (v.trim().parse::<u64>().ok()?, b.trim().parse::<u32>().ok()?),
+        None => (text.trim().parse::<u64>().ok()?, 1),
+    };
+    let steps = 256_u64.checked_pow(bytes.clamp(1, 4))?;
+    #[allow(clippy::cast_precision_loss)] // at most 2^32: exact in f64
+    let fraction = value.min(steps) as f64 / steps as f64;
+    Some(fraction)
+}
+
+/// A pan or tilt function's axis: its physical range stretched to the whole
+/// channel (`share` of it is this function), and its speed from the time
+/// it takes to cross its own range (`RealFade`, above 0), both from the
+/// same function.
+fn function_axis(function: Node<'_, '_>, share: f64) -> Option<Axis> {
+    let span = number(function, "PhysicalFrom").zip(number(function, "PhysicalTo")).map(|(from, to)| (to - from).abs())?;
+    #[allow(clippy::cast_possible_truncation)] // a share of a channel, 0..1
+    let degrees = span / share as f32;
+    if !(MIN_DEGREES..=MAX_DEGREES).contains(&degrees) {
+        return None;
+    }
+    let fade = number(function, "RealFade").filter(|s| *s > 0.0 && *s <= MAX_FADE_SECONDS);
+    let speed = fade.map(|seconds| span / seconds).filter(|s| SPEED_RANGE.contains(s));
+    Some(Axis { degrees: Some(degrees), speed })
 }
 
 /// The GDTF attribute a channel function drives: its own, else its
@@ -83,19 +136,6 @@ fn function_attribute<'a>(function: Node<'a, '_>) -> Option<&'a str> {
 /// A number of the file, if it reads as a finite one.
 fn number(node: Node<'_, '_>, name: &str) -> Option<f32> {
     node.attribute(name)?.trim().parse::<f32>().ok().filter(|v| v.is_finite())
-}
-
-/// The travel and full-travel time of a pan or tilt function, where the
-/// axis does not have them yet.
-fn fill_axis(axis: &mut Axis, function: Node<'_, '_>) {
-    if axis.degrees.is_none() {
-        let travel = number(function, "PhysicalFrom").zip(number(function, "PhysicalTo")).map(|(from, to)| (to - from).abs());
-        axis.degrees = travel.filter(|d| (MIN_DEGREES..=MAX_DEGREES).contains(d));
-    }
-    if axis.speed.is_none() {
-        let fade = number(function, "RealFade").filter(|s| *s > 0.0 && *s <= MAX_FADE_SECONDS);
-        axis.speed = axis.degrees.zip(fade).map(|(degrees, seconds)| degrees / seconds).filter(|s| SPEED_RANGE.contains(s));
-    }
 }
 
 /// A movement speed channel: in degrees per second, its fastest value goes
@@ -192,9 +232,38 @@ mod tests {
     }
 
     #[test]
+    fn the_function_covering_most_of_the_channel_gives_travel_and_speed() {
+        // A pan position on the first half of the channel (540°, crossed in
+        // 2 s), an endless turn on the second: 1080° over the whole channel.
+        let m = motion_of(
+            "",
+            r#"<LogicalChannel Attribute="Pan">
+                 <ChannelFunction Attribute="Pan" DMXFrom="0/2" PhysicalFrom="-270" PhysicalTo="270" RealFade="2"/>
+                 <ChannelFunction Attribute="PanRotate" DMXFrom="32768/2" PhysicalFrom="-100" PhysicalTo="100"/>
+               </LogicalChannel>
+               <LogicalChannel Attribute="Tilt">
+                 <ChannelFunction Attribute="Tilt" DMXFrom="0/1" PhysicalFrom="0" PhysicalTo="10"/>
+                 <ChannelFunction Attribute="Tilt" DMXFrom="10/1" PhysicalFrom="0" PhysicalTo="250" RealFade="1"/>
+               </LogicalChannel>"#,
+        );
+        assert_eq!(m.pan, Axis { degrees: Some(1080.0), speed: Some(270.0) }, "speed from the same function, over its own range");
+        let tilt = m.tilt.degrees.unwrap();
+        assert!((tilt - 250.0 * 256.0 / 246.0).abs() < 0.01, "the wide function, not the first: {tilt}");
+        assert_eq!(m.tilt.speed, Some(250.0));
+    }
+
+    #[test]
+    fn dmx_values_become_shares_of_the_channel() {
+        assert_eq!(dmx_fraction("32768/2"), Some(0.5));
+        assert_eq!(dmx_fraction("128"), Some(0.5));
+        assert_eq!(dmx_fraction("x/1"), None);
+    }
+
+    #[test]
     fn the_hand_written_hero_spot_gives_its_travel() {
+        // In the repository: missing, the test fails.
         let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../gdtf-a-tester/Varytec@Hero_Spot_90@softlight/description.xml");
-        let Ok(xml) = std::fs::read_to_string(path) else { return };
+        let xml = std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
         let d = crate::description::parse(&xml).unwrap();
         assert_eq!(d.motion.pan.degrees, Some(540.0));
         assert_eq!(d.motion.tilt.degrees, Some(270.0));
