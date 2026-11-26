@@ -3,8 +3,10 @@
 //!
 //! Tap tempo (`TapTempo`, pure): the tempo is the average over the last
 //! eight taps; a pause of more than two seconds starts again; a tap far
-//! off the beat (an accidental double tap, a missed beat) is ignored,
-//! and two off taps that agree start a new tempo. Every tap that counts
+//! off the beat (an accidental double tap, a missed beat) is ignored.
+//! The next tap, if it agrees with that one, counts: on the same tempo
+//! (a missed beat) the average of the taps before is kept; on another
+//! tempo the two start a new one. Every tap that counts
 //! sets the downbeat: the first beat of the bar is the tap's moment
 //! (`Show::tap` moves the beat clock to the nearest bar line there, and
 //! the running timelines with it, so nothing jumps).
@@ -41,8 +43,12 @@ pub enum Tap {
 /// Tap tempo (see the module's header).
 #[derive(Debug, Clone, Default)]
 pub struct TapTempo {
-    /// Moments of the last taps that count, in seconds, oldest first.
-    taps: VecDeque<f64>,
+    /// The moment of the last tap that counts, in seconds.
+    last: Option<f64>,
+    /// The intervals between the last taps that count (`TAPS - 1` at
+    /// most), oldest first. Kept as intervals so that a missed beat does
+    /// not count as one long beat.
+    intervals: VecDeque<f64>,
     /// The moment of a tap just ignored as off the beat.
     odd: Option<f64>,
 }
@@ -50,7 +56,7 @@ pub struct TapTempo {
 impl TapTempo {
     /// A tap at `at` (seconds; only differences matter).
     pub fn tap(&mut self, at: f64) -> Tap {
-        let Some(last) = self.taps.back().copied() else {
+        let Some(last) = self.last else {
             return self.start(at);
         };
         let gap = at - last;
@@ -61,38 +67,44 @@ impl TapTempo {
             return Tap::Ignored;
         }
         if let Some(average) = self.interval()
-            && self.taps.len() > 2
-            && (gap - average).abs() > OFF_BEAT * average
+            && self.intervals.len() > 1
+            && !agrees(gap, average)
         {
-            return self.off_beat(at);
+            return self.off_beat(at, average);
         }
         self.odd = None;
-        self.keep(at);
+        self.keep(at, gap);
         Tap::Counted(self.bpm())
     }
 
     /// The first tap of a new tempo.
     fn start(&mut self, at: f64) -> Tap {
-        self.taps.clear();
+        self.intervals.clear();
         self.odd = None;
-        self.keep(at);
+        self.last = Some(at);
         Tap::Counted(None)
     }
 
-    fn keep(&mut self, at: f64) {
-        self.taps.push_back(at);
-        while self.taps.len() > TAPS {
-            self.taps.pop_front();
+    /// A tap that counts, `gap` after the one before it.
+    fn keep(&mut self, at: f64, gap: f64) {
+        self.last = Some(at);
+        self.intervals.push_back(gap);
+        while self.intervals.len() > TAPS - 1 {
+            self.intervals.pop_front();
         }
     }
 
-    /// A tap far off the beat. Two in a row that agree with each other
-    /// are a new tempo.
-    fn off_beat(&mut self, at: f64) -> Tap {
+    /// A tap far off the beat. The next one, if it agrees with it, counts:
+    /// at the same tempo it was a missed beat, and the taps before it
+    /// still count; at another tempo, the two start a new one.
+    fn off_beat(&mut self, at: f64, average: f64) -> Tap {
         match self.odd {
             Some(odd) if (BOUNCE..=PAUSE).contains(&(at - odd)) => {
-                self.start(odd);
-                self.keep(at);
+                if !agrees(at - odd, average) {
+                    self.start(odd);
+                }
+                self.odd = None;
+                self.keep(at, at - odd);
                 Tap::Counted(self.bpm())
             }
             _ => {
@@ -102,14 +114,12 @@ impl TapTempo {
         }
     }
 
-    /// The average time between the taps kept, if there are at least two.
+    /// The average interval of the taps kept, if there are at least two.
     fn interval(&self) -> Option<f64> {
-        let (first, last) = (self.taps.front()?, self.taps.back()?);
-        let gaps = self.taps.len().checked_sub(1)?;
-        // Eight taps at most: exact as a float.
+        // Seven intervals at most: exact as a float.
         #[allow(clippy::cast_precision_loss)]
-        let gaps = gaps as f64;
-        (gaps > 0.0).then(|| (last - first) / gaps)
+        let count = self.intervals.len() as f64;
+        (count > 0.0).then(|| self.intervals.iter().sum::<f64>() / count)
     }
 
     /// The tempo of the taps kept, within `BPM_RANGE`.
@@ -124,6 +134,11 @@ impl TapTempo {
         let bpm = (60.0 / interval) as f32;
         Some(bpm.clamp(*BPM_RANGE.start(), *BPM_RANGE.end()))
     }
+}
+
+/// Whether an interval between two taps is on the beat of `average`.
+fn agrees(gap: f64, average: f64) -> bool {
+    (gap - average).abs() <= OFF_BEAT * average
 }
 
 /// The tempo's state beside `Show::bpm` itself. Never saved.
@@ -238,6 +253,18 @@ mod tests {
         // miss is off too, but agrees with it: a new tempo, same beat.
         let Tap::Counted(Some(bpm)) = tempo.tap(4.0) else { panic!("counted") };
         assert!((bpm - 120.0).abs() < 0.1, "{bpm}");
+    }
+
+    #[test]
+    fn a_missed_beat_keeps_the_average_of_the_taps_before_it() {
+        let mut tempo = TapTempo::default();
+        tap_steadily(&mut tempo, 0.0, 0.5, 8);
+        assert_eq!(tempo.tap(4.5), Tap::Ignored, "a beat missed");
+        // The hand comes back a little slow: the seven intervals before
+        // the miss still count, not only the last two taps (111 BPM).
+        let Tap::Counted(Some(bpm)) = tempo.tap(5.04) else { panic!("counted") };
+        let kept = 60.0 / ((0.5 * 6.0 + 0.54) / 7.0);
+        assert!((f64::from(bpm) - kept).abs() < 0.1, "{bpm} instead of {kept}");
     }
 
     #[test]

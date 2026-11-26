@@ -16,8 +16,8 @@
     "mono": { "off": { "value": 0 }, "on": { "value": 1 }, "available": { "value": 0 }, "running": { "value": 1 }, "fading": { "value": 2 } }
   },
   "uncertain": [
-    "Mode standard, réglage d'usine : les contrôles envoient sur le canal 11 (confirmé par le guide Behringer). Les LED des 16 boutons sont commandées sur le canal global (1 supposé) par les notes 0 à 15 : 0 éteint, 1 allumé, 2 clignote. Un autre canal choisi dans X-Touch Editor demande le profil Générique.",
-    "L'anneau d'un encodeur suit la valeur renvoyée sur son propre CC ; son style « éventail » est choisi au branchement (CC 1 à 8 du canal global, valeur 2).",
-    "Les LED sont communes aux couches A et B : seules celles des boutons de la couche A sont suivies. Les appuis d'encodeur n'ont pas de LED à eux."
+    "Mode standard, réglage d'usine : les contrôles envoient sur le canal 11 (guide Behringer). La table de réception publiée (« RX MIDI data ») confirme les LED des 16 boutons par les notes 0 à 15 du canal global : 0 éteint, 1 allumé, 2 clignote. Le canal global 1 est supposé (un utilisateur a trouvé 12) : s'il diffère, le régler sur 1 dans X-Touch Editor. En mode MC, choisir le profil Mackie Control.",
+    "Anneaux : softlight renvoie la valeur sur le CC de l'encodeur (canal 11), ce qui règle l'encodeur et son anneau d'après des utilisateurs ; les CC 9 à 16 du canal global que la table donne aussi aux anneaux ne sont pas utilisés. Style « éventail » choisi au branchement (CC 1 à 8 du canal global, valeur 2 : confirmé par la table).",
+    "L'appareil rallume ou éteint lui-même la LED d'un bouton à l'appui : softlight la redit aussitôt. Les LED sont communes aux couches A et B : seules celles des boutons de la couche A sont suivies. Les appuis d'encodeur n'ont pas de LED à eux."
   ]
 }

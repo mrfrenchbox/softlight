@@ -97,6 +97,9 @@ Le code a déjà été relu pour macOS et corrigé là où c'était possible san
 - [ ] Chaque contrôleur : noter le **nom exact** de son entrée et de sa sortie (Réglages audio et MIDI > Studio MIDI) et le profil proposé. Attendu : le nanoKONTROL2 s'appelle « SLIDER/KNOB » en entrée et « CTRL » en sortie ; softlight doit quand même dire « entrée et retour ».
 - [ ] Assigner un fader, un encodeur, un pad de scène et le Tap ; piloter ; lancer une scène à la souris : le fader motorisé, l'anneau et le pad doivent suivre.
 - [ ] Toucher un fader motorisé pendant un changement de scène : il ne doit pas lutter contre la main.
+- [ ] Fader motorisé **sans** détection du toucher (ou X-Touch Compact en mode standard) : lancer une scène qui le fait monter loin ; il doit arriver à la valeur de la scène sans s'arrêter en chemin ni changer la lumière pendant sa course. Le tirer dans l'autre sens pendant la course : la main doit gagner.
+- [ ] X-Touch Mini ou Compact (mode standard), APC40 mkII : les LED des boutons doivent suivre (Bascule allumée, pad de scène en cours). Sinon, noter le canal global réglé dans X-Touch Editor, ou la couleur vue sur l'APC40 (chaque profil liste ce qui n'a pas été vérifié).
+- [ ] Un pad en Flash sur un projecteur allumé par une cue : appuyer, relâcher : la valeur de la cue doit revenir. Tenir le flash et débrancher le contrôleur : le flash doit s'éteindre.
 - [ ] Contrôleur ouvert en même temps dans MadMapper : sur Mac, les deux doivent le recevoir (sous Windows, un seul à la fois).
 - [ ] softlight réduit dans le Dock : le contrôleur doit toujours agir sur la lumière.
 - [ ] « Suivre l'horloge MIDI » avec une table de mixage : le BPM affiché doit être celui de la table, sans trembler ; couper l'horloge : le Tap reprend la main.

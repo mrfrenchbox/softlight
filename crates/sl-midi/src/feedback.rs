@@ -1,6 +1,8 @@
 //! When to send a value back to a control (`Gate`), so feedback helps
 //! instead of fighting the hand or flooding the device:
-//! - only when what it should show changed (or a full refresh asks);
+//! - only when what it should show changed (or a full refresh asks); what
+//!   it was made from is kept (`shows`), so an unchanged value is not
+//!   even encoded again at each tick;
 //! - at most `MAX_PER_SECOND` messages per control (a 14-bit value is
 //!   two, an NRPN up to four): what changes faster waits for the next
 //!   allowed moment and is sent then, latest first;
@@ -9,7 +11,8 @@
 //! - nothing to a Mackie fader while it is touched;
 //! - and the other way round: a value that comes back from a control
 //!   just after softlight sent it (a device that echoes what it is told)
-//!   is not taken as the hand (`is_echo`).
+//!   is not taken as the hand (`is_echo`), nor are the positions a motor
+//!   fader without touch sensing reports on its way to it (`is_travel`).
 //!
 //! What a pad or a button shows (`Led`) is decided by the app; how it is
 //! said in bytes by the device's profile (`profile.rs`).
@@ -25,6 +28,8 @@ pub const MAX_PER_SECOND: u32 = 30;
 pub const ECHO_HOLD: Duration = Duration::from_millis(300);
 /// A value coming back this soon after it was sent is the device's echo.
 pub const ECHO_WINDOW: Duration = Duration::from_millis(500);
+/// A motor fader takes this long at most to reach a position sent.
+pub const MOTOR_TRAVEL: Duration = Duration::from_millis(600);
 
 /// The shortest time between two messages to one control.
 #[must_use]
@@ -60,6 +65,30 @@ pub struct Gate {
     moved_at: Option<Instant>,
     /// Held by the hand (a Mackie fader's touch).
     touched: bool,
+    /// The last position the control sent.
+    heard: Option<u16>,
+    /// The way a motor goes after softlight sent it a position.
+    travel: Option<Travel>,
+    /// What the last update sent was made from (`sent_from`), while the
+    /// control still shows it.
+    shown: Option<u64>,
+}
+
+/// A motor fader on its way to the position softlight sent: from where it
+/// was, to where it goes, when it was sent, and the closest it came yet.
+#[derive(Debug, Clone, Copy)]
+struct Travel {
+    from: u16,
+    to: u16,
+    at: Instant,
+    closest: u16,
+}
+
+impl Travel {
+    /// How far a motor may wobble around its way, in the control's units.
+    fn slack(self) -> u16 {
+        (self.from.abs_diff(self.to) / 16).max(2)
+    }
 }
 
 impl Gate {
@@ -85,6 +114,40 @@ impl Gate {
         self.moved_at = Some(at);
     }
 
+    /// The control sent position `value` (a hand's or a motor's).
+    pub fn heard(&mut self, value: u16) {
+        self.heard = Some(value);
+    }
+
+    /// softlight sent the control position `to` at `at`: a motor now goes
+    /// there from where it was last heard.
+    pub fn sent_position(&mut self, to: u16, at: Instant) {
+        let from = self.heard.unwrap_or(to);
+        self.travel = Some(Travel { from, to, at, closest: from });
+    }
+
+    /// Whether `value`, just received, is a motor on its way to what
+    /// softlight sent (not a hand): within `MOTOR_TRAVEL` of the send,
+    /// between where it was and where it goes, never going back. A hand
+    /// that pulls against it, or comes later, is a hand.
+    pub fn is_travel(&mut self, value: u16, at: Instant) -> bool {
+        let Some(travel) = self.travel.as_mut() else { return false };
+        if at.saturating_duration_since(travel.at) > MOTOR_TRAVEL {
+            return false;
+        }
+        let slack = travel.slack();
+        let low = travel.from.min(travel.to).saturating_sub(slack);
+        let high = travel.from.max(travel.to).saturating_add(slack);
+        let closer = value.abs_diff(travel.to) <= travel.closest.abs_diff(travel.to).saturating_add(slack);
+        if !(low..=high).contains(&value) || !closer {
+            return false;
+        }
+        if value.abs_diff(travel.to) < travel.closest.abs_diff(travel.to) {
+            travel.closest = value;
+        }
+        true
+    }
+
     /// Whether `code`, just received from the control, is only what
     /// softlight sent it a moment ago.
     #[must_use]
@@ -107,9 +170,30 @@ impl Gate {
         self.touched
     }
 
+    /// Whether the control already shows what `source` gives (any number
+    /// its caller makes from a value, a light or a text): sent, and not
+    /// forgotten since. Its message need not be made again.
+    #[must_use]
+    pub fn shows(&self, source: u64) -> bool {
+        self.shown == Some(source)
+    }
+
+    /// The update just sent, or found already sent (`has_sent`), was made
+    /// from `source` (see `shows`).
+    pub fn sent_from(&mut self, source: u64) {
+        self.shown = Some(source);
+    }
+
+    /// Whether `code` is the last update sent, and not forgotten since.
+    #[must_use]
+    pub fn has_sent(&self, code: u64) -> bool {
+        self.sent.is_some_and(|(last, _)| last == code)
+    }
+
     /// Sends the next code whatever was sent before (a full refresh), as
     /// soon as the rate allows.
     pub fn forget(&mut self) {
+        self.shown = None;
         if let Some((_, at)) = self.sent {
             // u64::MAX is never a real code: the next one differs from it.
             self.sent = Some((u64::MAX, at));
@@ -187,6 +271,55 @@ mod tests {
         assert!(gate.is_echo(77, later(start, 20)));
         assert!(!gate.is_echo(78, later(start, 20)));
         assert!(!gate.is_echo(77, later(start, 600)));
+    }
+
+    #[test]
+    fn a_motor_fader_on_its_way_is_not_a_hand() {
+        let start = Instant::now();
+        let mut gate = Gate::default();
+        gate.heard(0);
+        // softlight recalls 100 (of 127): the motor reports its way there.
+        gate.sent_position(100, start);
+        for (ms, value) in [(20, 20), (60, 55), (100, 90), (140, 100), (180, 99)] {
+            assert!(gate.is_travel(value, later(start, ms)), "{value} at {ms} ms");
+            gate.heard(value);
+        }
+        // A hand pulling it back down is a hand at once.
+        assert!(!gate.is_travel(60, later(start, 200)));
+    }
+
+    #[test]
+    fn a_hand_against_the_motor_or_after_a_while_is_a_hand() {
+        let start = Instant::now();
+        let mut gate = Gate::default();
+        gate.heard(50);
+        gate.sent_position(100, start);
+        assert!(!gate.is_travel(30, later(start, 30)), "away from both ends");
+        assert!(!gate.is_travel(120, later(start, 30)), "past the target");
+        gate.heard(70);
+        assert!(gate.is_travel(80, later(start, 60)));
+        assert!(!gate.is_travel(90, later(start, 1_000)), "long after the recall");
+        let mut quiet = Gate::default();
+        assert!(!quiet.is_travel(64, start), "nothing sent: always a hand");
+        quiet.forget();
+    }
+
+    #[test]
+    fn what_a_control_shows_is_not_made_again_until_forgotten() {
+        let start = Instant::now();
+        let mut gate = Gate::default();
+        assert!(!gate.shows(7) && !gate.has_sent(64), "nothing sent yet");
+        assert!(gate.allows(64, 1, start));
+        gate.sent_from(7);
+        assert!(gate.shows(7) && !gate.shows(8));
+        assert!(gate.has_sent(64) && !gate.has_sent(65));
+        gate.forget();
+        assert!(!gate.shows(7), "a refresh, a press or a hand let go: made again");
+        assert!(!gate.has_sent(64));
+        gate.sent_from(7);
+        gate.touch(true);
+        gate.touch(false);
+        assert!(!gate.shows(7));
     }
 
     #[test]

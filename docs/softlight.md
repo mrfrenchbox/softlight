@@ -226,7 +226,7 @@ Rien n'a encore été essayé sur un vrai contrôleur : les messages viennent de
 
 ### Brancher
 
-- Branche le contrôleur : il apparaît en deux secondes dans la vue **Interfaces**, section **Contrôleurs MIDI**, avec un voyant qui s'allume à chaque message. Débranché puis rebranché, sur le même port USB ou un autre, il reprend tout seul : softlight le reconnaît par son nom. Plusieurs contrôleurs marchent en même temps.
+- Branche le contrôleur : il apparaît en une demi-seconde sous Windows, deux secondes sur Mac, dans la vue **Interfaces**, section **Contrôleurs MIDI**, avec un voyant qui s'allume à chaque message. Débranché puis rebranché, sur le même port USB ou un autre, il reprend tout seul : softlight le reconnaît par son nom. Plusieurs contrôleurs marchent en même temps.
 - **Utilisé** : décoché, softlight lâche le contrôleur. Sous Windows, un contrôleur ouvert par softlight n'est plus visible de MadMapper ou d'un autre logiciel, et inversement (« entrée non ouverte, peut-être prise par un autre logiciel »).
 - **Profil** : softlight en propose un d'après le nom du contrôleur ; tu peux en choisir un autre. Un profil sait parler aux LED, aux anneaux, aux faders motorisés et aux écrans des tranches. Profils livrés : Mackie Control (X-Touch, Icon Platform, FaderPort 8 et 16, tout contrôleur en mode « MC ») et son extension, Akai APC40 mkII, Akai APC mini mk2, Novation Launchpad Mini mk3, X et Pro mk3, Behringer X-Touch Mini et X-Touch Compact (mode standard), Korg nanoKONTROL2, MIDI Fighter Twister. Tout le reste marche en **Générique** : le retour renvoie la valeur sur le même message.
 - Korg nanoKONTROL2 : ses LED ne suivent softlight que si elles sont réglées sur « External » dans Korg Kontrol Editor. Un Launchpad a deux ports : éteins celui qui ne répond pas.
@@ -236,8 +236,9 @@ Rien n'a encore été essayé sur un vrai contrôleur : les messages viennent de
 - Le piano à droite d'un réglage, puis bouge un fader, tourne un encodeur ou appuie sur un pad. Échap annule. Pour ce qui n'a pas de piano : clic droit, **Assigner au MIDI** : le master, le noir, Go, le Tap, la vidéo, chaque scène, chaque cue, le temps de fondu d'une scène (dans son inspecteur).
 - Un fader qui tremble sur place n'est pas pris pour un geste. Un bouton qui envoie un « control change » s'apprend quand tu le relâches.
 - Un même contrôle peut piloter plusieurs réglages ; un réglage n'a qu'un contrôle. Réassigner un réglage le déplace, et la barre d'état dit d'où vers où, et ce que le contrôle pilote aussi.
-- **Liste de contrôle** (panneau du bas) : chaque assignation, son contrôleur, son message, son effet (modifiable) et une corbeille. « Importer les assignations d'un autre show… » reprend celles d'un fichier de show (pas en Live) ; ce que ce show n'a pas est laissé de côté et compté.
-- Les assignations, le profil et l'interrupteur de chaque contrôleur sont enregistrés dans le show. Les anciennes assignations (« CC 7 ») deviennent ce contrôle sur n'importe quel contrôleur, canal 1.
+- **Liste de contrôle** (panneau du bas) : chaque assignation, son contrôleur, son message, son effet (modifiable) et une corbeille. « Importer les assignations d'un autre show… » reprend celles d'un fichier de show (pas en Live) ; ce que ce show n'a pas est laissé de côté et compté. Une scène ou une cue est retrouvée par son nom, jamais par son numéro : s'il n'y en a aucune de ce nom ici (ou plusieurs), son assignation n'est pas reprise et la barre d'état dit laquelle.
+- Les assignations, le profil et l'interrupteur de chaque contrôleur sont enregistrés dans le show. Les anciennes assignations (« CC 20 ») deviennent ce contrôle sur n'importe quel contrôleur, canal 1. Sauf le master et le noir : sur « tout contrôleur », le CC 7 de n'importe quel clavier les bougerait. L'ancien master par défaut (« CC 7 ») n'est donc pas repris, et un avertissement le dit à l'ouverture : réassigne-le à ton contrôleur.
+- Une assignation ou un réglage de contrôleur illisible dans un fichier abîmé est laissé de côté, avec un avertissement ; le reste est repris.
 
 ### Ce que fait chaque contrôle
 
@@ -251,17 +252,23 @@ Rien n'a encore été essayé sur un vrai contrôleur : les messages viennent de
 | Noir, vidéo | **Bascule** | Flash |
 
 - Un réglage piloté au contrôleur compte comme réglé à la main : il passe devant les cues et la scène (pastille « À la main » dans l'inspecteur), jusqu'à ce que tu lances une scène, ou « Revenir à la scène ». Comme ce que tu règles dans l'inspecteur (voir « Réglé à la main »).
+- **Flash** : relâché, tout redevient exactement comme avant l'appui : la valeur de la cue ou de la scène revient, ou celle que tenait un fader ; jamais un 0 posé par-dessus. Un noir en flash rend le noir tel qu'il était.
+- **Bascule** : le deuxième appui rend ce qu'il y avait avant le premier quand c'est du côté demandé (80 % éteint puis rallumé : 80 %, pas 100 %). Sinon il tient le côté demandé : « éteint » reste éteint même si une cue allumée a démarré dessous entre-temps.
+- Rien n'est rendu si autre chose a changé le réglage entre-temps (une scène lancée, un autre contrôle, la souris) : le plus récent gagne.
+- Un bouton tenu est relâché tout seul si son contrôleur est débranché, décoché, change de profil ou tombe en panne, si tu cliques sur un piano pour assigner, ou si son assignation est supprimée : un flash ne reste jamais allumé.
 - Le MIDI agit aussi quand la fenêtre est cachée ou derrière un autre programme.
 
 ### Le retour
 
 - Chaque contrôle montre la valeur qui sort : changement de scène, timeline, cue, souris. Un fader motorisé que tu touches, ou que tu as bougé depuis moins de 300 ms, n'est pas contrarié. Les écrans des tranches Mackie affichent le nom de ce que pilote chaque fader.
+- Un fader ou un anneau reçoit la valeur sans les effets au tempo : un fader motorisé ne suit pas une sinusoïde.
+- Un fader motorisé sans détection du toucher, envoyé à une nouvelle valeur, dit où il passe en chemin : pendant 0,6 s ces positions ne sont pas prises pour ta main. Une main qui le tire dans l'autre sens, ou après, reprend la main tout de suite.
 - Pads de scène et de cue : éteint s'il n'y a rien, une couleur « disponible », une autre « en cours », qui clignote pendant un fondu. Sur une LED d'une seule couleur, « disponible » reste éteint.
-- Au branchement, à l'ouverture d'un show et au passage Édition / Live, tout le contrôleur est remis à jour. Ce qui ne pilote rien est éteint (et un fader motorisé redescend).
+- Au branchement, à l'ouverture d'un show et au passage Édition / Live, tout le contrôleur est remis à jour. Ce qui ne pilote rien est éteint (et un fader motorisé redescend). Un contrôleur qu'il faut d'abord passer dans un mode (Launchpad, APC40, X-Touch Mini) reçoit ce message, puis le reste 0,2 s plus tard, le temps qu'il change de mode ; si le message n'a pas pu partir, il est renvoyé.
 
 ## Tempo
 
-- **Tap** (bouton du haut, touche **T**, ou un pad MIDI) : le tempo est la moyenne de tes 8 derniers appuis. Une pause de plus de 2 s recommence ; un appui très décalé est ignoré, deux appuis décalés qui s'accordent font un nouveau tempo. Le dernier appui cale le premier temps de la mesure : les effets suivent, les timelines en cours ne sautent pas.
+- **Tap** (bouton du haut, touche **T**, ou un pad MIDI) : le tempo est la moyenne de tes 8 derniers appuis. Une pause de plus de 2 s recommence ; un appui très décalé est ignoré ; s'il était juste un temps manqué, l'appui suivant reprend au même tempo sans perdre la moyenne ; deux appuis décalés qui s'accordent sur un autre tempo en font un nouveau. Le dernier appui cale le premier temps de la mesure : les effets suivent, les timelines en cours ne sautent pas.
 - Le BPM se tape dans son champ (clic), ou se règle en glissant : de 20 à 300.
 - **Suivre l'horloge MIDI** (vue Interfaces, section MIDI) : le tempo suit une table de mixage ou un séquenceur. Le Tap ne cale alors que le premier temps ; il reprend le tempo dès que l'horloge s'arrête.
 

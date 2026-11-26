@@ -8,11 +8,13 @@
 //! moved, and go with a deleted scene, cue or surface.
 //!
 //! Read strictly from a saved show but leniently entry by entry
-//! (`MidiMap::read`): one assignment this softlight cannot read is
-//! skipped with a warning, never the whole show.
+//! (`MidiMap::read`, in `assignments/read.rs`): one entry this softlight
+//! cannot read is skipped with a warning, never the rest.
 //!
 //! Changed on the window's thread (panels) and by the tick that applies
 //! MIDI input (a learn completed), always under the application's lock.
+
+mod read;
 
 use std::collections::BTreeSet;
 
@@ -127,17 +129,6 @@ pub struct MidiMap {
     pub devices: Vec<DeviceSetting>,
     /// Whether the tempo follows a running MIDI clock.
     pub follow_clock: bool,
-}
-
-/// An entry of a saved map, read on its own.
-#[derive(Debug, serde::Deserialize)]
-struct SavedMap {
-    #[serde(default)]
-    assignments: Vec<serde_json::Value>,
-    #[serde(default)]
-    devices: Vec<DeviceSetting>,
-    #[serde(default)]
-    follow_clock: bool,
 }
 
 impl MidiMap {
@@ -281,86 +272,6 @@ impl MidiMap {
         }
         (taken, left)
     }
-
-    /// A map read from a saved show: `saved` is the canvas' `midi` part
-    /// (absent from shows before MIDI was real), `legacy` the older
-    /// `midi_map`, whose controls were simulated (« CC 7 »): each becomes
-    /// that control of any device, on channel 1. What cannot be read is
-    /// left out, each with a warning.
-    #[must_use]
-    pub fn read(saved: Option<serde_json::Value>, legacy: Vec<serde_json::Value>, warnings: &mut Vec<String>) -> Self {
-        let mut map = match saved.map(serde_json::from_value::<SavedMap>) {
-            Some(Ok(saved)) => Self::from_saved(saved, warnings),
-            Some(Err(_)) => {
-                warnings.push("assignations MIDI illisibles : elles repartent vides".to_owned());
-                Self::default()
-            }
-            None => Self::default(),
-        };
-        map.add_legacy(legacy, warnings);
-        map
-    }
-
-    fn from_saved(saved: SavedMap, warnings: &mut Vec<String>) -> Self {
-        let mut map = Self { follow_clock: saved.follow_clock, ..Self::default() };
-        let mut unreadable = 0;
-        for entry in saved.assignments.into_iter().take(MAX_ASSIGNMENTS) {
-            match serde_json::from_value::<Assignment>(entry) {
-                Ok(assignment) if assignment.control.key().is_some() && map.for_target(&assignment.target.key).is_none() => map.assignments.push(assignment),
-                _ => unreadable += 1,
-            }
-        }
-        if unreadable > 0 {
-            warnings.push(format!("{unreadable} assignation(s) MIDI illisible(s) ou en double : ignorée(s)"));
-        }
-        map.devices = saved.devices.into_iter().take(MAX_DEVICES).collect();
-        map
-    }
-
-    /// The assignments of a show saved before MIDI was real. Each target
-    /// then had a made-up control name, « CC 7 » or such.
-    fn add_legacy(&mut self, legacy: Vec<serde_json::Value>, warnings: &mut Vec<String>) {
-        let mut lost = Vec::new();
-        for entry in legacy.into_iter().take(MAX_ASSIGNMENTS) {
-            let (key, label, setting, control) = match serde_json::from_value::<(LegacyTarget, String)>(entry) {
-                Ok((target, control)) => (target.key, target.label, target.setting, control),
-                Err(_) => {
-                    lost.push("une assignation".to_owned());
-                    continue;
-                }
-            };
-            let target = MidiTarget::migrated(&key, &label, setting);
-            let control = legacy_control(&control);
-            match (target, control) {
-                (Some(target), Some((kind, number))) if self.for_target(&target.key).is_none() => {
-                    let control = ControlRef { device: None, channel: 1, kind, number };
-                    self.assignments.push(Assignment { control, target, behaviour: Behaviour::Pickup });
-                }
-                _ => lost.push(if label.is_empty() { key } else { label }),
-            }
-        }
-        match lost.as_slice() {
-            [] => {}
-            [one] => warnings.push(format!("assignation MIDI « {one} » d'un ancien show : ignorée")),
-            [first, rest @ ..] => warnings.push(format!("assignations MIDI « {first} » et {} autre(s) d'un ancien show : ignorées", rest.len())),
-        }
-    }
-}
-
-/// A saved target of a show before MIDI was real.
-#[derive(Debug, serde::Deserialize)]
-struct LegacyTarget {
-    key: String,
-    #[serde(default)]
-    label: String,
-    #[serde(default)]
-    setting: Option<Setting>,
-}
-
-/// The control a made-up name spelled: « CC 7 ».
-fn legacy_control(name: &str) -> Option<(ControlKind, u16)> {
-    let number = name.strip_prefix("CC ")?.trim().parse().ok()?;
-    ControlKey::new(1, ControlKind::Cc, number).map(|key| (key.kind, key.number))
 }
 
 /// The behaviour a learned control takes for a target, as the spec asks:
@@ -416,7 +327,6 @@ pub fn behaviours_for(drives: &Drives) -> &'static [Behaviour] {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::fixtures::Attribute;
     use crate::state::ParamKey;
 
     fn cc(device: &str, number: u16) -> ControlRef {
@@ -484,52 +394,6 @@ mod tests {
         assert!(map.is_on("X-Touch"));
         assert_eq!((map.profile_of("X-Touch"), map.profile_of("Autre")), (Some("Mackie Control"), None));
     }
-
-    #[test]
-    fn an_older_show_keeps_its_assignments_on_any_device() {
-        let legacy: Vec<serde_json::Value> = serde_json::from_str(
-            r#"[
-                [{ "key": "master", "label": "Master", "setting": null }, "CC 7"],
-                [{ "key": "FixtureIntensity(0)", "label": "", "setting": { "FixtureIntensity": 0 } }, "CC 20"],
-                [{ "key": "Pan:[0, 1]", "label": "Spots · pan", "setting": null }, "CC 21"],
-                [{ "key": "FixtureIntensity(3)", "label": "", "setting": { "FixtureIntensity": 3 } }, "Note 5"],
-                ["pas une assignation", 3]
-            ]"#,
-        )
-        .unwrap();
-        let mut warnings = Vec::new();
-        let map = MidiMap::read(None, legacy, &mut warnings);
-        assert_eq!(map.assignments.len(), 3);
-        let master = map.for_target("master").unwrap();
-        assert_eq!(master.control, ControlRef { device: None, channel: 1, kind: ControlKind::Cc, number: 7 });
-        assert_eq!(master.behaviour, Behaviour::Pickup);
-        let pan = map.for_target("Pan:[0, 1]").unwrap();
-        assert_eq!(pan.target.drives, Drives::Attribute { attribute: Attribute::Pan, fixtures: vec![0, 1] });
-        assert_eq!(warnings.len(), 1, "{warnings:?}");
-        assert!(warnings[0].contains("1 autre(s)"), "{warnings:?}");
-    }
-
-    #[test]
-    fn a_saved_map_is_read_back_and_a_bad_entry_is_skipped() {
-        let mut map = MidiMap::default();
-        map.assign(MidiTarget::master(), cc("X-Touch", 7), Behaviour::Direct, name);
-        map.assign(MidiTarget::scene(2), ControlRef { device: None, channel: 10, kind: ControlKind::Note, number: 36 }, Behaviour::Trigger, name);
-        map.set_on("APC", false);
-        map.set_profile("APC", Some("Akai APC40 mkII".to_owned()));
-        map.follow_clock = true;
-        let saved = serde_json::to_value(&map).unwrap();
-        let mut warnings = Vec::new();
-        assert_eq!(MidiMap::read(Some(saved.clone()), Vec::new(), &mut warnings), map);
-        assert!(warnings.is_empty());
-        let mut broken = saved;
-        broken["assignments"][0]["control"]["channel"] = 99.into();
-        broken["assignments"].as_array_mut().unwrap().push(serde_json::json!({ "control": "rien" }));
-        let back = MidiMap::read(Some(broken), Vec::new(), &mut warnings);
-        assert_eq!(back.assignments.len(), 1, "the good one stays");
-        assert_eq!(back.devices, map.devices);
-        assert_eq!(warnings.len(), 1);
-    }
-
     #[test]
     fn importing_takes_what_exists_and_replaces_the_same_targets() {
         let mut ours = MidiMap::default();

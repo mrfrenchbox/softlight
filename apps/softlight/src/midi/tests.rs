@@ -1,7 +1,10 @@
 //! Tests of `Midi` with fake devices: what a controller sends reaches
 //! the show (learn, behaviours, priority over cues), and what the show
 //! gives reaches the controller (values, LEDs, scribble strips), byte by
-//! byte, without a window, a thread or a real port.
+//! byte, without a window, a thread or a real port. What buttons lend and
+//! give back is tested in `tests/buttons.rs`.
+
+mod buttons;
 
 use std::path::Path;
 use std::sync::{Mutex, MutexGuard};
@@ -39,7 +42,7 @@ impl Fake {
     fn plug(&self, name: &str) {
         let mut desk = self.desk();
         let connection = u64::try_from(desk.devices.len()).unwrap() + 1;
-        desk.devices.push(Device { name: Arc::from(name), output: Some(Arc::from(name)), input_open: true, output_open: true, error: None, connection });
+        desk.devices.push(Device { name: Arc::from(name), output: Some(Arc::from(name)), input_open: true, output_open: true, error: None, connection, missed: 0 });
     }
 
     /// `device`'s control sends a value.
@@ -102,6 +105,10 @@ impl Bench {
         bench.show.live = State::default();
         bench.show.current_scene = None;
         bench.show.active_cues.clear();
+        bench.tick();
+        // A device greeted is given time to switch modes before it is
+        // told everything.
+        std::thread::sleep(feedback::GREETING_PAUSE);
         bench.tick();
         bench
     }
@@ -291,6 +298,43 @@ fn a_button_toggles_or_flashes_a_setting() {
 }
 
 #[test]
+fn a_motor_fader_on_its_way_to_a_recall_is_not_a_hand() {
+    let mut bench = Bench::new(&["Boîtier"]);
+    bench.assign(MidiTarget::master(), "Boîtier", bend(1), Behaviour::Direct);
+    bench.fake.moves("Boîtier", bend(1), Raw::fourteen(0));
+    bench.tick();
+    Bench::pause(320);
+    bench.show.master = 0.8;
+    bench.tick();
+    assert!(bench.fake.sent("Boîtier").iter().any(|b| b[0] == 0xE0), "recalled");
+    for value in [3000, 7000, 11000, 12000] {
+        bench.fake.moves("Boîtier", bend(1), Raw::fourteen(value));
+    }
+    bench.tick();
+    assert!((bench.show.master - 0.8).abs() < 1e-3, "the motor's way is not a hand: {}", bench.show.master);
+    // A hand pulling it back is a hand at once.
+    bench.fake.moves("Boîtier", bend(1), Raw::fourteen(4000));
+    bench.tick();
+    assert!((bench.show.master - 4000.0 / 16383.0).abs() < 1e-3);
+}
+
+#[test]
+fn faders_and_rings_get_the_value_before_tempo_effects() {
+    let mut bench = Bench::new(&[NANO]);
+    bench.assign(intensity(0), NANO, cc(16), Behaviour::Pickup);
+    bench.show.live.set(Setting::FixtureIntensity(0), Value::Number(0.5));
+    bench.show.set_attr_effect(&[0], crate::fixtures::Attribute::Dimmer, Some(crate::widgets::default_effect()), 0.0);
+    let mut sent = Vec::new();
+    for _ in 0..6 {
+        Bench::pause(40);
+        bench.now += 0.1;
+        bench.tick();
+        sent.extend(bench.fake.sent(NANO).into_iter().filter(|b| b[..2] == [0xB0, 16]));
+    }
+    assert_eq!(sent, [vec![0xB0, 16, 64]], "one value, never the swing");
+}
+
+#[test]
 fn a_button_that_never_says_released_works_at_each_press() {
     let mut bench = Bench::new(&[NANO]);
     bench.assign(MidiTarget::blackout(), NANO, ControlKey::new(1, ControlKind::Program, 4).unwrap(), Behaviour::Toggle);
@@ -342,11 +386,11 @@ fn a_controller_value_passes_over_a_running_cue() {
 #[test]
 fn an_older_show_s_assignment_answers_any_controller() {
     let mut bench = Bench::new(&[NANO]);
-    let any = ControlRef { device: None, channel: 1, kind: ControlKind::Cc, number: 7 };
-    bench.show.midi_map.assign(MidiTarget::master(), any, Behaviour::Direct, |_| String::new());
-    bench.fake.moves(NANO, cc(7), Raw::seven(0));
+    let any = ControlRef { device: None, channel: 1, kind: ControlKind::Cc, number: 20 };
+    bench.show.midi_map.assign(intensity(0), any, Behaviour::Direct, |_| String::new());
+    bench.fake.moves(NANO, cc(20), Raw::seven(127));
     bench.tick();
-    assert!(bench.show.master.abs() < 1e-6);
+    assert!((bench.intensity(0) - 1.0).abs() < 1e-6);
 }
 
 #[test]
@@ -567,9 +611,27 @@ fn a_device_plugged_in_is_greeted_then_shown_everything() {
     bench.fake.desk().devices[0].connection = 9;
     Bench::pause(80);
     bench.tick();
-    let again = bench.fake.sent(LAUNCHPAD);
-    assert_eq!(again[0][0], 0xF0);
-    assert!(again.contains(&white));
+    assert_eq!(bench.fake.sent(LAUNCHPAD)[0][0], 0xF0);
+    std::thread::sleep(feedback::GREETING_PAUSE);
+    bench.tick();
+    assert!(bench.fake.sent(LAUNCHPAD).contains(&white));
+}
+
+#[test]
+fn a_greeting_refused_is_tried_again_and_the_device_given_time_to_switch() {
+    let mut bench = Bench::new(&[]);
+    bench.fake.desk().full = true;
+    bench.fake.plug(LAUNCHPAD);
+    bench.tick();
+    bench.fake.desk().full = false;
+    bench.tick();
+    let greeting = bench.fake.sent(LAUNCHPAD);
+    assert!(!greeting.is_empty() && greeting.iter().all(|m| m[0] == 0xF0), "the greeting, and nothing else yet: {greeting:?}");
+    bench.tick();
+    assert!(bench.fake.sent(LAUNCHPAD).is_empty(), "the device switches modes");
+    std::thread::sleep(feedback::GREETING_PAUSE + Duration::from_millis(20));
+    bench.tick();
+    assert!(bench.fake.sent(LAUNCHPAD).contains(&vec![0x90, 88, 0]), "then everything");
 }
 
 #[test]
@@ -657,6 +719,21 @@ fn a_full_queue_is_tried_again() {
     Bench::pause(80);
     bench.tick();
     assert!(bench.fake.sent(NANO).contains(&vec![0xB0, 32, 127]));
+}
+
+#[test]
+fn a_message_the_device_refused_is_said_again_with_everything() {
+    let mut bench = Bench::new(&[NANO]);
+    bench.assign(MidiTarget::blackout(), NANO, cc(32), Behaviour::Toggle);
+    Bench::pause(80);
+    bench.tick();
+    bench.fake.sent(NANO);
+    // The driver refused a message for good: the device's light may be
+    // wrong, so all it shows is sent again.
+    bench.fake.desk().devices[0].missed = 1;
+    Bench::pause(80);
+    bench.tick();
+    assert!(bench.fake.sent(NANO).contains(&vec![0xB0, 32, 0]));
 }
 
 // ------------------------------------------------------------------ view

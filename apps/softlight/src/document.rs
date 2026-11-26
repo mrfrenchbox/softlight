@@ -69,9 +69,10 @@ struct Document {
     master: f32,
     /// The assignments of shows saved before MIDI was real (made-up
     /// controls, « CC 7 »): read into `midi` (`MidiMap::read`), and
-    /// written empty since.
+    /// written empty since. Kept as it is: whatever it holds never stops
+    /// the show from opening.
     #[serde(default)]
-    midi_map: Vec<serde_json::Value>,
+    midi_map: serde_json::Value,
     /// The MIDI assignments and the controllers' settings, read entry by
     /// entry (`MidiMap::read`). Absent before MIDI was real.
     #[serde(default)]
@@ -658,13 +659,22 @@ mod tests {
         let (back, warnings) = from_text(&text, Path::new("pas-de-materiaux"), &[]).unwrap();
         assert!(warnings.is_empty(), "{warnings:?}");
         assert_eq!(back.midi_map, show.midi_map);
-        // A show saved before MIDI was real: « CC 7 », on any device.
+        // A show saved before MIDI was real: « CC 20 », on any device; its
+        // default master on « CC 7 » of every controller is left out, and
+        // said.
         let mut older: serde_json::Value = serde_json::from_str(&before).unwrap();
-        older["midi_map"] = serde_json::json!([[{ "key": "master", "label": "Master", "setting": null }, "CC 7"]]);
+        older["midi_map"] = serde_json::json!([
+            [{ "key": "master", "label": "Master", "setting": null }, "CC 7"],
+            [{ "key": "FixtureIntensity(0)", "label": "", "setting": { "FixtureIntensity": 0 } }, "CC 20"]
+        ]);
         older.as_object_mut().unwrap().remove("midi");
         let (back, warnings) = from_text(&older.to_string(), Path::new("pas-de-materiaux"), &[]).unwrap();
-        assert!(warnings.is_empty(), "{warnings:?}");
-        assert_eq!(back.midi_map.for_target("master").map(|a| a.control.label()), Some("Tout contrôleur · CC 7 · canal 1".to_owned()));
+        assert_eq!(warnings.len(), 1, "{warnings:?}");
+        assert!(back.midi_map.for_target("master").is_none());
+        assert_eq!(back.midi_map.for_target("FixtureIntensity(0)").map(|a| a.control.label()), Some("Tout contrôleur · CC 20 · canal 1".to_owned()));
+        // Whatever the old list holds, the show opens.
+        older["midi_map"] = serde_json::json!({ "pas": "une liste" });
+        assert!(from_text(&older.to_string(), Path::new("pas-de-materiaux"), &[]).is_ok());
     }
 
     #[test]
