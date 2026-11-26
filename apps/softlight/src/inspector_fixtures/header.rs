@@ -43,7 +43,7 @@ pub fn header(ui: &mut Ui, show: &mut Show) {
         .iter()
         // The selection's own set (a tree): no list scan per live setting.
         .filter(|(s, _)| fixture_of(**s).is_some_and(|i| show.selection.contains(&i)))
-        .any(|(s, _)| show.origin(*s) == Origin::Modified);
+        .any(|(s, _)| matches!(show.origin(*s), Origin::Modified | Origin::ByHand));
     if modified {
         ui.horizontal(|ui| {
             ui.label(RichText::new("Changé depuis la scène").small().color(theme::ACCENT));

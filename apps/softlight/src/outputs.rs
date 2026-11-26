@@ -14,12 +14,14 @@ mod calibration;
 mod led_wall;
 pub mod ops;
 
+use std::collections::BTreeSet;
+
 use egui::{
     Align2, Color32, CornerRadius, Painter, Pos2, Rect, RichText, Stroke, StrokeKind, Ui, Vec2,
 };
 use egui_phosphor::regular as icon;
 
-pub use calibration::{CURVES, GAMMAS, Keystone, MAX_BLACK_LEVEL, MAX_EDGE, OutputSettings, Side, ramp_stops, sent_side};
+pub use calibration::{CURVES, Edges, GAMMAS, Keystone, MAX_BLACK_LEVEL, MAX_EDGE, OutputSettings, Side, ramp_stops, sent_side};
 #[cfg(test)]
 pub use calibration::{Edge, multiplier};
 pub use led_wall::{CABINET_PIXELS, LedWall, MAX_CABINETS, MAX_SIDE, PITCHES, input_frame};
@@ -31,6 +33,8 @@ use crate::widgets::{icon_button, section_header};
 
 /// Colour of output frames on the plan, distinct from surfaces and selection.
 pub const FRAME: Color32 = Color32::from_rgb(0x4C, 0xB4, 0xE6);
+/// Two zone sizes closer than this, in metres, are the same.
+const SAME_SIZE: f32 = 1e-3;
 /// Smallest zone side, in metres.
 const MIN_ZONE: f32 = 0.3;
 /// Screen distance, in points, at which an output corner can be grabbed.
@@ -138,6 +142,11 @@ impl OutputKind {
 /// Shared by every scene, like the geometry.
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct Output {
+    /// What its window is known by, unlike any other output's of the show and
+    /// kept for its whole life (0: none yet, see `with_own_ids`). Never its
+    /// place in the list: deleting another output moves that.
+    #[serde(default)]
+    pub id: u64,
     /// Name shown to the user and in the window's title.
     pub name: String,
     /// LED screen or projector.
@@ -158,6 +167,10 @@ pub struct Output {
     /// Cleared when the user chooses another destination.
     #[serde(skip)]
     pub awaited_screen: Option<crate::output_window::ScreenId>,
+    /// Size in pixels of the screen it was last sent to, for an LED wall's
+    /// processor. Not saved: told again each time it is given a screen.
+    #[serde(skip)]
+    pub screen_pixels: Option<(u32, u32)>,
     /// Switched on ("Sortie active"): only then is it sent to its screen.
     pub enabled: bool,
     /// Fixed in place on the plan.
@@ -178,12 +191,14 @@ impl Output {
     #[must_use]
     pub fn new(name: &str, kind: OutputKind, region: Rect, resolution: (u32, u32)) -> Self {
         let mut output = Self {
+            id: 0,
             name: name.to_owned(),
             kind,
             region,
             resolution,
             destination: Destination::Preview,
             awaited_screen: None,
+            screen_pixels: None,
             enabled: true,
             locked: false,
             settings: OutputSettings::default(),
@@ -233,6 +248,14 @@ impl Output {
         }
         let size = self.led?.repaired().real_size()?;
         Some(if self.settings.quarter_turns % 2 == 1 { Vec2::new(size.y, size.x) } else { size })
+    }
+
+    /// Whether the frame on the plan is not the wall's real size: it was
+    /// locked when the output became this wall. `fit_region_to_aspect` puts
+    /// it right.
+    #[must_use]
+    pub fn off_real_size(&self) -> bool {
+        self.real_size().is_some_and(|real| (real - self.region.size()).length() > SAME_SIZE)
     }
 
     /// Width / height of the inspector's preview: the processor's whole
@@ -288,6 +311,7 @@ impl Output {
     /// The output is sent to a screen of `size` pixels: an LED wall's
     /// processor receives a picture of that size, its wall unchanged.
     pub fn screen_is(&mut self, size: (u32, u32)) {
+        self.screen_pixels = Some(size);
         if self.kind == OutputKind::LedScreen
             && let Some(wall) = &mut self.led
         {
@@ -298,20 +322,28 @@ impl Output {
     /// Changes what the output feeds. The zone, the picture size and every
     /// setting stay. An LED screen gets a wall (one cabinet the size of the
     /// picture, sent pixel for pixel), or the one it had before, with its
-    /// pixels and its real size; a pattern the new kind does not offer goes
-    /// back to the content.
+    /// pixels and its real size, in the picture of the screen it is sent to
+    /// now; a pattern the new kind does not offer goes back to the content.
+    /// A locked frame stays where and as it is.
     pub fn set_kind(&mut self, kind: OutputKind) {
         if kind == self.kind {
             return;
         }
+        let zone = self.region;
         self.kind = kind;
         if kind == OutputKind::LedScreen {
             self.set_wall(self.led.unwrap_or(LedWall { pixel_exact: true, ..LedWall::from_picture(self.resolution) }));
+            if let (Destination::Monitor(_), Some(screen)) = (self.destination, self.screen_pixels) {
+                self.screen_is(screen);
+            }
         }
         if !Pattern::offered(kind).contains(&self.settings.pattern) {
             self.settings.pattern = Pattern::Off;
         }
         self.fit_region_to_aspect();
+        if self.locked {
+            self.region = zone;
+        }
     }
 
     /// Brings what a show file holds within what can be drawn: the picture
@@ -352,6 +384,29 @@ impl Output {
         }
         self.fit_region_to_aspect();
     }
+}
+
+/// An id no output of `outputs` has: one more than the largest.
+#[must_use]
+pub fn fresh_id(outputs: &[Output]) -> u64 {
+    let used: BTreeSet<u64> = outputs.iter().map(|o| o.id).chain([0]).collect();
+    let after = used.last().and_then(|largest| largest.checked_add(1));
+    // Only a file edited by hand can hold the largest number there is.
+    after.or_else(|| (1..).find(|id| !used.contains(id))).unwrap_or_default()
+}
+
+/// `outputs` with an id of its own each: the one it has, or a new one when
+/// it has none (shows saved before ids) or another output already has it.
+#[must_use]
+pub fn with_own_ids(mut outputs: Vec<Output>) -> Vec<Output> {
+    let mut taken = BTreeSet::from([0]);
+    for index in 0..outputs.len() {
+        if !taken.insert(outputs[index].id) {
+            outputs[index].id = fresh_id(&outputs);
+            taken.insert(outputs[index].id);
+        }
+    }
+    outputs
 }
 
 /// How many outputs would be on a screen (or a test window) when the
@@ -541,10 +596,11 @@ fn add_output(show: &mut Show, kind: OutputKind) {
     let number = show.outputs.len() + 1;
     let name = format!("{} {number}", kind.label());
     let center = show.new_item_center();
-    let output = match kind {
+    let mut output = match kind {
         OutputKind::LedScreen => Output::new_led_wall(&name, center),
         OutputKind::Projector => Output::new(&name, kind, Rect::from_center_size(center, Vec2::new(5.3, 3.0)), (1920, 1080)),
     };
+    output.id = fresh_id(&show.outputs);
     show.outputs.push(output);
     show.focus = Focus::Output(show.outputs.len() - 1);
 }

@@ -15,8 +15,9 @@
 //! after the main window's frame, on the window's thread. Each output
 //! window is an immediate viewport: egui draws it and shows it inside that
 //! call. The application's lock is held to draw it (its surface meshes:
-//! well under a millisecond, or under one with a keystone,
-//! `output_warp`), not while it is shown: showing is quick when
+//! well under a millisecond; about two with the strongest keystone tried,
+//! nine surfaces and four soft edges, `output_warp`), not while it is
+//! shown: showing is quick when
 //! softlight is the program in front and the card keeps up (measured on an
 //! RTX 3070 at a cap of 60 frames per second: 0.4, 0.7 and 1.1 ms for 1, 2
 //! and 3 test windows; with two outputs full screen on 60 Hz screens, one
@@ -291,11 +292,14 @@ fn next_window(show: &Show, monitors: &[Monitor], from: usize) -> Option<(usize,
         return None;
     }
     let (index, output) = show.outputs.iter().enumerate().skip(from).find(|(_, output)| gets_window(output, monitors))?;
-    // Named after the screen itself, not its number: when the system
+    // Named after the output itself (`Output::id`), not its place: deleting
+    // another output must not close this window and open it again (a black
+    // flash on a live projector). And after the screen itself, not its
+    // number: when the system
     // renumbers the screens (one plugged in or out), the window stays
     // the same instead of being closed and opened again (on macOS a
     // new full-screen window plays a one-second animation).
-    let id = ViewportId::from_hash_of(("softlight-output", index, output.destination == Destination::Window, wanted_screen(output, monitors)));
+    let id = ViewportId::from_hash_of(("softlight-output", output.id, output.destination == Destination::Window, wanted_screen(output, monitors)));
     Some((index, id, window_builder(output)))
 }
 
@@ -424,6 +428,38 @@ mod tests {
         // An output switched off gets none.
         show.outputs[1].enabled = false;
         assert_eq!(next_window(&show, &monitors, 0).map(|(index, ..)| index), Some(2));
+    }
+
+    /// The windows of a show, in order: which output, and the window's identity.
+    fn windows(show: &Show, monitors: &[Monitor]) -> Vec<(String, ViewportId)> {
+        let mut found = Vec::new();
+        let mut from = 0;
+        while let Some((index, id, _)) = next_window(show, monitors, from) {
+            found.push((show.outputs[index].name.clone(), id));
+            from = index + 1;
+        }
+        found
+    }
+
+    #[test]
+    fn deleting_or_adding_an_output_leaves_every_other_window_open() {
+        let mut show = Show::demo(std::path::Path::new("pas-de-medias"), std::path::Path::new("pas-de-materiaux"));
+        let monitors = vec![screen("Portable"), screen("VP jardin"), screen("VP cour")];
+        show.video_on = true;
+        show.outputs[0].destination = Destination::Window;
+        show.outputs[1].destination = Destination::Monitor(1);
+        show.outputs[2].destination = Destination::Monitor(2);
+        let before = windows(&show, &monitors);
+        assert_eq!(before.len(), 3);
+        crate::outputs::ops::duplicate(&mut show, 1);
+        assert_eq!(windows(&show, &monitors), before, "the copy is in preview, nothing else moves");
+        crate::outputs::ops::delete(&mut show, 0);
+        assert_eq!(windows(&show, &monitors), before[1..], "the later windows are the same ones: not closed, not opened again");
+        // Two test windows at once are still two windows.
+        show.outputs[0].destination = Destination::Window;
+        show.outputs[1].destination = Destination::Window;
+        let both = windows(&show, &monitors);
+        assert!(both.len() == 2 && both[0].1 != both[1].1);
     }
 
     #[test]

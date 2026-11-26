@@ -47,6 +47,12 @@ pub fn pressed_in_place(ctx: &egui::Context, key: Key) -> bool {
     })
 }
 
+/// Whether `key` was just pressed alone: a key held down repeats, and the
+/// tempo would follow the keyboard's repeat rate.
+fn pressed_once(ctx: &egui::Context, key: Key) -> bool {
+    ctx.input(|i| i.events.iter().any(|e| matches!(e, egui::Event::Key { key: pressed, pressed: true, repeat: false, modifiers, .. } if *pressed == key && modifiers.is_none())))
+}
+
 /// Keys 1 to 9 launch the scenes in that place.
 const SCENE_KEYS: [Key; 9] = [Key::Num1, Key::Num2, Key::Num3, Key::Num4, Key::Num5, Key::Num6, Key::Num7, Key::Num8, Key::Num9];
 
@@ -97,16 +103,16 @@ impl crate::DesignApp {
         ControlFlow::Continue(())
     }
 
-    /// Single keys, without a modifier: MIDI learn, scenes 1 to 9, the
-    /// lettered actions, deleting the selected surface, Escape.
+    /// Single keys, without a modifier: scenes 1 to 9, the lettered
+    /// actions (T taps the tempo), deleting the selected surface, Escape
+    /// (first out of a MIDI learn).
     fn single_key_shortcuts(&mut self, ctx: &egui::Context) -> Option<Action> {
         let pressed = |key| ctx.input(|i| i.key_pressed(key) && i.modifiers.is_none());
-        if self.show.midi_learn.is_some() && pressed(Key::M) {
-            self.show.finish_midi_learn();
-            return None;
-        }
         if let Some(scene) = SCENE_KEYS.iter().position(|k| pressed_in_place(ctx, *k)) {
             return Some(Action::LaunchScene(scene));
+        }
+        if pressed_once(ctx, Key::T) {
+            return Some(Action::Tap);
         }
         let single = [
             (Key::F1, Action::Help),
@@ -179,6 +185,20 @@ mod tests {
         let mut output = ctx.run_ui(input, |ui| found = (pressed_in_place(ui.ctx(), Key::Num4), pressed_in_place(ui.ctx(), Key::Num5)));
         output.textures_delta.clear();
         assert_eq!(found, (true, false));
+    }
+
+    #[test]
+    fn the_tap_key_held_down_taps_once() {
+        let ctx = egui::Context::default();
+        let t = |repeat| egui::Event::Key { key: Key::T, physical_key: Some(Key::T), pressed: true, repeat, modifiers: Modifiers::NONE };
+        let tapped = |event| {
+            let mut found = false;
+            let mut output = ctx.run_ui(egui::RawInput { events: vec![event], ..Default::default() }, |ui| found = pressed_once(ui.ctx(), Key::T));
+            output.textures_delta.clear();
+            found
+        };
+        assert!(tapped(t(false)));
+        assert!(!tapped(t(true)), "the keyboard's repeats are not taps");
     }
 
     fn key(key: Key) -> egui::Event {

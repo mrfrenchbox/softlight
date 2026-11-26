@@ -8,7 +8,8 @@
 use egui::{Align2, Color32, CornerRadius, Rect, RichText, Sense, Stroke, StrokeKind, Ui, Vec2};
 use egui_phosphor::regular as icon;
 
-use crate::model::{Clip, Focus, Show};
+use crate::midi_list::assign_menu;
+use crate::model::{Clip, Focus, MidiTarget, Show};
 use crate::theme;
 use crate::timeline_ui;
 
@@ -56,13 +57,11 @@ fn scenes(ui: &mut Ui, show: &mut Show) {
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
             let go = egui::Button::new(RichText::new(format!("{}  Go", icon::PLAY)).strong())
                 .fill(theme::ACCENT_SOFT);
-            if ui
-                .add(go)
-                .on_hover_text("Scène suivante du conducteur (G)")
-                .clicked()
-            {
+            let go = ui.add(go).on_hover_text("Scène suivante du conducteur (G) · clic droit : l'assigner au MIDI");
+            if go.clicked() {
                 show.go();
             }
+            assign_menu(&go, show, MidiTarget::go);
             let modified = show.scene_modified();
             if ui
                 .add_enabled(
@@ -107,7 +106,8 @@ fn scenes(ui: &mut Ui, show: &mut Show) {
             show.clip = Some(Clip::Scene(index));
             show.focus = Focus::Scene(index);
         }
-        response.on_hover_text("Clic : lancer · Double-clic : régler et voir sa timeline");
+        assign_menu(&response, show, || MidiTarget::scene(index));
+        response.on_hover_text("Clic : lancer · Double-clic : régler et voir sa timeline · Clic droit : l'assigner au MIDI");
     }
 }
 
@@ -154,8 +154,9 @@ fn cues(ui: &mut Ui, show: &mut Show) {
             show.clip = Some(Clip::Cue(index));
             show.focus = Focus::Cue(index);
         }
+        assign_menu(&response, show, || MidiTarget::cue(index));
         response
-            .on_hover_text("Clic : lancer / arrêter · Double-clic : régler et voir son animation");
+            .on_hover_text("Clic : lancer / arrêter · Double-clic : régler et voir son animation · Clic droit : l'assigner au MIDI");
     }
     ui.label(RichText::new("Une cue s'ajoute par-dessus la scène sans l'effacer ; si deux cues touchent le même réglage, la plus récente gagne.").small().color(theme::TEXT_FAINT));
 }

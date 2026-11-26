@@ -46,6 +46,7 @@ Le code a déjà été relu pour macOS et corrigé là où c'était possible san
 - [ ] **Arrière-plan** : sorties affichées, cliquer dans une autre application, puis mettre une autre application en plein écran sur l'écran du Mac. Noter les images par seconde (le compteur passe en orange avec « arrière-plan » si softlight est ralenti) et si l'image des projecteurs saccade. La lumière doit garder son rythme (fenêtre Performances, ligne « Lecture » : écart proche de 20 ms).
 - [ ] Fenêtre Performances, ligne « dont verrou tenu » avec trois sorties : quelques millisecondes.
 - [ ] Débrancher le projecteur pendant la diffusion (la sortie ne doit pas rester plus de 3 s sur l'écran du Mac), puis le rebrancher (elle doit revenir seule). Avec deux projecteurs, débrancher l'un et regarder si l'autre refait l'animation plein écran.
+- [ ] **Supprimer une sortie en direct** : deux projecteurs en plein écran, mode Édition, supprimer la première sortie de la liste (clic droit). L'autre projecteur ne doit montrer ni éclair noir ni animation plein écran.
 - [ ] **Trapèze** : mire « Grille », glisser un coin dans l'aperçu, curseur sur les sorties (C). Le coin de même couleur bouge sur la projection, les lignes restent droites, et l'image ne montre ni trait noir ni point qui scintille entre ses morceaux. Regarder aussi la bande passante : compteur d'images par seconde avec un trapèze et une vidéo plein cadre.
 - [ ] **Fondu de bord et niveau de noir** (deux vidéoprojecteurs, ou un seul) : mire « Blanc », fondu de 20 % à droite : la rampe est lisse, sans marche visible. Image noire, niveau de noir monté : le noir s'éclaircit hors du fondu, pas dedans. Mire « Blanc » avec le niveau de noir : le blanc ne baisse pas. Sur Mac, vérifier surtout que les couleurs ne changent pas au passage (la fenêtre doit être dans un format sans conversion de couleur).
 - [ ] **Écran LED** (processeur branché en HDMI, écran étendu) : mire « Dalles », pixel pour pixel. Une dalle de 128 × 128 px doit faire 128 pixels de la sortie, sans flou, même si l'écran du processeur n'est pas à 100 % dans les réglages d'affichage. Le noir autour du mur est bien noir.
@@ -80,6 +81,18 @@ Le code a déjà été relu pour macOS et corrigé là où c'était possible san
 - [ ] Lui donner un univers (« + Destination »), démarrer le DMX : « envoi en cours · N img/s », environ 40 pour un ENTTEC Pro, environ 33 pour un câble Open DMX. 3 ou 4 img/s sur un Open DMX : macOS tient la coupure trop longtemps, à signaler.
 - [ ] Débrancher puis rebrancher le boîtier : l'envoi doit reprendre seul en 1 à 2 s.
 - [ ] Boîtier HID (Velleman, Nodle) : accepter « Surveillance de l'entrée » pour Terminal si macOS la demande.
+
+## 7 bis. Contrôleurs MIDI
+
+- [ ] Vue Interfaces > Contrôleurs MIDI : brancher un contrôleur **pendant que softlight tourne**. Il doit apparaître en deux secondes environ. S'il n'apparaît qu'après une relance, le noter : c'est la liste des ports de macOS qui ne se met pas à jour, à corriger.
+- [ ] Le débrancher pendant que ça joue, puis le rebrancher sur **un autre port USB** : il doit reprendre seul, LED et faders remis à jour.
+- [ ] Chaque contrôleur : noter le **nom exact** de son entrée et de sa sortie (Réglages audio et MIDI > Studio MIDI) et le profil proposé. Attendu : le nanoKONTROL2 s'appelle « SLIDER/KNOB » en entrée et « CTRL » en sortie ; softlight doit quand même dire « entrée et retour ».
+- [ ] Assigner un fader, un encodeur, un pad de scène et le Tap ; piloter ; lancer une scène à la souris : le fader motorisé, l'anneau et le pad doivent suivre.
+- [ ] Toucher un fader motorisé pendant un changement de scène : il ne doit pas lutter contre la main.
+- [ ] Contrôleur ouvert en même temps dans MadMapper : sur Mac, les deux doivent le recevoir (sous Windows, un seul à la fois).
+- [ ] softlight réduit dans le Dock : le contrôleur doit toujours agir sur la lumière.
+- [ ] « Suivre l'horloge MIDI » avec une table de mixage : le BPM affiché doit être celui de la table, sans trembler ; couper l'horloge : le Tap reprend la main.
+- [ ] Laisser tourner une heure sans contrôleur branché : mémoire et processeur de softlight stables dans le Moniteur d'activité (softlight relit la liste des ports toutes les 2 s).
 
 ## 8. Arrière-plan et fin
 

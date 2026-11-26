@@ -24,7 +24,7 @@ use egui::{Pos2, Rect, Vec2};
 use super::*;
 use crate::layers::Layers;
 use crate::model::Show;
-use crate::outputs::{Edge, LedWall, Output, OutputKind};
+use crate::outputs::{Edge, LedWall, Output, OutputKind, Side};
 
 /// Size of the drawn picture, in pixels: rows are already a whole number
 /// of 256 bytes, as a read-back copy wants.
@@ -321,6 +321,37 @@ fn a_bent_soft_edge_has_no_crack() {
         let Some(first) = (0..480).find(|x| row[*x] > 0) else { panic!("row {y} is empty") };
         for x in first + 2..250 {
             assert!(row[x] <= row[x + 1] + 4, "a bright pixel at ({x}, {y}): {:?}", &row[x - 2..x + 4]);
+        }
+    }
+}
+
+#[test]
+fn a_bent_black_level_lights_nothing_outside_the_picture() {
+    let mut o = projector();
+    o.settings.black_level = 0.25;
+    o.settings.keystone.corners = [Vec2::new(200.0, 120.0), Vec2::new(-90.0, 40.0), Vec2::new(-30.0, -60.0), Vec2::new(70.0, -20.0)];
+    let Some(picture) = draw_output(&o) else { return };
+    #[allow(clippy::cast_precision_loss)] // a small picture
+    let target = Rect::from_min_size(Pos2::ZERO, Vec2::new(SIZE.0 as f32, SIZE.1 as f32));
+    let quad = keystone_corners(&o, target);
+    // How far a point is inside the bent picture, in pixels (below 0: outside).
+    let depth = |p: Pos2| {
+        (0..4).map(|i| {
+            let (a, b) = (quad[i], quad[(i + 1) % 4]);
+            let along = (b - a).normalized();
+            along.x * (p.y - a.y) - along.y * (p.x - a.x)
+        }).fold(f32::INFINITY, f32::min)
+    };
+    for y in 0..SIZE.1 {
+        for x in 0..SIZE.0 {
+            #[allow(clippy::cast_precision_loss)] // a small picture
+            let inside = depth(Pos2::new(x as f32 + 0.5, y as f32 + 0.5));
+            let value = i32::from(picture.at(x, y)[0]);
+            if inside < -0.05 {
+                assert_eq!(value, 0, "({x}, {y}) is {inside:.2} px outside the picture");
+            } else if inside > 0.05 {
+                assert!((value - 64).abs() <= 1, "({x}, {y}) is {inside:.2} px inside: {value}");
+            }
         }
     }
 }

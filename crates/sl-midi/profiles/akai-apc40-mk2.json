@@ -1,0 +1,35 @@
+{
+  "name": "Akai APC40 mkII",
+  "ports": ["apc40 mkii", "apc40 mk2", "apc40 mk ii"],
+  "on_connect": [
+    "F0 47 7F 29 60 00 04 42 08 02 01 F7",
+    "B0 18 02", "B0 19 02", "B0 1A 02", "B0 1B 02", "B0 1C 02", "B0 1D 02", "B0 1E 02", "B0 1F 02",
+    "B0 38 02", "B0 39 02", "B0 3A 02", "B0 3B 02", "B0 3C 02", "B0 3D 02", "B0 3E 02", "B0 3F 02"
+  ],
+  "controls": [
+    { "label": "Pads de clips", "kind": "note", "channel": 1, "first": 0, "count": 40, "role": "pad", "led": "rgb" },
+    { "label": "Lancement des scènes", "kind": "note", "channel": 1, "first": 82, "count": 5, "role": "pad", "led": "rgb" },
+    { "label": "Arrêt de tous les clips", "kind": "note", "channel": 1, "first": 81, "count": 1, "role": "button", "led": "mono" },
+    { "label": "Arrêt des clips", "kind": "note", "channel": 1, "first": 52, "count": 8, "per_channel": true, "role": "button", "led": "stop" },
+    { "label": "Sélection des pistes", "kind": "note", "channel": 1, "first": 51, "count": 8, "per_channel": true, "role": "button", "led": "mono" },
+    { "label": "Activateurs", "kind": "note", "channel": 1, "first": 50, "count": 8, "per_channel": true, "role": "button", "led": "mono" },
+    { "label": "Solo", "kind": "note", "channel": 1, "first": 49, "count": 8, "per_channel": true, "role": "button", "led": "mono" },
+    { "label": "Armement", "kind": "note", "channel": 1, "first": 48, "count": 8, "per_channel": true, "role": "button", "led": "mono" },
+    { "label": "Faders des pistes", "kind": "cc", "channel": 1, "first": 7, "count": 8, "per_channel": true, "role": "fader" },
+    { "label": "Fader master", "kind": "cc", "channel": 1, "first": 14, "count": 1, "role": "fader" },
+    { "label": "Crossfader", "kind": "cc", "channel": 1, "first": 15, "count": 1, "role": "fader" },
+    { "label": "Boutons rotatifs des pistes", "kind": "cc", "channel": 1, "first": 48, "count": 8, "role": "knob_ring" },
+    { "label": "Boutons rotatifs de l'appareil", "kind": "cc", "channel": 1, "first": 16, "count": 8, "role": "knob_ring" }
+  ],
+  "leds": {
+    "rgb": { "off": { "value": 0 }, "on": { "value": 3 }, "available": { "value": 9 }, "running": { "value": 21 }, "fading": { "value": 21, "channel": 15 } },
+    "stop": { "off": { "value": 0 }, "on": { "value": 1 }, "available": { "value": 0 }, "running": { "value": 1 }, "fading": { "value": 2 } },
+    "mono": { "off": { "value": 0 }, "on": { "value": 1 }, "available": { "value": 0 }, "running": { "value": 1 } }
+  },
+  "uncertain": [
+    "Message d'accueil : mode « Ableton alternatif » (42), où toutes les LED et tous les anneaux sont commandés par l'ordinateur (d'après le protocole publié par Akai et les retours d'utilisateurs), à voir sur l'appareil.",
+    "Style des anneaux « volume » (2) choisi au branchement par les CC 24 à 31 et 56 à 63.",
+    "Couleurs des pads par la vélocité (palette : 9 orange, 21 vert, 3 blanc), clignotement par le canal 15.",
+    "Boutons rotatifs de l'appareil sur les CC 16 à 23 du canal 1 : ils peuvent changer de canal avec la piste choisie."
+  ]
+}

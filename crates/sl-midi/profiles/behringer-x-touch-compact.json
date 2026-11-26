@@ -1,0 +1,24 @@
+{
+  "name": "Behringer X-Touch Compact",
+  "ports": ["x-touch compact", "x-touch-compact"],
+  "controls": [
+    { "label": "Faders motorisés (couche A)", "kind": "cc", "channel": 1, "first": 1, "count": 9, "role": "motor_fader" },
+    { "label": "Toucher des faders (couche A)", "kind": "cc", "channel": 1, "first": 101, "count": 9, "role": "touch", "touches": 0 },
+    { "label": "Faders motorisés (couche B)", "kind": "cc", "channel": 1, "first": 28, "count": 9, "role": "motor_fader" },
+    { "label": "Toucher des faders (couche B)", "kind": "cc", "channel": 1, "first": 111, "count": 9, "role": "touch", "touches": 2 },
+    { "label": "Encodeurs (couche A)", "kind": "cc", "channel": 1, "first": 10, "count": 16, "role": "knob_ring" },
+    { "label": "Encodeurs (couche B)", "kind": "cc", "channel": 1, "first": 37, "count": 16, "role": "knob_ring" },
+    { "label": "Appui des encodeurs (couche A)", "kind": "note", "channel": 1, "first": 0, "count": 16, "role": "button" },
+    { "label": "Boutons (couche A)", "kind": "note", "channel": 1, "first": 16, "count": 39, "role": "button", "led": "mono", "feedback": { "kind": "note", "channel": 1, "first": 0 } },
+    { "label": "Appui des encodeurs (couche B)", "kind": "note", "channel": 1, "first": 55, "count": 16, "role": "button" },
+    { "label": "Boutons (couche B)", "kind": "note", "channel": 1, "first": 71, "count": 39, "role": "button" }
+  ],
+  "leds": {
+    "mono": { "off": { "value": 0 }, "on": { "value": 1 }, "available": { "value": 0 }, "running": { "value": 1 }, "fading": { "value": 2 } }
+  },
+  "uncertain": [
+    "Mode standard, canal 1 : le guide Behringer confirme que le mouvement et le toucher des faders sont des CC (couche B : 28 et suivants, 111 et suivants) et les appuis des notes ; les numéros de la couche A (faders 1 à 9, toucher 101 à 109, encodeurs 10 à 25, appuis 0 à 15, boutons 16 à 54) en découlent, à vérifier sur l'appareil.",
+    "LED des boutons par les notes 0 à 38 du canal global (1 supposé) : 0 éteint, 1 allumé, 2 clignote, comme sur l'X-Touch Mini ; seule la couche A est suivie.",
+    "Faders motorisés et anneaux suivent la valeur renvoyée sur leur propre CC ; si les anneaux ne suivent pas, le guide leur donne des CC à part (26 à 41 sur le canal global)."
+  ]
+}

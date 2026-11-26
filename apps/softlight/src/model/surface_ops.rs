@@ -50,6 +50,13 @@ impl Show {
         if let Some(PenTarget::Cutout(i)) = &mut self.aids.pen {
             *i = if *i == a { b } else if *i == b { a } else { *i };
         }
+        let rebound = |s: Setting| match surface_of(s) {
+            Some(i) if i == a => rebind_surface(s, b),
+            Some(i) if i == b => rebind_surface(s, a),
+            _ => s,
+        };
+        self.midi_map.rebind_settings(|s| Some(rebound(s)));
+        self.rebind_by_hand(|s| Some(rebound(s)));
     }
 
     /// Every scene and cue timeline.
@@ -83,6 +90,8 @@ impl Show {
         for timeline in self.timelines_mut() {
             timeline.lanes.retain(|lane| surface_of(lane.setting) != Some(last));
         }
+        self.midi_map.rebind_settings(|s| gone(s).then_some(s));
+        self.rebind_by_hand(|s| gone(s).then_some(s));
         if matches!(self.aids.pen, Some(PenTarget::Cutout(_))) {
             self.aids.cancel_pen();
         }

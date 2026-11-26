@@ -212,3 +212,92 @@ fn an_impossible_keystone_in_a_file_is_put_flat_with_a_warning() {
     assert!(back.settings.keystone.is_flat());
     assert!(warnings.len() == 1 && warnings[0].contains("« A »"), "{warnings:?}");
 }
+
+/// The ids of a show's outputs; all different, none missing.
+fn ids(show: &crate::model::Show) -> Vec<u64> {
+    let ids: Vec<u64> = show.outputs.iter().map(|o| o.id).collect();
+    let mut sorted = ids.clone();
+    sorted.sort_unstable();
+    sorted.dedup();
+    assert!(sorted.len() == ids.len() && !ids.contains(&0), "{ids:?}");
+    ids
+}
+
+#[test]
+fn every_output_has_an_id_of_its_own_whole_life_long() {
+    let mut show = crate::model::Show::demo(std::path::Path::new("pas-de-medias"), std::path::Path::new("pas-de-materiaux"));
+    let first = ids(&show);
+    add_output(&mut show, OutputKind::Projector);
+    add_output(&mut show, OutputKind::LedScreen);
+    ops::duplicate(&mut show, 0);
+    let more = ids(&show);
+    assert_eq!(more[..first.len()], first[..]);
+    ops::delete(&mut show, 1);
+    let left = ids(&show);
+    assert_eq!(left[0], more[0]);
+    assert_eq!(left[1..], more[2..], "the others keep theirs");
+    // Through the file, too.
+    let text = crate::document::to_text(&show, &[]).unwrap();
+    let (back, _) = crate::document::from_text(&text, std::path::Path::new("pas-de-materiaux"), &[]).unwrap();
+    assert_eq!(ids(&back), left);
+}
+
+#[test]
+fn a_file_without_ids_or_with_the_same_one_twice_gives_each_output_its_own() {
+    let show = crate::model::Show::demo(std::path::Path::new("pas-de-medias"), std::path::Path::new("pas-de-materiaux"));
+    let text = crate::document::to_text(&show, &[]).unwrap();
+    let mut raw: serde_json::Value = serde_json::from_str(&text).unwrap();
+    for saved in raw["outputs"].as_array_mut().unwrap() {
+        saved["output"].as_object_mut().unwrap().remove("id");
+    }
+    let (back, warnings) = crate::document::from_text(&raw.to_string(), std::path::Path::new("pas-de-materiaux"), &[]).unwrap();
+    assert!(warnings.is_empty(), "nothing the user has to know: {warnings:?}");
+    ids(&back);
+    // Edited by hand: the same id twice, and the largest one there is.
+    for (saved, id) in raw["outputs"].as_array_mut().unwrap().iter_mut().zip([u64::MAX, 7, 7]) {
+        saved["output"]["id"] = id.into();
+    }
+    let (back, _) = crate::document::from_text(&raw.to_string(), std::path::Path::new("pas-de-materiaux"), &[]).unwrap();
+    let kept = ids(&back);
+    assert_eq!(kept[..2], [u64::MAX, 7], "the first to have it keeps it");
+}
+
+#[test]
+fn a_projector_made_an_led_screen_takes_its_screen_as_the_processor_s_picture_at_once() {
+    let mut o = wide();
+    o.destination = Destination::Monitor(1);
+    o.screen_is((2560, 1440));
+    o.set_kind(OutputKind::LedScreen);
+    assert_eq!(o.wall().input, (2560, 1440));
+    assert_eq!(o.resolution, (1600, 900), "the wall itself keeps the picture's pixels");
+    // A wall it had before, too; and a screen it has left does not count.
+    o.set_kind(OutputKind::Projector);
+    o.screen_is((1280, 720));
+    o.set_kind(OutputKind::LedScreen);
+    assert_eq!(o.wall().input, (1280, 720));
+    o.set_kind(OutputKind::Projector);
+    o.screen_is((800, 600));
+    o.destination = Destination::Preview;
+    o.set_kind(OutputKind::LedScreen);
+    assert_eq!(o.wall().input, (1280, 720));
+}
+
+#[test]
+fn a_locked_output_keeps_its_zone_when_its_type_changes() {
+    let mut o = Output::new_led_wall("Mur", Pos2::new(10.0, 5.0));
+    o.set_kind(OutputKind::Projector);
+    o.region = Rect::from_min_size(Pos2::new(1.0, 1.0), Vec2::new(12.0, 6.0));
+    o.locked = true;
+    let zone = o.region;
+    o.set_kind(OutputKind::LedScreen);
+    assert_eq!(o.region, zone, "its real size would have moved the frame");
+    assert!(o.off_real_size(), "and the inspector can say so");
+    assert_eq!(o.resolution, o.wall().size());
+    o.locked = false;
+    o.set_kind(OutputKind::Projector);
+    o.set_kind(OutputKind::LedScreen);
+    assert!((o.region.size() - o.real_size().unwrap()).length() < 1e-4, "unlocked, it takes it");
+    assert!(!o.off_real_size());
+    o.set_wall(LedWall { pitch_mm: 0.0, ..o.wall() });
+    assert!(!o.off_real_size(), "no pitch: any size is right");
+}

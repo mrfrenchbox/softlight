@@ -10,7 +10,7 @@
 use egui::{Rect, RichText, Ui};
 use egui_phosphor::regular as icon;
 
-use super::{OutputKind, Side, sent_side};
+use super::{Destination, Output, OutputKind, Side, sent_side};
 use crate::model::{Focus, Show};
 use crate::theme;
 
@@ -88,9 +88,10 @@ pub fn delete(show: &mut Show, index: usize) {
 pub fn duplicate(show: &mut Show, index: usize) {
     let Some(original) = show.outputs.get(index) else { return };
     let mut copy = original.clone();
+    copy.id = super::fresh_id(&show.outputs);
     copy.name = format!("{} (copie)", original.name);
     copy.region = copy.region.translate(egui::Vec2::splat(COPY_SHIFT));
-    copy.destination = super::Destination::Preview;
+    copy.destination = Destination::Preview;
     copy.awaited_screen = None;
     copy.locked = false;
     show.outputs.push(copy);
@@ -126,13 +127,26 @@ pub fn overlaps(zone: Rect, others: &[Rect]) -> [(Side, f32); 4] {
     found
 }
 
+/// Whether an output is a projector that lights the wall in this show: on,
+/// and sent to a screen or waiting for its own to be plugged in. One shown
+/// in preview only lights nothing: blending with it would leave a dark band.
+fn lights_the_wall(output: &Output) -> bool {
+    output.kind == OutputKind::Projector && output.enabled && (output.destination != Destination::Preview || output.awaited_screen.is_some())
+}
+
 /// Gives projector `index` the soft edges its zone's overlaps with the
 /// other projectors ask for (sides without overlap get none), through its
-/// turns and mirrors. Returns the line for the status bar.
+/// turns and mirrors. Projectors switched off or in preview only do not
+/// count (`lights_the_wall`). Returns the line for the status bar, which
+/// names those left out.
 pub fn edges_from_overlap(show: &mut Show, index: usize) -> String {
-    let others: Vec<Rect> = show.outputs.iter().enumerate().filter(|(i, o)| *i != index && o.kind == OutputKind::Projector).map(|(_, o)| o.region).collect();
+    let Some(zone) = show.outputs.get(index).map(|o| o.region) else { return String::new() };
+    let others = || show.outputs.iter().enumerate().filter(move |(i, o)| *i != index && o.kind == OutputKind::Projector).map(|(_, o)| o);
+    let lit: Vec<Rect> = others().filter(|o| lights_the_wall(o)).map(|o| o.region).collect();
+    let left_out: Vec<String> = others().filter(|o| !lights_the_wall(o) && o.region.intersect(zone).is_positive()).map(|o| format!("« {} »", o.name)).collect();
+    let left_out = if left_out.is_empty() { String::new() } else { format!(" Pas compté (coupé, ou sans écran) : {}.", left_out.join(", ")) };
     let Some(output) = show.outputs.get_mut(index) else { return String::new() };
-    let found = overlaps(output.region, &others);
+    let found = overlaps(zone, &lit);
     let s = &mut output.settings;
     let mut parts = Vec::new();
     for side in Side::ALL {
@@ -147,12 +161,11 @@ pub fn edges_from_overlap(show: &mut Show, index: usize) -> String {
         }
     }
     if parts.is_empty() {
-        format!("« {} » ne recouvre aucun autre vidéoprojecteur sur le plan : pas de fondu.", output.name)
+        format!("« {} » ne recouvre aucun autre vidéoprojecteur en service sur le plan : pas de fondu.{left_out}", output.name)
     } else {
-        format!("Fondu de « {} » calculé depuis le recouvrement : {}.", output.name, parts.join(", "))
+        format!("Fondu de « {} » calculé depuis le recouvrement : {}.{left_out}", output.name, parts.join(", "))
     }
 }
-
 /// The actions of the output with the inspector's focus, for the palette.
 #[must_use]
 pub fn palette_entries(show: &Show) -> Vec<(OutputAction, String)> {
@@ -198,7 +211,6 @@ pub fn output_menu(ui: &mut Ui, index: usize) -> Option<OutputAction> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::outputs::{Destination, Output};
     use egui::{Pos2, Vec2};
     use std::path::Path;
 
@@ -207,7 +219,9 @@ mod tests {
         for i in 0..count {
             #[allow(clippy::cast_precision_loss)] // a few outputs
             let x = i as f32 * 6.0;
-            show.outputs.push(Output::new(&format!("VP {i}"), OutputKind::Projector, Rect::from_min_size(Pos2::new(x, 0.0), Vec2::new(5.0, 3.0)), (1920, 1080)));
+            let mut output = Output::new(&format!("VP {i}"), OutputKind::Projector, Rect::from_min_size(Pos2::new(x, 0.0), Vec2::new(5.0, 3.0)), (1920, 1080));
+            output.destination = Destination::Monitor(i);
+            show.outputs.push(output);
         }
         show
     }
@@ -293,6 +307,32 @@ mod tests {
         show.outputs[1].set_kind(OutputKind::LedScreen);
         edges_from_overlap(&mut show, 0);
         assert!(!show.outputs[0].settings.edges.any());
+    }
+
+    #[test]
+    fn a_projector_switched_off_or_in_preview_only_is_not_blended_with() {
+        let overlapping = || {
+            let mut show = show_with(2);
+            show.outputs[1].region = show.outputs[1].region.translate(Vec2::new(-2.0, 0.0));
+            show
+        };
+        let mut show = overlapping();
+        show.outputs[1].enabled = false;
+        let text = edges_from_overlap(&mut show, 0);
+        assert!(!show.outputs[0].settings.edges.any());
+        assert!(text.contains("« VP 1 »") && text.contains("coupé"), "it says who was left out: {text}");
+        let mut show = overlapping();
+        show.outputs[1].destination = Destination::Preview;
+        edges_from_overlap(&mut show, 0);
+        assert!(!show.outputs[0].settings.edges.any());
+        // Its screen is only unplugged: it is a projector of this show.
+        show.outputs[1].awaited_screen = Some(crate::output_window::ScreenId { name: "EPSON".to_owned(), width: 1920, height: 1080, rank: 0 });
+        edges_from_overlap(&mut show, 0);
+        assert!((show.outputs[0].settings.edges.right.width - 0.2).abs() < 1e-5);
+        // Far away, it is not worth a word.
+        let mut show = show_with(2);
+        show.outputs[1].enabled = false;
+        assert!(!edges_from_overlap(&mut show, 0).contains("VP 1"));
     }
 
     #[test]
