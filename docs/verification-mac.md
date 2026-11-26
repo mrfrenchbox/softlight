@@ -90,6 +90,7 @@ Le code a déjà été relu pour macOS et corrigé là où c'était possible san
 - [ ] Sur la Hero Spot 90 : « Gobo 3 » met le canal 10 à 60 dans le moniteur DMX ; « Strobe » puis 10 Hz met le canal 7 vers 128 et le plan clignote ; « Fermé » éteint le faisceau sur le plan ; « Reset » demande confirmation puis tient le canal 16 à 252 pendant 12 s.
 - [ ] Une palette de couleur faite sur une LED RGB rouge, appliquée à la Hero Spot 90 : sa roue va sur « Rouge » (canal 8 à 18).
 - [ ] ⌘Z défait une palette enregistrée, renommée ou supprimée.
+- [ ] Un projecteur sans gradateur dont le shutter est décrit : **Noir** (⌘B) le ferme, le rallumer le rouvre.
 
 ### Effets de mouvement à la vitesse de la lyre
 
