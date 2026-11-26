@@ -63,6 +63,8 @@ struct ControlMemory {
 struct DeviceState {
     /// The connection whose `on_connect` messages were sent (0: none).
     connection: u64,
+    /// Messages its output refused for good, as last seen.
+    missed: u64,
     /// Its profile, by place in `Midi::profiles`.
     profile: usize,
     /// The profile its name asks for.
@@ -89,7 +91,7 @@ struct DeviceState {
 
 impl DeviceState {
     fn new(proposed: usize) -> Self {
-        Self { connection: 0, profile: proposed, proposed, refresh: true, gates: HashMap::new(), strips: HashMap::new(), seen: HashMap::new(), answered: HashSet::new(), activity: None, clock: ClockFollower::new() }
+        Self { connection: 0, missed: 0, profile: proposed, proposed, refresh: true, gates: HashMap::new(), strips: HashMap::new(), seen: HashMap::new(), answered: HashSet::new(), activity: None, clock: ClockFollower::new() }
     }
 }
 

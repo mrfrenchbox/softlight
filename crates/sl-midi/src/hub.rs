@@ -30,8 +30,17 @@ use crate::backend::{Backend, InputPort, OutputPort, Port};
 use crate::message::{self, Parser};
 use crate::ports::{pair_outputs, unique_names};
 
-/// Time between two listings of the ports.
-pub const RESCAN: Duration = Duration::from_secs(2);
+/// Time between two listings of the ports. Listing is cheap on Windows:
+/// often, so a device unplugged and plugged back in under a second (a
+/// loose cable) is seen gone and opened again. A Mac makes a new MIDI
+/// client for each listing (`midir_backend.rs`): every two seconds.
+pub const RESCAN: Duration = if cfg!(windows) { Duration::from_millis(500) } else { Duration::from_secs(2) };
+/// Times a message refused by the driver is tried, at once.
+const SEND_TRIES: u32 = 3;
+/// The pause between two tries.
+const RETRY_PAUSE: Duration = Duration::from_millis(2);
+/// Messages refused for good in a row before the device is taken as gone.
+const GIVE_UP_AFTER: u32 = 5;
 /// Inputs waiting for the app at most (about 4 s of a fast sweep on
 /// several faders at once).
 const IN_QUEUE: usize = 4096;
@@ -77,6 +86,9 @@ pub struct Device {
     /// Changes each time one of its ports is opened: what softlight
     /// knows of the device's state must then be sent again.
     pub connection: u64,
+    /// Messages its output refused for good so far: when it grows, what
+    /// it shows must be sent again too.
+    pub missed: u64,
 }
 
 /// What the scanning thread last found.
@@ -104,8 +116,11 @@ struct Shared {
     devices: Mutex<Arc<Devices>>,
     /// Names of the devices switched off by the user.
     off: Mutex<BTreeSet<String>>,
-    /// Open outputs, by device name (the output thread sends on them).
-    outputs: Mutex<HashMap<Arc<str>, Box<dyn OutputPort>>>,
+    /// Open outputs, by device name (the output thread sends on them,
+    /// each behind its own lock).
+    outputs: Mutex<HashMap<Arc<str>, Arc<Mutex<Sending>>>>,
+    /// Messages refused for good so far, by device (`Device::missed`).
+    missed: Mutex<HashMap<Arc<str>, u64>>,
     /// Why a device's output stopped, until it opens again.
     output_errors: Mutex<HashMap<Arc<str>, String>>,
     /// Devices whose output failed since the last listing.
@@ -159,6 +174,7 @@ impl Hub {
             devices: Mutex::new(Arc::new(Devices::default())),
             off: Mutex::new(BTreeSet::new()),
             outputs: Mutex::new(HashMap::new()),
+            missed: Mutex::new(HashMap::new()),
             output_errors: Mutex::new(HashMap::new()),
             lost: Mutex::new(BTreeSet::new()),
             stop: AtomicBool::new(false),
@@ -246,21 +262,22 @@ fn spawn(name: &str, body: impl FnOnce() + Send + 'static) -> Result<JoinHandle<
     std::thread::Builder::new().name(name.to_owned()).spawn(body).map_err(|e| format!("fil MIDI refusé par le système : {e}"))
 }
 
-/// The output thread: sends what is queued on the open outputs. An
-/// output that fails is closed (the device was unplugged, even for less
-/// time than between two listings); the scanning thread opens the device
-/// again, input too, when it is back.
+/// The output thread: sends what is queued on the open outputs. The map
+/// of outputs is only held to find the port: a driver that hangs in a
+/// send holds that port alone, never the listing nor softlight's closing.
+/// A message refused is tried again at once (`SEND_TRIES`); one refused
+/// for good is counted (`Device::missed`: the app sends everything
+/// again). After `GIVE_UP_AFTER` messages refused for good in a row, the
+/// device is taken as unplugged (even for less time than between two
+/// listings): the scanning thread opens it again, input too, when it is
+/// back.
 fn send_all(shared: &Shared, queue: &Receiver<Outgoing>) {
     loop {
         match queue.recv_timeout(STOP_CHECK) {
             Ok(Outgoing { device, bytes }) => {
-                let mut outputs = lock(&shared.outputs);
-                // A port takes one message at a time.
-                let failed = outputs.get_mut(&device).and_then(|port| message::split(&bytes).find_map(|message| port.send(message).err()));
-                if let Some(e) = failed {
-                    outputs.remove(&device);
-                    lock(&shared.output_errors).insert(Arc::clone(&device), format!("envoi impossible : {e}"));
-                    lock(&shared.lost).insert(device);
+                let port = lock(&shared.outputs).get(&device).cloned();
+                if let Some(port) = port {
+                    send_one(shared, &device, &port, &bytes);
                 }
             }
             Err(RecvTimeoutError::Timeout) if shared.stop.load(Ordering::Relaxed) => return,
@@ -268,6 +285,51 @@ fn send_all(shared: &Shared, queue: &Receiver<Outgoing>) {
             Err(RecvTimeoutError::Disconnected) => return,
         }
     }
+}
+
+/// Sends `bytes` (one message at a time: a port takes no more) on
+/// `device`'s port, and keeps count of what failed.
+fn send_one(shared: &Shared, device: &Arc<str>, port: &Arc<Mutex<Sending>>, bytes: &[u8]) {
+    let mut sending = lock(port);
+    let failed = message::split(bytes).find_map(|message| tried(&mut *sending.port, message).err());
+    let Some(error) = failed else {
+        sending.failures = 0;
+        return;
+    };
+    sending.failures += 1;
+    *lock(&shared.missed).entry(Arc::clone(device)).or_default() += 1;
+    if sending.failures < GIVE_UP_AFTER {
+        return;
+    }
+    drop(sending);
+    let mut outputs = lock(&shared.outputs);
+    if outputs.get(device).is_some_and(|open| Arc::ptr_eq(open, port)) {
+        outputs.remove(device);
+    }
+    drop(outputs);
+    lock(&shared.output_errors).insert(Arc::clone(device), format!("envoi impossible : {error}"));
+    lock(&shared.lost).insert(Arc::clone(device));
+}
+
+/// One message, tried `SEND_TRIES` times.
+fn tried(port: &mut dyn OutputPort, message: &[u8]) -> Result<(), String> {
+    let mut last = Ok(());
+    for attempt in 0..SEND_TRIES {
+        if attempt > 0 {
+            std::thread::sleep(RETRY_PAUSE);
+        }
+        last = port.send(message);
+        if last.is_ok() {
+            break;
+        }
+    }
+    last
+}
+
+/// An open output, and how many messages it refused for good in a row.
+struct Sending {
+    port: Box<dyn OutputPort>,
+    failures: u32,
 }
 
 /// One device the scanning thread holds open.
@@ -306,6 +368,7 @@ impl Listed<'_> {
             output_open: false,
             error: None,
             connection: 0,
+            missed: 0,
         }
     }
 }
@@ -394,7 +457,8 @@ impl Scanner {
             self.connect_output(&mut open, listed, &device);
         }
         let error = open.error.clone().or_else(|| lock(&self.shared.output_errors).get(&device).cloned());
-        let described = Device { input_open: open.input.is_some(), output_open: open.output, error, connection: open.connection, ..listed.closed() };
+        let missed = lock(&self.shared.missed).get(&device).copied().unwrap_or(0);
+        let described = Device { input_open: open.input.is_some(), output_open: open.output, error, connection: open.connection, missed, ..listed.closed() };
         self.open.insert(listed.name.to_owned(), open);
         described
     }
@@ -416,7 +480,7 @@ impl Scanner {
         let Some((index, port, _)) = listed.output else { return };
         match self.backend.open_output(index, &port.name) {
             Ok(opened) => {
-                lock(&self.shared.outputs).insert(Arc::clone(device), opened);
+                lock(&self.shared.outputs).insert(Arc::clone(device), Arc::new(Mutex::new(Sending { port: opened, failures: 0 })));
                 lock(&self.shared.output_errors).remove(device);
                 open.output = true;
                 open.output_id.clone_from(&port.id);
@@ -468,273 +532,4 @@ impl Reader {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::backend::Sink;
-    use crate::control::{ControlKey, ControlKind, Raw};
-
-    /// A computer whose ports and devices the test decides.
-    #[derive(Default)]
-    struct Desk {
-        inputs: Vec<Port>,
-        outputs: Vec<Port>,
-        sinks: HashMap<String, Sink>,
-        sent: Vec<(String, Vec<u8>)>,
-        refuse: BTreeSet<String>,
-        opened: Vec<String>,
-        fail_sends: BTreeSet<String>,
-    }
-
-    #[derive(Clone, Default)]
-    struct Fake(Arc<Mutex<Desk>>);
-
-    #[derive(Debug)]
-    struct FakeInput;
-    impl InputPort for FakeInput {}
-
-    struct FakeOutput {
-        desk: Arc<Mutex<Desk>>,
-        name: String,
-    }
-    impl std::fmt::Debug for FakeOutput {
-        fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-            f.write_str("FakeOutput")
-        }
-    }
-    impl OutputPort for FakeOutput {
-        fn send(&mut self, bytes: &[u8]) -> Result<(), String> {
-            let mut desk = lock(&self.desk);
-            if desk.fail_sends.contains(&self.name) {
-                return Err("débranché".to_owned());
-            }
-            desk.sent.push((self.name.clone(), bytes.to_vec()));
-            Ok(())
-        }
-    }
-
-    impl Backend for Fake {
-        fn inputs(&mut self) -> Result<Vec<Port>, String> {
-            Ok(lock(&self.0).inputs.clone())
-        }
-        fn outputs(&mut self) -> Result<Vec<Port>, String> {
-            Ok(lock(&self.0).outputs.clone())
-        }
-        fn open_input(&mut self, index: usize, name: &str, sink: Sink) -> Result<Box<dyn InputPort>, String> {
-            let mut desk = lock(&self.0);
-            if desk.refuse.contains(name) {
-                return Err(format!("{name} pris par un autre logiciel"));
-            }
-            if desk.inputs.get(index).is_none_or(|p| p.name != name) {
-                return Err("liste des ports changée".to_owned());
-            }
-            desk.opened.push(format!("entrée {name}"));
-            desk.sinks.insert(format!("{name}#{index}"), sink);
-            Ok(Box::new(FakeInput))
-        }
-        fn open_output(&mut self, index: usize, name: &str) -> Result<Box<dyn OutputPort>, String> {
-            let mut desk = lock(&self.0);
-            if desk.outputs.get(index).is_none_or(|p| p.name != name) {
-                return Err("liste des ports changée".to_owned());
-            }
-            desk.opened.push(format!("sortie {name}"));
-            Ok(Box::new(FakeOutput { desk: Arc::clone(&self.0), name: name.to_owned() }))
-        }
-    }
-
-    /// Ports written « name » or « name@id »; without an id, the same name
-    /// in the same rank is the same port.
-    fn ports(written: &[&str]) -> Vec<Port> {
-        written
-            .iter()
-            .enumerate()
-            .map(|(index, text)| match text.split_once('@') {
-                Some((name, id)) => Port { name: name.to_owned(), id: id.to_owned() },
-                None => {
-                    let rank = written.iter().take(index).filter(|other| *other == text).count();
-                    Port { name: (*text).to_owned(), id: format!("{text}/{rank}") }
-                }
-            })
-            .collect()
-    }
-
-    impl Fake {
-        fn plug(&self, inputs: &[&str], outputs: &[&str]) {
-            let mut desk = lock(&self.0);
-            desk.inputs = ports(inputs);
-            desk.outputs = ports(outputs);
-        }
-        fn inject(&self, port: &str, bytes: &[u8]) {
-            let mut sink = lock(&self.0).sinks.remove(port).expect("no such open input");
-            sink(1_000, bytes);
-            lock(&self.0).sinks.insert(port.to_owned(), sink);
-        }
-    }
-
-    fn hub(fake: &Fake) -> Hub {
-        let fits = |name: &str| name.to_lowercase().contains("launchpad").then_some(0);
-        Hub::with_rescan(Box::new(fake.clone()), fits, Duration::from_millis(5)).unwrap()
-    }
-
-    /// Waits for `done` to be true, at most 5 seconds.
-    fn wait(mut done: impl FnMut() -> bool) {
-        let deadline = Instant::now() + Duration::from_secs(5);
-        while !done() {
-            assert!(Instant::now() < deadline, "timed out");
-            std::thread::sleep(Duration::from_millis(5));
-        }
-    }
-
-    fn received(hub: &Hub) -> Vec<Incoming> {
-        let mut all = Vec::new();
-        hub.drain(100, |i| all.push(i));
-        all
-    }
-
-    #[test]
-    fn a_device_plugged_in_is_opened_and_what_it_sends_arrives() {
-        let fake = Fake::default();
-        let hub = hub(&fake);
-        wait(|| hub.devices().scanned);
-        assert!(hub.devices().list.is_empty());
-        fake.plug(&["APC mini mk2"], &["Autre", "APC mini mk2"]);
-        wait(|| hub.devices().get("APC mini mk2").is_some_and(|d| d.input_open && d.output_open));
-        let device = hub.devices().get("APC mini mk2").unwrap().clone();
-        assert_eq!(device.output.as_deref(), Some("APC mini mk2"));
-        fake.inject("APC mini mk2#0", &[0x90, 36, 127, 0xF8]);
-        let mut all = Vec::new();
-        wait(|| {
-            all.extend(received(&hub));
-            all.len() == 2
-        });
-        assert_eq!(&*all[0].device, "APC mini mk2");
-        let pad = ControlKey::new(1, ControlKind::Note, 36).unwrap();
-        assert_eq!(all[0].input, Input::Control { key: pad, raw: Raw::seven(127) });
-        assert_eq!(all[1].input, Input::Clock(crate::assemble::Clock::Pulse));
-    }
-
-    #[test]
-    fn a_device_unplugged_and_plugged_again_comes_back_with_a_new_connection() {
-        let fake = Fake::default();
-        fake.plug(&["X-Touch"], &["X-Touch"]);
-        let hub = hub(&fake);
-        wait(|| hub.devices().get("X-Touch").is_some_and(|d| d.output_open));
-        let before = hub.devices().get("X-Touch").unwrap().connection;
-        fake.plug(&[], &[]);
-        wait(|| hub.devices().get("X-Touch").is_none());
-        // Plugged in again, on another USB socket: another place in the list.
-        fake.plug(&["Autre", "X-Touch"], &["X-Touch"]);
-        wait(|| hub.devices().get("X-Touch").is_some_and(|d| d.input_open && d.output_open && d.connection > before));
-        fake.inject("X-Touch#1", &[0xB0, 7, 12]);
-        let mut all = Vec::new();
-        wait(|| {
-            all.extend(received(&hub));
-            !all.is_empty()
-        });
-        assert_eq!(all[0].device.as_ref(), "X-Touch");
-    }
-
-    #[test]
-    fn messages_go_to_the_device_s_output_and_never_block() {
-        let fake = Fake::default();
-        fake.plug(&["APC"], &["APC"]);
-        let hub = hub(&fake);
-        wait(|| hub.devices().get("APC").is_some_and(|d| d.output_open));
-        let device: Arc<str> = Arc::from("APC");
-        assert!(hub.send(&device, vec![0x90, 1, 2]));
-        wait(|| !lock(&fake.0).sent.is_empty());
-        assert_eq!(lock(&fake.0).sent[0], ("APC".to_owned(), vec![0x90, 1, 2]));
-        // A 14-bit value is two messages: each is sent on its own.
-        hub.send(&device, vec![0xB0, 1, 64, 0xB0, 33, 12]);
-        wait(|| lock(&fake.0).sent.len() == 3);
-        assert_eq!(lock(&fake.0).sent[2].1, [0xB0, 33, 12]);
-        // Nothing is opened for this device: queued, then dropped quietly.
-        assert!(hub.send(&Arc::from("absent"), vec![0x90, 1, 2]));
-    }
-
-    #[test]
-    fn a_full_output_queue_drops_instead_of_waiting() {
-        let fake = Fake::default();
-        fake.plug(&["APC"], &["APC"]);
-        let hub = hub(&fake);
-        wait(|| hub.devices().get("APC").is_some_and(|d| d.output_open));
-        let device: Arc<str> = Arc::from("APC");
-        let start = Instant::now();
-        let dropped = (0..100_000).filter(|_| !hub.send(&device, vec![0xB0, 7, 1])).count();
-        assert!(start.elapsed() < Duration::from_secs(5));
-        // Some may have been sent meanwhile; whatever did not fit was dropped.
-        let (_, counted) = hub.dropped();
-        assert_eq!(u64::try_from(dropped).unwrap(), counted);
-    }
-
-    #[test]
-    fn a_device_switched_off_is_not_opened_and_one_in_use_says_so() {
-        let fake = Fake::default();
-        lock(&fake.0).refuse.insert("Occupé".to_owned());
-        fake.plug(&["APC", "Occupé"], &["APC"]);
-        let hub = hub(&fake);
-        hub.set_off(&BTreeSet::from(["APC".to_owned()]));
-        wait(|| hub.devices().get("APC").is_some_and(|d| !d.input_open) && hub.devices().get("Occupé").is_some_and(|d| d.error.is_some()));
-        assert!(!hub.devices().get("APC").unwrap().output_open);
-        assert!(hub.devices().get("Occupé").unwrap().error.as_ref().unwrap().contains("pris par un autre logiciel"));
-        hub.set_off(&BTreeSet::new());
-        wait(|| hub.devices().get("APC").is_some_and(|d| d.input_open && d.output_open));
-    }
-
-    #[test]
-    fn an_output_that_fails_is_closed_and_opened_again() {
-        let fake = Fake::default();
-        fake.plug(&["APC"], &["APC"]);
-        let hub = hub(&fake);
-        wait(|| hub.devices().get("APC").is_some_and(|d| d.output_open));
-        let before = hub.devices().get("APC").unwrap().connection;
-        lock(&fake.0).fail_sends.insert("APC".to_owned());
-        hub.send(&Arc::from("APC"), vec![0xB0, 7, 1]);
-        // The failed output is closed; the next listing opens it again.
-        wait(|| hub.devices().get("APC").is_some_and(|d| d.connection > before));
-        lock(&fake.0).fail_sends.clear();
-        wait(|| hub.devices().get("APC").is_some_and(|d| d.output_open));
-        hub.send(&Arc::from("APC"), vec![0xB0, 7, 2]);
-        wait(|| lock(&fake.0).sent.iter().any(|(_, b)| b == &[0xB0, 7, 2]));
-        // Unplugged for less time than between two listings: the input
-        // was dead too, and is opened again.
-        assert!(lock(&fake.0).opened.iter().filter(|o| *o == "entrée APC").count() >= 2);
-    }
-
-    #[test]
-    fn unplugging_the_first_of_two_identical_controllers_keeps_the_other() {
-        let fake = Fake::default();
-        fake.plug(&["Pad@gauche", "Pad@droite"], &["Pad@gauche", "Pad@droite"]);
-        let hub = hub(&fake);
-        wait(|| hub.devices().list.len() == 2 && hub.devices().list.iter().all(|d| d.input_open && d.output_open));
-        let before = hub.devices().get("Pad").unwrap().connection;
-        fake.plug(&["Pad@droite"], &["Pad@droite"]);
-        // The one left is « Pad » now: opened again under that name.
-        wait(|| hub.devices().list.len() == 1 && hub.devices().get("Pad").is_some_and(|d| d.input_open && d.output_open && d.connection > before));
-        fake.inject("Pad#0", &[0x90, 5, 1]);
-        let mut all = Vec::new();
-        wait(|| {
-            all.extend(received(&hub));
-            !all.is_empty()
-        });
-        assert_eq!(all[0].device.as_ref(), "Pad");
-    }
-
-    #[test]
-    fn two_devices_of_the_same_name_are_told_apart() {
-        let fake = Fake::default();
-        fake.plug(&["Pad", "Pad"], &["Pad", "Pad"]);
-        let hub = hub(&fake);
-        wait(|| hub.devices().list.len() == 2 && hub.devices().list.iter().all(|d| d.input_open && d.output_open));
-        let names: Vec<String> = hub.devices().list.iter().map(|d| d.name.to_string()).collect();
-        assert_eq!(names, ["Pad", "Pad #2"]);
-        fake.inject("Pad#1", &[0x90, 5, 1]);
-        let mut all = Vec::new();
-        wait(|| {
-            all.extend(received(&hub));
-            !all.is_empty()
-        });
-        assert_eq!(all[0].device.as_ref(), "Pad #2");
-        hub.send(&Arc::from("Pad #2"), vec![0x90, 5, 0]);
-        wait(|| !lock(&fake.0).sent.is_empty());
-    }
-}
+mod tests;

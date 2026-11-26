@@ -39,7 +39,7 @@ impl Fake {
     fn plug(&self, name: &str) {
         let mut desk = self.desk();
         let connection = u64::try_from(desk.devices.len()).unwrap() + 1;
-        desk.devices.push(Device { name: Arc::from(name), output: Some(Arc::from(name)), input_open: true, output_open: true, error: None, connection });
+        desk.devices.push(Device { name: Arc::from(name), output: Some(Arc::from(name)), input_open: true, output_open: true, error: None, connection, missed: 0 });
     }
 
     /// `device`'s control sends a value.
@@ -657,6 +657,21 @@ fn a_full_queue_is_tried_again() {
     Bench::pause(80);
     bench.tick();
     assert!(bench.fake.sent(NANO).contains(&vec![0xB0, 32, 127]));
+}
+
+#[test]
+fn a_message_the_device_refused_is_said_again_with_everything() {
+    let mut bench = Bench::new(&[NANO]);
+    bench.assign(MidiTarget::blackout(), NANO, cc(32), Behaviour::Toggle);
+    Bench::pause(80);
+    bench.tick();
+    bench.fake.sent(NANO);
+    // The driver refused a message for good: the device's light may be
+    // wrong, so all it shows is sent again.
+    bench.fake.desk().devices[0].missed = 1;
+    Bench::pause(80);
+    bench.tick();
+    assert!(bench.fake.sent(NANO).contains(&vec![0xB0, 32, 0]));
 }
 
 // ------------------------------------------------------------------ view

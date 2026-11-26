@@ -83,6 +83,12 @@ impl Midi {
                     link.send(&device.name, message.clone());
                 }
             }
+            if state.missed != device.missed {
+                // A message was refused by the driver: what the device
+                // shows may be wrong.
+                state.missed = device.missed;
+                state.refresh = true;
+            }
             Answer { name: &device.name, state, profile, link }.send(now);
         }
     }
