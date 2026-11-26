@@ -45,12 +45,19 @@ pub const PART: &str = "canevas";
 /// profile. Fixed fixtures keep `LedBar`. The same format 3 adds the size
 /// of each show's stage (`stage`, width and depth in metres; absent before,
 /// read as 20 × 12): the file changed once for both.
+/// 4 (26 November 2026, lots A to E of `docs/fiche-suite-a-e.md`): MIDI
+/// controllers and their assignments (`midi`, the old `midi_map` strings
+/// still read), output calibration (`id`, soft edges on four sides,
+/// keystone, black level, LED walls), video playback settings
+/// (`Setting::MediaVideo` and `Setting::SurfaceVideo` with their tempo
+/// effects). An older softlight would drop all of them on its next save,
+/// so it refuses a format 4 canvas: the file changed once for the series.
 /// Older canvases still open (format 1: every fixture has a group,
 /// materials have absolute paths, no notes); an older softlight refuses a
 /// newer format instead of calling it damaged (it would not know
 /// `MovingHead`), looking for the materials in the wrong folder or
 /// dropping what it does not know on its next save.
-pub const FORMAT: u32 = 3;
+pub const FORMAT: u32 = 4;
 
 /// The canvas as read back.
 #[derive(Debug, Deserialize)]
@@ -518,7 +525,7 @@ mod tests {
             assert!(listed.contains(&0) && listed.contains(&1), "the old wash group is in the Lyres tab: {listed:?}");
             // Saved again: the new format and the new kind.
             let resaved = to_text(&back, &[]).unwrap();
-            assert!(resaved.starts_with(r#"{"format":3,"#), "{}", &resaved[..20]);
+            assert!(resaved.starts_with(&format!(r#"{{"format":{FORMAT},"#)), "{}", &resaved[..20]);
             assert!(resaved.contains(r#""kind":"MovingHead""#) && !resaved.contains(r#""kind":"Wash""#) && !resaved.contains(r#""kind":"Spot""#));
         }
     }
