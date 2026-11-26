@@ -172,22 +172,23 @@ Une lyre ne tourne pas plus vite que son moteur. Un effet au tempo sur le pan ou
 
 Dans le panneau du bas, menu en haut à gauche, choisis **Palettes**. Tout ce que savent faire les projecteurs du show y est, prêt à jouer, **sans rien enregistrer avant** : softlight lit le fichier de chaque projecteur. Tu cliques une tuile, comme tu lancerais une scène ; tu ne cherches jamais un pourcentage. Le panneau marche en Édition comme en Live.
 
-**Sur qui joue un clic** : sur les projecteurs sélectionnés (sur le plan, dans les listes, ou un groupe entier par double-clic) ; avec **rien de sélectionné, sur tous les projecteurs** qui savent le faire. La ligne du haut le dit. Chaque projecteur le fait à sa façon, et un projecteur qui ne sait pas le faire n'est pas touché (sa tuile est grisée quand aucun ne sait).
+**Sur qui joue un clic** : sur les projecteurs sélectionnés (sur le plan, dans les listes, ou un groupe entier par double-clic) ; avec **rien de sélectionné, sur tous les projecteurs** qui savent le faire : la ligne du haut le dit alors en rouge, « Tous les projecteurs (N) ». Dans ce cas, **Public**, une intensité au-dessus de 50 % et les **strobes** demandent d'abord « … sur tous les projecteurs ? » : un clic sur **Oui, tous** les joue, **Annuler** ou Échap les laisse (Entrée ne répond pas, pour qu'une touche tenue ne déclenche jamais un strobe sur toute la salle). Chaque projecteur le fait à sa façon, et un projecteur qui ne sait pas le faire n'est pas touché (sa tuile est grisée quand aucun ne sait).
 
 **Les familles** (les boutons en haut ne montrent qu'une famille, **Tout** les montre toutes) :
 
-- **Couleur** : douze couleurs (rouge, orange, ambre, jaune, vert, cyan, bleu, lavande, magenta, rose, blanc chaud, blanc), puis une ligne par roue de couleurs, un filtre par tuile, de sa vraie couleur (« Couleurs · Hero Spot 90 »). Une barre LED ou un wash RGB ou RGBW mélange la couleur (le blanc commun part dans la LED blanche) ; une lyre qui n'a qu'une roue prend **le filtre le plus proche**. Un filtre de roue cliqué donne aux projecteurs LED sa couleur.
+- **Couleur** : douze couleurs (rouge, orange, ambre, jaune, vert, cyan, bleu, lavande, magenta, rose, blanc chaud, blanc), puis une ligne par roue de couleurs, un filtre par tuile, de sa vraie couleur (« Couleurs · Hero Spot 90 »). Une barre LED ou un wash RGB ou RGBW mélange la couleur (le blanc commun part dans la LED blanche) ; une lyre qui n'a qu'une roue prend **le filtre le plus proche**. Un filtre de roue cliqué donne aux projecteurs LED sa couleur ; le trou « Ouvert » est du blanc sur le plan. Un projecteur qui n'a qu'une LED blanche prend la luminosité de la couleur (un jaune donne un blanc assez fort, un bleu un blanc faible), jamais le noir.
+- **Une plage du même nom sur un autre modèle** : un gobo ou un programme d'un modèle donne aux autres modèles leur plage du même nom, seulement quand ce nom n'existe qu'une fois dans leur fonction.
 - **Gobo** : chaque gobo de chaque roue, avec son image quand le fichier GDTF en a une ; puis la rotation des gobos : arrêtée, gauche ou droite, lente ou rapide.
-- **Faisceau** : sans prisme, prisme, prisme tournant ; frost ou pas ; zoom serré, moyen, large (d'après les angles du fichier ; sans angles, le bas du canal est pris pour serré) ; shutter ouvert, strobe lent (3 flashs par seconde), strobe rapide (15), ramenés à ce que sait faire chaque projecteur.
+- **Faisceau** : sans prisme, prisme, prisme tournant ; frost ou pas ; zoom serré, moyen, large (d'après les angles du fichier ; sans angles, le bas du canal est pris pour serré) ; shutter ouvert, strobe lent (3 flashs par seconde), strobe rapide (10), ramenés à ce que sait faire chaque projecteur.
 - **Position** : les positions du groupe (voir plus bas).
-- **Mouvements** : les mouvements du groupe (voir plus bas), puis les **programmes internes** de chaque modèle (« Show auto 1 », « Programme PT 3 »… de la Hero Spot 90 ; « Aucun » les arrête).
+- **Mouvements** : les mouvements du groupe (voir plus bas), puis les **programmes internes** de chaque modèle (« Show auto 1 », « Programme PT 3 »… de la Hero Spot 90 ; « Aucun » les arrête). Seuls les canaux dont le nom GDTF dit programme, effet, macro, show ou son en sont ; un « AutoFocus » n'en est pas. Jamais de tuile pour une plage nommée reset, lampe, off, blackout, calibration, init ou home.
 - **Intensité** : éteint, 25 %, 50 %, 75 %, plein feu.
 
 **Tes palettes** (celles enregistrées avec **+** dans l'inspecteur) viennent ensuite dans leur famille, sur la ligne « Mes palettes ».
 
 **La pastille** : une tuile cochée (cadre orange et petite coche) est déjà en place sur la sélection, ou sur tous quand rien n'est sélectionné.
 
-**Comme à la main** : ce qu'une tuile règle passe devant les cues, comme un geste dans l'inspecteur, jusqu'à la prochaine scène lancée ou **Revenir à la scène**. Ctrl+Z défait un clic. **Mémoriser** (nouvelle scène, « Mettre à jour ») et **Nouvelle cue avec ces réglages** gardent ce que les tuiles ont réglé, mouvements compris, comme n'importe quel réglage.
+**Comme à la main** : ce qu'une tuile règle passe devant les cues, comme un geste dans l'inspecteur, jusqu'à la prochaine scène lancée, **Revenir à la scène** (avec rien de sélectionné : tous les projecteurs) ou **Tout relâcher**, en haut du panneau : tous les projecteurs reviennent à la scène et les cues repassent devant ; un mouvement relâché s'arrête en douceur. Ctrl+Z défait un clic. **Mémoriser** (nouvelle scène, « Mettre à jour ») et **Nouvelle cue avec ces réglages** gardent ce que les tuiles ont réglé, mouvements compris, comme n'importe quel réglage.
 
 ### Positions du groupe
 
@@ -203,19 +204,19 @@ Dans le panneau du bas, menu en haut à gauche, choisis **Palettes**. Tout ce qu
 
 Chaque groupe s'ouvre pour lui-même, dans son ordre (onglet Groupes) ; les projecteurs sans groupe en forment un. Une position ne coupe pas un mouvement : le mouvement continue autour de la nouvelle position.
 
-softlight suppose que le milieu de la course du pan regarde le public, et le milieu du tilt pointe droit vers le bas (lyres **Accrochées**, à 6 m) ou droit vers le haut (**Au sol**) : à choisir à côté du titre Position, enregistré avec le show. Si les lyres partent du mauvais côté pour « Centre scène », coche **Pan inversé**. Pour que « Public » regarde le public, accroche la lyre base tournée comme la notice l'indique pour son pan au milieu.
+softlight suppose que le milieu de la course du pan regarde le public, et le milieu du tilt pointe droit vers le bas (lyres **Accrochées**, à 6 m) ou droit vers le haut (**Au sol**) : à choisir à côté du titre Position, enregistré avec le show. Si les lyres partent du mauvais côté pour « Centre scène », coche **Pan inversé** ; si elles penchent vers le lointain pour « Public », coche **Tilt inversé**. Pour aller à une position, chaque lyre prend **le plus court chemin** depuis là où elle est (un pan déjà tourné de 200° ne revient pas en arrière s'il peut finir le tour). Pour que « Public » regarde le public, accroche la lyre base tournée comme la notice l'indique pour son pan au milieu.
 
 ### Mouvements du groupe
 
-**Cercle, Huit, Vague pan, Vague tilt, Ballyhoo** (grands balayages en huit debout), **Aléatoire doux** (la tête glisse d'un endroit au hasard à l'autre). Un clic lance le mouvement sur le groupe, au tempo, autour de là où sont les lyres ; **un second clic**, ou **Stop mouvement**, l'arrête. Le mouvement démarre et s'arrête **en douceur** (une seconde et demie), sans à-coup. Stop mouvement arrête aussi un mouvement qu'une cue en cours joue.
+**Cercle, Huit, Vague pan, Vague tilt, Ballyhoo** (grands balayages en huit debout), **Aléatoire doux** (la tête glisse d'un endroit au hasard à l'autre). Un clic lance le mouvement sur le groupe, au tempo, autour de là où sont les lyres ; **un second clic**, ou **Stop mouvement**, l'arrête. Le mouvement démarre et s'arrête **en douceur** (une seconde et demie), sans à-coup ; arrêté pendant qu'il démarre, il repart de là où il en était, et Ctrl+Z sur un départ ou un arrêt fait pareil. **Stop mouvement** arrête un mouvement d'où qu'il vienne : la main, une cue en cours, la timeline de la scène. Lancer un mouvement qu'une cue joue déjà ne le fait pas retomber à zéro.
 
 À côté du titre Mouvements :
 
 - **Taille** : l'ampleur, de 5° à 360°, la même pour toutes les lyres (chacune la prend sur sa propre course).
 - **Cycle** : la durée d'un tour, en temps, avec **÷2** (plus vite) et **×2** (plus lent).
-- **Ensemble** (toutes pareilles), **Décalé** (chaque lyre un peu plus tard que la précédente, dans l'ordre du groupe), **Symétrique** (la seconde moitié du groupe en miroir).
+- **Ensemble** (toutes pareilles), **Décalé** (chaque lyre un peu plus tard que la précédente, dans l'ordre du groupe), **Symétrique** (la seconde moitié du groupe en miroir, l'aléatoire doux compris).
 
-Changer la taille, le cycle ou la répartition change le mouvement en cours. Ce sont les effets de pan et de tilt de l'inspecteur, avec **Adapter à la lyre** : un mouvement trop rapide pour un moteur est ralenti au cycle suivant (voir plus haut), jamais au-delà de ce que la lyre suit. On les retrouve dans **Valeurs manuelles** de l'inspecteur, réglables un par un.
+Changer de mouvement, la taille, le cycle (÷2, ×2) ou la répartition change le mouvement en cours **sans saut** : il passe de l'ancien au nouveau en une seconde, là où il en était de son tour. Ce sont les effets de pan et de tilt de l'inspecteur, avec **Adapter à la lyre** : un mouvement trop rapide pour un moteur est ralenti au cycle suivant (voir plus haut), jamais au-delà de ce que la lyre suit. On les retrouve dans **Valeurs manuelles** de l'inspecteur, réglables un par un.
 
 ## Pixel mapping et barres LED
 
@@ -406,7 +407,7 @@ Rien n'a encore été essayé sur un vrai contrôleur : les messages viennent de
 La règle de priorité du cahier des charges (4.9) : ce que tu règles à la main passe devant les cues et la timeline de la scène, jusqu'à ce que tu le relâches.
 
 - À la main, c'est un contrôleur MIDI, ou un geste dans l'inspecteur : un curseur, une pastille de couleur, le pixel mapping, une liste, un interrupteur, un effet au tempo, la lecture d'une vidéo (vitesse, mode, entrée, sortie…), l'opacité ou l'image étalée du panneau d'un groupe. La pastille de la ligne dit « À la main ». Ce que joue une surface (son média et ses effets, choisis, glissés ou donnés à un groupe) n'est pas tenu : une cue qui amène une autre vidéo ou un logo passe toujours par-dessus.
-- Relâcher : lancer une scène (ou Go), ou **Revenir à la scène** : dans l'en-tête des projecteurs, sous les réglages d'une surface, d'un média et d'un groupe, dans le clic droit d'un projecteur, ou dans la palette. Le réglage reprend la valeur de la scène, et les cues repassent devant.
+- Relâcher : lancer une scène (ou Go), ou **Revenir à la scène** : dans l'en-tête des projecteurs, sous les réglages d'une surface, d'un média et d'un groupe, dans le clic droit d'un projecteur, ou dans la palette (avec les projecteurs affichés et rien de sélectionné, tous les projecteurs) ; ou **Tout relâcher** dans le panneau Palettes. Le réglage reprend la valeur de la scène, et les cues repassent devant.
 - **Animer un réglage** dans une timeline relâche ce réglage : l'animation se voit tout de suite.
 - Lancer une cue dont des réglages sont tenus à la main : la barre d'état le dit (« Cue « Flash » : 2 réglage(s) tenu(s) à la main passent devant elle »).
 - « Mettre à jour la scène » et « Nouvelle cue avec ces réglages » enregistrent les valeurs, sans relâcher.
