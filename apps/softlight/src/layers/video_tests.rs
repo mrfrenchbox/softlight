@@ -167,6 +167,34 @@ fn a_picture_is_sent_to_the_card_once_whoever_shows_it() {
 }
 
 #[test]
+#[ignore = "a measure, not a check: run it with --ignored --nocapture"]
+fn cost_of_a_4k_picture_sent_to_the_card() {
+    let Some(mut bench) = Bench::new() else { return };
+    let size = (3840, 2160);
+    let target = Target::new(&bench.card.device, "test", size);
+    let clock = Clock { time: 0.0, delta: 0.0, frame: 1, beat: 0.0, bpm: 120.0 };
+    let path = Path::new("essai.mov");
+    let mut times = Vec::new();
+    for round in 0..60u8 {
+        let picture = Arc::new(flat_yuv(size, [round, 128, 128], YuvColors::default()));
+        let shot = Shot::Picture { stream: Stream::Thumbnail(PathBuf::from("essai.mov")), path, picture };
+        let frame = Frame { device: &bench.card.device, queue: &bench.card.queue, clock, now: 0.0, serial: 1, lead: 0.0 };
+        let started = std::time::Instant::now();
+        let mut encoder = bench.card.device.create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
+        bench.programs.begin_frame();
+        bench.textures.draw(&mut bench.programs, &bench.shaders, &frame, &mut encoder, &shot, &target);
+        bench.programs.finish_frame(&bench.card.queue);
+        bench.card.queue.submit([encoder.finish()]);
+        let sent = started.elapsed();
+        gpu_bench::finished(&bench.card.device);
+        times.push((sent, started.elapsed()));
+    }
+    times.sort();
+    let (sent, done) = times[times.len() / 2];
+    eprintln!("{WHO} : image 4K YUV envoyée en {sent:?} (fil de la fenêtre), convertie par la carte en {done:?} au total (médiane de 60)");
+}
+
+#[test]
 fn ffmpeg_s_planes_turned_by_the_card_match_ffmpeg_s_own_colours() {
     use std::process::Command;
     use sl_video::{Decoder, Mode, Options, Player, Playhead, Span, Want};

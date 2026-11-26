@@ -177,14 +177,43 @@ Onglet **Médias** : un clic sur un média l'ouvre dans l'inspecteur (réglages 
 
 Tes propres matériaux et effets (fichiers `.fs` du dossier `materiaux`) sont retrouvés par leur nom de fichier. Un show passe ainsi du PC au Mac, ou survit au déplacement du dossier du projet, tant que ce dossier contient les mêmes fichiers. Quand tu enregistres un fichier `.fs`, softlight le recharge, variantes comprises (« Dupliquer (variante) »).
 
-Les vidéos ont besoin du programme **ffmpeg**, version 4.3 ou plus récente (celui de Homebrew sur Mac convient). softlight le cherche une fois : d'abord celui qu'impose la variable `SOFTLIGHT_FFMPEG`, puis un `ffmpeg.exe` (`ffmpeg` sur Mac) posé à côté du programme softlight (pratique pour une copie portable), puis le PATH, puis sur Mac les dossiers de Homebrew (`/opt/homebrew/bin`, `/usr/local/bin`) et de MacPorts (`/opt/local/bin`). S'il manque, l'inspecteur d'une vidéo le dit.
+### Les vidéos
 
-- Chaque vidéo est décodée à sa propre forme, dans 1280 × 720 au plus. Une vidéo 4:3, verticale, anamorphique ou filmée au téléphone garde ses proportions avec « Remplir », « Entière » et « Au format du média ».
-- L'aperçu et les vignettes de l'onglet Médias montrent une image ou une vidéo entière, à sa forme, avec des bandes noires.
-- Une vidéo que softlight ne peut pas lire : l'inspecteur du média affiche « Vidéo illisible » et la raison (fichier introuvable, fichier incomplet ou abîmé, fichier abîmé ou format inconnu, pas d'image dans ce fichier, accès refusé, ou le message de ffmpeg). Elle est réessayée quand elle réapparaît après quelques secondes sans être montrée. Dans l'onglet Médias, sa vignette reste noire et softlight la réessaie tout seul toutes les 10 secondes : une vidéo encore en cours de copie finit par avoir sa vignette sans quitter l'onglet.
-- Seuls les fichiers de l'ordinateur sont lus : une adresse (http://…) dans un show donne « Vidéo illisible : pas un fichier de cet ordinateur ». Fenêtre réduite ou cachée, les vidéos s'arrêtent au bout de 2 s et reprennent quand la fenêtre revient.
-- Une vidéo que personne ne montre depuis 2 secondes s'arrête de décoder ; quand elle réapparaît, elle repart de son début. Dans l'onglet Médias, la vignette d'une vidéo est une image fixe : softlight lit la vidéo le temps d'en prendre une image, puis l'arrête (elle continue de jouer si une surface ou le grand aperçu la montre). La vignette reste cette image tant que le show est ouvert : si tu remplaces le fichier sur le disque, elle ne change qu'à la réouverture du show (depuis le 16 novembre 2026 ; softlight ne relit plus le disque pour les vignettes, ce qui pouvait figer les projections avec un disque lent). Sur un ordinateur très lent (plus de 2 secondes par image), une vidéo jouée n'est plus arrêtée et relancée à chaque image.
-- Une vidéo tourne toujours en boucle, à son propre rythme. La vitesse et les modes de lecture (une fois, aller-retour, points d'entrée et de sortie) viendront avec le lecteur vidéo définitif.
+**Quel format ?** Le **HAP** (HAP, HAP Alpha, HAP Q), celui de MadMapper et Resolume : softlight le lit lui-même, sans ffmpeg, et la carte graphique décompresse les images. Chaque image coûte pareil où qu'elle soit dans le fichier : vitesse, sauts, boucles courtes et aller-retour sont fluides, même en 4K. HAP Q pour les dégradés et le texte fin, HAP Alpha pour une vidéo avec transparence. Les fichiers HAP sont gros (un disque SSD est conseillé en 4K).
+
+Tous les autres formats (H.264, H.265, ProRes, VP9…) passent par le programme **ffmpeg**, avec les mêmes réglages. Ils jouent bien en boucle et à vitesse normale ; un saut (point d'entrée qui bouge, scène qui relance) prend un ou deux dixièmes de seconde, pendant lesquels l'image précédente reste. Une boucle courte ou un aller-retour court sont gardés en mémoire et deviennent fluides ; un aller-retour long en 4K demande trop de mémoire pour le retour : la vidéo tourne alors en boucle, et l'inspecteur le dit. Mesuré sur ce PC (Ryzen 7 9800X3D) : une vidéo H.264 4K à 60 images/s passe sans à-coup (945 images sur 960 en 16 s, les 15 manquantes pendant le premier quart de seconde ; jamais plus de deux rafraîchissements sans nouvelle image), et la carte GTX 1060 reçoit et convertit une image 4K en 2 ms.
+
+**Convertir en HAP** : clic droit sur une vidéo dans l'onglet Médias, « Convertir en HAP » (mode Édition, ffmpeg nécessaire). softlight écrit une copie `nom.hap.mov` à côté de la vidéo, sans jamais remplacer un fichier existant ; la barre d'état montre l'avancement, puis la copie rejoint la bibliothèque. Le son n'est pas gardé (softlight ne joue pas le son). Les côtés sont arrondis à un multiple de 4 pixels, comme HAP le demande.
+
+ffmpeg, version 4.3 ou plus récente (celui de Homebrew sur Mac convient), est cherché une fois : d'abord celui qu'impose la variable `SOFTLIGHT_FFMPEG`, puis un `ffmpeg.exe` (`ffmpeg` sur Mac) posé à côté du programme softlight (pratique pour une copie portable), puis le PATH, puis sur Mac les dossiers de Homebrew (`/opt/homebrew/bin`, `/usr/local/bin`) et de MacPorts (`/opt/local/bin`). S'il manque, l'inspecteur d'une vidéo non HAP le dit ; les vidéos HAP jouent quand même.
+
+**Les réglages de lecture**, dans l'inspecteur de la vidéo (pour toutes les surfaces qui la jouent) et dans celui d'une surface (« Lecture ici », pour elle seule), comme les réglages des matériaux : chacun a sa pastille d'origine et son bouton MIDI, la vitesse et les points ont aussi leur métronome. Ils sont mémorisés dans la scène (« Mettre à jour ») et s'animent dans les timelines (« Animer un réglage »).
+
+- **Lecture** : Boucle, Une fois, ou Aller-retour.
+- **Vitesse** : de 0 à 400 %, avec des boutons 0, 50, 100 et 200 %. Changer la vitesse ne fait jamais sauter l'image : la vidéo repart de là où elle est.
+- **Caler sur le tempo** : la partie jouée (de l'entrée à la sortie) dure un nombre de **temps** (1 à 64) au tempo du show ; la vitesse suit le tempo, et un changement de tempo ne fait pas sauter l'image. En aller-retour, l'aller et le retour durent chacun ce nombre de temps.
+- **Entrée** et **Sortie** : la partie jouée, en temps de la vidéo quand sa durée est connue. « Entrée ici », « Sortie ici » les posent à l'instant que la vidéo montre. Une sortie avant l'entrée : les deux sont échangées. Dans une timeline, un point qui glisse d'une clé à l'autre fait défiler la vidéo (en HAP surtout).
+- **À la fin** (en « Une fois ») : garder la dernière image, ou noir.
+- **Au lancement** : « Repartir du point d'entrée » (choix par défaut) ou « Reprendre où elle en était ».
+- « Réglages du média » remet une surface sur ceux de la vidéo ; « Relancer » la fait repartir de son point d'entrée.
+
+**Qui joue quoi, et quand** :
+
+- Une scène ou une cue lancée fait repartir de son point d'entrée chaque vidéo qu'elle met sur une surface, même si cette vidéo y jouait déjà (relancer une scène relance donc ses vidéos). Avec « Reprendre où elle en était », la vidéo continue, ou reprend là où elle s'était arrêtée (une vidéo « Une fois » terminée repart du début). Avec un fondu, une nouvelle vidéo démarre quand elle apparaît, à la moitié du fondu ; la même vidéo, elle, repart tout de suite.
+- Quand une cue qui avait remplacé une vidéo s'arrête, la vidéo de la scène reprend là où elle était.
+- Deux surfaces qui jouent la même vidéo avec les mêmes réglages restent sur le même instant (une vidéo posée à la main sur une surface rejoint celles qui la jouent déjà). Une surface avec une autre vitesse, un autre mode ou d'autres points a sa propre lecture. « À la fin » et « Au lancement » ne séparent pas deux surfaces.
+- Les vidéos avancent avec le show, même fenêtre réduite et même sur une surface cachée : la lumière et les vidéos restent ensemble. Rien de la lecture n'est enregistré : à l'ouverture d'un show, chaque vidéo part de son point d'entrée. Un show d'avant ce lecteur joue comme avant : en boucle, à 100 %, du début à la fin.
+
+**Ce que tu vois** :
+
+- Chaque vidéo est décodée à sa forme, jusqu'à la qualité de l'image choisie dans l'inspecteur d'une sortie (Légère, Nette, Full HD ou **4K**), jamais plus grande que le fichier. Une vidéo 4:3, verticale, anamorphique ou filmée au téléphone garde ses proportions avec « Remplir », « Entière » et « Au format du média ».
+- Une vidéo qui démarre laisse sur sa surface l'image d'avant jusqu'à sa première image : pas d'éclair noir.
+- La transparence (HAP Alpha, ProRes 4444…) est respectée sur le plan et les sorties.
+- Une vidéo à l'arrêt, ou terminée, n'est pas recalculée à chaque image par la carte graphique, comme une image fixe.
+- L'inspecteur de la vidéo dit son format, sa taille, sa durée, son nombre d'images, son lecteur (« HAP » : softlight ; ou « ffmpeg »), et « Vidéo incomplète : N images manquantes » pour un fichier HAP coupé (copie interrompue : il joue jusqu'à la coupure).
+- L'aperçu de l'inspecteur joue la vidéo avec ses réglages, et les vignettes de l'onglet Médias en montrent une image fixe (la première qui arrive), à sa forme, avec des bandes noires. La vignette reste cette image tant que le show est ouvert, même si le fichier est remplacé sur le disque.
+- Une vidéo que softlight ne peut pas lire : l'inspecteur affiche « Vidéo illisible » et la raison (fichier introuvable, fichier incomplet ou abîmé, fichier abîmé ou format inconnu, pas d'image dans ce fichier, accès refusé, ou le message de ffmpeg). Sa vignette reste noire et softlight la réessaie toutes les 10 secondes. Seuls les fichiers de l'ordinateur sont lus : une adresse (http://…) donne « pas un fichier de cet ordinateur ».
+- Une vidéo que personne ne montre depuis 2 secondes (ni surface visible dans la fenêtre, ni aperçu) arrête de décoder ; sa lecture, elle, continue avec le show : quand elle réapparaît, elle reprend à l'instant où elle en est.
 
 Les couleurs des images, vidéos et matériaux sont maintenant affichées telles que les shaders les calculent : elles étaient trop sombres jusqu'ici.
 
