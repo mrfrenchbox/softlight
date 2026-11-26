@@ -32,7 +32,7 @@ pub fn label(step: &Step) -> String {
         step.groups.as_ref().map(groups),
         step.library.as_ref().map(|_| "Ajouter un média"),
         (!step.media.is_empty()).then_some("Réglages du média"),
-        step.midi.as_ref().map(|m| if m.before.assignments == m.after.assignments { "Contrôleurs MIDI" } else { "Assignation MIDI" }),
+        step.midi.as_ref().map(|m| if m.assignments.is_empty() { "Contrôleurs MIDI" } else { "Assignation MIDI" }),
         step.notes.as_ref().map(|_| "Notes"),
     ];
     named.into_iter().flatten().next().map_or_else(|| live(step), str::to_owned)

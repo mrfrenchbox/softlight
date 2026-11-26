@@ -285,15 +285,21 @@ La règle de priorité du cahier des charges (4.9) : ce que tu règles à la mai
 ## Annuler et refaire
 
 - **Ctrl+Z** annule, **Ctrl+Y** ou **Ctrl+Maj+Z** refait (⌘ sur Mac). Aussi dans le menu ☰, qui dit ce qui sera annulé : « Annuler : Déplacer la surface », « Refaire : Intensité »… La barre d'état dit ce qui a été fait.
-- Une seule liste pour tout le show : le plan, les surfaces et leurs découpes, les médias et leurs réglages (lecture des vidéos comprise), les effets, les scènes, les cues, les timelines, les groupes, les sorties et leur calage, l'écran de chaque sortie, le patch, les assignations MIDI, les notes, la taille du plateau, et les réglages de l'inspecteur. La vue Patch n'a plus de boutons à elle.
-- Un geste est une seule étape : un glisser de coin, un glisser de curseur, un nom tapé (validé quand tu quittes le champ), un ajout de projecteurs, un appui long sur une flèche.
+- Une seule liste pour tout le show : le plan, les surfaces et leurs découpes, les médias et leurs réglages (lecture des vidéos comprise), les effets, les scènes, les cues, les timelines, les groupes, les sorties et leur calage, l'écran de chaque sortie, le patch, les assignations MIDI faites ou retirées dans la liste de contrôle, les notes, la taille du plateau, et les réglages de l'inspecteur. La vue Patch n'a plus de boutons à elle.
+- Un geste est une seule étape : un glisser de coin, un glisser de curseur, un nom tapé (validé quand tu quittes le champ), un ajout de projecteurs, un appui long sur une flèche. Garder Ctrl+Z enfoncé n'annule qu'une étape.
+- Ne sont pas des étapes : ce que fait un contrôleur (un Flash relâché, un Toggle, un fader, un temps de fondu), une assignation MIDI apprise en bougeant un contrôle, une copie « Convertir en HAP » qui arrive dans la bibliothèque. Ils ne vident pas non plus ce qui peut être refait.
 - 200 étapes au plus. La liste repart à zéro quand tu ouvres un autre show (ouvrir n'est pas une étape).
 - **Ce qui se joue ne s'annule pas** et ne bouge pas quand tu annules : lancer une scène, une cue, Go, le master, le noir, le tempo, les fondus en cours, ce que tient un contrôleur, l'instant où en est chaque vidéo. Si tu lances une scène, ce que tu avais changé dans les réglages avant ne revient plus par Ctrl+Z (ce serait un saut de lumière) ; le reste (une surface déplacée, une scène enregistrée…) s'annule toujours. Un réglage qu'un contrôleur a bougé depuis reste où le contrôleur l'a mis.
 - Ctrl+Z ne coupe jamais ce qui joue : annuler la création d'une cue qui joue, d'une scène qui joue son animation, ou d'un média qui passe sur une surface, est refusé, avec une ligne dans la barre d'état. Arrête-la d'abord.
 - Annuler « Enregistrer la scène » rend la main à la scène qui jouait avant (Go repart d'elle), quand elle n'a pas d'animation.
-- En Live : tout s'annule, sauf ce qui touche au plan ou au patch (formes, positions, sorties ajoutées ou supprimées, calage, taille du plateau, projecteurs ajoutés). La barre d'état dit alors de repasser en Édition (touche E). Les noms, les cadenas, les groupes, les écrans des sorties s'annulent en Live.
+- En Live, Ctrl+Z ne touche jamais à ce qui sort pendant le show. Il refuse, avec une ligne dans la barre d'état qui dit de repasser en Édition (touche E) :
+  - ce qui touche au plan ou au patch : formes, positions, calage, taille du plateau, sorties ou projecteurs ajoutés ou supprimés ;
+  - l'écran d'une sortie (fenêtre, aperçu, écran) et « Sortie active » : Ctrl+Z n'ouvre ni ne ferme jamais la fenêtre d'un vidéoprojecteur pendant le show ;
+  - les destinations DMX (vue Interfaces) : le DMX n'est jamais réorienté pendant le show ;
+  - les réglages ou l'animation de la scène qui joue, ou d'une cue qui joue : la lumière changerait d'un coup. Arrête la cue, ou lance une autre scène, et c'est permis.
+  Les noms, les cadenas, les groupes, les notes, les autres scènes et cues s'annulent en Live. En Édition, tout s'annule.
 - Dans un champ de texte, Ctrl+Z est celui du champ. Pendant un dessin point par point, Ctrl+Z enlève le dernier point.
-- Une sortie revient sur son écran, retrouvé par son nom ; s'il n'est pas branché, elle l'attend en aperçu, et la barre d'état le dit.
+- Une sortie revient sur son écran, retrouvé par son nom ; s'il n'est pas branché, ou si une autre sortie l'a pris entre-temps, elle l'attend en aperçu, et la barre d'état le dit. Les autres sorties ne bougent jamais.
 - Un média ajouté (glissé dans la fenêtre, variante) s'enlève ; si d'autres médias sont arrivés après lui entre-temps (un nouveau fichier dans `materiaux`), il reste, et la barre d'état le dit. Un matériau créé par « Nouveau matériau » est un fichier : il ne s'annule pas.
 
 ## Noir d'urgence

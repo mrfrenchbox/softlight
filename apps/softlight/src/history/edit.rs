@@ -293,23 +293,57 @@ fn timeline_weight(timeline: &Timeline) -> usize {
 pub enum ListEdit<T: Item> {
     /// The same items, some changed in place: (place, change).
     InPlace(Vec<(usize, T::Edit)>),
-    /// From place `at` on, the items `before` became `after` (added, taken
-    /// out, or several at once); the others did not change.
-    Splice { at: usize, before: Vec<T>, after: Vec<T> },
+    /// At place `at`, the run `before` was taken out, or the run `after`
+    /// put in (one of the two is empty); the other items kept their order,
+    /// some changed in place: `changed`, numbered as after the gesture.
+    Splice { at: usize, before: Vec<T>, after: Vec<T>, changed: Vec<(usize, T::Edit)> },
 }
 
+/// Above this many item comparisons, a run added or taken out among
+/// changed items is only looked for at both ends of the changed part.
+const SEARCH_LIMIT: usize = 100_000;
+
 /// How `before` became `after`, if it changed: in place when the lengths
-/// are the same, otherwise the smallest run of places that differ.
+/// are the same; otherwise one run added or taken out where it leaves the
+/// fewest items changed in place (a gesture that deletes a scene and
+/// renames a later one is a deletion and a renaming, so what plays
+/// follows the right items).
 pub fn list_edit<T: Item>(before: &[T], after: &[T]) -> Option<ListEdit<T>> {
     if before.len() == after.len() {
         let changed: Vec<(usize, T::Edit)> = before.iter().zip(after).enumerate().filter_map(|(i, (b, a))| T::edit(b, a).map(|e| (i, e))).collect();
         return (!changed.is_empty()).then_some(ListEdit::InPlace(changed));
     }
-    let unchanged = |b: &T, a: &T| T::edit(b, a).is_none();
-    let at = before.iter().zip(after).take_while(|(b, a)| unchanged(b, a)).count();
-    let room = before.len().min(after.len()) - at;
-    let tail = before.iter().rev().zip(after.iter().rev()).take(room).take_while(|(b, a)| unchanged(b, a)).count();
-    Some(ListEdit::Splice { at, before: before[at..before.len() - tail].to_vec(), after: after[at..after.len() - tail].to_vec() })
+    let removing = before.len() > after.len();
+    let (long, short) = if removing { (before, after) } else { (after, before) };
+    let at = run_place(long, short);
+    let run = long.len() - short.len();
+    let counterpart = |i: usize| if i < at { i } else { i + run };
+    let mut changed = Vec::new();
+    for (i, item) in short.iter().enumerate() {
+        let other = &long[counterpart(i)];
+        let found = if removing { T::edit(other, item).map(|e| (i, e)) } else { T::edit(item, other).map(|e| (counterpart(i), e)) };
+        changed.extend(found);
+    }
+    let block = long[at..at + run].to_vec();
+    let (before, after) = if removing { (block, Vec::new()) } else { (Vec::new(), block) };
+    Some(ListEdit::Splice { at, before, after, changed })
+}
+
+/// Where the run of `long` that `short` lacks is: the place that leaves
+/// the fewest other items different, the first such place (plain equality
+/// is enough to choose).
+fn run_place<T: PartialEq>(long: &[T], short: &[T]) -> usize {
+    let run = long.len() - short.len();
+    let prefix = long.iter().zip(short).take_while(|(l, s)| l == s).count();
+    let suffix = long.iter().rev().zip(short.iter().rev()).take(short.len() - prefix).take_while(|(l, s)| l == s).count();
+    let last = short.len() - suffix;
+    if prefix == last {
+        return prefix;
+    }
+    let differing = |k: usize| (prefix..last).filter(|i| long[if *i < k { *i } else { *i + run }] != short[*i]).count();
+    let span = last - prefix;
+    let candidates: Vec<usize> = if span.saturating_mul(span) > SEARCH_LIMIT { vec![prefix, last] } else { (prefix..=last).collect() };
+    candidates.into_iter().min_by_key(|k| (differing(*k), *k)).unwrap_or(prefix)
 }
 
 impl<T: Item> ListEdit<T> {
@@ -318,9 +352,10 @@ impl<T: Item> ListEdit<T> {
     pub fn fits(&self, list: &[T], way: Way) -> bool {
         match self {
             Self::InPlace(changes) => changes.iter().all(|(i, _)| *i < list.len()),
-            Self::Splice { at, before, after } => {
+            Self::Splice { at, before, after, changed } => {
                 let there = if way == Way::Undo { after } else { before };
-                at + there.len() <= list.len()
+                let len_after = if way == Way::Undo { list.len() } else { (list.len() + after.len()).saturating_sub(before.len()) };
+                at + there.len() <= list.len() && changed.iter().all(|(i, _)| *i < len_after)
             }
         }
     }
@@ -328,17 +363,18 @@ impl<T: Item> ListEdit<T> {
     /// Changes `list` going `way` (it `fits`).
     pub fn put(&self, list: &mut Vec<T>, way: Way) {
         match self {
-            Self::InPlace(changes) => {
-                for (i, edit) in changes {
-                    if let Some(item) = list.get_mut(*i) {
-                        item.put(edit, way);
-                    }
-                }
-            }
-            Self::Splice { at, before, after } => {
+            Self::InPlace(changes) => put_changes(list, changes, way),
+            Self::Splice { at, before, after, changed } => {
                 let (there, back) = if way == Way::Undo { (after, before) } else { (before, after) };
+                // The changes are numbered as after the gesture.
+                if way == Way::Undo {
+                    put_changes(list, changed, way);
+                }
                 let end = (at + there.len()).min(list.len());
                 list.splice((*at).min(end)..end, back.iter().cloned());
+                if way == Way::Redo {
+                    put_changes(list, changed, way);
+                }
             }
         }
     }
@@ -348,10 +384,24 @@ impl<T: Item> ListEdit<T> {
         use crate::model::Renumber;
         match self {
             Self::InPlace(_) => Renumber::Same,
-            Self::Splice { at, before, after } => {
+            Self::Splice { at, before, after, .. } => {
                 let (gone, new) = if way == Way::Undo { (after.len(), before.len()) } else { (before.len(), after.len()) };
                 Renumber::Splice { at: *at, gone, new }
             }
+        }
+    }
+
+    /// The items changed in place, numbered as after the gesture.
+    pub fn changed(&self) -> &[(usize, T::Edit)] {
+        match self {
+            Self::InPlace(changes) | Self::Splice { changed: changes, .. } => changes,
+        }
+    }
+
+    /// The same, to forget part of them.
+    pub fn changed_mut(&mut self) -> &mut Vec<(usize, T::Edit)> {
+        match self {
+            Self::InPlace(changes) | Self::Splice { changed: changes, .. } => changes,
         }
     }
 
@@ -360,9 +410,19 @@ impl<T: Item> ListEdit<T> {
     where
         T::Edit: Weigh,
     {
+        let changes = self.changed().iter().map(|(_, e)| e.weigh()).sum::<usize>();
         match self {
-            Self::InPlace(changes) => changes.iter().map(|(_, e)| e.weigh()).sum(),
-            Self::Splice { before, after, .. } => before.iter().chain(after).map(Item::weight).sum(),
+            Self::InPlace(_) => changes,
+            Self::Splice { before, after, .. } => changes + before.iter().chain(after).map(Item::weight).sum::<usize>(),
+        }
+    }
+}
+
+/// Puts the in-place changes on `list` going `way`.
+fn put_changes<T: Item>(list: &mut [T], changes: &[(usize, T::Edit)], way: Way) {
+    for (i, edit) in changes {
+        if let Some(item) = list.get_mut(*i) {
+            item.put(edit, way);
         }
     }
 }
@@ -402,7 +462,7 @@ mod tests {
         let before = vec![group("A"), group("B"), group("C")];
         let after = vec![group("A"), group("C")];
         let edit = list_edit(&before, &after).unwrap();
-        assert!(matches!(&edit, ListEdit::Splice { at: 1, before, after } if before.len() == 1 && after.is_empty()));
+        assert!(matches!(&edit, ListEdit::Splice { at: 1, before, after, .. } if before.len() == 1 && after.is_empty()));
         let mut list = after.clone();
         assert!(edit.fits(&list, Way::Undo));
         edit.put(&mut list, Way::Undo);

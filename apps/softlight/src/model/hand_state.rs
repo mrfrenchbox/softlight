@@ -52,6 +52,8 @@ impl Show {
         if !state.held {
             self.release_by_hand(|s| s == state.setting);
         }
+        // Playing, not a step of the undo history (`noted.rs`).
+        self.note_given_back(state.setting);
         true
     }
 

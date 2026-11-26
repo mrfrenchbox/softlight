@@ -57,12 +57,28 @@ fn pressed_once(ctx: &egui::Context, key: Key) -> bool {
 /// consumed. Read with the other shortcuts, so never while a field has
 /// the keyboard: there Ctrl+Z stays the field's own undo.
 pub fn undo_shortcut(ctx: &egui::Context) -> Option<Action> {
-    let take = |modifiers: Modifiers, key: Key| ctx.input_mut(|i| i.consume_shortcut(&KeyboardShortcut::new(modifiers, key)));
+    let take = |modifiers: Modifiers, key: Key| ctx.input_mut(|i| pressed_first(i, modifiers, key));
     // Ctrl+Maj+Z first: Ctrl+Z would also take it.
     if take(Modifiers::COMMAND | Modifiers::SHIFT, Key::Z) || take(Modifiers::COMMAND, Key::Y) {
         return Some(Action::Redo);
     }
     take(Modifiers::COMMAND, Key::Z).then_some(Action::Undo)
+}
+
+/// Takes every press of `key` with `modifiers` (as `consume_shortcut`
+/// matches them: extra Shift or Alt allowed), and says whether one was a
+/// first press: a key held down repeats, and one Ctrl+Z held must not
+/// undo step after step.
+fn pressed_first(input: &mut egui::InputState, modifiers: Modifiers, key: Key) -> bool {
+    let mut first = false;
+    input.events.retain(|event| match event {
+        egui::Event::Key { key: pressed, pressed: true, repeat, modifiers: held, .. } if *pressed == key && held.matches_logically(modifiers) => {
+            first |= !*repeat;
+            false
+        }
+        _ => true,
+    });
+    first
 }
 
 /// Keys 1 to 9 launch the scenes in that place.
@@ -220,17 +236,25 @@ mod tests {
     fn ctrl_z_undoes_ctrl_y_and_ctrl_shift_z_redo() {
         let ctx = egui::Context::default();
         let ctrl = Modifiers { ctrl: true, command: true, ..Modifiers::default() };
-        let read = |key: Key, modifiers: Modifiers| {
-            let event = egui::Event::Key { key, physical_key: None, pressed: true, repeat: false, modifiers };
+        // A press, let go in the same frame unless `held`.
+        let frame = |key: Key, modifiers: Modifiers, held: bool| {
+            let press = egui::Event::Key { key, physical_key: None, pressed: true, repeat: false, modifiers };
+            let release = egui::Event::Key { key, physical_key: None, pressed: false, repeat: false, modifiers };
+            let events = if held { vec![press] } else { vec![press, release] };
             let mut found = None;
-            let mut output = ctx.run_ui(egui::RawInput { events: vec![event], ..Default::default() }, |ui| found = undo_shortcut(ui.ctx()));
+            let mut output = ctx.run_ui(egui::RawInput { events, ..Default::default() }, |ui| found = undo_shortcut(ui.ctx()));
             output.textures_delta.clear();
             found
         };
+        let read = |key, modifiers| frame(key, modifiers, false);
         assert_eq!(read(Key::Z, ctrl), Some(Action::Undo));
         assert_eq!(read(Key::Y, ctrl), Some(Action::Redo));
         assert_eq!(read(Key::Z, Modifiers { shift: true, ..ctrl }), Some(Action::Redo));
         assert_eq!(read(Key::Z, Modifiers::NONE), None, "Z alone is not undo");
+        // Held down: the keyboard repeats the press, which egui marks as a
+        // repeat since Z is still down. One step only.
+        assert_eq!(frame(Key::Z, ctrl, true), Some(Action::Undo));
+        assert_eq!(frame(Key::Z, ctrl, true), None, "a repeat does not undo again");
     }
 
     fn key(key: Key) -> egui::Event {

@@ -74,10 +74,9 @@ impl Lent {
             Before::Blackout(on) => show.blackout = *on,
             Before::Video(on) => show.video_on = *on,
             Before::Fade(seconds) => {
-                if let Drives::SceneFade(index) = self.drives
-                    && let Some(scene) = show.scenes.get_mut(index)
-                {
-                    scene.fade = *seconds;
+                if let Drives::SceneFade(index) = self.drives {
+                    // Playing, not a step of the undo history.
+                    show.set_fade_from_controller(index, *seconds);
                 }
             }
         }

@@ -14,7 +14,7 @@ use super::edit::{Change, ClipEdit, Item, ListEdit, Pair, SETTING_BYTES, Way, We
 use super::snapshot::{Now, Snapshot, Wanted};
 use super::stack::Weighted;
 use crate::media::Media;
-use crate::midi::MidiMap;
+use super::midi_edit::{MidiEdit, midi_edit};
 use crate::model::{Cue, Element, Group, Mode, Renumber, Renumbering, Scene, Show, Stage};
 use crate::outputs::Output;
 use crate::state::{Setting, State, Value};
@@ -90,7 +90,7 @@ pub struct Step {
     pub media: Vec<MediaChange>,
     pub scenes: Option<ListEdit<Scene>>,
     pub cues: Option<ListEdit<Cue>>,
-    pub midi: Option<Pair<MidiMap>>,
+    pub midi: Option<MidiEdit>,
     pub notes: Option<Pair<String>>,
     pub stage: Option<Pair<Stage>>,
     pub patch: Option<Pair<Arc<sl_show::Show>>>,
@@ -119,7 +119,7 @@ pub fn diff(base: &Snapshot, noted: (&State, &BTreeSet<Setting>), now: &Now<'_>,
         screens: screen_changes(&base.screens, &now.screens),
         scenes: list_edit(&base.scenes, now.scenes),
         cues: list_edit(&base.cues, now.cues),
-        midi: pair(&base.midi, now.midi),
+        midi: midi_edit(&base.midi, now.midi),
         notes: (base.notes != now.notes).then(|| Pair { before: base.notes.clone(), after: now.notes.to_owned() }),
         stage: pair(&base.stage, &now.stage),
         patch: (base.patch.revision() != now.patch.revision()).then(|| Pair { before: Arc::clone(&base.patch), after: Arc::clone(now.patch) }),
@@ -258,7 +258,12 @@ impl Step {
     pub fn refusal(&self, show: &Show, way: Way) -> Option<String> {
         let (verb, it) = if way == Way::Undo { ("annuler", "l'annuler") } else { ("refaire", "le refaire") };
         if show.mode == Mode::Live && self.locked_in_live() {
-            return Some(format!("« {} » touche au plan ou au patch, verrouillés en Live : repasse en Édition (touche E) pour {it}", self.label));
+            return Some(format!("« {} » touche au plan, au patch ou aux sorties, verrouillés en Live : repasse en Édition (touche E) pour {it}", self.label));
+        }
+        if show.mode == Mode::Live
+            && let Some(what) = self.changes_what_plays(show, way)
+        {
+            return Some(format!("« {} » change {what}, qui joue : repasse en Édition (touche E) pour {it}", self.label));
         }
         let places = self.renumbering(way);
         if let Some(cue) = show.active_cues.iter().map(|(i, _)| *i).find(|i| places.cues.place(*i).is_none()) {
@@ -273,13 +278,27 @@ impl Step {
         media.map(|m| format!("« {} » joue sur une surface : change-la de média avant de {verb} « {} »", show.library[m].name, self.label))
     }
 
-    /// Whether it changes what Live keeps fixed: the stage, the patch, a
-    /// surface's or an output's shape and calibration, a fixture's place,
-    /// layers, outputs or fixtures added or taken out. Names, padlocks,
-    /// groups, an output's switch and screen are not.
+    /// The running scene or a running cue whose settings or animation it
+    /// changes, named for the status bar (its name or fade time are not
+    /// what plays).
+    fn changes_what_plays(&self, show: &Show, way: Way) -> Option<String> {
+        let forward = self.renumbering(Way::Redo);
+        if let Some(scene) = show.current_scene.filter(|i| plays_changed(self.scenes.as_ref(), *i, way, |x| forward.scenes.place(x))) {
+            return Some(format!("la scène « {} »", show.scenes.get(scene).map_or("?", |s| s.name.as_str())));
+        }
+        let cue = show.active_cues.iter().map(|(i, _)| *i).find(|i| plays_changed(self.cues.as_ref(), *i, way, |x| forward.cues.place(x)))?;
+        Some(format!("la cue « {} »", show.cues.get(cue).map_or("?", |c| c.name.as_str())))
+    }
+
+    /// Whether it changes what Live keeps fixed: the stage, the patch (DMX
+    /// routes included), a surface's or an output's shape and calibration,
+    /// where an output is sent and whether it is on (Ctrl+Z never opens nor
+    /// closes a projector's window during a show), a fixture's place,
+    /// layers, outputs or fixtures added or taken out. Names, padlocks and
+    /// groups are not.
     #[must_use]
     pub fn locked_in_live(&self) -> bool {
-        let patched = self.patch.as_ref().is_some_and(|p| p.before.patch() != p.after.patch());
+        let patched = self.patch.is_some() || !self.screens.is_empty();
         let surfaces = !self.moved.is_empty() || geometry(self.surfaces.as_ref(), |s: &mut Surface, a: &Surface| {
             s.name.clone_from(&a.name);
             s.locked = a.locked;
@@ -287,7 +306,6 @@ impl Step {
         let outputs = geometry(self.outputs.as_ref(), |o: &mut Output, a: &Output| {
             o.name.clone_from(&a.name);
             o.locked = a.locked;
-            o.enabled = a.enabled;
         });
         let fixtures = geometry(self.elements.as_ref(), |e: &mut Element, a: &Element| {
             e.name.clone_from(&a.name);
@@ -307,7 +325,7 @@ impl Step {
         }
         let live = (self.live.len() * 2 + self.gone.len()) * SETTING_BYTES;
         let lists = list(self.groups.as_ref()) + list(self.elements.as_ref()) + list(self.surfaces.as_ref()) + list(self.outputs.as_ref()) + list(self.scenes.as_ref()) + list(self.cues.as_ref());
-        let midi = self.midi.as_ref().map_or(0, |m| (m.before.assignments.len() + m.after.assignments.len()) * SETTING_BYTES * 2);
+        let midi = self.midi.as_ref().map_or(0, |m| m.assignments.len() * SETTING_BYTES * 4);
         let notes = self.notes.as_ref().map_or(0, |n| n.before.len() + n.after.len());
         let media = (self.media.len() + self.library.as_ref().map_or(0, |l| l.added.len())) * SETTING_BYTES * 8;
         // The patch before is the previous step's after: counted once.
@@ -328,6 +346,23 @@ fn geometry<T: Item<Edit = Pair<T>>>(edit: Option<&ListEdit<T>>, keep: impl Fn(&
             T::edit(&before, &change.after).is_some()
         }),
     }
+}
+
+/// Whether putting `edit` going `way` changes the settings or the animation
+/// of the scene or cue at `index` (numbered as now): a run added or taken
+/// out over it, or a change of it. `forward` says where an item of before
+/// the gesture is after it.
+fn plays_changed<T: Item<Edit = ClipEdit>>(edit: Option<&ListEdit<T>>, index: usize, way: Way, forward: impl Fn(usize) -> Option<usize>) -> bool {
+    let Some(edit) = edit else { return false };
+    if let ListEdit::Splice { at, before, after, .. } = edit {
+        let there = if way == Way::Undo { after.len() } else { before.len() };
+        if (*at..at + there).contains(&index) {
+            return true;
+        }
+    }
+    // The changes are numbered as after the gesture.
+    let after = if way == Way::Undo { Some(index) } else { forward(index) };
+    edit.changed().iter().any(|(i, e)| Some(*i) == after && (!e.state.is_empty() || e.timeline.is_some()))
 }
 
 /// Whether a value plays media `m`: as the surface's media or an effect.

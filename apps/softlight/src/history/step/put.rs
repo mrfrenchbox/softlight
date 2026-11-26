@@ -11,7 +11,7 @@
 //! `refusal`.
 
 use super::*;
-use crate::output_window::{Monitor, ScreenId, place_outputs, wanted_screen};
+use crate::output_window::{Monitor, ScreenId, find_screens, wanted_screen};
 use crate::outputs::Destination;
 
 impl Step {
@@ -116,7 +116,7 @@ impl Step {
     /// moved) and the patch.
     fn put_parts(&self, show: &mut Show, patch: &mut sl_show::Show, way: Way) {
         if let Some(midi) = &self.midi {
-            show.midi_map = midi.to(way).clone();
+            super::super::midi_edit::put_midi(&mut show.midi_map, midi, way);
         }
         if let Some(notes) = &self.notes {
             notes.to(way).clone_into(&mut show.notes);
@@ -173,27 +173,49 @@ impl Step {
         Vec::new()
     }
 
-    /// Outputs go back to the screens they were sent to, found by name
-    /// (`output_window::place_outputs`); a screen not plugged in is waited
-    /// for, and said.
+    /// The outputs it changed go back to where they were sent: a test
+    /// window, the preview, or their screen, found by name
+    /// (`output_window::find_screens`). Only those: an output it did not
+    /// change keeps its screen, and its claim to it comes first. A screen
+    /// not plugged in is waited for, and said. When the system gave no
+    /// list of screens, no output is put on a screen (nothing moves).
     fn put_screens(&self, show: &mut Show, monitors: &[Monitor], way: Way) -> Vec<String> {
         let changed: Vec<(u64, Wanted)> = self.screens.iter().filter_map(|c| c.wanted.to(way).clone().map(|w| (c.id, w))).collect();
-        if changed.is_empty() {
+        let mut screens: Vec<(u64, ScreenId)> = Vec::new();
+        for (id, wanted) in changed {
+            let Some(output) = show.outputs.iter_mut().find(|o| o.id == id) else { continue };
+            match wanted {
+                Wanted::Screen(screen) => screens.push((id, screen)),
+                Wanted::Window | Wanted::Preview => {
+                    output.destination = if wanted == Wanted::Window { Destination::Window } else { Destination::Preview };
+                    output.awaited_screen = None;
+                }
+            }
+        }
+        if screens.is_empty() || monitors.is_empty() {
             return Vec::new();
         }
-        let mut wanted: Vec<Option<ScreenId>> = Vec::with_capacity(show.outputs.len());
-        for output in &mut show.outputs {
-            let want = match changed.iter().find(|(id, _)| *id == output.id).map(|(_, w)| w) {
-                Some(Wanted::Screen(screen)) => Some(screen.clone()),
-                Some(other) => {
-                    output.destination = if *other == Wanted::Window { Destination::Window } else { Destination::Preview };
+        // The others first: each keeps the screen it has or waits for.
+        let mut claims: Vec<Option<ScreenId>> = show.outputs.iter().filter(|o| !screens.iter().any(|(id, _)| *id == o.id)).map(|o| wanted_screen(o, monitors)).collect();
+        let others = claims.len();
+        claims.extend(screens.iter().map(|(_, screen)| Some(screen.clone())));
+        let found = find_screens(&claims, monitors);
+        let mut notes = Vec::new();
+        for ((id, screen), place) in screens.into_iter().zip(found.into_iter().skip(others)) {
+            let Some(output) = show.outputs.iter_mut().find(|o| o.id == id) else { continue };
+            match place.and_then(|i| monitors.get(i).map(|m| (i, m))) {
+                Some((index, monitor)) => {
+                    output.destination = Destination::Monitor(index);
                     output.awaited_screen = None;
-                    None
+                    output.screen_is((monitor.width, monitor.height));
                 }
-                None => wanted_screen(output, monitors),
-            };
-            wanted.push(want);
+                None => {
+                    output.destination = Destination::Preview;
+                    notes.push(format!("sortie « {} » : l'écran « {} » n'est pas libre ou pas branché, elle attend en aperçu", output.name, screen.name));
+                    output.awaited_screen = Some(screen);
+                }
+            }
         }
-        place_outputs(&wanted, monitors, &mut show.outputs)
+        notes
     }
 }
