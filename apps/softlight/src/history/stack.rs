@@ -100,9 +100,13 @@ impl<T: Weighted> Stack<T> {
         self.redo.retain(&keep);
     }
 
-    /// Empties what could be redone.
-    pub fn forget_redo(&mut self) {
-        self.redo.clear();
+    /// Forgets the step to redo nearest to the next one that `pick` picks,
+    /// and every step that would be redone after it; those redone before it
+    /// stay.
+    pub fn forget_redo_through(&mut self, pick: impl Fn(&T) -> bool) {
+        if let Some(last) = self.redo.iter().rposition(pick) {
+            self.redo.drain(..=last);
+        }
     }
 
     /// How many steps there are to undo.
@@ -197,6 +201,23 @@ mod tests {
         stack.push(Fake(9, MAX_BYTES * 2));
         assert_eq!(stack.undo_count(), 1, "the latest always stays");
         assert_eq!(stack.next_undo(), Some(&Fake(9, MAX_BYTES * 2)));
+    }
+
+    #[test]
+    fn forgetting_a_step_to_redo_forgets_those_after_it_only() {
+        let mut stack = Stack::default();
+        for n in 0..4 {
+            stack.push(Fake(n, 1));
+        }
+        for _ in 0..4 {
+            let step = stack.take_undo().unwrap();
+            stack.undone(step);
+        }
+        // Redone in the order 0, 1, 2, 3: step 1 can no longer be.
+        stack.forget_redo_through(|f| f.0 == 1);
+        assert_eq!(stack.take_redo(), Some(Fake(0, 1)));
+        assert_eq!(stack.take_redo(), None);
+        stack.forget_redo_through(|_| true);
     }
 
     #[test]

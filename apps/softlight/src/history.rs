@@ -34,6 +34,7 @@
 mod edit;
 mod gesture;
 mod labels;
+mod midi_edit;
 mod snapshot;
 mod stack;
 mod step;
@@ -158,16 +159,25 @@ impl History {
             self.look(show, patch, monitors);
             return;
         };
-        if self.forget_played(show) {
-            // Something was launched since the press: the live state kept
-            // aside is no longer what the gesture left; the step waits.
-            return;
-        }
+        // A scene launched since the press: the live state kept aside is
+        // no longer the gesture's; only the rest of it is its step, and
+        // the live state noted since (the scene's) stays.
+        let launched = self.forget_played(show);
         let materials = show.materials_dir.clone();
-        let then = aside.now(&materials);
-        if let Some(step) = step::diff(&self.base, show.noted_live(), &then, false) {
-            self.base.take(&step, &then);
-            show.note_live_as(aside.live.clone(), aside.held.clone());
+        let mut then = aside.now(&materials);
+        let noted = show.noted_live();
+        if launched {
+            (then.live, then.held) = noted;
+        }
+        let found = step::diff(&self.base, noted, &then, launched);
+        if let Some(step) = &found {
+            self.base.take(step, &then);
+        }
+        drop(then);
+        if let Some(step) = found {
+            if !launched {
+                show.note_live_as(aside.live.clone(), aside.held.clone());
+            }
             self.steps.push(step);
         }
     }
@@ -190,13 +200,19 @@ impl History {
         if played.launched {
             self.base.current = show.current_scene;
         }
+        if played.learned {
+            // Kept assignment by assignment in the steps: an older step
+            // undone never takes it away (`midi_edit.rs`).
+            self.base.midi = show.midi_map.clone();
+        }
         forget(&mut self.steps, &played);
         played.launched
     }
 
-    /// The library changed from the disk (the user's materials folder):
-    /// not a step. If media were added, what could be redone is forgotten
-    /// when it would put media back at their places.
+    /// The library changed from elsewhere (the user's materials folder, a
+    /// HAP copy made by « Convertir en HAP »): not a step. What can be
+    /// redone stays, except a step that puts media back at the end of the
+    /// library and those after it, whose places are now taken.
     pub fn library_read(&mut self, show: &Show) {
         let texts: Vec<String> = show.library.iter().map(|m| crate::document::media_text(m, &show.materials_dir)).collect();
         if texts == self.base.media_texts {
@@ -205,8 +221,8 @@ impl History {
         let grew = show.library.len() > self.base.library.len();
         self.base.library.clone_from(&show.library);
         self.base.media_texts = texts;
-        if grew && self.steps.next_redo().is_some() {
-            self.steps.forget_redo();
+        if grew {
+            self.steps.forget_redo_through(|step| step.library.as_ref().is_some_and(|l| !l.stayed));
         }
     }
 
@@ -300,16 +316,16 @@ fn forget(steps: &mut Stack<Step>, played: &Played) {
 /// both numbered as after it.
 fn forget_in(step: &mut Step, settings: &std::collections::BTreeSet<crate::state::Setting>, fades: &std::collections::BTreeSet<usize>) {
     step.live.retain(|c| !settings.contains(&c.change.setting));
-    if let Some(ListEdit::InPlace(changes)) = &mut step.scenes {
-        for (index, edit) in changes.iter_mut() {
-            if fades.contains(index) {
-                edit.forget_fade();
-            }
+    let Some(scenes) = &mut step.scenes else { return };
+    let changes = scenes.changed_mut();
+    for (index, edit) in changes.iter_mut() {
+        if fades.contains(index) {
+            edit.forget_fade();
         }
-        changes.retain(|(_, edit)| !edit.is_empty());
-        if changes.is_empty() {
-            step.scenes = None;
-        }
+    }
+    changes.retain(|(_, edit)| !edit.is_empty());
+    if matches!(scenes, ListEdit::InPlace(changes) if changes.is_empty()) {
+        step.scenes = None;
     }
 }
 
@@ -332,8 +348,8 @@ impl Snapshot {
             now.library.clone_into(&mut self.library);
             self.media_texts = now.media_texts();
         }
-        if let Some(midi) = &step.midi {
-            self.midi = midi.after.clone();
+        if step.midi.is_some() {
+            self.midi = now.midi.clone();
         }
         if let Some(Pair { after, .. }) = &step.notes {
             after.clone_into(&mut self.notes);

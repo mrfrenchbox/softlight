@@ -174,6 +174,8 @@ impl crate::DesignApp {
                 News::Done(text, copy) => {
                     if let Some(media) = copy.as_deref().and_then(crate::media::from_file) {
                         self.show.library.push(media);
+                        // Made in the background: not a step to undo.
+                        self.history.library_read(&self.show);
                     }
                     self.files.tell(text, false);
                 }

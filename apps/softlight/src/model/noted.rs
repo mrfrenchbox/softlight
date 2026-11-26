@@ -10,8 +10,11 @@
 //!   its card, keys 1 to 9, Go, the palette, a MIDI pad) replaces the
 //!   whole live state with the scene's and lets go of every hold
 //!   (`launch_scene`); a MIDI controller sets one setting and holds it
-//!   (`set_from_controller`). A controller may also move a scene's fade
-//!   time (`set_fade_from_controller`).
+//!   (`set_from_controller`), and its button gives it back as it was
+//!   (`give_back`, `hand_state.rs`: a Flash released, a Toggle's second
+//!   press). A controller may also move a scene's fade time
+//!   (`set_fade_from_controller`), and a MIDI learn completed in the tick
+//!   adds an assignment (`note_learned`): neither is a step.
 //! - Opening a show starts it afresh, with a new history.
 //! - Nothing else: cues, timelines, fades and tempo effects write
 //!   `Show::output` only (`Show::update`), master and blackout act on the
@@ -58,6 +61,8 @@ pub struct Played {
     pub settings: BTreeSet<Setting>,
     /// Scenes whose fade time a MIDI controller moved, by index.
     pub fades: BTreeSet<usize>,
+    /// A MIDI learn completed: the assignments changed by themselves.
+    pub learned: bool,
 }
 
 impl Played {
@@ -85,6 +90,28 @@ impl Show {
             scene.fade = fade;
             self.noted.played.fades.insert(index);
         }
+    }
+
+    /// A controller gave `setting` back as it was before its button
+    /// (`Show::give_back`: a Flash released, a Toggle's second press): its
+    /// live value and its hold are playing's, as they are now.
+    pub(super) fn note_given_back(&mut self, setting: Setting) {
+        match self.live.get(setting) {
+            Some(value) => self.noted.live.set(setting, value.clone()),
+            None => self.noted.live.remove(setting),
+        }
+        if self.by_hand.contains(&setting) {
+            self.noted.held.insert(setting);
+        } else {
+            self.noted.held.remove(&setting);
+        }
+        self.noted.played.settings.insert(setting);
+    }
+
+    /// A MIDI learn completed (in the tick that applies MIDI input): the
+    /// assignment it made is not a step of the undo history.
+    pub fn note_learned(&mut self) {
+        self.noted.played.learned = true;
     }
 
     /// A scene was just launched (`launch_scene`): the live state and the

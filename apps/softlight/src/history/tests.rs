@@ -14,6 +14,7 @@ use crate::patch_bridge::{GroupChoice, add};
 use crate::state::{Setting, Value};
 
 mod random;
+mod review;
 
 /// A show, its patch and its history, as the window holds them.
 pub struct Bench {

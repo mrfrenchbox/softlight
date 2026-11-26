@@ -173,6 +173,9 @@ impl Midi {
         let behaviour = default_behaviour(&target.drives, known.map(|(role, _)| role), learned.shape, known.and_then(|(_, encoding)| encoding));
         let control = ControlRef::on(&learned.device, learned.key);
         let line = assign(show, target.clone(), control, behaviour);
+        // Made in the tick, maybe with the window hidden: not a step of
+        // the undo history (`noted.rs`).
+        show.note_learned();
         self.messages.push((line, false));
         self.memory.remove(&target.key);
         show.midi_learn = None;
