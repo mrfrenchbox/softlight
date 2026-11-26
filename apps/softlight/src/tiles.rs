@@ -20,6 +20,8 @@
 //! `tiles`). Everything here runs on the window's thread, under the
 //! application's lock, when the panel is drawn or clicked.
 
+use std::collections::HashSet;
+
 use egui::Color32;
 use serde::{Deserialize, Serialize};
 use sl_show::functions::Image;
@@ -138,6 +140,9 @@ pub enum Action {
         range: String,
         /// The slot's colour, for a colour wheel.
         color: Option<[u8; 3]>,
+        /// The type it was read from (its slot in `RealTypes`) and its value
+        /// there: exact on that type.
+        source: (usize, f32),
     },
     /// A rotation (gobo, prism) one way at a speed (0 slow, 1 fast), or
     /// stopped.
@@ -159,6 +164,8 @@ pub enum Action {
         function: String,
         /// The named range (« Show auto 1 »).
         range: String,
+        /// The type it was read from (its slot) and its value there.
+        source: (usize, f32),
     },
     /// The intensity at a level (0..1).
     Intensity(f32),
@@ -196,6 +203,8 @@ pub struct Choices {
     pub floor: bool,
     /// Pan turns the other way.
     pub pan_reversed: bool,
+    /// Tilt turns the other way.
+    pub tilt_reversed: bool,
     /// The movements' size, from one end to the other, in degrees.
     pub degrees: f32,
     /// One cycle of a movement, in beats.
@@ -211,7 +220,7 @@ pub const BEATS_RANGE: std::ops::RangeInclusive<f32> = 0.25..=32.0;
 
 impl Default for Choices {
     fn default() -> Self {
-        Self { floor: false, pan_reversed: false, degrees: 60.0, beats: 8.0, spread: moves::Spread::Offset }
+        Self { floor: false, pan_reversed: false, tilt_reversed: false, degrees: 60.0, beats: 8.0, spread: moves::Spread::Offset }
     }
 }
 
@@ -254,14 +263,65 @@ pub fn targets(show: &Show) -> Vec<usize> {
     if !selected.is_empty() {
         return selected;
     }
-    let mut order: Vec<usize> = Vec::with_capacity(show.elements.len());
+    let mut seen: HashSet<usize> = HashSet::with_capacity(show.elements.len());
     let in_groups = (0..show.groups.len()).flat_map(|g| show.group_members(g).collect::<Vec<_>>());
-    for i in in_groups.chain(0..show.elements.len()) {
-        if i < show.elements.len() && !order.contains(&i) {
-            order.push(i);
-        }
+    in_groups.chain(0..show.elements.len()).filter(|i| *i < show.elements.len() && seen.insert(*i)).collect()
+}
+
+/// What the automatic tiles and the palettes' tiles are read from: each
+/// fixture's type (its slot, which always names the same type) or profile,
+/// and each palette's name, pool and colour.
+#[must_use]
+pub fn catalogue_key(show: &Show) -> u64 {
+    use std::hash::{Hash, Hasher};
+    let mut hasher = std::collections::hash_map::DefaultHasher::new();
+    for (i, element) in show.elements.iter().enumerate() {
+        (show.real_types.slot(i), element.profile.name).hash(&mut hasher);
     }
-    order
+    for palette in &show.palettes {
+        (&palette.name, palette.pool.label(), palette.color.map(|c| c.to_array())).hash(&mut hasher);
+    }
+    show.elements.len().hash(&mut hasher);
+    hasher.finish()
+}
+
+/// The tiles, read again only when what they are read from changed
+/// (`catalogue_key`): the panel asks every frame.
+#[derive(Debug, Clone, Default)]
+pub struct Catalogue {
+    /// The key the tiles were read for.
+    key: Option<u64>,
+    /// The tiles.
+    tiles: std::sync::Arc<[Tile]>,
+}
+
+impl Catalogue {
+    /// The tiles for `show`, read again when needed.
+    pub fn tiles(&mut self, show: &Show) -> std::sync::Arc<[Tile]> {
+        let key = catalogue_key(show);
+        if self.key != Some(key) {
+            self.tiles = tiles(show).into();
+            self.key = Some(key);
+        }
+        std::sync::Arc::clone(&self.tiles)
+    }
+}
+
+/// The intensity above which a click on every fixture is asked first.
+const ASK_ABOVE: f32 = 0.5;
+
+/// Whether a click, with nothing selected (so on every fixture), asks
+/// « Tous les projecteurs ? » first: beams at the audience, more than half
+/// intensity, and strobes, which can blind or surprise a room.
+#[must_use]
+pub fn needs_confirmation(action: &Action, nothing_selected: bool) -> bool {
+    nothing_selected
+        && match action {
+            Action::Position(look) => *look == aim::Look::Audience,
+            Action::Intensity(level) => *level > ASK_ABOVE,
+            Action::Shutter(choice) => matches!(choice, ShutterChoice::Strobe(_)),
+            _ => false,
+        }
 }
 
 /// `fixtures` split by group, each in its group's order: a fixture in
@@ -269,10 +329,11 @@ pub fn targets(show: &Show) -> Vec<usize> {
 /// in the order given. Fans and crossings open within each set.
 #[must_use]
 pub fn sets(show: &Show, fixtures: &[usize]) -> Vec<Vec<usize>> {
-    let mut taken: Vec<usize> = Vec::new();
+    let wanted: HashSet<usize> = fixtures.iter().copied().collect();
+    let mut taken: HashSet<usize> = HashSet::new();
     let mut sets = Vec::new();
     for g in 0..show.groups.len() {
-        let set: Vec<usize> = show.group_members(g).filter(|i| fixtures.contains(i) && !taken.contains(i)).collect();
+        let set: Vec<usize> = show.group_members(g).filter(|i| wanted.contains(i) && !taken.contains(i)).collect();
         if !set.is_empty() {
             taken.extend(&set);
             sets.push(set);
@@ -287,3 +348,5 @@ pub fn sets(show: &Show, fixtures: &[usize]) -> Vec<Vec<usize>> {
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod review_tests;

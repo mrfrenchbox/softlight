@@ -34,6 +34,9 @@ const EYE_HEIGHT: f32 = 1.7;
 /// Where on the stage's depth crossed beams meet the floor (0 lointain,
 /// 1 nez de scène).
 const CROSS_DEPTH: f32 = 0.75;
+/// How much a degree of tilt counts against a degree of pan when choosing
+/// the shortest way to a position (tilt moves less far).
+const TILT_WEIGHT: f32 = 0.5;
 /// Angle a wide fan opens, from its first beam to its last, in degrees.
 const FAN_WIDE: f32 = 100.0;
 /// Angle a narrow fan opens, in degrees.
@@ -96,6 +99,8 @@ pub struct Rig {
     pub floor: bool,
     /// Pan turns the other way.
     pub pan_reversed: bool,
+    /// Tilt turns the other way.
+    pub tilt_reversed: bool,
 }
 
 /// One head of the group: where it is on the plan, and its travel.
@@ -107,6 +112,9 @@ pub struct Head {
     pub pan_degrees: f32,
     /// Its tilt travel, in degrees.
     pub tilt_degrees: f32,
+    /// Its pan and tilt now (0..1 of each course): a new position is
+    /// reached by the shortest way from there.
+    pub now: (f32, f32),
 }
 
 /// A direction in the world: x towards cour, y towards the audience, z up.
@@ -120,8 +128,10 @@ pub fn aim(look: Look, rig: Rig, heads: &[Head]) -> Vec<(f32, f32)> {
         .filter_map(|k| {
             let head = heads.get(k)?;
             let (pan, tilt) = angles(direction(look, rig, heads, k), rig.floor);
-            let (pan, tilt) = reachable(pan, tilt, head);
-            let pan = if rig.pan_reversed { -pan } else { pan };
+            let (pan_sign, tilt_sign) = (if rig.pan_reversed { -1.0 } else { 1.0 }, if rig.tilt_reversed { -1.0 } else { 1.0 });
+            let now = (degrees_of(head.now.0, head.pan_degrees) * pan_sign, degrees_of(head.now.1, head.tilt_degrees) * tilt_sign);
+            let (pan, tilt) = reachable((pan, tilt), head, now);
+            let (pan, tilt) = (pan * pan_sign, tilt * tilt_sign);
             Some((unit_of(pan, head.pan_degrees), unit_of(tilt, head.tilt_degrees)))
         })
         .collect()
@@ -187,18 +197,19 @@ fn angles(direction: Direction, floor: bool) -> (f32, f32) {
 
 /// Of the ways to reach (pan, tilt) — the same, pan a turn further, or pan
 /// half a turn further with tilt the other way — the one within the
-/// head's travel nearest the middle of pan; else the nearest reachable.
-fn reachable(pan: f32, tilt: f32, head: &Head) -> (f32, f32) {
+/// head's travel nearest to where the head is `now` (the shortest way);
+/// else the nearest reachable.
+fn reachable((pan, tilt): (f32, f32), head: &Head, now: (f32, f32)) -> (f32, f32) {
     let (half_pan, half_tilt) = (head.pan_degrees.max(0.0) * 0.5, head.tilt_degrees.max(0.0) * 0.5);
     let mut best: Option<(f32, (f32, f32))> = None;
     for (p, t) in [(pan, tilt), (pan + 180.0, -tilt)] {
         for turns in -3_i8..=3 {
             let p = p + f32::from(turns) * 360.0;
             let beyond = (p.abs() - half_pan).max(0.0) + (t.abs() - half_tilt).max(0.0);
-            // Being within the travel counts first, then pan near the
-            // middle; between equals, tilt forward.
+            // Being within the travel counts first, then the way from where
+            // the head is; between equals, tilt forward.
             let backward = if t < 0.0 { 0.01 } else { 0.0 };
-            let cost = beyond * 1000.0 + p.abs() + backward;
+            let cost = beyond * 1000.0 + (p - now.0).abs() + (t - now.1).abs() * TILT_WEIGHT + backward;
             if best.is_none_or(|(c, _)| cost < c) {
                 best = Some((cost, (p, t)));
             }
@@ -206,6 +217,13 @@ fn reachable(pan: f32, tilt: f32, head: &Head) -> (f32, f32) {
     }
     let (p, t) = best.map_or((0.0, 0.0), |(_, angles)| angles);
     (p.clamp(-half_pan, half_pan), t.clamp(-half_tilt, half_tilt))
+}
+
+/// A value of a channel (0..1) as an angle from the middle of a course of
+/// `travel` degrees; 0 for nonsense.
+fn degrees_of(value: f32, travel: f32) -> f32 {
+    let degrees = (value - 0.5) * travel;
+    if degrees.is_finite() { degrees } else { 0.0 }
 }
 
 /// An angle from the middle of a course of `travel` degrees, as a value of
@@ -223,10 +241,10 @@ mod tests {
 
     /// A Hero Spot 90's travel: pan 540°, tilt 270°.
     fn hero(x: f32, y: f32) -> Head {
-        Head { at: Pos2::new(x, y), pan_degrees: 540.0, tilt_degrees: 270.0 }
+        Head { at: Pos2::new(x, y), pan_degrees: 540.0, tilt_degrees: 270.0, now: (0.5, 0.5) }
     }
 
-    const RIG: Rig = Rig { width: 10.0, depth: 6.0, floor: false, pan_reversed: false };
+    const RIG: Rig = Rig { width: 10.0, depth: 6.0, floor: false, pan_reversed: false, tilt_reversed: false };
 
     /// Pan and tilt in degrees back from the values.
     fn degrees((pan, tilt): (f32, f32)) -> (f32, f32) {
@@ -306,7 +324,7 @@ mod tests {
     fn a_head_with_a_short_travel_takes_the_other_way_round() {
         // Pan only 180°: a beam towards the lointain is reached with tilt
         // the other way, not by turning pan half a turn.
-        let short = Head { at: Pos2::new(5.0, 3.0), pan_degrees: 180.0, tilt_degrees: 270.0 };
+        let short = Head { at: Pos2::new(5.0, 3.0), pan_degrees: 180.0, tilt_degrees: 270.0, now: (0.5, 0.5) };
         let (pan, tilt) = aim(Look::Ceiling, RIG, &[short])[0];
         assert!((pan - 0.5).abs() < 0.01, "pan in the middle: {pan}");
         assert!(tilt < 0.5, "tilt the other way: {tilt}");
@@ -321,8 +339,29 @@ mod tests {
     }
 
     #[test]
+    fn tilt_reversed_mirrors_tilt_only() {
+        let heads = [hero(1.0, 3.0)];
+        let normal = aim(Look::Center, RIG, &heads)[0];
+        let reversed = aim(Look::Center, Rig { tilt_reversed: true, ..RIG }, &heads)[0];
+        assert!((normal.1 + reversed.1 - 1.0).abs() < 1e-4, "{normal:?} {reversed:?}");
+    }
+
+    #[test]
+    fn a_head_takes_the_shortest_way_from_where_it_is() {
+        // At the middle, « Centre scène » from jardin turns pan a quarter
+        // turn towards cour.
+        let (pan, _) = degrees(aim(Look::Center, RIG, &[hero(1.0, 3.0)])[0]);
+        assert!((pan - 90.0).abs() < 0.2, "{pan}");
+        // Already turned 200°: three quarters of a turn, tilt the other
+        // way, is closer than going back 110°.
+        let turned = Head { now: (0.5 + 200.0 / 540.0, 0.5), ..hero(1.0, 3.0) };
+        let (pan, tilt) = degrees(aim(Look::Center, RIG, &[turned])[0]);
+        assert!((pan - 270.0).abs() < 0.2 && tilt < 0.0, "{pan} {tilt}");
+    }
+
+    #[test]
     fn nonsense_never_leaves_the_course() {
-        let odd = Head { at: Pos2::new(f32::NAN, 1.0), pan_degrees: 0.0, tilt_degrees: f32::INFINITY };
+        let odd = Head { at: Pos2::new(f32::NAN, 1.0), pan_degrees: 0.0, tilt_degrees: f32::INFINITY, now: (f32::NAN, 2.0) };
         for look in Look::ALL {
             for (pan, tilt) in aim(look, RIG, &[odd, hero(1.0, 1.0)]) {
                 assert!((0.0..=1.0).contains(&pan) && (0.0..=1.0).contains(&tilt), "{look:?}");
