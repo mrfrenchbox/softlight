@@ -124,7 +124,7 @@ fn quality(ui: &mut Ui, show: &mut Show) {
             }
         }
     });
-    hint(ui, "Taille à laquelle la carte graphique calcule l'image de chaque surface : « Full HD » est la plus nette mais demande le plus à la carte.");
+    hint(ui, "Taille à laquelle la carte graphique calcule l'image de chaque surface : elle va jusqu'à « 4K », pour des vidéos 4K sur des sorties 4K. Plus elle est nette, plus elle demande à la carte (mémoire et temps de calcul), surtout avec plusieurs surfaces. Les vidéos sont décodées à cette taille au plus.");
 }
 
 fn hint(ui: &mut Ui, text: &str) {
