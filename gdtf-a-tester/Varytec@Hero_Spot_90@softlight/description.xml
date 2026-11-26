@@ -1,12 +1,23 @@
 <?xml version="1.0" encoding="UTF-8" standalone="no"?>
 <!--
-  Varytec Hero Spot 90 (Thomann 449224), written by hand for softlight on
-  26 November 2026 from the user manual (sections 7.3 and 7.4: 6- and
-  16-channel DMX modes). Not a manufacturer file. Resting values: pan and
-  tilt in the middle (128), shutter open (251-255: softlight does not drive
-  the shutter yet, so it must rest open for the dimmer to give light),
-  everything else at 0 (open wheels, no prism, no automatic programme, no
-  reset).
+  Varytec Hero Spot 90 (Thomann 449224), written by hand for softlight from
+  the user manual (sections 7.3 and 7.4: 6- and 16-channel DMX modes). Not a
+  manufacturer file. First written on 26 November 2026; every named range of
+  the manual added the same day (colour wheel with its half colours, both
+  gobo wheels, gobo rotation, shutter, prism, automatic shows, Pan-Tilt
+  programmes, reset).
+
+  Approximations, the manual does not give them:
+  - colours of the wheel's filters (CIE xyY), so the inspector can show
+    swatches of about the right colour;
+  - speeds of rotations and scrolling (PhysicalFrom/To, in degrees per
+    second): only their direction and which end is fast are from the
+    manual (positive: clockwise);
+  - the gobo wheels have no pictures (names only).
+  Resting values: pan and tilt in the middle (128), shutter open (251-255),
+  focus in the middle, everything else at 0 (open wheels, no prism, no
+  automatic programme, no reset). The reset (250-255) must be held about
+  10 seconds (manual: « Reset (after 10 seconds) »).
 -->
 <GDTF DataVersion="1.1">
   <FixtureType Name="Hero Spot 90" ShortName="Hero Spot 90" LongName="Varytec Hero Spot 90" Manufacturer="Varytec" Description="Lyre spot LED 90 W, roue de couleurs, deux roues de gobos, prisme, focus" FixtureTypeID="5A1E7C90-0B90-4D90-9A90-000000449224" Thumbnail="" RefFT="">
@@ -29,12 +40,17 @@
         <Attribute Name="PositionMSpeed" Pretty="Speed" Feature="Control.Control" PhysicalUnit="Time"/>
         <Attribute Name="Dimmer" Pretty="Dim" Feature="Dimmer.Dimmer" PhysicalUnit="LuminousIntensity"/>
         <Attribute Name="Shutter1" Pretty="Sh1" Feature="Beam.Beam" PhysicalUnit="None"/>
+        <Attribute Name="Shutter1Strobe" Pretty="Strobe1" MainAttribute="Shutter1" Feature="Beam.Beam" PhysicalUnit="Frequency"/>
         <Attribute Name="Color1" Pretty="C1" Feature="Color.Color" PhysicalUnit="None"/>
+        <Attribute Name="Color1WheelSpin" Pretty="C1 spin" MainAttribute="Color1" Feature="Color.Color" PhysicalUnit="AngularSpeed"/>
         <Attribute Name="Gobo1" Pretty="G1" Feature="Gobo.Gobo" PhysicalUnit="None"/>
+        <Attribute Name="Gobo1WheelSpin" Pretty="G1 spin" MainAttribute="Gobo1" Feature="Gobo.Gobo" PhysicalUnit="AngularSpeed"/>
         <Attribute Name="Gobo1PosRotate" Pretty="G1 rot" Feature="Gobo.Gobo" PhysicalUnit="AngularSpeed"/>
         <Attribute Name="Gobo2" Pretty="G2" Feature="Gobo.Gobo" PhysicalUnit="None"/>
+        <Attribute Name="Gobo2WheelSpin" Pretty="G2 spin" MainAttribute="Gobo2" Feature="Gobo.Gobo" PhysicalUnit="AngularSpeed"/>
         <Attribute Name="Focus1" Pretty="Focus1" Feature="Focus.Focus" PhysicalUnit="None"/>
         <Attribute Name="Prism1" Pretty="Prism1" Feature="Beam.Beam" PhysicalUnit="None"/>
+        <Attribute Name="Prism1PosRotate" Pretty="Prism1 rot" MainAttribute="Prism1" Feature="Beam.Beam" PhysicalUnit="AngularSpeed"/>
         <Attribute Name="EffectsSync" Pretty="Shows" Feature="Control.Control" PhysicalUnit="None"/>
         <Attribute Name="PositionEffect" Pretty="PT prog" Feature="Control.Control" PhysicalUnit="None"/>
         <Attribute Name="Control1" Pretty="Ctrl1" Feature="Control.Control" PhysicalUnit="None"/>
@@ -42,7 +58,14 @@
     </AttributeDefinitions>
     <Wheels>
       <Wheel Name="Couleurs">
-        <Slot Name="Blanc"/><Slot Name="Rouge"/><Slot Name="Orange"/><Slot Name="Vert"/><Slot Name="Bleu"/><Slot Name="Jaune"/><Slot Name="Bleu clair"/><Slot Name="Violet"/>
+        <Slot Name="Blanc" Color="0.3127,0.3290,100"/>
+        <Slot Name="Rouge" Color="0.6400,0.3300,21"/>
+        <Slot Name="Orange" Color="0.5600,0.4100,45"/>
+        <Slot Name="Vert" Color="0.3000,0.6000,60"/>
+        <Slot Name="Bleu" Color="0.1500,0.0600,7"/>
+        <Slot Name="Jaune" Color="0.4500,0.5000,80"/>
+        <Slot Name="Bleu clair" Color="0.2200,0.2500,40"/>
+        <Slot Name="Violet" Color="0.2500,0.1200,10"/>
       </Wheel>
       <Wheel Name="Gobos tournants">
         <Slot Name="Ouvert"/><Slot Name="Gobo 1"/><Slot Name="Gobo 2"/><Slot Name="Gobo 3"/><Slot Name="Gobo 4"/><Slot Name="Gobo 5"/><Slot Name="Gobo 6"/>
@@ -72,10 +95,14 @@
             <LogicalChannel Attribute="Tilt"><ChannelFunction Name="Tilt" Attribute="Tilt" DMXFrom="0/2" Default="32768/2" PhysicalFrom="-135" PhysicalTo="135"/></LogicalChannel>
           </DMXChannel>
           <DMXChannel DMXBreak="1" Offset="5" Highlight="None" Geometry="Base" InitialFunction="Base_PositionMSpeed.PositionMSpeed.Vitesse">
-            <LogicalChannel Attribute="PositionMSpeed"><ChannelFunction Name="Vitesse" Attribute="PositionMSpeed" DMXFrom="0/1" Default="0/1"/></LogicalChannel>
+            <LogicalChannel Attribute="PositionMSpeed">
+              <ChannelFunction Name="Vitesse" Attribute="PositionMSpeed" DMXFrom="0/1" Default="0/1"/>
+            </LogicalChannel>
           </DMXChannel>
           <DMXChannel DMXBreak="1" Offset="6" Highlight="255/1" Geometry="Beam" InitialFunction="Beam_Dimmer.Dimmer.Dimmer">
-            <LogicalChannel Attribute="Dimmer"><ChannelFunction Name="Dimmer" Attribute="Dimmer" DMXFrom="0/1" Default="0/1"/></LogicalChannel>
+            <LogicalChannel Attribute="Dimmer">
+              <ChannelFunction Name="Dimmer" Attribute="Dimmer" DMXFrom="0/1" Default="0/1"/>
+            </LogicalChannel>
           </DMXChannel>
           <DMXChannel DMXBreak="1" Offset="7" Highlight="255/1" Geometry="Beam" InitialFunction="Beam_Shutter1.Shutter1.Ouvert">
             <LogicalChannel Attribute="Shutter1">
@@ -85,63 +112,178 @@
             </LogicalChannel>
           </DMXChannel>
           <DMXChannel DMXBreak="1" Offset="8" Highlight="0/1" Geometry="Beam" InitialFunction="Beam_Color1.Color1.Couleur">
-            <LogicalChannel Attribute="Color1"><ChannelFunction Name="Couleur" Attribute="Color1" DMXFrom="0/1" Default="0/1" Wheel="Couleurs"/></LogicalChannel>
+            <LogicalChannel Attribute="Color1">
+              <ChannelFunction Name="Couleur" Attribute="Color1" DMXFrom="0/1" Default="0/1" Wheel="Couleurs">
+                <ChannelSet DMXFrom="0/1" Name="Blanc" WheelSlotIndex="1"/>
+                <ChannelSet DMXFrom="5/1" Name="Blanc + rouge"/>
+                <ChannelSet DMXFrom="14/1" Name="Rouge" WheelSlotIndex="2"/>
+                <ChannelSet DMXFrom="23/1" Name="Rouge + orange"/>
+                <ChannelSet DMXFrom="32/1" Name="Orange" WheelSlotIndex="3"/>
+                <ChannelSet DMXFrom="41/1" Name="Orange + vert"/>
+                <ChannelSet DMXFrom="50/1" Name="Vert" WheelSlotIndex="4"/>
+                <ChannelSet DMXFrom="59/1" Name="Vert + bleu"/>
+                <ChannelSet DMXFrom="68/1" Name="Bleu" WheelSlotIndex="5"/>
+                <ChannelSet DMXFrom="77/1" Name="Bleu + jaune"/>
+                <ChannelSet DMXFrom="86/1" Name="Jaune" WheelSlotIndex="6"/>
+                <ChannelSet DMXFrom="95/1" Name="Jaune + bleu clair"/>
+                <ChannelSet DMXFrom="104/1" Name="Bleu clair" WheelSlotIndex="7"/>
+                <ChannelSet DMXFrom="113/1" Name="Bleu clair + violet"/>
+                <ChannelSet DMXFrom="122/1" Name="Violet" WheelSlotIndex="8"/>
+                <ChannelSet DMXFrom="131/1" Name="Blanc 2" WheelSlotIndex="1"/>
+              </ChannelFunction>
+              <ChannelFunction Name="Arc-en-ciel horaire" Attribute="Color1WheelSpin" DMXFrom="140/1" Default="140/1" PhysicalFrom="360" PhysicalTo="18"/>
+              <ChannelFunction Name="Arrêt de l'arc-en-ciel" Attribute="Color1WheelSpin" DMXFrom="196/1" Default="196/1" PhysicalFrom="0" PhysicalTo="0"/>
+              <ChannelFunction Name="Arc-en-ciel anti-horaire" Attribute="Color1WheelSpin" DMXFrom="200/1" Default="200/1" PhysicalFrom="-18" PhysicalTo="-360"/>
+            </LogicalChannel>
           </DMXChannel>
           <DMXChannel DMXBreak="1" Offset="9" Highlight="0/1" Geometry="Beam" InitialFunction="Beam_Gobo2.Gobo2.Gobo fixe">
-            <LogicalChannel Attribute="Gobo2"><ChannelFunction Name="Gobo fixe" Attribute="Gobo2" DMXFrom="0/1" Default="0/1" Wheel="Gobos fixes"/></LogicalChannel>
+            <LogicalChannel Attribute="Gobo2">
+              <ChannelFunction Name="Gobo fixe" Attribute="Gobo2" DMXFrom="0/1" Default="0/1" Wheel="Gobos fixes">
+                <ChannelSet DMXFrom="0/1" Name="Ouvert" WheelSlotIndex="1"/>
+                <ChannelSet DMXFrom="6/1" Name="Gobo 1" WheelSlotIndex="2"/>
+                <ChannelSet DMXFrom="22/1" Name="Gobo 2" WheelSlotIndex="3"/>
+                <ChannelSet DMXFrom="38/1" Name="Gobo 3" WheelSlotIndex="4"/>
+                <ChannelSet DMXFrom="54/1" Name="Gobo 4" WheelSlotIndex="5"/>
+                <ChannelSet DMXFrom="70/1" Name="Gobo 5" WheelSlotIndex="6"/>
+                <ChannelSet DMXFrom="86/1" Name="Gobo 6" WheelSlotIndex="7"/>
+                <ChannelSet DMXFrom="102/1" Name="Gobo 7" WheelSlotIndex="8"/>
+                <ChannelSet DMXFrom="118/1" Name="Gobo 8" WheelSlotIndex="9"/>
+              </ChannelFunction>
+              <ChannelFunction Name="Défilement horaire" Attribute="Gobo2WheelSpin" DMXFrom="134/1" Default="134/1" PhysicalFrom="360" PhysicalTo="18"/>
+              <ChannelFunction Name="Défilement anti-horaire" Attribute="Gobo2WheelSpin" DMXFrom="195/1" Default="195/1" PhysicalFrom="-18" PhysicalTo="-360"/>
+            </LogicalChannel>
           </DMXChannel>
           <DMXChannel DMXBreak="1" Offset="10" Highlight="0/1" Geometry="Beam" InitialFunction="Beam_Gobo1.Gobo1.Gobo tournant">
-            <LogicalChannel Attribute="Gobo1"><ChannelFunction Name="Gobo tournant" Attribute="Gobo1" DMXFrom="0/1" Default="0/1" Wheel="Gobos tournants"/></LogicalChannel>
+            <LogicalChannel Attribute="Gobo1">
+              <ChannelFunction Name="Gobo tournant" Attribute="Gobo1" DMXFrom="0/1" Default="0/1" Wheel="Gobos tournants">
+                <ChannelSet DMXFrom="0/1" Name="Ouvert" WheelSlotIndex="1"/>
+                <ChannelSet DMXFrom="8/1" Name="Gobo 1" WheelSlotIndex="2"/>
+                <ChannelSet DMXFrom="29/1" Name="Gobo 2" WheelSlotIndex="3"/>
+                <ChannelSet DMXFrom="50/1" Name="Gobo 3" WheelSlotIndex="4"/>
+                <ChannelSet DMXFrom="71/1" Name="Gobo 4" WheelSlotIndex="5"/>
+                <ChannelSet DMXFrom="92/1" Name="Gobo 5" WheelSlotIndex="6"/>
+                <ChannelSet DMXFrom="113/1" Name="Gobo 6" WheelSlotIndex="7"/>
+              </ChannelFunction>
+              <ChannelFunction Name="Défilement horaire" Attribute="Gobo1WheelSpin" DMXFrom="134/1" Default="134/1" PhysicalFrom="360" PhysicalTo="18"/>
+              <ChannelFunction Name="Défilement anti-horaire" Attribute="Gobo1WheelSpin" DMXFrom="195/1" Default="195/1" PhysicalFrom="-18" PhysicalTo="-360"/>
+            </LogicalChannel>
           </DMXChannel>
-          <DMXChannel DMXBreak="1" Offset="11" Highlight="0/1" Geometry="Beam" InitialFunction="Beam_Gobo1PosRotate.Gobo1PosRotate.Rotation">
-            <LogicalChannel Attribute="Gobo1PosRotate"><ChannelFunction Name="Rotation" Attribute="Gobo1PosRotate" DMXFrom="0/1" Default="0/1"/></LogicalChannel>
+          <DMXChannel DMXBreak="1" Offset="11" Highlight="0/1" Geometry="Beam" InitialFunction="Beam_Gobo1PosRotate.Gobo1PosRotate.Arrêt">
+            <LogicalChannel Attribute="Gobo1PosRotate">
+              <ChannelFunction Name="Arrêt" Attribute="Gobo1PosRotate" DMXFrom="0/1" Default="0/1" PhysicalFrom="0" PhysicalTo="0"/>
+              <ChannelFunction Name="Rotation horaire" Attribute="Gobo1PosRotate" DMXFrom="10/1" Default="10/1" PhysicalFrom="360" PhysicalTo="6"/>
+              <ChannelFunction Name="Arrêt" Attribute="Gobo1PosRotate" DMXFrom="130/1" Default="130/1" PhysicalFrom="0" PhysicalTo="0"/>
+              <ChannelFunction Name="Rotation anti-horaire" Attribute="Gobo1PosRotate" DMXFrom="135/1" Default="135/1" PhysicalFrom="-6" PhysicalTo="-360"/>
+            </LogicalChannel>
           </DMXChannel>
           <DMXChannel DMXBreak="1" Offset="12" Highlight="128/1" Geometry="Beam" InitialFunction="Beam_Focus1.Focus1.Focus">
-            <LogicalChannel Attribute="Focus1"><ChannelFunction Name="Focus" Attribute="Focus1" DMXFrom="0/1" Default="128/1"/></LogicalChannel>
+            <LogicalChannel Attribute="Focus1">
+              <ChannelFunction Name="Focus" Attribute="Focus1" DMXFrom="0/1" Default="128/1"/>
+            </LogicalChannel>
           </DMXChannel>
-          <DMXChannel DMXBreak="1" Offset="13" Highlight="0/1" Geometry="Beam" InitialFunction="Beam_Prism1.Prism1.Prisme">
-            <LogicalChannel Attribute="Prism1"><ChannelFunction Name="Prisme" Attribute="Prism1" DMXFrom="0/1" Default="0/1"/></LogicalChannel>
+          <DMXChannel DMXBreak="1" Offset="13" Highlight="0/1" Geometry="Beam" InitialFunction="Beam_Prism1.Prism1.Sans prisme">
+            <LogicalChannel Attribute="Prism1">
+              <ChannelFunction Name="Sans prisme" Attribute="Prism1" DMXFrom="0/1" Default="0/1"/>
+              <ChannelFunction Name="Prisme" Attribute="Prism1" DMXFrom="8/1" Default="8/1"/>
+              <ChannelFunction Name="Prisme tournant" Attribute="Prism1PosRotate" DMXFrom="135/1" Default="135/1" PhysicalFrom="6" PhysicalTo="360"/>
+            </LogicalChannel>
           </DMXChannel>
-          <DMXChannel DMXBreak="1" Offset="14" Highlight="0/1" Geometry="Base" InitialFunction="Base_EffectsSync.EffectsSync.Shows">
-            <LogicalChannel Attribute="EffectsSync"><ChannelFunction Name="Shows" Attribute="EffectsSync" DMXFrom="0/1" Default="0/1"/></LogicalChannel>
+          <DMXChannel DMXBreak="1" Offset="14" Highlight="0/1" Geometry="Base" InitialFunction="Base_EffectsSync.EffectsSync.Programmes">
+            <LogicalChannel Attribute="EffectsSync">
+              <ChannelFunction Name="Programmes" Attribute="EffectsSync" DMXFrom="0/1" Default="0/1">
+                <ChannelSet DMXFrom="0/1" Name="Aucun"/>
+                <ChannelSet DMXFrom="8/1" Name="Show auto 1"/>
+                <ChannelSet DMXFrom="48/1" Name="Show auto 2"/>
+                <ChannelSet DMXFrom="88/1" Name="Show auto 3"/>
+                <ChannelSet DMXFrom="128/1" Name="Show auto 4"/>
+                <ChannelSet DMXFrom="168/1" Name="Show auto 5"/>
+                <ChannelSet DMXFrom="208/1" Name="Show auto 6"/>
+                <ChannelSet DMXFrom="248/1" Name="Au son (couleur et gobo)"/>
+              </ChannelFunction>
+            </LogicalChannel>
           </DMXChannel>
           <DMXChannel DMXBreak="1" Offset="15" Highlight="0/1" Geometry="Base" InitialFunction="Base_PositionEffect.PositionEffect.Programmes PT">
-            <LogicalChannel Attribute="PositionEffect"><ChannelFunction Name="Programmes PT" Attribute="PositionEffect" DMXFrom="0/1" Default="0/1"/></LogicalChannel>
+            <LogicalChannel Attribute="PositionEffect">
+              <ChannelFunction Name="Programmes PT" Attribute="PositionEffect" DMXFrom="0/1" Default="0/1">
+                <ChannelSet DMXFrom="0/1" Name="Aucun"/>
+                <ChannelSet DMXFrom="8/1" Name="Programme PT 1"/>
+                <ChannelSet DMXFrom="33/1" Name="Programme PT 2"/>
+                <ChannelSet DMXFrom="59/1" Name="Programme PT 3"/>
+                <ChannelSet DMXFrom="85/1" Name="Programme PT 4"/>
+                <ChannelSet DMXFrom="111/1" Name="Programme PT 5"/>
+                <ChannelSet DMXFrom="137/1" Name="Programme PT 6"/>
+                <ChannelSet DMXFrom="163/1" Name="Programme PT 7"/>
+                <ChannelSet DMXFrom="189/1" Name="Programme PT 8"/>
+                <ChannelSet DMXFrom="215/1" Name="Programme PT 9"/>
+                <ChannelSet DMXFrom="241/1" Name="Au son (pan et tilt)"/>
+              </ChannelFunction>
+            </LogicalChannel>
           </DMXChannel>
-          <DMXChannel DMXBreak="1" Offset="16" Highlight="0/1" Geometry="Base" InitialFunction="Base_Control1.Control1.Reset">
-            <LogicalChannel Attribute="Control1"><ChannelFunction Name="Reset" Attribute="Control1" DMXFrom="0/1" Default="0/1"/></LogicalChannel>
+          <DMXChannel DMXBreak="1" Offset="16" Highlight="0/1" Geometry="Base" InitialFunction="Base_Control1.Control1.Aucune fonction">
+            <LogicalChannel Attribute="Control1">
+              <ChannelFunction Name="Aucune fonction" Attribute="Control1" DMXFrom="0/1" Default="0/1"/>
+              <ChannelFunction Name="Reset" Attribute="Control1" DMXFrom="250/1" Default="250/1"/>
+            </LogicalChannel>
           </DMXChannel>
         </DMXChannels>
       </DMXMode>
       <DMXMode Name="6 canaux" Geometry="Base">
         <DMXChannels>
           <DMXChannel DMXBreak="1" Offset="1" Highlight="None" Geometry="Yoke" InitialFunction="Yoke_Pan.Pan.Pan">
-            <LogicalChannel Attribute="Pan"><ChannelFunction Name="Pan" Attribute="Pan" DMXFrom="0/1" Default="128/1"/></LogicalChannel>
+            <LogicalChannel Attribute="Pan"><ChannelFunction Name="Pan" Attribute="Pan" DMXFrom="0/1" Default="128/1" PhysicalFrom="-270" PhysicalTo="270"/></LogicalChannel>
           </DMXChannel>
           <DMXChannel DMXBreak="1" Offset="2" Highlight="None" Geometry="Head" InitialFunction="Head_Tilt.Tilt.Tilt">
-            <LogicalChannel Attribute="Tilt"><ChannelFunction Name="Tilt" Attribute="Tilt" DMXFrom="0/1" Default="128/1"/></LogicalChannel>
+            <LogicalChannel Attribute="Tilt"><ChannelFunction Name="Tilt" Attribute="Tilt" DMXFrom="0/1" Default="128/1" PhysicalFrom="-135" PhysicalTo="135"/></LogicalChannel>
           </DMXChannel>
           <DMXChannel DMXBreak="1" Offset="3" Highlight="255/1" Geometry="Beam" InitialFunction="Beam_Dimmer.Dimmer.Dimmer">
-            <LogicalChannel Attribute="Dimmer"><ChannelFunction Name="Dimmer" Attribute="Dimmer" DMXFrom="0/1" Default="0/1"/></LogicalChannel>
+            <LogicalChannel Attribute="Dimmer">
+              <ChannelFunction Name="Dimmer" Attribute="Dimmer" DMXFrom="0/1" Default="0/1"/>
+            </LogicalChannel>
           </DMXChannel>
           <DMXChannel DMXBreak="1" Offset="4" Highlight="255/1" Geometry="Beam" InitialFunction="Beam_Shutter1.Shutter1.Ouvert">
             <LogicalChannel Attribute="Shutter1">
               <ChannelFunction Name="Fermé" Attribute="Shutter1" DMXFrom="0/1" Default="0/1"/>
-              <ChannelFunction Name="Strobe" Attribute="Shutter1Strobe" DMXFrom="5/1" Default="5/1"/>
+              <ChannelFunction Name="Strobe" Attribute="Shutter1Strobe" DMXFrom="5/1" Default="5/1" PhysicalFrom="0" PhysicalTo="20"/>
               <ChannelFunction Name="Ouvert" Attribute="Shutter1" DMXFrom="251/1" Default="255/1"/>
             </LogicalChannel>
           </DMXChannel>
-          <DMXChannel DMXBreak="1" Offset="5" Highlight="0/1" Geometry="Base" InitialFunction="Base_EffectsSync.EffectsSync.Shows">
-            <LogicalChannel Attribute="EffectsSync"><ChannelFunction Name="Shows" Attribute="EffectsSync" DMXFrom="0/1" Default="0/1"/></LogicalChannel>
+          <DMXChannel DMXBreak="1" Offset="5" Highlight="0/1" Geometry="Base" InitialFunction="Base_EffectsSync.EffectsSync.Programmes">
+            <LogicalChannel Attribute="EffectsSync">
+              <ChannelFunction Name="Programmes" Attribute="EffectsSync" DMXFrom="0/1" Default="0/1">
+                <ChannelSet DMXFrom="0/1" Name="Aucun"/>
+                <ChannelSet DMXFrom="8/1" Name="Show auto 1"/>
+                <ChannelSet DMXFrom="48/1" Name="Show auto 2"/>
+                <ChannelSet DMXFrom="88/1" Name="Show auto 3"/>
+                <ChannelSet DMXFrom="128/1" Name="Show auto 4"/>
+                <ChannelSet DMXFrom="168/1" Name="Show auto 5"/>
+                <ChannelSet DMXFrom="208/1" Name="Show auto 6"/>
+                <ChannelSet DMXFrom="248/1" Name="Au son (couleur et gobo)"/>
+              </ChannelFunction>
+            </LogicalChannel>
           </DMXChannel>
           <DMXChannel DMXBreak="1" Offset="6" Highlight="0/1" Geometry="Base" InitialFunction="Base_PositionEffect.PositionEffect.Programmes PT">
-            <LogicalChannel Attribute="PositionEffect"><ChannelFunction Name="Programmes PT" Attribute="PositionEffect" DMXFrom="0/1" Default="0/1"/></LogicalChannel>
+            <LogicalChannel Attribute="PositionEffect">
+              <ChannelFunction Name="Programmes PT" Attribute="PositionEffect" DMXFrom="0/1" Default="0/1">
+                <ChannelSet DMXFrom="0/1" Name="Aucun"/>
+                <ChannelSet DMXFrom="8/1" Name="Programme PT 1"/>
+                <ChannelSet DMXFrom="33/1" Name="Programme PT 2"/>
+                <ChannelSet DMXFrom="59/1" Name="Programme PT 3"/>
+                <ChannelSet DMXFrom="85/1" Name="Programme PT 4"/>
+                <ChannelSet DMXFrom="111/1" Name="Programme PT 5"/>
+                <ChannelSet DMXFrom="137/1" Name="Programme PT 6"/>
+                <ChannelSet DMXFrom="163/1" Name="Programme PT 7"/>
+                <ChannelSet DMXFrom="189/1" Name="Programme PT 8"/>
+                <ChannelSet DMXFrom="215/1" Name="Programme PT 9"/>
+                <ChannelSet DMXFrom="241/1" Name="Au son (pan et tilt)"/>
+              </ChannelFunction>
+            </LogicalChannel>
           </DMXChannel>
         </DMXChannels>
       </DMXMode>
     </DMXModes>
     <Revisions>
       <Revision Text="Écrit à la main pour softlight d'après la notice Thomann (sections 7.3, 7.4)" Date="2026-11-26T19:30:00"/>
+      <Revision Text="Toutes les plages nommées de la notice, couleurs des filtres (approchées)" Date="2026-11-26T21:00:00"/>
     </Revisions>
   </FixtureType>
 </GDTF>

@@ -532,7 +532,7 @@ mod tests {
     fn type_with(attributes: &[sl_show::Attribute]) -> sl_show::FixtureType {
         use sl_show::fixture_type::{Home, Resolution, mode};
         let layout: Vec<_> = attributes.iter().map(|a| (a.clone(), Resolution::Coarse, Home::ZERO)).collect();
-        sl_show::FixtureType { manufacturer: "Test".to_owned(), name: "T".to_owned(), modes: vec![mode("M", &layout)] }
+        sl_show::FixtureType { manufacturer: "Test".to_owned(), name: "T".to_owned(), modes: vec![mode("M", &layout)], wheels: Vec::new() }
     }
 
     /// Strobe, prism, frost, iris (0.2) and gobo stored for fixture `i`.

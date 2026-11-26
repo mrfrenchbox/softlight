@@ -17,7 +17,7 @@ fn fixture(id: u32, ty: usize, channel: u16) -> Fixture {
 /// A type made of `layout`, every channel 8 bits.
 fn synthetic(maker: &str, name: &str, layout: &[(Real, Home)]) -> FixtureType {
     let channels: Vec<(Real, Resolution, Home)> = layout.iter().map(|(a, h)| (a.clone(), Resolution::Coarse, *h)).collect();
-    FixtureType { manufacturer: maker.to_owned(), name: name.to_owned(), modes: vec![mode("Standard", &channels)] }
+    FixtureType { manufacturer: maker.to_owned(), name: name.to_owned(), modes: vec![mode("Standard", &channels)], wheels: Vec::new() }
 }
 
 /// A moving wash: pan, tilt, dimmer, zoom; no gobo, prism or iris.

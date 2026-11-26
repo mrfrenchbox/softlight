@@ -14,7 +14,9 @@
 pub mod attributes;
 pub mod cells;
 pub mod description;
+pub mod functions;
 pub mod geometry;
+pub mod wheels;
 
 use std::io::{Cursor, Read};
 use std::path::Path;
@@ -86,20 +88,29 @@ pub fn read_bytes(bytes: &[u8]) -> Result<Description, GdtfError> {
         .find(|n| n.eq_ignore_ascii_case("description.xml"))
         .map(std::borrow::Cow::into_owned)
         .ok_or(GdtfError::NoDescription)?;
-    let entry = archive.by_name(&name).map_err(|e| GdtfError::Archive(e.to_string()))?;
-    if entry.size() > MAX_DESCRIPTION_BYTES {
-        return Err(GdtfError::TooLarge);
-    }
-    // One byte more than allowed tells a too-big entry from one that just
-    // fits, whatever size the archive claims.
-    let mut bytes = Vec::new();
-    entry.take(MAX_DESCRIPTION_BYTES + 1).read_to_end(&mut bytes).map_err(|e| GdtfError::Archive(e.to_string()))?;
-    if bytes.len() as u64 > MAX_DESCRIPTION_BYTES {
-        return Err(GdtfError::TooLarge);
-    }
+    let bytes = entry_bytes(&mut archive, &name, MAX_DESCRIPTION_BYTES)?.ok_or(GdtfError::TooLarge)?;
     let xml = String::from_utf8(bytes).map_err(|_| GdtfError::Xml("le texte n'est pas en UTF-8".to_owned()))?;
+    // Wheel pictures, by path, whatever the case the archive uses.
+    let names: Vec<String> = archive.file_names().filter_map(Result::ok).map(std::borrow::Cow::into_owned).collect();
+    let mut media = |path: &str| {
+        let found = names.iter().find(|n| n.eq_ignore_ascii_case(path))?;
+        entry_bytes(&mut archive, found, wheels::MAX_IMAGE_BYTES as u64).ok().flatten()
+    };
     // Some editors write a byte-order mark the XML parser does not expect.
-    description::parse(xml.trim_start_matches('\u{feff}'))
+    description::parse_with_media(xml.trim_start_matches('\u{feff}'), &mut media)
+}
+
+/// The bytes of an archive entry, `None` when it holds more than `limit`.
+/// One byte more than allowed is read, which tells a too-big entry from
+/// one that just fits, whatever size the archive claims.
+fn entry_bytes(archive: &mut zip::ZipArchive<Cursor<&[u8]>>, name: &str, limit: u64) -> Result<Option<Vec<u8>>, GdtfError> {
+    let entry = archive.by_name(name).map_err(|e| GdtfError::Archive(e.to_string()))?;
+    if entry.size() > limit {
+        return Ok(None);
+    }
+    let mut bytes = Vec::new();
+    entry.take(limit + 1).read_to_end(&mut bytes).map_err(|e| GdtfError::Archive(e.to_string()))?;
+    Ok((bytes.len() as u64 <= limit).then_some(bytes))
 }
 
 #[cfg(test)]
@@ -138,6 +149,54 @@ mod tests {
         let mode = &d.fixture_type.modes[0];
         assert_eq!(mode.footprint(), 4);
         assert!(mode.channel(&sl_show::Attribute::White).is_some());
+    }
+
+    #[test]
+    fn a_real_beam_gives_its_gobo_pictures_strobe_and_open_shutter() {
+        let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../spikes/gdtf-import/samples/blenderdmx/BlenderDMX@BeskydBeam@version10.gdtf");
+        let Ok(d) = read_file(&path) else { return }; // The samples are not in the repository.
+        let wheels = &d.fixture_type.wheels;
+        assert_eq!(wheels.len(), 2);
+        assert_eq!(wheels[0].slots.len(), 12, "Open and 11 gobos");
+        assert!(wheels[0].slots[0].image.is_none(), "Open has no picture");
+        assert!(wheels[0].slots[1..].iter().all(|s| s.image.as_ref().is_some_and(|i| i.0.starts_with(b"\x89PNG"))), "the PNG files of wheels/");
+        let mode = &d.fixture_type.modes[0];
+        let gobo = mode.channel(&sl_show::Attribute::Gobo1).unwrap();
+        let index = &gobo.functions.all()[0];
+        assert_eq!((index.wheel, index.sets.len()), (Some(0), 12));
+        assert_eq!((index.sets[3].name.as_str(), index.sets[3].slot), ("Gobo 3", Some(3)));
+        let shutter = mode.channel(&sl_show::Attribute::Shutter).unwrap();
+        let strobe = shutter.functions.all().iter().find(|f| f.attribute == "Shutter1Strobe").unwrap();
+        assert_eq!((strobe.unit, strobe.physical), (sl_show::functions::Unit::Frequency, sl_show::functions::Span::new(0.3, 20.0)));
+        assert!(shutter.functions.all().iter().flat_map(|f| &f.sets).any(|s| s.name == "Open"));
+    }
+
+    /// The hand-written file of the user's Varytec Hero Spot 90, in the
+    /// repository.
+    fn hero_spot() -> Description {
+        let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../gdtf-a-tester/Varytec@Hero Spot 90@softlight.gdtf");
+        read_file(&path).unwrap()
+    }
+
+    #[test]
+    fn the_hero_spot_has_every_named_range_of_its_manual() {
+        use sl_show::Attribute as A;
+        let d = hero_spot();
+        assert!(d.warnings.is_empty(), "{:?}", d.warnings);
+        let mode = d.fixture_type.modes.iter().find(|m| m.name == "16 canaux").unwrap();
+        let names = |attribute: A| -> Vec<String> { mode.channel(&attribute).unwrap().functions.all().iter().flat_map(|f| f.sets.iter().map(|s| s.name.clone())).collect() };
+        let colours = names(A::ColorWheel);
+        assert_eq!(&colours[..3], ["Blanc", "Blanc + rouge", "Rouge"]);
+        assert!(colours.contains(&"Violet".to_owned()));
+        assert_eq!(names(A::Gobo2).len(), 9, "open and 8 fixed gobos");
+        assert_eq!(names(A::Gobo1).len(), 7, "open and 6 rotating gobos");
+        let wheel = &d.fixture_type.wheels[0];
+        let red = wheel.slots.iter().find(|s| s.name == "Rouge").and_then(|s| s.color).unwrap();
+        assert!(red[0] > 200 && red[1] < 80, "{red:?}");
+        let reset = mode.channel(&A::Control).unwrap().functions.all().iter().find(|f| f.name == "Reset").unwrap();
+        assert_eq!((reset.range.from / 257, reset.range.to / 257), (250, 255));
+        let strobe = mode.channel(&A::Shutter).unwrap().functions.all().iter().find(|f| f.attribute == "Shutter1Strobe").unwrap();
+        assert_eq!((strobe.range.from / 257, strobe.range.to / 257, strobe.unit), (5, 250, sl_show::functions::Unit::Frequency));
     }
 
     #[test]

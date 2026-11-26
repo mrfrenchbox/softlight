@@ -42,6 +42,7 @@ pub fn write(db: &mut Connection, file: &ShowFile) -> Result<(), StoreError> {
     let show = &file.data;
     let tx = db.transaction()?;
     tx.execute_batch(SCHEMA)?;
+    tx.execute_batch(crate::details::SCHEMA)?;
     tx.pragma_update(None, "application_id", APPLICATION_ID)?;
     tx.pragma_update(None, "user_version", SCHEMA_VERSION)?;
     tx.execute("INSERT INTO meta (key, value) VALUES ('master', ?1)", params![show.master.to_string()])?;
@@ -76,6 +77,7 @@ fn write_types(tx: &Transaction<'_>, show: &ShowData) -> Result<(), StoreError> 
                 )?;
             }
         }
+        crate::details::write(tx, type_id, fixture_type)?;
     }
     Ok(())
 }

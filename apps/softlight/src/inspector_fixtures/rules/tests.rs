@@ -15,7 +15,7 @@ fn fixture(id: u32, ty: usize) -> Fixture {
 /// A moving wash without gobo: pan, tilt, dimmer, zoom.
 fn aura() -> FixtureType {
     let layout = [Real::Pan, Real::Tilt, Real::Dimmer, Real::Zoom].map(|a| (a, Resolution::Coarse, Home::HALF));
-    FixtureType { manufacturer: "Martin".to_owned(), name: "MAC Aura XB".to_owned(), modes: vec![mode("Standard", &layout)] }
+    FixtureType { manufacturer: "Martin".to_owned(), name: "MAC Aura XB".to_owned(), modes: vec![mode("Standard", &layout)], wheels: Vec::new() }
 }
 
 /// Two Lyre basique (0, 1), a MAC Aura XB (2) and a LED RGB (3), patched.

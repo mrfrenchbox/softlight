@@ -267,7 +267,7 @@ mod tests {
         use crate::fixture_type::{FixtureType, Home, Resolution::Coarse, pixel_mode};
         let rgb = [(Attribute::Red, Coarse, Home::ZERO), (Attribute::Green, Coarse, Home::ZERO), (Attribute::Blue, Coarse, Home::ZERO)];
         let mode = pixel_mode("Pixels", &[(Attribute::Dimmer, Coarse, Home::ZERO)], &rgb, 4);
-        let ty = FixtureType { manufacturer: String::new(), name: "Barre".to_owned(), modes: vec![mode] };
+        let ty = FixtureType { manufacturer: String::new(), name: "Barre".to_owned(), modes: vec![mode], wheels: Vec::new() };
         Patch { types: vec![ty], fixtures: vec![Fixture { id: FixtureId(7), name: String::new(), fixture_type: 0, mode: 0, address: Some(Address { universe: 1, channel: 1 }), position: Position::default() }] }
     }
 
@@ -294,9 +294,9 @@ mod tests {
         use crate::fixture_type::{Channel, FixtureType, Home, Mode};
         let layouts = std::iter::once(whole).chain(cells.iter().copied());
         let flat = (0u16..).zip(layouts).flat_map(|(cell, layout)| layout.iter().map(move |a| (cell, a.clone())));
-        let channels: Vec<Channel> = (0u16..).zip(flat).map(|(offset, (cell, attribute))| Channel { attribute, offset, resolution: Resolution::Coarse, home: Home::FULL, cell }).collect();
+        let channels: Vec<Channel> = (0u16..).zip(flat).map(|(offset, (cell, attribute))| Channel::plain(attribute, offset, Resolution::Coarse, Home::FULL, cell)).collect();
         let count = u16::try_from(channels.len()).unwrap();
-        let ty = FixtureType { manufacturer: String::new(), name: "Test".to_owned(), modes: vec![Mode { name: "M".to_owned(), channels }] };
+        let ty = FixtureType { manufacturer: String::new(), name: "Test".to_owned(), modes: vec![Mode { name: "M".to_owned(), channels }], wheels: Vec::new() };
         let fixture = Fixture { id: FixtureId(1), name: String::new(), fixture_type: 0, mode: 0, address: Some(Address { universe: 1, channel: 1 }), position: Position::default() };
         let u = render(&Patch { types: vec![ty], fixtures: vec![fixture] }, &Values::default(), 0.5).universes.remove(0);
         (1..=count).map(|c| u.levels.get(c).unwrap()).collect()
@@ -389,8 +389,8 @@ mod tests {
     #[test]
     fn a_broken_type_near_the_top_of_the_range_does_not_panic() {
         use crate::fixture_type::{Channel, FixtureType, Home, Mode};
-        let broken = Channel { attribute: Attribute::Pan, offset: u16::MAX - 1, resolution: Resolution::Fine, home: Home::ZERO, cell: 0 };
-        let ty = FixtureType { manufacturer: String::new(), name: String::new(), modes: vec![Mode { name: String::new(), channels: vec![broken] }] };
+        let broken = Channel::plain(Attribute::Pan, u16::MAX - 1, Resolution::Fine, Home::ZERO, 0);
+        let ty = FixtureType { manufacturer: String::new(), name: String::new(), modes: vec![Mode { name: String::new(), channels: vec![broken] }], wheels: Vec::new() };
         let p = Patch { types: vec![ty], fixtures: vec![Fixture { id: FixtureId(1), name: String::new(), fixture_type: 0, mode: 0, address: Some(Address { universe: 1, channel: 1 }), position: Position::default() }] };
         let frames = render(&p, &Values::default(), 1.0);
         assert!(frames.universe(1).is_some_and(|u| u.levels.get(1) == Ok(0)));
