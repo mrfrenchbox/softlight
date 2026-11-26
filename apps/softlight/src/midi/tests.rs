@@ -382,11 +382,11 @@ fn a_controller_value_passes_over_a_running_cue() {
 #[test]
 fn an_older_show_s_assignment_answers_any_controller() {
     let mut bench = Bench::new(&[NANO]);
-    let any = ControlRef { device: None, channel: 1, kind: ControlKind::Cc, number: 7 };
-    bench.show.midi_map.assign(MidiTarget::master(), any, Behaviour::Direct, |_| String::new());
-    bench.fake.moves(NANO, cc(7), Raw::seven(0));
+    let any = ControlRef { device: None, channel: 1, kind: ControlKind::Cc, number: 20 };
+    bench.show.midi_map.assign(intensity(0), any, Behaviour::Direct, |_| String::new());
+    bench.fake.moves(NANO, cc(20), Raw::seven(127));
     bench.tick();
-    assert!(bench.show.master.abs() < 1e-6);
+    assert!((bench.intensity(0) - 1.0).abs() < 1e-6);
 }
 
 #[test]

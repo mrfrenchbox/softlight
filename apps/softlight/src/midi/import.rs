@@ -28,10 +28,7 @@ fn from_canvas(canvas: &str) -> Result<MidiMap, String> {
         return Err("show enregistré par une version plus récente de softlight : mets softlight à jour".to_owned());
     }
     let midi = canvas.get_mut("midi").map(serde_json::Value::take).filter(|m| !m.is_null());
-    let legacy = match canvas.get_mut("midi_map").map(serde_json::Value::take) {
-        Some(serde_json::Value::Array(entries)) => entries,
-        _ => Vec::new(),
-    };
+    let legacy = canvas.get_mut("midi_map").map(serde_json::Value::take).unwrap_or_default();
     // What cannot be read is left out, like when the show itself opens;
     // the count of what was taken says it.
     Ok(MidiMap::read(midi, legacy, &mut Vec::new()))
@@ -109,9 +106,10 @@ mod tests {
     }
 
     #[test]
-    fn an_older_show_s_assignments_come_on_any_device() {
-        let canvas = r#"{"format":3,"midi_map":[[{"key":"master","label":"Master","setting":null},"CC 7"]]}"#;
+    fn an_older_show_s_assignments_come_on_any_device_but_its_master() {
+        let canvas = r#"{"format":3,"midi_map":[[{"key":"master","label":"Master","setting":null},"CC 7"],[{"key":"FixtureIntensity(0)","setting":{"FixtureIntensity":0}},"CC 20"]]}"#;
         let map = from_canvas(canvas).unwrap();
-        assert_eq!(map.for_target("master").map(|a| a.control.device.clone()), Some(None));
+        assert!(map.for_target("master").is_none());
+        assert_eq!(map.for_target("FixtureIntensity(0)").map(|a| a.control.device.clone()), Some(None));
     }
 }

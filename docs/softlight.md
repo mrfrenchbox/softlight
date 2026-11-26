@@ -205,7 +205,8 @@ Rien n'a encore été essayé sur un vrai contrôleur : les messages viennent de
 - Un fader qui tremble sur place n'est pas pris pour un geste. Un bouton qui envoie un « control change » s'apprend quand tu le relâches.
 - Un même contrôle peut piloter plusieurs réglages ; un réglage n'a qu'un contrôle. Réassigner un réglage le déplace, et la barre d'état dit d'où vers où, et ce que le contrôle pilote aussi.
 - **Liste de contrôle** (panneau du bas) : chaque assignation, son contrôleur, son message, son effet (modifiable) et une corbeille. « Importer les assignations d'un autre show… » reprend celles d'un fichier de show (pas en Live) ; ce que ce show n'a pas est laissé de côté et compté.
-- Les assignations, le profil et l'interrupteur de chaque contrôleur sont enregistrés dans le show. Les anciennes assignations (« CC 7 ») deviennent ce contrôle sur n'importe quel contrôleur, canal 1.
+- Les assignations, le profil et l'interrupteur de chaque contrôleur sont enregistrés dans le show. Les anciennes assignations (« CC 20 ») deviennent ce contrôle sur n'importe quel contrôleur, canal 1. Sauf le master et le noir : sur « tout contrôleur », le CC 7 de n'importe quel clavier les bougerait. L'ancien master par défaut (« CC 7 ») n'est donc pas repris, et un avertissement le dit à l'ouverture : réassigne-le à ton contrôleur.
+- Une assignation ou un réglage de contrôleur illisible dans un fichier abîmé est laissé de côté, avec un avertissement ; le reste est repris.
 
 ### Ce que fait chaque contrôle
 
