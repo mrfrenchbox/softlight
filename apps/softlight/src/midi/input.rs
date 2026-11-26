@@ -21,6 +21,7 @@ use sl_midi::profile::Role;
 
 use super::assignments::{ControlRef, default_behaviour};
 use super::feedback::code_of;
+use super::give_back;
 use super::targets::Drives;
 use super::{ControlMemory, Midi, MidiTarget};
 use crate::model::Show;
@@ -40,7 +41,16 @@ impl Midi {
     /// Applies what the devices sent since the last tick. `now` is the
     /// show's clock at this tick, in seconds.
     pub fn input(&mut self, show: &mut Show, now: f64) {
-        self.follow_devices(show);
+        let gone = self.follow_devices(show);
+        self.release_buttons(show, |device| gone.iter().any(|g| **g == *device));
+        let learning = show.midi_learn.is_some();
+        if learning && !self.learning {
+            // While a control is learned nothing is driven: what a button
+            // held is let go now, not left on until after the learn.
+            self.release_buttons(show, |_| true);
+        }
+        self.learning = learning;
+        self.release_orphan_flashes(show);
         if show.midi_learn.is_none() && self.learn_key.is_some() {
             // Learned, or given up (Escape): the next learn starts clean.
             self.learner = Learner::new();
@@ -60,9 +70,42 @@ impl Midi {
         self.follow_clock(show, tick);
     }
 
-    /// One input of a device.
+    /// Lets go of the buttons held on the devices `which` picks, as if
+    /// released: a Flash gives back what it lent, soft takeover starts
+    /// again.
+    fn release_buttons(&mut self, show: &mut Show, which: impl Fn(&str) -> bool) {
+        for memory in self.memory.values_mut() {
+            if memory.held.as_ref().is_none_or(|(device, _)| !which(device)) {
+                continue;
+            }
+            let flash = memory.flash.take();
+            *memory = ControlMemory { toggled: memory.toggled.take(), ..ControlMemory::default() };
+            if let Some(lent) = flash {
+                lent.give_back(show);
+            }
+        }
+    }
+
+    /// A Flash held down whose assignment went, moved to another control
+    /// or is no longer a Flash gives back what it lent: its release would
+    /// find nothing to do.
+    fn release_orphan_flashes(&mut self, show: &mut Show) {
+        for (target, memory) in &mut self.memory {
+            let Some((device, key)) = &memory.held else { continue };
+            let still = show.midi_map.for_target(target).is_some_and(|a| a.behaviour == Behaviour::Flash && a.control.matches(device, *key));
+            if !still && let Some(lent) = memory.flash.take() {
+                lent.give_back(show);
+                memory.held = None;
+            }
+        }
+    }
+
+    /// One input of a device (switched off meanwhile: dropped).
     fn receive(&mut self, show: &mut Show, incoming: Incoming, moment: Moment) {
         let Incoming { device, input, .. } = incoming;
+        if !show.midi_map.is_on(&device) {
+            return;
+        }
         let Some(state) = self.states.get_mut(&device) else { return };
         match input {
             // The clock alone does not light the device's activity: it
@@ -91,11 +134,17 @@ impl Midi {
         let slot = key.same_at_any_resolution();
         state.seen.insert(slot, raw.max);
         let gate = state.gates.entry(slot).or_default();
-        if is_position(show, device, key, known.map(|(role, _)| role)) {
+        let role = known.map(|(role, _)| role);
+        if is_position(show, device, key, role) {
             // What the device would be sent to show this very value: just
             // sent, it is only repeating it.
             let code = code_of(&encode::value_bytes(profile, key, raw.unit(), raw.max));
-            if gate.is_echo(code, moment.real) {
+            let echo = gate.is_echo(code, moment.real);
+            // A motor fader without touch on its way to a value recalled
+            // says where it passes: not a hand either.
+            let travel = !echo && is_motor(show, device, key, role) && !gate.touched() && gate.is_travel(raw.value, moment.real);
+            gate.heard(raw.value);
+            if echo || travel {
                 return;
             }
             // No feedback against the hand for a moment.
@@ -138,15 +187,25 @@ impl Midi {
         }
     }
 
-    /// The control moves everything it is assigned to.
-    fn drive(&mut self, show: &mut Show, device: &str, (key, raw): (ControlKey, Raw), moment: Moment) {
+    /// The control moves everything it is assigned to. A button pressed
+    /// is remembered as held by its device, to be let go if the device
+    /// goes before its release (`release_buttons`).
+    fn drive(&mut self, show: &mut Show, device: &Arc<str>, (key, raw): (ControlKey, Raw), moment: Moment) {
         let hits: Vec<(MidiTarget, Behaviour)> = show.midi_map.for_control(device, key).map(|a| (a.target.clone(), a.behaviour)).collect();
         for (target, behaviour) in hits {
             if !target.drives.exists(show) {
                 continue;
             }
             let memory = self.memory.entry(target.key).or_default();
-            act(show, memory, &target.drives, behaviour, (key, raw), moment);
+            let edge = memory.edge(key, raw);
+            if behaviour.is_button() || target.drives.fires() {
+                match edge {
+                    Some(Edge::Press) => memory.held = Some((Arc::clone(device), key)),
+                    Some(Edge::Release) => memory.held = None,
+                    None => {}
+                }
+            }
+            act(show, memory, &target.drives, behaviour, (raw, edge), moment);
         }
     }
 
@@ -187,6 +246,16 @@ fn assign(show: &mut Show, target: MidiTarget, control: ControlRef, behaviour: B
     line
 }
 
+/// Whether a control may be a motor fader softlight puts in place: one
+/// its profile says is, or a control of an unknown device that follows
+/// softlight (`Direct`). A knob's ring is shown, not travelled.
+fn is_motor(show: &Show, device: &str, key: ControlKey, role: Option<Role>) -> bool {
+    match role {
+        Some(role) => role == Role::MotorFader,
+        None => show.midi_map.for_control(device, key).all(|a| a.behaviour == Behaviour::Direct),
+    }
+}
+
 /// Whether a control is pressed and released rather than moved.
 const fn is_momentary(key: ControlKey) -> bool {
     matches!(key.kind, ControlKind::Note | ControlKind::Program)
@@ -221,9 +290,10 @@ impl ControlMemory {
     }
 }
 
-/// What the control does to its target, by its behaviour.
-fn act(show: &mut Show, memory: &mut ControlMemory, drives: &Drives, behaviour: Behaviour, (key, raw): (ControlKey, Raw), moment: Moment) {
-    let edge = memory.edge(key, raw);
+/// What the control does to its target, by its behaviour (`edge`: as a
+/// button). A Flash and a Toggle give back what they lent
+/// (`give_back.rs`).
+fn act(show: &mut Show, memory: &mut ControlMemory, drives: &Drives, behaviour: Behaviour, (raw, edge): (Raw, Option<Edge>), moment: Moment) {
     if drives.fires() {
         if edge == Some(Edge::Press) {
             drives.fire(show, moment.show);
@@ -241,13 +311,24 @@ fn act(show: &mut Show, memory: &mut ControlMemory, drives: &Drives, behaviour: 
         Behaviour::Relative(encoding) => step(show, memory, drives, encoding, raw, moment.real),
         Behaviour::Toggle | Behaviour::Trigger => {
             if edge == Some(Edge::Press) {
-                let on = drives.is_on(show);
-                drives.set_unit(show, if on { 0.0 } else { 1.0 });
+                memory.toggled = give_back::toggle(show, drives, memory.toggled.take());
             }
         }
         Behaviour::Flash => match edge {
-            Some(Edge::Press) => drives.set_unit(show, 1.0),
-            Some(Edge::Release) => drives.set_unit(show, 0.0),
+            Some(Edge::Press) => {
+                // Pressed again without a release (a button that never
+                // says it): what the first press lent is kept.
+                if memory.flash.is_none() {
+                    memory.flash = give_back::Lent::take(show, drives, 1.0);
+                } else {
+                    drives.set_unit(show, 1.0);
+                }
+            }
+            Some(Edge::Release) => {
+                if let Some(lent) = memory.flash.take() {
+                    lent.give_back(show);
+                }
+            }
             None => {}
         },
     }

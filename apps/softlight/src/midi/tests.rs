@@ -1,7 +1,10 @@
 //! Tests of `Midi` with fake devices: what a controller sends reaches
 //! the show (learn, behaviours, priority over cues), and what the show
 //! gives reaches the controller (values, LEDs, scribble strips), byte by
-//! byte, without a window, a thread or a real port.
+//! byte, without a window, a thread or a real port. What buttons lend and
+//! give back is tested in `tests/buttons.rs`.
+
+mod buttons;
 
 use std::path::Path;
 use std::sync::{Mutex, MutexGuard};
@@ -288,6 +291,43 @@ fn a_button_toggles_or_flashes_a_setting() {
     bench.fake.moves(NANO, cc(33), Raw::seven(0));
     bench.tick();
     assert!(bench.intensity(1).abs() < 1e-6);
+}
+
+#[test]
+fn a_motor_fader_on_its_way_to_a_recall_is_not_a_hand() {
+    let mut bench = Bench::new(&["Boîtier"]);
+    bench.assign(MidiTarget::master(), "Boîtier", bend(1), Behaviour::Direct);
+    bench.fake.moves("Boîtier", bend(1), Raw::fourteen(0));
+    bench.tick();
+    Bench::pause(320);
+    bench.show.master = 0.8;
+    bench.tick();
+    assert!(bench.fake.sent("Boîtier").iter().any(|b| b[0] == 0xE0), "recalled");
+    for value in [3000, 7000, 11000, 12000] {
+        bench.fake.moves("Boîtier", bend(1), Raw::fourteen(value));
+    }
+    bench.tick();
+    assert!((bench.show.master - 0.8).abs() < 1e-3, "the motor's way is not a hand: {}", bench.show.master);
+    // A hand pulling it back is a hand at once.
+    bench.fake.moves("Boîtier", bend(1), Raw::fourteen(4000));
+    bench.tick();
+    assert!((bench.show.master - 4000.0 / 16383.0).abs() < 1e-3);
+}
+
+#[test]
+fn faders_and_rings_get_the_value_before_tempo_effects() {
+    let mut bench = Bench::new(&[NANO]);
+    bench.assign(intensity(0), NANO, cc(16), Behaviour::Pickup);
+    bench.show.live.set(Setting::FixtureIntensity(0), Value::Number(0.5));
+    bench.show.set_attr_effect(&[0], crate::fixtures::Attribute::Dimmer, Some(crate::widgets::default_effect()), 0.0);
+    let mut sent = Vec::new();
+    for _ in 0..6 {
+        Bench::pause(40);
+        bench.now += 0.1;
+        bench.tick();
+        sent.extend(bench.fake.sent(NANO).into_iter().filter(|b| b[..2] == [0xB0, 16]));
+    }
+    assert_eq!(sent, [vec![0xB0, 16, 64]], "one value, never the swing");
 }
 
 #[test]

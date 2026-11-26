@@ -194,7 +194,7 @@ Rien n'a encore été essayé sur un vrai contrôleur : les messages viennent de
 
 ### Brancher
 
-- Branche le contrôleur : il apparaît en deux secondes dans la vue **Interfaces**, section **Contrôleurs MIDI**, avec un voyant qui s'allume à chaque message. Débranché puis rebranché, sur le même port USB ou un autre, il reprend tout seul : softlight le reconnaît par son nom. Plusieurs contrôleurs marchent en même temps.
+- Branche le contrôleur : il apparaît en une demi-seconde sous Windows, deux secondes sur Mac, dans la vue **Interfaces**, section **Contrôleurs MIDI**, avec un voyant qui s'allume à chaque message. Débranché puis rebranché, sur le même port USB ou un autre, il reprend tout seul : softlight le reconnaît par son nom. Plusieurs contrôleurs marchent en même temps.
 - **Utilisé** : décoché, softlight lâche le contrôleur. Sous Windows, un contrôleur ouvert par softlight n'est plus visible de MadMapper ou d'un autre logiciel, et inversement (« entrée non ouverte, peut-être prise par un autre logiciel »).
 - **Profil** : softlight en propose un d'après le nom du contrôleur ; tu peux en choisir un autre. Un profil sait parler aux LED, aux anneaux, aux faders motorisés et aux écrans des tranches. Profils livrés : Mackie Control (X-Touch, Icon Platform, FaderPort 8 et 16, tout contrôleur en mode « MC ») et son extension, Akai APC40 mkII, Akai APC mini mk2, Novation Launchpad Mini mk3, X et Pro mk3, Behringer X-Touch Mini et X-Touch Compact (mode standard), Korg nanoKONTROL2, MIDI Fighter Twister. Tout le reste marche en **Générique** : le retour renvoie la valeur sur le même message.
 - Korg nanoKONTROL2 : ses LED ne suivent softlight que si elles sont réglées sur « External » dans Korg Kontrol Editor. Un Launchpad a deux ports : éteins celui qui ne répond pas.
@@ -219,11 +219,17 @@ Rien n'a encore été essayé sur un vrai contrôleur : les messages viennent de
 | Noir, vidéo | **Bascule** | Flash |
 
 - Un réglage piloté au contrôleur compte comme réglé à la main : il passe devant les cues et la scène (pastille « Contrôleur » dans l'inspecteur), jusqu'à ce que tu lances une scène, ou « Revenir à la scène ».
+- **Flash** : relâché, tout redevient exactement comme avant l'appui : la valeur de la cue ou de la scène revient, ou celle que tenait un fader ; jamais un 0 posé par-dessus. Un noir en flash rend le noir tel qu'il était.
+- **Bascule** : le deuxième appui rend ce qu'il y avait avant le premier quand c'est du côté demandé (80 % éteint puis rallumé : 80 %, pas 100 %). Sinon il tient le côté demandé : « éteint » reste éteint même si une cue allumée a démarré dessous entre-temps.
+- Rien n'est rendu si autre chose a changé le réglage entre-temps (une scène lancée, un autre contrôle, la souris) : le plus récent gagne.
+- Un bouton tenu est relâché tout seul si son contrôleur est débranché, décoché, change de profil ou tombe en panne, si tu cliques sur un piano pour assigner, ou si son assignation est supprimée : un flash ne reste jamais allumé.
 - Le MIDI agit aussi quand la fenêtre est cachée ou derrière un autre programme.
 
 ### Le retour
 
 - Chaque contrôle montre la valeur qui sort : changement de scène, timeline, cue, souris. Un fader motorisé que tu touches, ou que tu as bougé depuis moins de 300 ms, n'est pas contrarié. Les écrans des tranches Mackie affichent le nom de ce que pilote chaque fader.
+- Un fader ou un anneau reçoit la valeur sans les effets au tempo : un fader motorisé ne suit pas une sinusoïde.
+- Un fader motorisé sans détection du toucher, envoyé à une nouvelle valeur, dit où il passe en chemin : pendant 0,6 s ces positions ne sont pas prises pour ta main. Une main qui le tire dans l'autre sens, ou après, reprend la main tout de suite.
 - Pads de scène et de cue : éteint s'il n'y a rien, une couleur « disponible », une autre « en cours », qui clignote pendant un fondu. Sur une LED d'une seule couleur, « disponible » reste éteint.
 - Au branchement, à l'ouverture d'un show et au passage Édition / Live, tout le contrôleur est remis à jour. Ce qui ne pilote rien est éteint (et un fader motorisé redescend).
 

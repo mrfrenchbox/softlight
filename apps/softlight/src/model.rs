@@ -46,6 +46,7 @@ use crate::timeline::Timeline;
 // This file keeps the types, building a show, groups and the selection,
 // surface geometry, and the helpers that read a `Setting`.
 mod by_hand;
+mod hand_state;
 mod playback;
 mod settings;
 mod stage;
@@ -55,6 +56,7 @@ mod tempo;
 pub use crate::midi::MidiTarget;
 pub use settings::ANIMATABLE_FIXTURES;
 pub use stage::{Anchor, Stage, StageEdit};
+pub use hand_state::HandState;
 pub use tempo::{BPM_RANGE, Tempo};
 
 /// Default fade time when a scene is launched, in seconds.

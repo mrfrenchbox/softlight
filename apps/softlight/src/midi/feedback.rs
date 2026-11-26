@@ -1,6 +1,8 @@
 //! What the controllers show, sent back from the values as they are out:
-//! - a fader, knob or ring gets its target's value (`Show::output`), a
-//!   pad or button its light (`Drives::led`);
+//! - a fader, knob or ring gets its target's value before tempo effects
+//!   (`Drives::base`: a motor never chases a sine), a pad or button its
+//!   light (`Drives::led`); a motor fader sent a position is on its way
+//!   there for a moment, which is not taken as a hand (`Gate::is_travel`);
 //! - when a control drives several targets, the first one decides;
 //! - an assignment on any device (an older show's) is answered on the
 //!   devices that sent that control at least once;
@@ -113,8 +115,13 @@ impl Answer<'_> {
         for assignment in &now.show.midi_map.assignments {
             let Some(key) = self.control_of(assignment) else { continue };
             if answered.insert(key.same_at_any_resolution()) {
-                let bytes = self.bytes(assignment, key, now);
-                self.queue(key, bytes, now.at);
+                let (bytes, position) = self.bytes(assignment, key, now);
+                if self.queue(key, bytes, now.at)
+                    && let Some(position) = position
+                {
+                    // A motor goes there now: its way is not a hand.
+                    self.state.gates.entry(key.same_at_any_resolution()).or_default().sent_position(position, now.at);
+                }
             }
         }
         // What drove something at the last tick and no longer does; at a
@@ -144,32 +151,40 @@ impl Answer<'_> {
     }
 
     /// The message that shows an assignment's target on its control
-    /// (empty when there is nothing to show there).
-    fn bytes(&self, assignment: &Assignment, key: ControlKey, now: Now<'_>) -> Vec<u8> {
+    /// (empty when there is nothing to show there), and the position it
+    /// puts a fader or knob at, at the control's resolution. A fader gets
+    /// the value before tempo effects: a motor never chases a sine.
+    fn bytes(&self, assignment: &Assignment, key: ControlKey, now: Now<'_>) -> (Vec<u8>, Option<u16>) {
         let role = self.profile.control(key).map(|c| c.group.role);
         let drives = &assignment.target.drives;
         let button = matches!(key.kind, ControlKind::Note | ControlKind::Program) || matches!(role, Some(Role::Button | Role::Pad)) || assignment.behaviour.is_button();
         if button {
-            return encode::led_bytes(Some(self.profile), key, drives.led(now.show), now.blink);
+            return (encode::led_bytes(Some(self.profile), key, drives.led(now.show), now.blink), None);
         }
         // A CC's resolution is its message's; only an NRPN may be either.
         let max = match key.kind {
             ControlKind::Nrpn => self.state.seen.get(&key).copied().unwrap_or_else(|| key.kind.max_value()),
             kind => kind.max_value(),
         };
-        drives.unit(now.show).map_or_else(Vec::new, |unit| encode::value_bytes(Some(self.profile), key, unit, max))
+        drives.base(now.show).map_or_else(|| (Vec::new(), None), |unit| (encode::value_bytes(Some(self.profile), key, unit, max), Some(sl_midi::control::scaled(unit, max))))
     }
 
     /// Queues a message for a control, if its gate lets it go now.
-    fn queue(&mut self, key: ControlKey, bytes: Vec<u8>, at: Instant) {
+    /// Returns whether it went.
+    fn queue(&mut self, key: ControlKey, bytes: Vec<u8>, at: Instant) -> bool {
         if bytes.is_empty() {
-            return;
+            return false;
         }
         let gate = self.state.gates.entry(key.same_at_any_resolution()).or_default();
-        if gate.allows(code_of(&bytes), count(&bytes), at) && !self.link.send(self.name, bytes) {
+        if !gate.allows(code_of(&bytes), count(&bytes), at) {
+            return false;
+        }
+        if !self.link.send(self.name, bytes) {
             // The queue is full: tried again at the next change of gate.
             gate.forget();
+            return false;
         }
+        true
     }
 
     /// The message that puts out a control that drives nothing (empty for

@@ -18,6 +18,7 @@
 
 pub mod assignments;
 pub mod feedback;
+pub mod give_back;
 pub mod import;
 pub mod input;
 pub mod link;
@@ -56,6 +57,12 @@ struct ControlMemory {
     button: Button,
     /// The value its control last sent.
     last_value: Option<u16>,
+    /// The device and control holding its button down, while they do.
+    held: Option<(Arc<str>, ControlKey)>,
+    /// What a Flash held down lent, to give back on release.
+    flash: Option<give_back::Lent>,
+    /// What a Toggle lent at its first press, to give back at the next.
+    toggled: Option<give_back::Lent>,
 }
 
 /// What softlight remembers of one device while it runs.
@@ -69,6 +76,8 @@ struct DeviceState {
     profile: usize,
     /// The profile its name asks for.
     proposed: usize,
+    /// Its input's connection, while open and switched on.
+    input: Option<u64>,
     /// Everything it shows must be sent again.
     refresh: bool,
     /// What was sent to each of its controls, and when it moved. This and
@@ -91,7 +100,7 @@ struct DeviceState {
 
 impl DeviceState {
     fn new(proposed: usize) -> Self {
-        Self { connection: 0, missed: 0, profile: proposed, proposed, refresh: true, gates: HashMap::new(), strips: HashMap::new(), seen: HashMap::new(), answered: HashSet::new(), activity: None, clock: ClockFollower::new() }
+        Self { connection: 0, missed: 0, input: None, profile: proposed, proposed, refresh: true, gates: HashMap::new(), strips: HashMap::new(), seen: HashMap::new(), answered: HashSet::new(), activity: None, clock: ClockFollower::new() }
     }
 }
 
@@ -142,6 +151,8 @@ pub struct Midi {
     /// The control being learned, and its target's key.
     learner: Learner,
     learn_key: Option<String>,
+    /// A target waited for a control at the last tick.
+    learning: bool,
     /// Lines for the status bar (text, whether it is an error).
     messages: Vec<(String, bool)>,
     /// The show's mode at the last tick (a change sends everything again).
@@ -190,6 +201,7 @@ impl Midi {
             memory: HashMap::new(),
             learner: Learner::new(),
             learn_key: None,
+            learning: false,
             messages: Vec::new(),
             mode: None,
             started: Instant::now(),
@@ -216,15 +228,19 @@ impl Midi {
 
     /// Reads the devices' list; a device newly seen, or whose profile
     /// changed, is told everything again (`feedback`).
-    fn follow_devices(&mut self, show: &Show) {
+    /// Returns the devices whose input went since the last tick: unplugged,
+    /// switched off, failed, opened again (a new connection), or given
+    /// another profile. What their buttons held is let go (`input.rs`).
+    fn follow_devices(&mut self, show: &Show) -> Vec<Arc<str>> {
         let Self { link, devices, off, states, profiles, .. } = self;
-        let Some(link) = link.as_ref() else { return };
+        let Some(link) = link.as_ref() else { return Vec::new() };
         let switched_off = show.midi_map.switched_off();
         if switched_off != *off {
             link.set_off(&switched_off);
             *off = switched_off;
         }
         *devices = link.devices();
+        let mut gone = Vec::new();
         for device in &devices.list {
             let state = states.entry(Arc::clone(&device.name)).or_insert_with(|| DeviceState::new(proposed_index(profiles, &device.name)));
             let chosen = show.midi_map.profile_of(&device.name).and_then(|name| profiles.iter().position(|p| p.name == name)).unwrap_or(state.proposed);
@@ -232,8 +248,17 @@ impl Midi {
                 state.profile = chosen;
                 state.connection = 0;
                 state.refresh = true;
+                gone.push(Arc::clone(&device.name));
             }
         }
+        for (name, state) in states.iter_mut() {
+            let input = devices.get(name).filter(|d| d.input_open && !off.contains(&**name)).map(|d| d.connection);
+            if state.input.is_some() && state.input != input && !gone.contains(name) {
+                gone.push(Arc::clone(name));
+            }
+            state.input = input;
+        }
+        gone
     }
 
     /// What the Interfaces view shows: the devices plugged in, then the
