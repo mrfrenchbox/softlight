@@ -292,7 +292,7 @@ Recherche du 14 novembre 2026. Référence principale : le code libre d'Open Lig
 | Nodle U1 / R4S, FX5, Digital Enlightenment | Faisable | Sans pilote à installer |
 | DMXCreator 512 Basic, ShowJockey, AVLdiy | Faisable | Protocoles simples |
 | DMX4ALL (StageProfi MK2, NanoDMX) | Faisable | Commandes documentées |
-| Sunlite USBDMX2 et SIUDI-DMX OUT (anciens modèles, numéros 0962) | Écrit ; SIUDI-DMX OUT à l'essai, par protocole deviné (26 novembre 2026) | USBDMX2 (0962:2001) : paquets d'OLA ; s'il se présente en 0962:2000, il attend un micrologiciel que softlight ne sait pas encore charger. SIUDI-DMX OUT (0962:1000) : mêmes paquets que l'USBDMX2, à confirmer sur le boîtier réel (`sl-test usb-sonde`, `usb-chenillard`) ; sinon capture USB |
+| Sunlite USBDMX2 et SIUDI-DMX OUT (anciens modèles, numéros 0962) | Écrit ; SIUDI-DMX OUT essayé sur un vrai boîtier le 26 novembre 2026 : il marche | USBDMX2 (0962:2001) : paquets d'OLA ; s'il se présente en 0962:2000, il attend un micrologiciel que softlight ne sait pas encore charger. SIUDI-DMX OUT (0962:1000) : mêmes paquets que l'USBDMX2, confirmés sur le boîtier réel |
 | Nicolaudie SIUDI-6, dont ADJ myDMX 1.0 | Faisable si le boîtier est déjà initialisé | Travail libre en cours, non finalisé |
 | Nicolaudie récents : Daslight DVC3/DVC4, Sunlite SUITE2/3, SIUDI-7 à 11, myDMX 2/3/GO/Buddy, Cameo DVC | Incertain | Aucun travail public ; dépend d'une capture USB sur le boîtier réel |
 | Chauvet Xpress 512 / ShowXpress | Incertain | Capture USB nécessaire ; le modèle 512S a aussi une sortie Art-Net |

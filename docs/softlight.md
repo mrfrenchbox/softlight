@@ -136,12 +136,12 @@ La section **Boîtiers DMX USB** de la vue Interfaces liste ce qui est branché,
 | uDMX (et copies), AVLdiy D512, DMXCreator, ShowJockey | Sur Windows, une fois : le pilote WinUSB avec l'outil Zadig. Rien sur Mac. |
 | Velleman K8062 / VM116, Nodle U1 / R4S, FX5, Digital Enlightenment | Rien. |
 | DMX4ALL NanoDMX, STAGE-PROFI | Rien en général. |
-| Anciens Sunlite : USBDMX2, SIUDI-DMX OUT (numéros USB 0962) | Sur Windows, une fois : WinUSB avec Zadig. Le SIUDI-DMX OUT est piloté à l'essai, par un protocole deviné (`docs/outil-de-test.md`) ; un USBDMX2 qui attend son micrologiciel est listé, pas piloté. |
+| Anciens Sunlite : USBDMX2, SIUDI-DMX OUT (numéros USB 0962) | Sur Windows, une fois : WinUSB avec Zadig. Le SIUDI-DMX OUT marche avec les paquets de l'USBDMX2 : essayé le 26 novembre 2026 sur un vrai boîtier, avec un Varytec Hero Spot 90 et deux tubes pixels Eurolite ; un USBDMX2 qui attend son micrologiciel est listé, pas piloté. |
 | Sunlite, Daslight, ADJ myDMX récents (Nicolaudie) | Non pris en charge : leur logiciel les déverrouille par une licence, que softlight ne contourne jamais. |
 
 Changer le protocole d'un boîtier (par exemple d'Open DMX à PRO MK2) coupe d'abord sa lumière, puis le rouvre avec le nouveau protocole dès que l'ancien l'a lâché, en une seconde environ. Un boîtier qui attend (débranché, pilote manquant) est réessayé chaque seconde, puis moins souvent au bout de dix essais ; la raison reste affichée pendant ce temps.
 
-Ces pilotes sont écrits d'après le code libre d'OLA et de QLC+ et les documents des fabricants. **Aucun n'a encore été essayé sur un vrai boîtier** : note ce que fait le tien.
+Ces pilotes sont écrits d'après le code libre d'OLA et de QLC+ et les documents des fabricants. **Seul le Sunlite SIUDI-DMX OUT a été essayé sur un vrai boîtier** (le 26 novembre 2026) : pour les autres, note ce que fait le tien.
 
 ## Vidéo
 

@@ -37,7 +37,7 @@ pub enum Family {
     /// DMX4ALL NanoDMX and USB-DMX STAGE-PROFI. See `dmx4all.rs`.
     Dmx4All,
     /// The old Sunlite / Digital Art System boxes (maker 0x0962): USBDMX2,
-    /// and the SIUDI-DMX OUT by guess. See `sunlite.rs`.
+    /// and the SIUDI-DMX OUT with the same packets. See `sunlite.rs`.
     Sunlite,
     /// Nicolaudie boxes (Sunlite, Daslight, ADJ myDMX…): their software
     /// unlocks them with a licence check, which softlight never bypasses.
@@ -166,8 +166,8 @@ const OWN_NUMBERS: [(u16, u16, &str, &str, Recognised); 15] = [
     (0x0483, 0x57FE, "Showjockey Co.,Ltd", "Showjockey Co.,Ltd.USB TO DMX51", box_of("ShowJockey SJ-DMX-U1", Family::ShowJockey)),
     (0x03EB, 0x2018, "", "", box_of("DMX4ALL NanoDMX / STAGE-PROFI MK3", Family::Dmx4All)),
     // OLA trusts these numbers alone (`SunliteFactory.cpp`). The SIUDI-DMX
-    // OUT gets the USBDMX2 packets by guess, hence « essai ».
-    (sunlite::VENDOR, sunlite::SIUDI_DMX_OUT, "", "", box_of("Sunlite SIUDI-DMX OUT (essai)", Family::Sunlite)),
+    // OUT takes the USBDMX2 packets (tried on a real box, 26 November 2026).
+    (sunlite::VENDOR, sunlite::SIUDI_DMX_OUT, "", "", box_of("Sunlite SIUDI-DMX OUT", Family::Sunlite)),
     (sunlite::VENDOR, sunlite::USBDMX2, "", "", box_of("Sunlite USBDMX2", Family::Sunlite)),
     // Waiting for a firmware softlight cannot load: listed (`list.rs` says
     // why), with no output to offer.
@@ -268,7 +268,7 @@ mod tests {
         // The SIUDI-DMX OUT as read on the real box: no maker name listed,
         // no serial number.
         let siudi = recognise(0x0962, 0x1000, "", "SIUDI-DMX OUT").unwrap();
-        assert_eq!((siudi.model, siudi.family, siudi.ports), ("Sunlite SIUDI-DMX OUT (essai)", Family::Sunlite, 1), "driven by guess, and said so");
+        assert_eq!((siudi.model, siudi.family, siudi.ports), ("Sunlite SIUDI-DMX OUT", Family::Sunlite, 1), "driven with the USBDMX2 packets");
         assert_eq!(recognise(0x0962, 0x2001, "", "").map(|r| (r.model, r.family, r.ports)), Some(("Sunlite USBDMX2", Family::Sunlite, 1)));
         let empty = recognise(0x0962, 0x2000, "", "").unwrap();
         assert_eq!((empty.model, empty.family, empty.ports), ("Sunlite USBDMX2 sans micrologiciel", Family::Sunlite, 0), "listed, but no output offered");

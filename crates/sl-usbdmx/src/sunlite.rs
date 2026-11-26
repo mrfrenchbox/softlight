@@ -19,9 +19,12 @@
 //! firmware, then as 0962:2001. softlight cannot load that firmware: a box
 //! still at 0x2000 is listed with that note and never opened. The
 //! SIUDI-DMX OUT (0962:1000, bcdDevice 0x0260, no serial number) is driven
-//! with the same packets as a guess (« essai »): same family and the same
-//! 32-byte packet size on its endpoint 0x01, but its protocol is not
-//! published. `sl-test usb-sonde` describes it without sending anything.
+//! with the same packets: same family and the same 32-byte packet size on
+//! its endpoint 0x01. Its protocol is not published; the packets were a
+//! guess until 26 November 2026, when a real box drove a Varytec Hero Spot
+//! 90 and two Eurolite pixel tubes with them (no firmware to load, about
+//! 26 ms per universe). `sl-test usb-sonde` describes it without sending
+//! anything.
 //!
 //! Raw USB (`raw_usb.rs`): WinUSB from Zadig on Windows, nothing on macOS.
 //! Called on the box's own thread (sl-engine `usb_output.rs`), every 25 ms,
@@ -41,7 +44,7 @@ use crate::{BoxId, raw_usb};
 
 /// The maker number of these boxes (Digital Art System, Sunlite).
 pub const VENDOR: u16 = 0x0962;
-/// SIUDI-DMX OUT: driven by guess, with the USBDMX2 packets.
+/// SIUDI-DMX OUT: driven with the USBDMX2 packets (tried on a real box).
 pub const SIUDI_DMX_OUT: u16 = 0x1000;
 /// USBDMX2 before its firmware is loaded.
 pub const USBDMX2_EMPTY: u16 = 0x2000;

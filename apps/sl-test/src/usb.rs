@@ -35,7 +35,7 @@ pub fn list() -> Result<(), String> {
             println!("   ne dit pas ce qu'il est : ajoute --protocole open-dmx (câble Open DMX, par défaut) ou --protocole pro (Eurolite PRO MK2)");
         }
         if (found.id.vendor, found.id.product) == (sunlite::VENDOR, sunlite::SIUDI_DMX_OUT) {
-            println!("   protocole deviné (essai) : « sl-test usb-sonde --boitier {} » le décrit sans rien lui envoyer", n + 1);
+            println!("   « sl-test usb-sonde --boitier {} » le décrit sans rien lui envoyer", n + 1);
         }
     }
     Ok(())

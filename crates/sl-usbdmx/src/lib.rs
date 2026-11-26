@@ -9,7 +9,7 @@
 //! - `velleman.rs`, `nodle.rs`: HID boxes (Velleman, Nodle/FX5);
 //! - `dmxcreator.rs`, `showjockey.rs`: raw USB boxes;
 //! - `dmx4all.rs`: DMX4ALL command protocol;
-//! - `sunlite.rs`: old Sunlite boxes (USBDMX2, SIUDI-DMX OUT by guess).
+//! - `sunlite.rs`: old Sunlite boxes (USBDMX2, SIUDI-DMX OUT).
 //!
 //! They share three ways in: serial ports (`serial.rs`), HID (`hid.rs`)
 //! and raw USB (`raw_usb.rs`). `family.rs` recognises a box (with the maker

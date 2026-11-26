@@ -91,9 +91,11 @@ Elle **n'envoie aucun octet DMX et n'écrit rien dans l'appareil** : on peut la 
 
 `--ezusb` ajoute une question : la puce est-elle un Cypress EZ-USB ? Une seule demande de lecture d'un octet (requête 0xA0) à deux adresses, 0x7F92 (AN21xx et FX) puis 0xE600 (FX2) ; jamais d'écriture. Un appareil qui n'est pas un EZ-USB refuse simplement la demande.
 
-## Le boîtier Sunlite SIUDI-DMX OUT (protocole deviné)
+## Le boîtier Sunlite SIUDI-DMX OUT
 
 Ancien boîtier Sunlite / Digital Art System, sortie seulement, numéros USB 0962:1000, sans numéro de série. Son protocole n'est pas publié : softlight lui envoie les paquets de l'USBDMX2 (0962:2001), le modèle de la même famille que le logiciel libre OLA sait piloter. C'est un essai : `sl-test usb` le montre comme « Sunlite SIUDI-DMX OUT (essai) ».
+
+**Essayé le 26 novembre 2026 : ça marche.** Le boîtier de l'utilisateur a piloté un Varytec Hero Spot 90 (adresse 1, 16 canaux) et deux tubes Eurolite LED DMX Pixel Tube 16 RGB (adresses 17 et 65), avec les paquets de l'USBDMX2, sans micrologiciel à charger. Il accepte environ 38 univers par seconde (26 ms par envoi). Les étapes ci-dessous restent utiles pour un autre boîtier de la même famille.
 
 ### 1. Installer WinUSB avec Zadig (Windows, une fois)
 
