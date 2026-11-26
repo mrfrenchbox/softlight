@@ -78,6 +78,14 @@ pub fn done(answer: &Answer) -> bool {
 /// A gesture of the user's, as the panels make it.
 type Gesture = fn(&mut Show, &mut sl_show::Show);
 
+/// A click on a tile of the Palettes panel, nothing selected.
+fn tile(show: &mut Show, action: &crate::tiles::Action) {
+    let targets = crate::tiles::targets(show);
+    let changes = crate::tiles::changes(show, &targets, action, show.tile_choices);
+    assert!(!changes.is_empty());
+    crate::tiles::give(show, changes);
+}
+
 /// One of each kind of edit.
 fn gestures() -> Vec<(&'static str, Gesture)> {
     vec![
@@ -144,6 +152,8 @@ fn gestures() -> Vec<(&'static str, Gesture)> {
             s.resize_stage(Stage::new(30.0, 20.0), Anchor::default()).unwrap();
         }),
         ("projecteur déplacé", |s, _| s.elements[3].pos += Vec2::new(0.5, 0.0)),
+        ("tuile de position", |s, _| tile(s, &crate::tiles::Action::Position(crate::tiles::aim::Look::FanWide))),
+        ("tuile de mouvement", |s, _| tile(s, &crate::tiles::Action::Move(crate::tiles::moves::Pattern::Circle))),
         ("revenir à la scène", |s, _| {
             s.set_by_hand(Setting::FixtureIntensity(0), Value::Number(0.05));
             s.selection = [0].into_iter().collect();
