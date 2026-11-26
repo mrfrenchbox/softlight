@@ -340,7 +340,7 @@ mod tests {
         assert_eq!(show.current_value(speed), Value::Number(0.5));
         // A tempo effect moves it, a cue and a scene hold it.
         let fx = effect_setting(speed).unwrap();
-        let swing = crate::fixtures::AttributeEffect { wave: crate::fixtures::Wave::Square, bars: 1.0, size: 1.0, phase: 0.0 };
+        let swing = crate::fixtures::AttributeEffect { wave: crate::fixtures::Wave::Square, bars: 1.0, size: 1.0, phase: 0.0, adapt: true };
         show.live.set(fx, Value::Effect(swing));
         show.update(0.2);
         assert_ne!(show.output.number(speed, -1.0), 0.5);

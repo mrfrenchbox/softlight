@@ -240,7 +240,8 @@ impl Show {
     /// timeline at its beat; the fade from what was out; each running cue,
     /// oldest first (its state, then its timeline); what a controller
     /// holds (`by_hand.rs`); then tempo effects
-    /// move their settings around the value found; last, the videos'
+    /// move their settings around the value found; the plan's simulated
+    /// motors follow (`motion/motors.rs`); last, the videos'
     /// playheads move on (`video.rs`). A one-shot cue whose
     /// timeline is over stops here. Master and blackout are applied later,
     /// on the way out. `now` is in seconds; time never goes backwards here:
@@ -274,6 +275,7 @@ impl Show {
         self.apply_by_hand(&mut out);
         self.base_output = out.clone();
         self.output = self.apply_attribute_effects(out);
+        self.advance_motors();
         self.advance_videos();
         if !finished.is_empty() {
             // Seen from the next tick on.
@@ -283,13 +285,15 @@ impl Show {
 
     /// Runs every attribute effect on top of its base value, on the show's
     /// beat clock so effects started at different times stay in sync, and a
-    /// tempo change bends them without a jump.
+    /// tempo change bends them without a jump. Pan and tilt effects play
+    /// at what each fixture's motor follows, and keep its « Vitesse P/T »
+    /// at its fastest (`motion/show_ops.rs`).
     fn apply_attribute_effects(&self, mut out: State) -> State {
         let beats = self.beat_clock;
         let effects: Vec<(Setting, f32, crate::fixtures::AttributeEffect)> = out
             .iter()
             .filter_map(|(s, v)| match v {
-                Value::Effect(fx) => self.effect_target(*s, &out).map(|(target, default)| (target, default, *fx)),
+                Value::Effect(fx) => self.effect_target(*s, &out).map(|(target, default)| (target, default, self.fitted_effect(*s, *fx, &out))),
                 _ => None,
             })
             .collect();
@@ -297,6 +301,7 @@ impl Show {
             let base = out.number(setting, default);
             out.set(setting, Value::Number(fx.apply(base, beats)));
         }
+        self.hold_speed_fastest(&mut out);
         out
     }
 

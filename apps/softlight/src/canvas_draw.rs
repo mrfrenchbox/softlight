@@ -353,8 +353,9 @@ fn beam_parts(show: &Show, index: usize) -> BeamParts {
 fn draw_beams(painter: &Painter, scene: &Scene<'_>, index: usize, center: Pos2, color: Color32) {
     let show = scene.show;
     let parts = beam_parts(show, index);
-    let angle = -std::f32::consts::FRAC_PI_2 + (show.attr(index, Attribute::Pan) - 0.5) * 2.6;
-    let length = BEAM_LENGTH * (0.35 + show.attr(index, Attribute::Tilt) * 0.9) * scene.t.zoom;
+    // Pan and tilt where the head's motor is, not where the DMX asks it.
+    let angle = -std::f32::consts::FRAC_PI_2 + (show.drawn_attr(index, Attribute::Pan) - 0.5) * 2.6;
+    let length = BEAM_LENGTH * (0.35 + show.drawn_attr(index, Attribute::Tilt) * 0.9) * scene.t.zoom;
     let width = (0.03 + show.attr(index, Attribute::Zoom) * 0.3) * (0.3 + 0.7 * parts.iris);
     let alpha = 0.3 - parts.frost * 0.15;
     let spread: &[f32] = if parts.prism { &[-0.22, 0.0, 0.22] } else { &[0.0] };

@@ -92,6 +92,10 @@ struct Document {
     /// Absent from canvases written before format 3: the old 20 × 12 m.
     #[serde(default)]
     stage: SavedStage,
+    /// How far and how fast each fixture type turns; absent before, or
+    /// when every type turns at the prudent defaults.
+    #[serde(default)]
+    motion: crate::motion::MotionTable,
     /// Read entry by entry (`fixture_palettes::read`); absent before format 5.
     #[serde(default)]
     palettes: Option<serde_json::Value>,
@@ -132,6 +136,8 @@ struct DocumentRef<'a> {
     midi: &'a MidiMap,
     notes: &'a str,
     stage: Stage,
+    #[serde(skip_serializing_if = "crate::motion::table::nothing_to_save")]
+    motion: &'a crate::motion::MotionTable,
     palettes: &'a [crate::fixture_palettes::Palette],
 }
 
@@ -199,6 +205,7 @@ pub fn to_text(show: &Show, monitors: &[Monitor]) -> Result<String, String> {
         midi: &show.midi_map,
         notes: &show.notes,
         stage: show.stage,
+        motion: &show.motion,
         palettes: &show.palettes,
     };
     serde_json::to_string(&document).map_err(|e| format!("canevas non enregistrable : {e}"))
@@ -244,6 +251,9 @@ pub fn from_text(text: &str, materials: &Path, monitors: &[Monitor]) -> Result<(
     show.midi_map = MidiMap::read(document.midi, document.midi_map, &mut warnings);
     show.notes = document.notes;
     show.stage = stage;
+    let (motion, motion_warnings) = document.motion.repaired();
+    show.motion = motion;
+    warnings.extend(motion_warnings);
     show.palettes = crate::fixture_palettes::read(document.palettes, &mut warnings);
     add_missing_built_ins(&mut show.library);
     // New user materials since the save join the library (at the end).

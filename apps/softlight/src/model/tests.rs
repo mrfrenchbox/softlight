@@ -156,7 +156,7 @@ fn a_duplicated_surface_plays_in_every_scene() {
 
 /// A pan swing on fixture 0, as a scene or `live` would hold it.
 fn swing() -> (Setting, Value) {
-    let fx = crate::fixtures::AttributeEffect { wave: crate::fixtures::Wave::Sine, bars: 1.0, size: 1.0, phase: 0.0 };
+    let fx = crate::fixtures::AttributeEffect { wave: crate::fixtures::Wave::Sine, bars: 1.0, size: 1.0, phase: 0.0, adapt: true };
     (Setting::AttrFx(0, crate::fixtures::Attribute::Pan), Value::Effect(fx))
 }
 

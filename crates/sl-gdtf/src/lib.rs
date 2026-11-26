@@ -1,7 +1,8 @@
 //! softlight's GDTF reader. A GDTF file is a zip archive whose
 //! `description.xml` describes a fixture type; manufacturers publish them
 //! for their fixtures (gdtf-share.com). This reader takes what softlight
-//! needs (names, modes, channels, 8/16 bits, resting values) and is
+//! needs (names, modes, channels, 8/16 bits, resting values, how far and
+//! how fast a moving head turns: `motion.rs`) and is
 //! tolerant of the older versions most files still use.
 //!
 //! Called on the window's thread when the user picks a file with the add
@@ -16,6 +17,7 @@ pub mod cells;
 pub mod description;
 pub mod functions;
 pub mod geometry;
+pub mod motion;
 pub mod wheels;
 
 use std::io::{Cursor, Read};

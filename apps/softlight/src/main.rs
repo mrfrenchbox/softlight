@@ -99,6 +99,7 @@ mod media;
 mod midi;
 mod midi_list;
 mod model;
+mod motion;
 mod output_view;
 mod output_warp;
 mod output_window;

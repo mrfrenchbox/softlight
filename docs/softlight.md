@@ -133,6 +133,27 @@ En haut des sections Couleur, Gobo, Position et Faisceau, une ligne **Palettes**
 - Les palettes sont enregistrées avec le show, et Ctrl+Z défait leur création, leur changement ou leur suppression.
 - Une scène qui a utilisé une palette garde ses valeurs : changer la palette ensuite ne change pas la scène.
 
+### Effets de mouvement à la vitesse de la lyre
+
+Une lyre ne tourne pas plus vite que son moteur. Un effet au tempo sur le pan ou le tilt trop rapide pour elle la faisait décrocher, alors que le plan suivait sans broncher. Maintenant :
+
+- **Le plan montre la vraie lyre** : le faisceau suit la valeur envoyée à la vitesse maximale du moteur. Un saut d'un bout à l'autre prend sur le plan le temps qu'il prend sur scène, et un effet trop rapide y paraît plus petit, comme en vrai. Le DMX, lui, envoie la valeur demandée tout de suite : c'est le moteur de la lyre qui fait le chemin.
+- **Le cycle en temps** : sous un effet de pan ou de tilt, « Cycle » propose 1/4, 1/2, 1, 2, 4, 8, 16 et 32 temps, avec **÷2** (deux fois plus rapide) et **×2** (deux fois plus lent). L'amplitude affiche aussi les **degrés** parcourus d'un bout à l'autre (par exemple « 270° » pour la moitié du pan d'une Hero Spot 90).
+- **Adapter à la lyre** (coché par défaut) : quand le cycle choisi demande au moteur d'aller plus vite qu'il ne peut, softlight l'allonge au nombre de temps suivant (2, 4, 8, 16…), pour rester sur le tempo. Une note orange le dit : « Trop rapide pour cette lyre : cycle passé à 8 temps ». Ton choix reste enregistré : si tu réduis l'amplitude ou ralentis le tempo, l'effet revient de lui-même à ton cycle. Ce qui part en DMX est l'effet adapté.
+- Décoche **Adapter à la lyre** pour envoyer l'effet tel quel ; la note prévient alors « Trop rapide pour cette lyre : elle ne suivra pas (adaptation coupée) ».
+- **Plusieurs lyres** : chacune s'adapte à son propre moteur ; la vague et la demi-vague gardent leur décalage. La note dit combien sont ralenties (« Trop rapide pour 3 des 8 lyres : cycle passé à 8 à 16 temps selon la lyre »). Le pan et le tilt d'une même lyre, réglés sur le même cycle, gardent le même cycle adapté : un cercle reste un cercle.
+- **Vitesse P/T** : pendant un effet de pan ou de tilt, ce canal est tenu à sa vitesse la plus rapide (0 sur presque toutes les lyres), pour que la lyre suive l'effet. Si une scène, une cue ou ta main le règle, ta valeur est gardée.
+- Quand est-ce trop rapide ? Une sinusoïde demande au moteur 3,14 fois l'amplitude par cycle. Un créneau ou une rampe saute de toute l'amplitude : le saut doit tenir dans un quart du cycle. L'aléatoire change de position à chaque cycle : le moteur doit arriver en un demi-cycle.
+
+**Vitesse des moteurs** (en bas de la section Position, replié au départ) : pour chaque modèle de la sélection, la course et la vitesse maximale du pan et du tilt, en degrés et en degrés par seconde, avec le temps d'une course complète à comparer à la notice. Tu peux les taper ; elles sont enregistrées avec le show, pour tous les projecteurs de ce modèle (Ctrl+Z ne défait pas encore ce réglage). Une ligne dit d'où elles viennent :
+
+- **d'après le fichier GDTF** : la course vient des valeurs physiques du pan et du tilt du fichier ; la vitesse aussi quand le fichier la donne (temps de course « RealFade », ou canal de vitesse en degrés par seconde). Sinon, la vitesse prudente ci-dessous.
+- **course d'après le fichier, vitesse prudente par défaut** : un type lu avant cette version garde la course de son fichier. Pour que softlight relise ce que le fichier dit des vitesses, ajoute le type à nouveau avec **Fichier GDTF…**.
+- **valeurs prudentes par défaut** : pan 540° en 2,5 s (216 °/s), tilt 270° en 1,5 s (180 °/s). C'est plus lent que la plupart des lyres : un effet qui tient dans ces vitesses ne fait décrocher aucune lyre. Si ta lyre est plus rapide (la notice donne souvent le temps d'un pan complet), tape sa vitesse pour retrouver des effets plus vifs.
+- **réglé à la main** : **Revenir aux valeurs d'origine** reprend celles du fichier, ou les valeurs prudentes. Relire le fichier GDTF ne change pas ce que tu as tapé.
+
+**Les shows d'avant** : leurs effets gardent leur cycle, sauf quand il est trop rapide pour la lyre : « Adapter à la lyre » est coché aussi pour eux, donc un effet qui faisait décrocher la lyre est maintenant ralenti (sur le plan comme en DMX). Décoche-le sur l'effet pour retrouver l'ancien comportement.
+
 ## Pixel mapping et barres LED
 
 Avec la case **Pixel mapping** de l'inspecteur (section Couleur), un projecteur prend la couleur de l'image sous lui. **Ce que le plan montre est ce qui part en DMX** : les deux lisent la même couleur, au même endroit.

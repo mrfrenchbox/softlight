@@ -74,7 +74,7 @@ fn a_gobo_value_reaches_only_the_spots() {
 fn a_tempo_effect_on_gobo_spreads_over_the_two_spots_only() {
     let mut show = rig();
     let gobo = row(&rows(&show, &SPOTS_AND_WASH), Attribute::Gobo1);
-    let fx = AttributeEffect { wave: Wave::Sine, bars: 1.0, size: 0.5, phase: 0.0 };
+    let fx = AttributeEffect { wave: Wave::Sine, bars: 1.0, size: 0.5, phase: 0.0, adapt: true };
     set_effect(&mut show, &gobo, Some(fx), 1.0);
     let phase = |i: usize| show.live.effect(Setting::AttrFx(i, Attribute::Gobo1)).map(|fx| fx.phase);
     assert_eq!((phase(0), phase(1), phase(2)), (Some(0.0), Some(0.5), None), "a full wave over two, not three");
@@ -126,7 +126,7 @@ fn a_new_cue_keeps_no_setting_a_fixture_cannot_use() {
     show.live.set(Setting::Attr(0, Attribute::Gobo1), Value::Number(0.4));
     // Stored before the inspector followed the real type: the wash has no gobo.
     show.live.set(Setting::Attr(2, Attribute::Gobo1), Value::Number(0.4));
-    show.live.set(Setting::AttrFx(2, Attribute::Prism), Value::Effect(AttributeEffect { wave: Wave::Sine, bars: 1.0, size: 0.5, phase: 0.0 }));
+    show.live.set(Setting::AttrFx(2, Attribute::Prism), Value::Effect(AttributeEffect { wave: Wave::Sine, bars: 1.0, size: 0.5, phase: 0.0, adapt: true }));
     show.live.set(Setting::Attr(2, Attribute::Zoom), Value::Number(0.9));
     show.selection = SPOTS_AND_WASH.into_iter().collect();
     show.new_cue_from_selection();

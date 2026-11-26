@@ -394,6 +394,11 @@ pub struct AttributeEffect {
     pub size: f32,
     /// Offset of this fixture in the cycle (0..1), set from its place in the group.
     pub phase: f32,
+    /// « Adapter à la lyre »: on pan and tilt, the cycle is lengthened to
+    /// what the fixture's motor can follow (`motion::fit`). On by default,
+    /// also for effects saved before it existed; written only when off.
+    #[serde(default = "crate::motion::adapt_by_default", skip_serializing_if = "crate::motion::is_adapting")]
+    pub adapt: bool,
 }
 
 impl AttributeEffect {
@@ -451,7 +456,7 @@ mod tests {
 
     #[test]
     fn an_effect_stays_exact_after_days_of_running() {
-        let fx = AttributeEffect { wave: Wave::Ramp, bars: 1.0, size: 1.0, phase: 0.0 };
+        let fx = AttributeEffect { wave: Wave::Ramp, bars: 1.0, size: 1.0, phase: 0.0, adapt: true };
         // A week at 128 BPM, plus one beat: a quarter into a 4-beat cycle.
         let week = 128.0 * 60.0 * 24.0 * 7.0;
         let early = fx.apply(0.5, 1.0);
@@ -461,7 +466,7 @@ mod tests {
 
     #[test]
     fn effects_are_offset_by_phase_along_a_group() {
-        let a = AttributeEffect { wave: Wave::Sine, bars: 1.0, size: 1.0, phase: 0.0 };
+        let a = AttributeEffect { wave: Wave::Sine, bars: 1.0, size: 1.0, phase: 0.0, adapt: true };
         let b = AttributeEffect { phase: 0.25, ..a };
         assert!((a.apply(0.5, 0.0) - 0.5).abs() < 1e-5);
         assert!((b.apply(0.5, 0.0) - 1.0).abs() < 1e-5);

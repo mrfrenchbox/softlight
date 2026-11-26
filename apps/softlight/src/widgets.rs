@@ -217,7 +217,7 @@ pub fn revert_row(ui: &mut Ui, show: &mut Show, concerned: impl Fn(Setting) -> b
 /// The default tempo effect: a gentle sine over one bar.
 #[must_use]
 pub const fn default_effect() -> AttributeEffect {
-    AttributeEffect { wave: Wave::Sine, bars: 1.0, size: 0.5, phase: 0.0 }
+    AttributeEffect { wave: Wave::Sine, bars: 1.0, size: 0.5, phase: 0.0, adapt: true }
 }
 
 /// Edits wave, cycle length and amplitude; returns whether it changed.
