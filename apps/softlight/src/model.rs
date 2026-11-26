@@ -40,6 +40,7 @@ use crate::timeline::Timeline;
 // `playback.rs` (scenes, cues, the beat clock and `update`), `settings.rs`
 // (what the panels show of a setting, MIDI assignments) and
 // `surface_ops.rs` (adding, swapping, deleting and duplicating surfaces),
+// `fixture_ops.rs` (deleting fixtures, everything renumbered),
 // `stage.rs` (the stage size and resizing it around a fixed point),
 // `by_hand.rs` (what a controller holds over the cues), `tempo.rs` (tap
 // tempo, typed BPM, downbeat), `noted.rs` and `renumber.rs` (what the
@@ -48,6 +49,7 @@ use crate::timeline::Timeline;
 // This file keeps the types, building a show, groups and the selection,
 // surface geometry, and the helpers that read a `Setting`.
 mod by_hand;
+mod fixture_ops;
 mod noted;
 mod hand_state;
 mod playback;

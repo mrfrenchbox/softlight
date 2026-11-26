@@ -55,6 +55,9 @@ pub enum BarAction {
     Undo,
     /// « Refaire … » in the ☰ menu.
     Redo,
+    /// « Demander avant de supprimer des projecteurs » ticked (`true`) or
+    /// not in the ☰ menu (`Files::ask_before_deleting`).
+    AskBeforeDeleting(bool),
 }
 
 /// What the ☰ menu's « Annuler » and « Refaire » would undo and redo: the
@@ -65,6 +68,9 @@ pub struct Steps<'a> {
     pub undo: Option<&'a str>,
     /// The step Ctrl+Y redoes.
     pub redo: Option<&'a str>,
+    /// Whether fixtures are deleted only after a question: the ☰ menu's
+    /// tick, the way back from « Ne plus demander ».
+    pub ask_before_deleting: bool,
 }
 
 /// The ☰ menu's text for undoing or redoing a step named `label`: the
@@ -114,7 +120,7 @@ pub fn top_bar(ui: &mut Ui, show: &mut Show, palette_open: &mut bool, dmx: DmxSt
         let dialogs = show.file_dialogs_allowed();
         ui.menu_button(icon::LIST, |ui| {
             let step = history_entries(ui, steps);
-            file = step.or(file_menu(ui, dialogs).map(BarAction::File));
+            file = step.or(file_menu(ui, dialogs).map(BarAction::File)).or(ask_entry(ui, steps.ask_before_deleting));
         });
         ui.label(
             RichText::new("softlight")
@@ -177,6 +183,15 @@ fn file_menu(ui: &mut Ui, dialogs: bool) -> Option<FileAction> {
         ui.close();
     }
     file
+}
+
+/// The ☰ menu's « Demander avant de supprimer des projecteurs »: ticked
+/// while the question is on; returns the new choice when clicked.
+fn ask_entry(ui: &mut Ui, ask: bool) -> Option<BarAction> {
+    ui.separator();
+    let mut ticked = ask;
+    let entry = ui.checkbox(&mut ticked, "Demander avant de supprimer des projecteurs").on_hover_text("Décoché (« Ne plus demander »), Supprimer agit aussitôt ; Ctrl+Z remet toujours les projecteurs");
+    entry.changed().then_some(BarAction::AskBeforeDeleting(ticked))
 }
 
 /// The DMX output's switch: off at launch, green while sending, red if a

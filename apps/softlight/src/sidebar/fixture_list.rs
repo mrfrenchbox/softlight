@@ -5,7 +5,9 @@
 //! name search still applies. Under « Tout » every model has its heading
 //! with « Sélectionner les N », which selects exactly what is listed.
 //! Listing by model changes only the display: the show's order of
-//! fixtures (groups, effect waves) does not move.
+//! fixtures (groups, effect waves) does not move. A right-click on a
+//! fixture opens the same actions as on the plan, « Supprimer » included
+//! (`fixture_menu`, opened by the rule of `right_click`).
 //!
 //! `fixture_list` is drawn by `sidebar::side_bar` every frame while a
 //! fixture tab is open, on the window's thread. The models are found again
@@ -55,15 +57,26 @@ pub fn fixture_list(ui: &mut Ui, show: &mut Show, kind: Kind, state: &mut Sideba
     if shown.is_empty() {
         section_header(ui, crate::patch_bridge::kind_label(kind), Some(0));
     }
+    // Right-click on a row: the target is chosen at the press, the menu
+    // opens at the release (`right_click`), drawn from the next frame.
+    let button = crate::right_click::Button::read(ui.ctx());
+    let mut pressed = None;
     for (model, members) in shown {
         model_heading(ui, show, model, &members);
         for index in members {
-            fixture_row(ui, show, index);
+            let menu = RowMenu { open: state.menu_for == Some(index), pressed: button.pressed };
+            if fixture_row(ui, show, index, menu) {
+                pressed = Some(index);
+            }
         }
     }
+    if let Some(index) = pressed {
+        crate::fixture_menu::select_for_menu(show, index);
+    }
+    state.menu_for = state.right.follow(button, || pressed);
     let hint = match kind {
         Kind::LedBar => "Les barres LED peuvent prendre l'image des surfaces sous elles : réglage « Pixel mapping » dans l'inspecteur.",
-        Kind::MovingHead => "Clic : sélectionner · Maj + clic : ajouter · Double-clic sur le plan : tout le groupe.",
+        Kind::MovingHead => "Clic : sélectionner · Maj + clic : ajouter · Clic droit : actions, Supprimer · Double-clic sur le plan : tout le groupe.",
     };
     ui.label(RichText::new(hint).small().color(theme::TEXT_FAINT));
 }
@@ -156,16 +169,28 @@ fn group_row(ui: &mut Ui, show: &mut Show, group: usize) {
     });
 }
 
+/// What a row's right-click menu does this frame.
+#[derive(Debug, Clone, Copy)]
+struct RowMenu {
+    /// It opens (the release of a right press on this row).
+    open: bool,
+    /// The right button went down this frame, somewhere.
+    pressed: bool,
+}
+
 /// One fixture (`index` in `show.elements`): a dot of its colour at its
 /// level (violet while it takes the picture), name, address and level,
-/// lock. A click selects it alone; Shift or Ctrl adds or removes it.
-fn fixture_row(ui: &mut Ui, show: &mut Show, index: usize) {
+/// lock. A click selects it alone; Shift or Ctrl adds or removes it; a
+/// right-click opens the same actions as on the plan, « Supprimer »
+/// included (`fixture_menu`). Returns whether the right button went down
+/// on it.
+fn fixture_row(ui: &mut Ui, show: &mut Show, index: usize, menu: RowMenu) -> bool {
     let selected = show.focus == Focus::Fixtures && show.selection.contains(&index);
     let level = show.fixture_level(index);
     let color = show.fixture_color(index);
     let mapped = show.output.flag(Setting::FixturePixelMap(index));
     let moving = [Attribute::Pan, Attribute::Tilt].into_iter().any(|a| show.output.effect(Setting::AttrFx(index, a)).is_some());
-    let Some(e) = show.elements.get(index) else { return };
+    let Some(e) = show.elements.get(index) else { return false };
     let mut locked = e.locked;
     let response = ui
         .horizontal(|ui| {
@@ -198,4 +223,8 @@ fn fixture_row(ui: &mut Ui, show: &mut Show, index: usize) {
         }
         show.focus = Focus::Fixtures;
     }
+    let pressed_here = menu.pressed && response.hovered();
+    let command = crate::right_click::menu_command(menu.open, pressed_here, response.clicked());
+    crate::right_click::menu(&response, command, |ui| crate::fixture_menu::fixture_menu(ui, show, index));
+    pressed_here
 }

@@ -37,11 +37,15 @@ use crate::surface_draw;
 use crate::theme;
 use crate::widgets::icon_button;
 
+mod hover_tip;
 mod menus;
 pub mod view;
 
 /// Hit distance around a fixture, in screen points.
 const HIT_MARGIN: f32 = 4.0;
+/// The smallest area that picks a fixture, in screen points on each side:
+/// a far-out LED bar drawn as a thin stroke is still easy to hit.
+const MIN_HIT_POINTS: f32 = 16.0;
 /// How long "Localiser" flashes an element, in seconds.
 const LOCATE_SECONDS: f64 = 2.5;
 /// The zoom label's tooltip: 100 % is the stage filling the view; how to
@@ -117,9 +121,12 @@ pub struct CanvasState {
     /// The fixture « Localiser » flashes (index in `show.elements`) and
     /// until when (egui's clock, in seconds).
     locate: Option<(usize, f64)>,
-    /// What was under the pointer at the last right-click: the menu stays
-    /// open over several frames and stays about it.
+    /// What was under the pointer at the last right press that opened a
+    /// menu: the menu stays open over several frames and stays about it.
     context_target: Option<Hit>,
+    /// What a right press chose, until the button is let go
+    /// (`right_click`).
+    right: crate::right_click::RightPress<Hit>,
     /// A stage area to frame in the view on the next frame.
     zoom_to: Option<Rect>,
     /// The point last grabbed, which the arrow keys move.
@@ -182,7 +189,7 @@ pub fn canvas(ui: &mut Ui, show: &mut Show, state: &mut CanvasState, layers: &La
     draw_plan(&ui.painter_at(rect), rect, (&*show, &map), state, layers, (hit, t, time));
     state.pixels = pixels;
     if state.drag.is_none() && show.aids.pen.is_none() {
-        hover_tooltip(&response, show, hit);
+        hover_tip::draw(ui.ctx(), show, hit, response.hover_pos());
     }
     toolbar(ui, rect, show, state, (t, show.stage.size()));
 }
@@ -213,7 +220,11 @@ fn respond(ui: &Ui, response: &egui::Response, show: &mut Show, state: &mut Canv
     }
     interact(ui, response, show, state, (hit, t));
     drop_media(response, show, t);
-    menus::context_menu(response, show, state, (hit, time), layers);
+    menus::context_menu(ui, response, show, state, hit, layers);
+    // « Localiser » from a menu, the plan's or a list's.
+    if let Some(index) = crate::fixture_menu::take_locate(ui.ctx()) {
+        state.locate = Some((index, time + LOCATE_SECONDS));
+    }
     let focused = match show.focus {
         Focus::Surface(i) => Some(i),
         _ => None,
@@ -301,11 +312,7 @@ fn hit_test(show: &Show, t: Transform, pointer: Pos2) -> Hit {
         return Hit::OutputCorner(index, corner);
     }
     // Topmost fixture first: elements later in the list are drawn on top.
-    let fixture = (0..show.elements.len()).rev().find(|i| {
-        canvas_draw::fixture_rect(show, *i, t)
-            .expand(HIT_MARGIN)
-            .contains(pointer)
-    });
+    let fixture = (0..show.elements.len()).rev().find(|i| hit_area(canvas_draw::fixture_rect(show, *i, t)).contains(pointer));
     if let Some(index) = fixture {
         return Hit::Fixture(index);
     }
@@ -313,6 +320,15 @@ fn hit_test(show: &Show, t: Transform, pointer: Pos2) -> Hit {
         return Hit::Output(index);
     }
     surface_draw::surface_at(show, t.to_stage(pointer)).map_or(Hit::Nothing, Hit::Surface)
+}
+
+/// The area that picks a fixture drawn at `rect` (on screen): a margin
+/// around it, and never less than `MIN_HIT_POINTS` across or high, so a
+/// thin bar or a dot far out is as easy to hit as a fingertip.
+#[must_use]
+fn hit_area(rect: Rect) -> Rect {
+    let around = rect.expand(HIT_MARGIN);
+    Rect::from_center_size(around.center(), around.size().max(Vec2::splat(MIN_HIT_POINTS)))
 }
 
 /// Clicks and primary-button drags. While Space is held a drag pans the
@@ -335,7 +351,7 @@ fn interact(
     }
     if response.double_clicked()
         && let Hit::Fixture(index) = hit
-        && let Some(group) = menus::group_of(show, index)
+        && let Some(group) = crate::fixture_menu::group_of(show, index)
     {
         show.select_group(group);
         return;
@@ -528,45 +544,6 @@ fn drop_media(response: &egui::Response, show: &mut Show, t: Transform) {
     show.focus = Focus::Surface(index);
 }
 
-/// What the thing under the pointer is, and what a drag would do to it.
-fn hover_tooltip(response: &egui::Response, show: &Show, hit: Hit) {
-    match hit {
-        Hit::Fixture(index) => {
-            let Some(e) = show.elements.get(index) else { return };
-            response.show_tooltip_ui(|ui| {
-                ui.label(RichText::new(&e.name).strong());
-                ui.label(
-                    RichText::new(format!("{} · {}", menus::group_of(show, index).and_then(|g| show.groups.get(g)).map_or("sans groupe", |g| g.name.as_str()), e.address))
-                        .small()
-                        .color(theme::TEXT_MUTED),
-                );
-                ui.label(
-                    RichText::new(format!("Sortie {:.0} %", show.fixture_level(index) * 100.0))
-                        .small()
-                        .color(theme::TEXT_MUTED),
-                );
-            });
-        }
-        Hit::Handle(..) => response.show_tooltip_text("Glisser pour déformer la surface"),
-        Hit::WarpHandle(..) => response.show_tooltip_text("Glisser pour courber la surface à cet endroit"),
-        Hit::CutoutHandle(..) => response.show_tooltip_text("Glisser pour ajuster la découpe (elle suit la surface)"),
-        Hit::OutputCorner(..) => {
-            response.show_tooltip_text("Glisser pour agrandir ou réduire la zone diffusée")
-        }
-        Hit::Output(index) => {
-            if let Some(output) = show.outputs.get(index) {
-                response.show_tooltip_text(format!("Sortie « {} » · glisser le cadre pour déplacer la zone diffusée", output.name));
-            }
-        }
-        Hit::Surface(index) => {
-            if let Some(s) = show.surfaces.get(index) {
-                response.show_tooltip_text(format!("{} · {}\nGlisser : déplacer · Clic : régler · Déposer un média ici", s.name, s.shape.kind_label()));
-            }
-        }
-        Hit::Nothing => {}
-    }
-}
-
 /// The floating toolbar at the top left of the canvas (« Tout voir », zoom
 /// and grid step, what can move, surface tools in Edit mode), and the hint
 /// at the bottom right. `stage`: the stage size, in metres.
@@ -638,5 +615,23 @@ fn surface_tools(ui: &mut Ui, show: &mut Show) {
     let aids = show.aids.on_outputs;
     if icon_button(ui, icon::CROSSHAIR, "Curseur sur les sorties : voir sur la vraie projection le pointeur, la surface sélectionnée et le tracé en cours (C)", aids).clicked() {
         show.aids.on_outputs = !aids;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_thin_or_tiny_fixture_is_still_easy_to_hit() {
+        // A 16-pixel LED bar far out: a 12 × 2 point stroke.
+        let bar = Rect::from_center_size(Pos2::new(100.0, 100.0), Vec2::new(12.0, 2.0));
+        let area = hit_area(bar);
+        assert!(area.width() >= MIN_HIT_POINTS && area.height() >= MIN_HIT_POINTS, "{area:?}");
+        assert!(area.contains(Pos2::new(100.0, 107.0)), "7 points above or below still hits");
+        assert_eq!(area.center(), bar.center());
+        // A large one keeps its own size plus the margin.
+        let spot = Rect::from_center_size(Pos2::ZERO, Vec2::splat(40.0));
+        assert_eq!(hit_area(spot), spot.expand(HIT_MARGIN));
     }
 }

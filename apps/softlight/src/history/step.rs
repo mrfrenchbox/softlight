@@ -129,7 +129,7 @@ pub fn diff(base: &Snapshot, noted: (&State, &BTreeSet<Setting>), now: &Now<'_>,
     (step.library, step.media) = library_edit(base, now);
     let places = step.renumbering(Way::Redo);
     (step.live, step.gone) = live_edit(noted, (now.live, now.held), &places);
-    if matches!(step.scenes, Some(ListEdit::Splice { .. })) && !launched && base.current.and_then(|i| places.scenes.place(i)) != now.current {
+    if step.scenes.as_ref().is_some_and(|e| e.grew().is_some()) && !launched && base.current.and_then(|i| places.scenes.place(i)) != now.current {
         step.current = Some(Pair { before: base.current, after: now.current });
     }
     if step.is_empty() {
@@ -339,7 +339,7 @@ impl Step {
 fn geometry<T: Item<Edit = Pair<T>>>(edit: Option<&ListEdit<T>>, keep: impl Fn(&mut T, &T)) -> bool {
     match edit {
         None => false,
-        Some(ListEdit::Splice { .. }) => true,
+        Some(ListEdit::Splice { .. } | ListEdit::Scattered { .. }) => true,
         Some(ListEdit::InPlace(changes)) => changes.iter().any(|(_, change)| {
             let mut before = change.before.clone();
             keep(&mut before, &change.after);
@@ -359,6 +359,9 @@ fn plays_changed<T: Item<Edit = ClipEdit>>(edit: Option<&ListEdit<T>>, index: us
         if (*at..at + there).contains(&index) {
             return true;
         }
+    }
+    if matches!(edit, ListEdit::Scattered { .. }) && edit.renumber(way).place(index).is_none() {
+        return true;
     }
     // The changes are numbered as after the gesture.
     let after = if way == Way::Undo { Some(index) } else { forward(index) };

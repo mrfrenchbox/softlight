@@ -5,7 +5,8 @@
 //!
 //! Rules: a target has one control, and assigning it again moves it; one
 //! control may drive several targets. Assignments follow a surface
-//! moved, and go with a deleted scene, cue or surface.
+//! moved or a fixture renumbered, and go with a deleted scene, cue,
+//! surface or fixture.
 //!
 //! Read strictly from a saved show but leniently entry by entry
 //! (`MidiMap::read`, in `assignments/read.rs`): one entry this softlight
@@ -168,6 +169,28 @@ impl MidiMap {
             .filter_map(|mut a| {
                 if let Drives::Setting(setting) = a.target.drives {
                     a.target = a.target.with(Drives::Setting(rebound(setting)?));
+                }
+                Some(a)
+            })
+            .collect();
+    }
+
+    /// Canvas fixtures changed places (some deleted): an attribute driven
+    /// on several fixtures follows them, `place` giving each one's new
+    /// number (`None`: gone); an assignment left with no fixture goes.
+    /// Settings of one fixture follow through `rebind_settings`.
+    pub fn fixtures_renumbered(&mut self, place: impl Fn(usize) -> Option<usize>) {
+        self.assignments = self
+            .assignments
+            .drain(..)
+            .filter_map(|mut a| {
+                if let Drives::Attribute { attribute, fixtures } = &a.target.drives {
+                    let moved: Vec<usize> = fixtures.iter().filter_map(|f| place(*f)).collect();
+                    if moved.is_empty() {
+                        return None;
+                    }
+                    let drives = Drives::Attribute { attribute: *attribute, fixtures: moved };
+                    a.target = a.target.with(drives);
                 }
                 Some(a)
             })

@@ -14,6 +14,7 @@
 use std::collections::BTreeSet;
 
 use super::surface_ops::rebind_surface;
+use super::fixture_ops::rebind_fixture;
 use super::{Clip, Focus, PenTarget, Show, fixture_of, surface_of};
 use crate::state::Setting;
 
@@ -27,6 +28,13 @@ pub enum Renumber {
     Splice { at: usize, gone: usize, new: usize },
     /// Items changed places: (from, to).
     Moved(Vec<(usize, usize)>),
+    /// The items at these places (sorted, numbered as before) went; the
+    /// others close up, keeping their order: fixtures deleted from
+    /// anywhere in the list (`Show::delete_fixtures`).
+    Removed(Vec<usize>),
+    /// Items came at these places (sorted, numbered as after); the others
+    /// make room, keeping their order. The way back of `Removed`.
+    Inserted(Vec<usize>),
 }
 
 impl Renumber {
@@ -40,6 +48,10 @@ impl Renumber {
             Self::Splice { at, gone, new } if index < at + gone => (index < at + new).then_some(index),
             Self::Splice { gone, new, .. } => Some(index - gone + new),
             Self::Moved(moves) => Some(moves.iter().find(|(from, _)| *from == index).map_or(index, |(_, to)| *to)),
+            Self::Removed(places) => places.binary_search(&index).is_err().then(|| index - places.partition_point(|p| *p < index)),
+            // Sorted: each place at or before where the item has got to
+            // pushes it one further.
+            Self::Inserted(places) => Some(places.iter().fold(index, |to, place| if *place <= to { to + 1 } else { to })),
         }
     }
 
@@ -50,6 +62,8 @@ impl Renumber {
             Self::Same => Self::Same,
             Self::Splice { at, gone, new } => Self::Splice { at: *at, gone: *new, new: *gone },
             Self::Moved(moves) => Self::Moved(moves.iter().map(|(from, to)| (*to, *from)).collect()),
+            Self::Removed(places) => Self::Inserted(places.clone()),
+            Self::Inserted(places) => Self::Removed(places.clone()),
         }
     }
 }
@@ -82,8 +96,7 @@ impl Renumbering {
             return self.surfaces.place(surface).map(|to| rebind_surface(setting, to));
         }
         if let Some(fixture) = fixture_of(setting) {
-            // Fixtures are only added or taken off at the end of the list.
-            return self.fixtures.place(fixture).map(|_| setting);
+            return self.fixtures.place(fixture).map(|to| rebind_fixture(setting, to));
         }
         match setting {
             Setting::MediaParam(media, _) | Setting::MediaParamFx(media, _) | Setting::MediaVideo(media, _) | Setting::MediaVideoFx(media, _) => self.media.place(media).map(|_| setting),
@@ -231,6 +244,29 @@ mod tests {
         assert_eq!(show.current_scene, Some(3));
         assert_eq!(show.active_cues.iter().map(|(i, _)| *i).collect::<Vec<_>>(), [0, 3]);
         assert_eq!((show.focus, show.clip), (Focus::Cue(3), Some(Clip::Scene(3))));
+    }
+
+    #[test]
+    fn items_taken_from_anywhere_close_up_and_come_back() {
+        let out = Renumber::Removed(vec![1, 3]);
+        assert_eq!([0, 1, 2, 3, 4, 5].map(|i| out.place(i)), [Some(0), None, Some(1), None, Some(2), Some(3)]);
+        let back = out.inverse();
+        assert_eq!([0, 1, 2, 3].map(|i| back.place(i)), [Some(0), Some(2), Some(4), Some(5)]);
+        for i in [0, 2, 4, 5] {
+            assert_eq!(out.place(i).and_then(|to| back.place(to)), Some(i));
+        }
+    }
+
+    #[test]
+    fn a_fixture_s_settings_follow_it_to_its_new_place() {
+        use crate::fixtures::Attribute;
+        let places = Renumbering { fixtures: Renumber::Removed(vec![0, 2]), ..Renumbering::default() };
+        assert_eq!(places.setting(Setting::FixtureIntensity(3)), Some(Setting::FixtureIntensity(1)));
+        assert_eq!(places.setting(Setting::Attr(1, Attribute::Pan)), Some(Setting::Attr(0, Attribute::Pan)));
+        assert_eq!(places.setting(Setting::AttrFx(4, Attribute::Zoom)), Some(Setting::AttrFx(2, Attribute::Zoom)));
+        assert_eq!(places.setting(Setting::FixturePixelMap(5)), Some(Setting::FixturePixelMap(3)));
+        assert_eq!(places.setting(Setting::FixtureColor(2)), None);
+        assert_eq!(places.setting(Setting::SurfaceOpacity(2)), Some(Setting::SurfaceOpacity(2)), "surfaces stay");
     }
 
     #[test]

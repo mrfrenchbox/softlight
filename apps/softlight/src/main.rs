@@ -68,6 +68,8 @@ mod files;
 mod edit_rules;
 mod error_report;
 mod fine_mesh;
+mod fixture_delete;
+mod fixture_menu;
 mod fixture_models;
 mod fixtures;
 mod frame_pace;
@@ -113,6 +115,7 @@ mod playback_thread;
 mod preferences;
 mod real_types;
 mod render;
+mod right_click;
 mod scenes_ui;
 mod session;
 mod shell;
@@ -442,6 +445,7 @@ impl DesignApp {
             Action::ImportSvg => svg::import_with_dialog(ctx),
             Action::ExportSvg => svg::export_with_dialog(ctx),
             Action::Output(action) => outputs::ops::run(ctx, show, action),
+            Action::DeleteFixtures => fixture_delete::request(ctx, show.selection.iter().copied()),
             // Answered above.
             Action::Undo | Action::Redo => {}
         }
@@ -506,12 +510,29 @@ impl DesignApp {
             Some(bars::BarAction::ToggleDmx) => self.toggle_dmx(),
             Some(bars::BarAction::Undo) => self.undo_or_redo(ui.ctx(), history::Way::Undo),
             Some(bars::BarAction::Redo) => self.undo_or_redo(ui.ctx(), history::Way::Redo),
+            Some(bars::BarAction::AskBeforeDeleting(ask)) => self.files.ask_before_deleting(ask),
             None => {}
         }
         match dmx_action {
             Some(dmx_routes::DmxAction::Toggle) => self.toggle_dmx(),
             Some(dmx_routes::DmxAction::RestartNetwork) => self.dmx.restart_network(self.patch.outputs()),
             None => {}
+        }
+    }
+
+    /// « Supprimer » for fixtures, asked by any view (`fixture_delete`):
+    /// the question, the deletion, the status bar's line.
+    fn serve_delete(&mut self, ctx: &egui::Context) {
+        let served = fixture_delete::serve(ctx, &mut self.show, &mut self.patch, self.files.asks_before_deleting());
+        if served.stop_asking {
+            self.files.ask_before_deleting(false);
+        }
+        if served.deleted {
+            // A controller's Flash remembers settings by fixture number.
+            self.midi.show_replaced();
+        }
+        if let Some((text, error)) = served.message {
+            self.files.tell(text, error);
         }
     }
 
@@ -523,7 +544,7 @@ impl DesignApp {
             (true, true) => bars::DmxState::Sending,
             (true, false) => bars::DmxState::Failed,
         };
-        let steps = bars::Steps { undo: self.history.next_undo(), redo: self.history.next_redo() };
+        let steps = bars::Steps { undo: self.history.next_undo(), redo: self.history.next_redo(), ask_before_deleting: self.files.asks_before_deleting() };
         egui::Panel::top("top")
             .exact_size(48.0)
             .frame(panel_frame())
@@ -662,6 +683,9 @@ impl DesignApp {
                 self.run(&ctx, action);
             }
         }
+        // « Supprimer » asked by a menu, a key or the palette this frame:
+        // served before the history looks, so it is one step at once.
+        self.serve_delete(&ctx);
         // A gesture over is a step of the undo history.
         self.history_after(&ctx);
         self.follow_files(&ctx);
