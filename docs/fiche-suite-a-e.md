@@ -1,6 +1,17 @@
 # Suite du programme, lots A à E — fiche
 
-**État au 24 novembre 2026 : en cours de code.** Tu as demandé de faire toute la liste d'un coup, prête pour tout type de contrôleur, motorisé compris, et d'enregistrer chaque étape dans git. Cette fiche fixe les choix que j'ai faits à ta place : ce sont des choix par défaut, à corriger quand tu veux. La fiche [tous les canaux GDTF](fiche-canaux-gdtf.md) attend ton inventaire et n'est pas dans cette série.
+**État au 26 novembre 2026 : fait.** Les cinq lots sont codés, relus chacun par un agent relecteur, corrigés et fusionnés dans `main` (1331 tests, analyse stricte sans avertissement). Ce qui diffère de la fiche ou la précise :
+
+- **Priorité à la main (A)** : les réglages faits dans l'inspecteur passent devant les cues, comme au contrôleur, jusqu'à une scène lancée ou « Revenir à la scène ». Exception : le média et les effets d'une surface restent sous les cues, sinon une cue ne pourrait plus amener une autre vidéo.
+- **Annuler en Live (A)** : refusé quand l'étape toucherait le plan, le patch, les routes DMX, l'écran d'une sortie, ou ce que joue une cue ou la scène en cours. Ctrl+Z n'ouvre ni ne ferme jamais une fenêtre de sortie pendant un show.
+- **Flash et Bascule MIDI (B)** : relâcher un Flash rend exactement ce qu'il y avait avant l'appui. L'ancienne assignation d'essai « master sur CC 7 » des vieux shows est supprimée, avec un avertissement.
+- **Vidéo calée sur le tempo en aller-retour (D)** : l'aller et le retour tiennent ensemble en N temps.
+- **Vidéo en échec (D)** : réessayée toutes les 5 s (une clé USB branchée en retard démarre toute seule).
+- **Boîtier Sunlite SIUDI-DMX OUT** : ajouté en route et essayé sur le vrai boîtier (un spot et deux tubes pixels).
+
+Ce qui reste à voir avec toi : chaque écran (jamais vu pour de vrai), les contrôleurs MIDI réels, deux vidéoprojecteurs en recouvrement, un mur LED, et le Mac.
+
+**Au départ (24 novembre 2026).** Tu as demandé de faire toute la liste d'un coup, prête pour tout type de contrôleur, motorisé compris, et d'enregistrer chaque étape dans git. Cette fiche fixe les choix que j'ai faits à ta place : ce sont des choix par défaut, à corriger quand tu veux. La fiche [tous les canaux GDTF](fiche-canaux-gdtf.md) attend ton inventaire et n'est pas dans cette série.
 
 | Lot | Ce que tu y gagnes |
 |---|---|
