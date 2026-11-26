@@ -69,6 +69,7 @@ mod edit_rules;
 mod error_report;
 mod fine_mesh;
 mod fixture_models;
+mod fixture_palettes;
 mod fixtures;
 mod frame_pace;
 #[cfg(test)]

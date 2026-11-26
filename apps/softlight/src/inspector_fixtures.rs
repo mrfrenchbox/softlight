@@ -7,9 +7,13 @@
 //! any of them has, each row acting only on the fixtures that have it, with
 //! a count (« 2/3 ») when not all do (`rules.rs`). Each attribute has a
 //! slider, its origin chip, a MIDI button and a tempo button that runs an
-//! effect spread along those fixtures. The header (`header.rs`) names the
-//! real type or the models of the selection; the colour section and the
-//! folded « Autres canaux » list are in `color.rs`.
+//! effect spread along those fixtures; a channel its GDTF file describes
+//! gets named buttons instead (`course.rs`: functions, named ranges, gobo
+//! pictures, colour swatches, shutter in hertz, rotations). The header
+//! (`header.rs`) names the real type or the models of the selection; the
+//! colour section and the folded « Autres canaux » list are in `color.rs`;
+//! the palettes line of four sections in `palettes.rs`; the confirmed
+//! control commands (reset…) in `controls.rs`.
 //!
 //! With nothing selected it shows the stage's « Plateau » section instead
 //! (`inspector_stage.rs`).
@@ -41,6 +45,8 @@ mod course;
 mod controls;
 /// Thumbnails of the gobo pictures.
 mod thumbnails;
+/// The palettes line of the Couleur, Gobo, Position and Faisceau sections.
+mod palettes;
 
 use rules::Row;
 
@@ -78,6 +84,9 @@ pub fn fixtures_panel(ui: &mut Ui, show: &mut Show) {
             continue;
         }
         folding_section(ui, family.label(), family.label(), true, |ui| {
+            if let Some(pool) = crate::fixture_palettes::Pool::of_family(family) {
+                palettes::palette_line(ui, show, &selected, pool);
+            }
             match family {
                 Family::Color => color::color_section(ui, show, &selected),
                 Family::Position => position_presets(ui, show, &selected),

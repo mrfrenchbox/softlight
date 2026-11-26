@@ -409,6 +409,8 @@ pub struct Show {
     /// The stage's size (shared by every scene, saved with the show): the
     /// plan's coordinates run from its lointain-jardin corner.
     pub stage: Stage,
+    /// The palettes (colour, gobo, position, beam), saved with the show.
+    pub palettes: Vec<crate::fixture_palettes::Palette>,
     /// What the patch says each fixture really is (maker, model, mode, plan
     /// look, attributes, resting values, colour system, other channels): a
     /// mirror of the patch, never saved, kept up to date at the start of
@@ -480,6 +482,7 @@ impl Show {
             render_quality: crate::render::Quality::Sharp,
             notes: String::new(),
             stage: Stage::default(),
+            palettes: Vec::new(),
             real_types: crate::real_types::RealTypes::default(),
         }
     }
