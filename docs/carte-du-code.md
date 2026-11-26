@@ -383,20 +383,20 @@ Média de la bibliothèque + réglages de la surface (show.output)
 
 ### 3.2 `crates/sl-usbdmx` : les boîtiers DMX USB
 
-Reconnaître un boîtier par son identité USB, lister ce qui est branché, l'ouvrir et lui envoyer des trames avec le protocole de sa famille. Un module par famille, si bien qu'une famille s'ajoute sans toucher au moteur. Les octets viennent du code d'OLA et de QLC+ et des documents des fabricants, cités dans chaque module. Rien n'a encore été essayé sur un vrai boîtier (`docs/etape-1.md`). Un boîtier qu'une licence verrouille (Nicolaudie : Sunlite, Daslight…) est reconnu et listé, jamais piloté.
+Reconnaître un boîtier par son identité USB, lister ce qui est branché, l'ouvrir et lui envoyer des trames avec le protocole de sa famille. Un module par famille, si bien qu'une famille s'ajoute sans toucher au moteur. Les octets viennent du code d'OLA et de QLC+ et des documents des fabricants, cités dans chaque module. Rien n'a encore été essayé sur un vrai boîtier (`docs/etape-1.md`). Un boîtier qu'une licence verrouille (Nicolaudie récents : Sunlite, Daslight…, numéro 6244) est reconnu et listé, jamais piloté ; les anciens Sunlite (numéro 0962) n'ont pas de licence et sont pilotés (`sunlite.rs`).
 
 Crate en cours de modification dans une copie au moment de la lecture : ce tableau donne les rôles, pas les détails.
 
 | Fichier | Rôle | Appelé par / quand |
 |---|---|---|
-| `lib.rs` | Liste des modules. Réexporte `Driver`, `UsbError`, `Family`, `Recognised`, `recognise`, `BoxId`, `Access`, `FoundBox`, `Listing`, `list`. `open(id, family)` : trouve le boîtier branché et l'ouvre avec le module de sa famille (Nicolaudie : `Unsupported`). | `open` : le fil de chaque boîtier, à chaque ouverture et réouverture (`Opener` fait par `dmx_output.rs`) ; `sl-test usb-chenillard`. |
+| `lib.rs` | Liste des modules. Réexporte `Driver`, `UsbError`, `Family`, `Recognised`, `recognise`, `BoxId`, `Access`, `FoundBox`, `Listing`, `list`. `open(id, family)` : trouve le boîtier branché et l'ouvre avec le module de sa famille (Nicolaudie : `Unsupported`). Modules `sunlite` et `probe` publics (constantes et sonde pour `sl-test`). | `open` : le fil de chaque boîtier, à chaque ouverture et réouverture (`Opener` fait par `dmx_output.rs`) ; `sl-test usb-chenillard`. |
 | `driver.rs` | Le trait `Driver` : `send(sortie, trame)` sans allocation, `period` (à quel rythme le boîtier veut ses trames), `ports` (nombre de sorties). `UsbError` : `Absent`, `NoAccess`, `Io`, `Unsupported`, avec des textes en français montrés tels quels. | Le fil du boîtier (`usb_output.rs`) ; les états affichés (`interfaces_view.rs`, `dmx_routes.rs`). |
 | `identity.rs` | `BoxId` : numéros USB du fabricant et du produit, et numéro de série. C'est ce qu'un show garde, jamais le port COM ni la prise USB. `label()` : « USB 0403:6001 · n° … ». | Destinations USB (`UsbRoute`), fichier (`usb_routes`), interface, nom du fil. |
-| `family.rs` | `Family`, une par protocole : `key()` (écrite dans les shows, à ne jamais changer), `from_key`, `label`, `supported`. `recognise` : la famille d'après les numéros USB, et d'après les noms quand les numéros sont partagés par d'autres appareils. Un adaptateur FTDI nu ne dit pas ce qu'il est : deux protocoles possibles (`alternatives`), l'utilisateur choisit. | `list.rs` ; `sl-store` (`from_key`) ; menus de la vue Interfaces. |
+| `family.rs` | `Family`, une par protocole : `key()` (écrite dans les shows, à ne jamais changer), `from_key`, `label`, `supported`. `recognise` : la famille d'après les numéros USB, et d'après les noms quand les numéros sont partagés par d'autres appareils. Un adaptateur FTDI nu ne dit pas ce qu'il est : deux protocoles possibles (`alternatives`), l'utilisateur choisit. `ports` à 0 : boîtier listé sans sortie à offrir (USBDMX2 sans micrologiciel). | `list.rs` ; `sl-store` (`from_key`) ; menus de la vue Interfaces. |
 | `list.rs` | `list()` : les appareils USB branchés, boîtiers reconnus d'abord (`FoundBox`), les autres seulement comptés. `Access` : prêt, bloqué (ce qu'il faut faire : pilote, réglage, Zadig) ou non pris en charge. Ne fait que lister : n'ouvre rien, n'envoie rien. | Fil « softlight interfaces », toutes les 3 s ; `sl-test usb`. |
 | `serial.rs` | Ports série des boîtiers (ports COM virtuels FTDI, ports USB CDC ; `/dev/cu.*` sur macOS) : retrouver le port d'un boîtier par son identité à chaque ouverture, l'ouvrir comme le boîtier l'attend, expliquer pourquoi un boîtier branché n'a pas de port. | Familles sur port série ; `list.rs`. |
 | `hid.rs` | Boîtiers HID : le pilote du système suffit, rien à installer. | `velleman.rs`, `nodle.rs`. |
-| `raw_usb.rs` | Accès USB direct (`nusb`) pour les boîtiers sans pilote du système. Sous Windows, il faut WinUSB installé une fois avec Zadig (`ZADIG_HINT`) ; sur macOS, rien. | `udmx.rs`, `dmxcreator.rs`, `showjockey.rs`, `enttec.rs` (Eurolite PRO sans port COM) ; `list.rs`, `lib.rs`. |
+| `raw_usb.rs` | Accès USB direct (`nusb`) pour les boîtiers sans pilote du système. Sous Windows, il faut WinUSB installé une fois avec Zadig (`ZADIG_HINT`) ; sur macOS, rien. | `udmx.rs`, `dmxcreator.rs`, `showjockey.rs`, `sunlite.rs`, `enttec.rs` (Eurolite PRO sans port COM) ; `probe.rs` ; `list.rs`, `lib.rs`. |
 | `pro.rs` | Les octets du protocole ENTTEC Pro, sans entrée/sortie. | `enttec.rs`. |
 | `enttec.rs` | Famille `Pro` : ENTTEC DMX USB Pro et Pro Mk2 (premier univers), DMXIS, DMXking ultraDMX, Eurolite USB-DMX512 PRO. | `lib.rs::open`. |
 | `open_dmx.rs` | Famille `OpenDmx` : puce FTDI que l'ordinateur pilote trame par trame (ENTTEC Open DMX, câbles génériques). | `lib.rs::open`. |
@@ -406,6 +406,8 @@ Crate en cours de modification dans une copie au moment de la lecture : ce table
 | `dmxcreator.rs` | Famille `DmxCreator` : DMXCreator 512 Basic. | `lib.rs::open`. |
 | `showjockey.rs` | Famille `ShowJockey` : SJ-DMX-U1. | `lib.rs::open`. |
 | `dmx4all.rs` | Famille `Dmx4All` : NanoDMX, USB-DMX STAGE-PROFI. | `lib.rs::open`. |
+| `sunlite.rs` | Famille `Sunlite` (clé `sunlite`) : anciens Sunlite, numéro 0962. USBDMX2 (0962:2001) d'après OLA `Sunlite.cpp` : un paquet fixe de 832 octets (26 morceaux de 32) en bloc vers le point d'accès 0x01, tout l'univers à chaque envoi, toutes les 25 ms. SIUDI-DMX OUT (0962:1000) : mêmes paquets, par essai. USBDMX2 en 0962:2000 (sans micrologiciel) : listé, jamais ouvert (`NO_FIRMWARE`). `HEADER`, `channel_index`, `fill` (testés octet par octet), `pick_out_endpoint` (premier point d'accès bulk OUT, 0x01 de préférence). | `lib.rs::open` ; `list.rs` ; `sl-test usb`. |
+| `probe.rs` | Sonde en lecture seule d'un appareil USB, reconnu ou non (`Wanted`) : descripteurs, chaînes, pilote, interface ouverte puis lâchée, et sur demande la question EZ-USB (requête 0xA0, lecture d'un octet à 0x7F92 et 0xE600). N'envoie aucun DMX, n'écrit rien, ne configure rien. | `sl-test usb-sonde` seulement. |
 
 ### 3.3 `crates/sl-engine` : les fils de sortie DMX
 
@@ -502,9 +504,10 @@ Sans interface ni moteur. Rien n'a encore été essayé sur un vrai contrôleur 
 
 | Fichier | Rôle | Appelé par / quand |
 |---|---|---|
-| `main.rs` | Sous-commandes `decouvrir`, `lire-gdtf`, `canal`, `chenillard` (options `--vers`, `--univers`, `--interface`, `--secondes`, `--sacn`), `usb`, `usb-chenillard` (`--boitier`, `--protocole`, `--debut`, `--nombre`, `--secondes`). Le réseau passe par le vrai `sl_engine::Output` à 44 Hz ; « diffusion » avec `--interface` part à l'adresse de diffusion de cette carte ; l'univers est remis à 0 en sortant, même sur Ctrl+C (`DarkOnExit`) ; les compteurs sont affichés. | À la main (`docs/outil-de-test.md`). |
+| `main.rs` | Sous-commandes `decouvrir`, `lire-gdtf`, `canal`, `chenillard` (options `--vers`, `--univers`, `--interface`, `--secondes`, `--sacn`), `usb`, `usb-chenillard` (`--boitier`, `--protocole`, `--debut`, `--nombre`, `--secondes`), `usb-sonde` (`--boitier` ou `--vid` et `--pid` en hexadécimal, `--ezusb`, `--fichier`). Le réseau passe par le vrai `sl_engine::Output` à 44 Hz ; « diffusion » avec `--interface` part à l'adresse de diffusion de cette carte ; l'univers est remis à 0 en sortant, même sur Ctrl+C (`DarkOnExit`) ; les compteurs sont affichés. | À la main (`docs/outil-de-test.md`). |
 | `discover.rs` | Envoie un ArtPoll (diffusion et 2.255.255.255) et liste les réponses. | `decouvrir`. |
-| `usb.rs` | `list` : boîtiers branchés, numérotés, avec ce qu'il faut faire pour chacun. `chase` : chenillard sur la première sortie d'un boîtier, avec le même pilote et le même fil (`UsbOutput`) que softlight ; à la fin, noir puis attente que le boîtier l'ait envoyé (`has_gone_dark`, 1,5 s au plus). Question à vérifier : ses trames n'ont aucun canal marqué comme intensité, alors ce noir coupe-t-il quelque chose ? | `usb`, `usb-chenillard`. |
+| `probe.rs` | `usb-sonde` : choisit l'appareil (numéro de la liste, ou numéros USB lus par `parse_hex`), affiche le rapport de `sl_usbdmx::probe` et l'écrit dans `--fichier`. | `usb-sonde`. |
+| `usb.rs` | `list` : boîtiers branchés, numérotés, avec ce qu'il faut faire pour chacun (le SIUDI-DMX OUT renvoie à la sonde). `--protocole` : toute famille pilotée (`protocol_keys`, tirée de `Family::ALL`). `chase` : chenillard sur la première sortie d'un boîtier, avec le même pilote et le même fil (`UsbOutput`) que softlight ; à la fin, noir puis attente que le boîtier l'ait envoyé (`has_gone_dark`, 1,5 s au plus). Question à vérifier : ses trames n'ont aucun canal marqué comme intensité, alors ce noir coupe-t-il quelque chose ? | `usb`, `usb-chenillard`. |
 
 ### 3.8 `apps/softlight` : le logiciel
 
@@ -824,7 +827,7 @@ Chaque réparation donne un avertissement ; à l'ouverture, la barre d'état mon
    - Un module `<famille>.rs` : `open(id)` qui rend un `Box<dyn Driver>`, et `impl Driver` (`send` sans allocation, `period`, `ports`), par `serial.rs`, `hid.rs` ou `raw_usb.rs`.
    - `lib.rs` : `pub mod` et la branche de `open`. `list.rs::access` : ce que l'utilisateur doit faire avant (pilote, Zadig…).
    - Application : `dmx_routes.rs::as_protocol` si le boîtier peut être confondu avec un autre ; affichage dans `interfaces_view.rs` ; compteur de la barre d'état (`bars.rs`, `Links`, rempli par `main.rs::links`).
-   - `apps/sl-test/src/usb.rs` : le message d'erreur de `--protocole` liste les clés à la main.
+   - `apps/sl-test/src/usb.rs` : rien, `--protocole` prend toute famille pilotée (`protocol_keys`).
    - Rien à changer dans `sl-engine` : un fil par boîtier, quel qu'il soit.
    - Attention : `Family::key` est écrite dans les shows (`usb_routes.protocol`) ; `MAX_PORTS` (4) borne les sorties d'un boîtier.
 4. **Ajouter une catégorie de bibliothèque**
@@ -877,7 +880,7 @@ Chaque réparation donne un avertissement ; à l'ouverture, la barre d'état mon
 19. **Comprendre pourquoi un node ou un boîtier ne reçoit rien**
     - Ce que la vue Interfaces affiche : `interfaces_view.rs` (`box_state`), `dmx_routes.rs` (`state_line`, `usb_state`), `dmx_output.rs` (`status`, `usb_lines`).
     - Les raisons et ce qu'il faut faire : `sl-usbdmx/src/list.rs` (`Access`), `driver.rs` (`UsbError`), `serial.rs` (port COM manquant), `raw_usb.rs` (`ZADIG_HINT`).
-    - Sans l'interface : `sl-test decouvrir`, `canal`, `chenillard`, `usb`, `usb-chenillard` (`docs/outil-de-test.md`).
+    - Sans l'interface : `sl-test decouvrir`, `canal`, `chenillard`, `usb`, `usb-chenillard`, `usb-sonde` (`docs/outil-de-test.md`).
 20. **Toucher à la sûreté de la lumière** (noir, arrêt)
     - `keys.rs::safety_shortcuts` et `output_window::show_windows` (Ctrl+B partout) ; `dmx_output.rs::stop` (section 1.5) ; `usb_output.rs` (`has_gone_dark`, `UsbStart`, `DARK_WRITES`) ; `output.rs::send_termination` ; `frames.rs::blacked_out_into`.
     - Tests à garder verts : `dmx_output/tests.rs`, les tests de `usb_output.rs` et de `output.rs`, `keys.rs::the_blackout_key_works_while_a_name_is_typed`.
@@ -915,7 +918,8 @@ Seulement ce que le code ou `docs/etape-1.md` disent.
 | Inspecteur : les réglages du vrai type, mais seulement parmi les 15 que softlight pilote (en partie fait). Les autres canaux sont listés sans réglage (« Autres canaux »). Tous les canaux GDTF (CMY, couteaux, roue d'animation, vrai shutter et strobe, noms des emplacements de roues, degrés de zoom et de pan) viendront dans une fiche à part | `real_types/channels.rs`, `inspector_fixtures/color.rs` ; `fiche-lyres-et-plateau.md` |
 | Plan : un PAR de l'onglet Fixes est dessiné comme une barre (la forme des appareils n'est pas lue dans le GDTF) ; un même pourcentage de zoom n'ouvre pas pareil sur deux modèles | `canvas_draw.rs` ; `fiche-lyres-et-plateau.md` |
 | GDTF : canaux sur une deuxième adresse (DMXBreak), roues de gobos et de couleurs détaillées ; les modes pixels n'ont été essayés que sur des fichiers écrits pour les tests et un vrai fichier transformé (aucun fichier d'essai n'a de `GeometryReference`) | `sl-gdtf/src/description.rs` ; `etape-1.md` |
-| Boîtiers USB écrits, pas encore essayés sur un vrai boîtier ; second univers de l'ENTTEC Pro Mk2 non piloté ; Nicolaudie jamais piloté (licence) | `etape-1.md`, étape 5 ; `interfaces_view.rs` ; `sl-usbdmx/src/family.rs` |
+| Boîtiers USB écrits, pas encore essayés sur un vrai boîtier ; second univers de l'ENTTEC Pro Mk2 non piloté ; Nicolaudie récents jamais pilotés (licence) | `etape-1.md`, étape 5 ; `interfaces_view.rs` ; `sl-usbdmx/src/family.rs` |
+| Sunlite SIUDI-DMX OUT (0962:1000) : protocole deviné (paquets de l'USBDMX2), à essayer sur le boîtier (sonde, puis chenillard) ; USBDMX2 en 0962:2000 : son micrologiciel n'est pas chargé par softlight | `sl-usbdmx/src/sunlite.rs` ; `outil-de-test.md` |
 | Vérification sur le Mac Apple Silicon, à faire sur la machine | `etape-1.md`, étape 7 ; `verification-mac.md` |
 | Soirée de test avec un node et de vrais projecteurs | `etape-1.md` |
 | Annuler : seulement le patch, dans la vue Patch ; rien pour le canevas, pas de Ctrl+Z. Un changement de taille du plateau se défait en retapant l'ancienne taille avec le même point fixe | `patch_view.rs` ; aucun raccourci dans `main.rs` ; `model/stage.rs` |
