@@ -91,6 +91,14 @@ Le code a déjà été relu pour macOS et corrigé là où c'était possible san
 - [ ] Une palette de couleur faite sur une LED RGB rouge, appliquée à la Hero Spot 90 : sa roue va sur « Rouge » (canal 8 à 18).
 - [ ] ⌘Z défait une palette enregistrée, renommée ou supprimée.
 
+### Effets de mouvement à la vitesse de la lyre
+
+- [ ] Hero Spot 90 relue par **Fichier GDTF…** : Position › « Vitesse des moteurs » dit « d'après le fichier GDTF », pan 540°, tilt 270°.
+- [ ] Effet sinus sur le pan, cycle 1 temps, amplitude au maximum, à 120 BPM : la note orange dit « cycle passé à 16 temps » ; le faisceau du plan balaie lentement, et la lyre réelle suit sans décrocher. Décocher « Adapter à la lyre » : la note prévient, le plan montre un petit mouvement, la lyre réelle s'agite.
+- [ ] Un saut de pan d'un bout à l'autre (curseur) : le faisceau du plan met environ 2,5 s à arriver, comme la lyre.
+- [ ] Le canal 5 (Vitesse P/T) reste à 0 pendant l'effet dans le moniteur DMX, sauf si tu le règles.
+- [ ] Un show enregistré sur le PC avec une vitesse tapée à la main la retrouve sur le Mac.
+
 ## 7. Boîtier DMX USB
 
 - [ ] Fermer tout autre logiciel DMX (QLC+, logiciels Enttec…). Boîtier branché, taper `ls /dev/cu.*` dans Terminal et noter le résultat (`cu.usbserial-…` pour ENTTEC et câbles FTDI, `cu.usbmodem…` pour les boîtiers série USB).
