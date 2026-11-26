@@ -151,11 +151,16 @@ fn attr_row(ui: &mut Ui, show: &mut Show, total: usize, row: &Row) {
     tempo_and_effect(ui, show, row, tempo);
 }
 
-/// A row's name: the attribute's, except a patched fixture's strobe,
-/// which is its shutter channel's raw course (« Shutter »).
-fn row_label(show: &Show, row: &Row) -> &'static str {
-    let patched = row.first().is_some_and(|i| show.real_types.of(i).is_some());
-    if patched && row.attribute == crate::fixtures::Attribute::Strobe { "Shutter" } else { row.attribute.label() }
+/// A row's name: the attribute's, except on a patched fixture its strobe,
+/// which is its shutter channel (« Shutter »), and its other channels,
+/// named by their file (`RealType::extra_label`).
+fn row_label(show: &Show, row: &Row) -> String {
+    let Some(real) = row.first().and_then(|i| show.real_types.of(i)) else { return row.attribute.label().to_owned() };
+    match (row.attribute, row.attribute.extra_index()) {
+        (crate::fixtures::Attribute::Strobe, _) => "Shutter".to_owned(),
+        (_, Some(k)) => real.extra_label(k).unwrap_or_else(|| row.attribute.label().to_owned()),
+        _ => row.attribute.label().to_owned(),
+    }
 }
 
 /// The end of a row's line: the count when only part of the `total`

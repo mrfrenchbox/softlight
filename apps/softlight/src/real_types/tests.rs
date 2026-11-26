@@ -93,8 +93,9 @@ fn an_rgbw_head_shows_rgbw_and_lists_its_other_channels() {
     let (show, _) = rig_of(vec![rgbw_head()], &[builtin::types().len()]);
     let head = show.real_types.of(0).unwrap();
     assert_eq!(head.color.label(), "RGBW");
-    assert_eq!(head.others, ["Blade1A"]);
-    assert_eq!(show.fixture_attributes(0).iter().collect::<Vec<_>>(), [Attribute::Dimmer, Attribute::Pan, Attribute::Tilt, Attribute::Zoom]);
+    assert!(head.others.is_empty(), "the blade has a row of its own");
+    assert_eq!(show.fixture_attributes(0).iter().collect::<Vec<_>>(), [Attribute::Dimmer, Attribute::Pan, Attribute::Tilt, Attribute::Zoom, Attribute::Extra1]);
+    assert_eq!(head.extra_label(0).as_deref(), Some("Blade1A"));
 }
 
 /// The DMX of the show now, with no picture on the canvas.

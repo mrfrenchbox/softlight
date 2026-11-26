@@ -44,7 +44,7 @@ pub fn course_row(ui: &mut Ui, show: &mut Show, total: usize, row: &Row, course:
     let value = show.output.number(setting, show.live.number(setting, show.attr_default(first, attribute)));
     let shutter = (attribute == crate::fixtures::Attribute::Strobe).then(|| Shutter::of(course)).flatten();
     let rotation = matches!(attribute, crate::fixtures::Attribute::Gobo1Rotation | crate::fixtures::Attribute::PrismRotation).then(|| Rotation::of(course)).flatten();
-    let label = if shutter.is_some() { "Shutter" } else { attribute.label() };
+    let label = super::row_label(show, row);
     let state = describe(course, value, shutter.as_ref());
     let tempo = ui
         .horizontal(|ui| {

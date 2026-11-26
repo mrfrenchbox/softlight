@@ -61,6 +61,20 @@ fn a_reset_is_held_then_let_go() {
 }
 
 #[test]
+fn its_automatic_programmes_get_rows_of_their_own() {
+    use crate::fixtures::Attribute;
+    let (mut show, patch) = rig();
+    let real = show.real_types.of(0).unwrap().clone();
+    assert!(real.attributes.has(Attribute::Extra1) && real.attributes.has(Attribute::Extra2) && !real.attributes.has(Attribute::Extra3));
+    assert_eq!((real.extra_label(0).as_deref(), real.extra_label(1).as_deref()), (Some("Programmes"), Some("Programmes PT")));
+    assert!(real.others.is_empty(), "nothing left read only: {:?}", real.others);
+    let programme = real.courses.get(Attribute::Extra2).unwrap().functions.all()[0].sets.iter().find(|s| s.name == "Programme PT 3").unwrap().range.middle();
+    assert_eq!(channel(&show, &patch, 15), 0, "« Aucun » at rest");
+    show.output.set(Setting::Attr(0, Attribute::Extra2), Value::Number(unit(programme)));
+    assert_eq!(channel(&show, &patch, 15), 71, "the middle of 59-84");
+}
+
+#[test]
 fn a_closed_shutter_darkens_the_plan() {
     let (mut show, _) = rig();
     show.output.set(Setting::Attr(0, crate::fixtures::Attribute::Strobe), Value::Number(0.0));

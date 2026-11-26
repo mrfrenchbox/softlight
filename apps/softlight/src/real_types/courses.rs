@@ -88,7 +88,7 @@ impl Control {
 pub struct Courses {
     /// The course of each canvas attribute's channel, by
     /// `Attribute::index`, when the file describes it.
-    by_attribute: [Option<Course>; 16],
+    by_attribute: [Option<Course>; 24],
     /// The type's wheels.
     pub wheels: Vec<Wheel>,
     /// Its control channels.
@@ -103,8 +103,9 @@ impl Courses {
     #[must_use]
     pub fn of(mode: &Mode, wheels: &[Wheel], attributes: crate::fixtures::AttrSet) -> Self {
         let mut courses = Self { wheels: wheels.to_vec(), ..Self::default() };
+        let extras = crate::patch_bridge::extra_channels(mode);
         for attribute in attributes.iter().filter(|a| *a != Attribute::Dimmer) {
-            let course = crate::patch_bridge::real_attribute(attribute).and_then(|real| mode.channels.iter().find(|c| c.cell == 0 && c.attribute == real)).and_then(|c| course_of(c, wheels));
+            let course = crate::patch_bridge::real_of(attribute, &extras).and_then(|real| mode.channels.iter().find(|c| c.cell == 0 && c.attribute == real)).and_then(|c| course_of(c, wheels));
             if let Some(slot) = courses.by_attribute.get_mut(attribute.index()) {
                 *slot = course;
             }

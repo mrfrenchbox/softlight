@@ -68,7 +68,7 @@ pub struct RealType {
     pub attributes: AttrSet,
     /// The resting value of each attribute's channel, on the 16-bit scale,
     /// by `Attribute::index` (0 where it has none).
-    homes: [u16; 16],
+    homes: [u16; 24],
     /// How it makes colour.
     pub color: ColorSystem,
     /// Where the DMX sends its intensity and colour, cell by cell, and how
@@ -78,6 +78,9 @@ pub struct RealType {
     pub others: Vec<String>,
     /// What its channels do along their course, when its GDTF file says.
     pub courses: courses::Courses,
+    /// Its other channels with a row of their own, by GDTF name, in the
+    /// order of `Attribute::EXTRAS` (`patch_bridge::extra_channels`).
+    pub extras: Vec<Real>,
 }
 
 impl RealType {
@@ -85,11 +88,12 @@ impl RealType {
     fn of(fixture_type: &sl_show::FixtureType, mode: &Mode) -> Self {
         let attributes = crate::patch_bridge::offered(mode);
         let courses = courses::Courses::of(mode, &fixture_type.wheels, attributes);
-        let mut homes = [0; 16];
+        let extras = crate::patch_bridge::extra_channels(mode);
+        let mut homes = [0; 24];
         for attribute in attributes.iter() {
             // The shutter rests open when its file says where (constat 2).
             let open = (attribute == Attribute::Strobe).then_some(courses.shutter_open).flatten();
-            let home = open.or_else(|| crate::patch_bridge::real_attribute(attribute).and_then(|real| mode.channel(&real)).map(|c| c.home.raw()));
+            let home = open.or_else(|| crate::patch_bridge::real_of(attribute, &extras).and_then(|real| mode.channel(&real)).map(|c| c.home.raw()));
             if let (Some(home), Some(slot)) = (home, homes.get_mut(attribute.index())) {
                 *slot = home;
             }
@@ -104,8 +108,9 @@ impl RealType {
             homes,
             color: channels::color_system(mode),
             light: crate::patch_bridge::light::Layout::of(mode),
-            others: channels::other_channels(mode).into_iter().filter(|n| n != "Control" || courses.controls.is_empty()).collect(),
+            others: channels::other_channels(mode).into_iter().filter(|n| (n != "Control" || courses.controls.is_empty()) && !extras.iter().any(|e| matches!(e, Real::Other(x) if x == n))).collect(),
             courses,
+            extras,
         }
     }
 
@@ -119,6 +124,19 @@ impl RealType {
             return None;
         }
         self.homes.get(attribute.index()).map(|raw| Home::exact(*raw).unit())
+    }
+
+    /// The name of its other channel `k` (`extras`): its only function's
+    /// name when the file gives one (« Programmes PT »), else its GDTF name.
+    #[must_use]
+    pub fn extra_label(&self, k: usize) -> Option<String> {
+        let Real::Other(name) = self.extras.get(k)? else { return None };
+        let course = Attribute::EXTRAS.get(k).and_then(|a| self.courses.get(*a));
+        let only = course.and_then(|c| match c.functions.all() {
+            [one] if one.name != *name => Some(one.name.clone()),
+            _ => None,
+        });
+        Some(only.unwrap_or_else(|| name.clone()))
     }
 
     /// « Générique · Lyre basique · Standard · 11 canaux », and its pixels

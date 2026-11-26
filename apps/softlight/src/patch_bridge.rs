@@ -86,14 +86,38 @@ pub fn real_attribute(canvas: Canvas) -> Option<Real> {
     ATTRIBUTES.iter().find(|(c, _)| *c == canvas).map(|(_, real)| real.clone())
 }
 
+/// GDTF names of a mode's other channels that get a row of their own
+/// (`Attribute::EXTRAS`): names softlight has no attribute for (kept as
+/// `Other`), of the whole fixture, each once, in channel order, at most
+/// eight; « NoFeature » aside. The rest stay in « Autres canaux ».
+#[must_use]
+pub fn extra_channels(mode: &sl_show::Mode) -> Vec<Real> {
+    let mut found: Vec<Real> = Vec::new();
+    for channel in mode.channels.iter().filter(|c| c.cell == 0) {
+        if matches!(&channel.attribute, Real::Other(name) if name != "NoFeature") && !found.contains(&channel.attribute) && found.len() < Canvas::EXTRAS.len() {
+            found.push(channel.attribute.clone());
+        }
+    }
+    found
+}
+
+/// The patch attribute a canvas attribute drives on a type whose other
+/// channels are `extras` (`extra_channels`).
+#[must_use]
+pub fn real_of(canvas: Canvas, extras: &[Real]) -> Option<Real> {
+    real_attribute(canvas).or_else(|| canvas.extra_index().and_then(|k| extras.get(k).cloned()))
+}
+
 /// What softlight can set on a fixture of this mode: each canvas attribute
 /// of `ATTRIBUTES` whose channel the mode has, plus the intensity (the
 /// canvas `Dimmer`) when its light can be set (`light_controllable`).
-/// The strobe when it has a shutter. `live_values` sends exactly these.
+/// The strobe when it has a shutter; its other channels (`extra_channels`).
+/// `live_values` sends exactly these.
 #[must_use]
 pub fn offered(mode: &sl_show::Mode) -> fixtures::AttrSet {
     let base = if light_controllable(mode) { fixtures::AttrSet::EMPTY.with(Canvas::Dimmer) } else { fixtures::AttrSet::EMPTY };
-    ATTRIBUTES.iter().filter(|(_, real)| mode.channel(real).is_some()).fold(base, |set, (canvas, _)| set.with(*canvas))
+    let set = ATTRIBUTES.iter().filter(|(_, real)| mode.channel(real).is_some()).fold(base, |set, (canvas, _)| set.with(*canvas));
+    Canvas::EXTRAS.iter().zip(extra_channels(mode)).fold(set, |set, (canvas, _)| set.with(*canvas))
 }
 
 /// Which of a mode's channels (or of some of its cells') carry its light:
@@ -187,6 +211,11 @@ fn live_values(map: &PixelMap<'_>, values: &mut Values, cells: &mut CellLights) 
             } else if let (Canvas::Strobe, Some(open)) = (canvas, real.courses.shutter_open) {
                 // Held open, whatever the file's resting value (constat 2).
                 values.set(id, attribute, Some(crate::real_types::courses::unit(open)));
+            }
+        }
+        for (canvas, attribute) in Canvas::EXTRAS.iter().zip(&real.extras) {
+            if real.attributes.has(*canvas) && show.output.contains(crate::model::attr_setting(index, *canvas)) {
+                values.set(id, attribute.clone(), Some(show.attr(index, *canvas)));
             }
         }
         if let Some(command) = show.aids.controls.value(id.0, show.now) {

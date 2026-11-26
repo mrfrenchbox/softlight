@@ -79,7 +79,7 @@ impl Pool {
             Family::Gobo => Some(Self::Gobo),
             Family::Position => Some(Self::Position),
             Family::Beam => Some(Self::Beam),
-            Family::Dimmer | Family::Focus => None,
+            Family::Dimmer | Family::Focus | Family::Other => None,
         }
     }
 }
