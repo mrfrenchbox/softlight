@@ -16,4 +16,5 @@ sl-show = { path = "../sl-show" }
 workspace = true
 
 [dev-dependencies]
+sl-gdtf = { path = "../sl-gdtf" }
 tempfile = "3.27.0"

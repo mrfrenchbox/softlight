@@ -35,6 +35,9 @@ use crate::model::{Element, Kind, Show};
 
 /// The colour system and the other channels of a mode.
 pub mod channels;
+/// What each channel does along its course: functions, named ranges,
+/// wheels, control commands, shutter.
+pub mod courses;
 
 pub use channels::ColorSystem;
 
@@ -65,7 +68,7 @@ pub struct RealType {
     pub attributes: AttrSet,
     /// The resting value of each attribute's channel, on the 16-bit scale,
     /// by `Attribute::index` (0 where it has none).
-    homes: [u16; 16],
+    homes: [u16; 24],
     /// How it makes colour.
     pub color: ColorSystem,
     /// Where the DMX sends its intensity and colour, cell by cell, and how
@@ -73,15 +76,24 @@ pub struct RealType {
     pub light: crate::patch_bridge::light::Layout,
     /// The channels softlight cannot set yet, by name (« Autres canaux »).
     pub others: Vec<String>,
+    /// What its channels do along their course, when its GDTF file says.
+    pub courses: courses::Courses,
+    /// Its other channels with a row of their own, by GDTF name, in the
+    /// order of `Attribute::EXTRAS` (`patch_bridge::extra_channels`).
+    pub extras: Vec<Real>,
 }
 
 impl RealType {
     /// The type of a patch fixture's mode.
     fn of(fixture_type: &sl_show::FixtureType, mode: &Mode) -> Self {
         let attributes = crate::patch_bridge::offered(mode);
-        let mut homes = [0; 16];
+        let courses = courses::Courses::of(mode, &fixture_type.wheels, attributes);
+        let extras = crate::patch_bridge::extra_channels(mode);
+        let mut homes = [0; 24];
         for attribute in attributes.iter() {
-            let home = crate::patch_bridge::real_attribute(attribute).and_then(|real| mode.channel(&real)).map(|c| c.home.raw());
+            // The shutter rests open when its file says where (constat 2).
+            let open = (attribute == Attribute::Strobe).then_some(courses.shutter_open).flatten();
+            let home = open.or_else(|| crate::patch_bridge::real_of(attribute, &extras).and_then(|real| mode.channel(&real)).map(|c| c.home.raw()));
             if let (Some(home), Some(slot)) = (home, homes.get_mut(attribute.index())) {
                 *slot = home;
             }
@@ -96,19 +108,35 @@ impl RealType {
             homes,
             color: channels::color_system(mode),
             light: crate::patch_bridge::light::Layout::of(mode),
-            others: channels::other_channels(mode),
+            others: channels::other_channels(mode).into_iter().filter(|n| (n != "Control" || courses.controls.is_empty()) && !extras.iter().any(|e| matches!(e, Real::Other(x) if x == n))).collect(),
+            courses,
+            extras,
         }
     }
 
     /// Where an attribute rests when nothing sets it (0..1): its channel's
-    /// home value. `None` when the type lacks it, and for the intensity
-    /// (which always rests at zero) and the strobe (never sent).
+    /// home value (for the strobe, where its shutter is open when the file
+    /// says). `None` when the type lacks it, and for the intensity (which
+    /// always rests at zero).
     #[must_use]
     pub fn home(&self, attribute: Attribute) -> Option<f32> {
         if attribute == Attribute::Dimmer || !self.attributes.has(attribute) {
             return None;
         }
         self.homes.get(attribute.index()).map(|raw| Home::exact(*raw).unit())
+    }
+
+    /// The name of its other channel `k` (`extras`): its only function's
+    /// name when the file gives one (« Programmes PT »), else its GDTF name.
+    #[must_use]
+    pub fn extra_label(&self, k: usize) -> Option<String> {
+        let Real::Other(name) = self.extras.get(k)? else { return None };
+        let course = Attribute::EXTRAS.get(k).and_then(|a| self.courses.get(*a));
+        let only = course.and_then(|c| match c.functions.all() {
+            [one] if one.name != *name => Some(one.name.clone()),
+            _ => None,
+        });
+        Some(only.unwrap_or_else(|| name.clone()))
     }
 
     /// « Générique · Lyre basique · Standard · 11 canaux », and its pixels
@@ -150,10 +178,23 @@ impl RealTypes {
         self.stamp = Some(stamp);
         let by_number: HashMap<u32, &sl_show::Fixture> = patch.patch().fixtures.iter().map(|f| (f.id.0, f)).collect();
         let mut of_element = Vec::with_capacity(elements.len());
+        // One type per (type, mode) of the patch, worked out once.
+        let mut known: HashMap<(usize, usize), Option<usize>> = HashMap::new();
         for element in elements {
-            let fixture = element.fixture.and_then(|n| by_number.get(&n).copied());
-            let found = fixture.and_then(|f| Some(RealType::of(patch.patch().types.get(f.fixture_type)?, patch.patch().mode_of(f).ok()?)));
-            of_element.push(found.map(|t| self.slot_for(t)));
+            let Some(f) = element.fixture.and_then(|n| by_number.get(&n).copied()) else {
+                of_element.push(None);
+                continue;
+            };
+            let slot = match known.get(&(f.fixture_type, f.mode)) {
+                Some(slot) => *slot,
+                None => {
+                    let found = patch.patch().types.get(f.fixture_type).zip(patch.patch().mode_of(f).ok()).map(|(t, m)| RealType::of(t, m));
+                    let slot = found.map(|t| self.slot_for(t));
+                    known.insert((f.fixture_type, f.mode), slot);
+                    slot
+                }
+            };
+            of_element.push(slot);
         }
         self.of_element = of_element;
         true
@@ -276,6 +317,41 @@ impl Show {
             (Some(real), _) => real.color.label(),
             (None, Some(e)) => e.profile.color.to_owned(),
             (None, None) => String::new(),
+        }
+    }
+}
+
+/// How the plan draws a fixture's strobe.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Flash {
+    /// Steady light (no strobe, or a shutter whose course is not known).
+    Steady,
+    /// Shutter closed: no light.
+    Dark,
+    /// Flashing, this many times a second.
+    Rate(f32),
+}
+
+/// Flashes per second a strobe without a known speed is drawn at.
+const UNKNOWN_RATE: f32 = 8.0;
+
+impl Show {
+    /// How the plan draws a fixture's strobe: a patched fixture's shutter
+    /// as its file describes it (closed, open, real flashes per second);
+    /// a fixture « hors patch », its Strobe value (2 to 20 a second).
+    #[must_use]
+    pub fn plan_strobe(&self, index: usize) -> Flash {
+        let value = self.attr(index, Attribute::Strobe);
+        let Some(real) = self.real_types.of(index) else {
+            return if value < 0.05 { Flash::Steady } else { Flash::Rate(2.0 + value * 18.0) };
+        };
+        let Some((course, shutter)) = real.courses.get(Attribute::Strobe).and_then(|c| Some((c, courses::Shutter::of(c)?))) else { return Flash::Steady };
+        match shutter.state(course, value) {
+            courses::ShutterState::Open => Flash::Steady,
+            courses::ShutterState::Closed => Flash::Dark,
+            courses::ShutterState::Strobe(Some(hz)) if hz <= 0.0 => Flash::Steady,
+            courses::ShutterState::Strobe(hz) => Flash::Rate(hz.unwrap_or(UNKNOWN_RATE)),
+            courses::ShutterState::Other(_) => Flash::Rate(UNKNOWN_RATE),
         }
     }
 }

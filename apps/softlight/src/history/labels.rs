@@ -37,6 +37,7 @@ pub fn label(step: &Step) -> String {
         (!step.media.is_empty()).then_some("Réglages du média"),
         step.midi.as_ref().map(|m| if m.assignments.is_empty() { "Contrôleurs MIDI" } else { "Assignation MIDI" }),
         step.notes.as_ref().map(|_| "Notes"),
+        step.palettes.as_ref().map(|_| "Palettes"),
     ];
     named.into_iter().flatten().next().map_or_else(|| live(step), str::to_owned)
 }

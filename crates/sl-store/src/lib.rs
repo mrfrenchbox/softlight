@@ -12,6 +12,7 @@
 //! new file is on the disk (full sync, F_FULLFSYNC on macOS), and up to
 //! half a second more while another program holds the old file.
 
+mod details;
 mod file;
 pub mod names;
 mod read;
@@ -44,13 +45,21 @@ pub struct ShowFile {
 /// columns). Formats 1 and 2 still open, every channel and value on the
 /// whole fixture (cell 0); an older softlight refuses format 3 files
 /// instead of reading a pixel bar as one cell.
-pub const SCHEMA_VERSION: i64 = 3;
+/// 4: adds what GDTF files say beyond the channels: each channel's
+/// functions and named ranges, each type's wheels with their slots'
+/// names, colours and pictures (`details.rs`). Formats 1 to 3 still open,
+/// their types without them (they work as before); an older softlight
+/// refuses format 4 files instead of dropping them on the next save.
+pub const SCHEMA_VERSION: i64 = 4;
 
 /// The first format with USB destinations.
 pub(crate) const USB_ROUTES_SINCE: i64 = 2;
 
 /// The first format with the cells of channels and values.
 pub(crate) const CELLS_SINCE: i64 = 3;
+
+/// The first format with channel functions and wheels.
+pub(crate) const DETAILS_SINCE: i64 = 4;
 
 /// Marks a SQLite file as a softlight show ("SLSH").
 pub const APPLICATION_ID: i32 = 0x534C_5348;
@@ -289,6 +298,68 @@ mod tests {
         let bar = &loaded.data.patch.types[sl_show::builtin::LED_BAR_RGB_8].modes[0];
         assert!(bar.channels.iter().all(|c| c.cell == 0));
         assert_eq!(bar.footprint(), 24);
+    }
+
+    /// The show, with the user's Varytec Hero Spot 90 (named ranges,
+    /// wheel colours) and a type whose gobo slots have pictures, patched.
+    fn detailed() -> ShowFile {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../gdtf-a-tester/Varytec@Hero Spot 90@softlight.gdtf");
+        let mut hero = sl_gdtf::read_file(&root).unwrap().fixture_type;
+        let picture = sl_show::functions::Image(std::sync::Arc::from(&b"\x89PNG faux"[..]));
+        if let Some(slot) = hero.wheels.get_mut(1).and_then(|w| w.slots.get_mut(2)) {
+            slot.image = Some(picture);
+        }
+        let mut file = show();
+        file.data.patch.types.push(hero);
+        let ty = file.data.patch.types.len() - 1;
+        file.data.patch.fixtures.push(Fixture { id: FixtureId(401), name: "Hero".to_owned(), fixture_type: ty, mode: 0, address: Some(Address { universe: 3, channel: 1 }), position: Position::default() });
+        file
+    }
+
+    #[test]
+    fn named_ranges_wheels_and_pictures_come_back_exactly() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("lyres.softlight");
+        save(&path, &detailed()).unwrap();
+        let loaded = load(&path).unwrap();
+        assert_eq!(loaded, detailed());
+        let hero = loaded.data.patch.types.last().unwrap();
+        assert!(hero.wheels[0].slots[1].color.is_some(), "the red filter's colour");
+        assert!(hero.modes[0].channels.iter().any(|c| c.functions.is_rich()));
+    }
+
+    #[test]
+    fn a_show_saved_before_named_ranges_opens_with_its_types_as_before() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("format3.softlight");
+        save(&path, &detailed()).unwrap();
+        Connection::open(&path).unwrap().execute_batch("DROP TABLE wheels; DROP TABLE wheel_slots; DROP TABLE channel_functions; DROP TABLE channel_sets; PRAGMA user_version = 3;").unwrap();
+        let loaded = load(&path).unwrap();
+        let hero = loaded.data.patch.types.last().unwrap();
+        assert!(hero.wheels.is_empty() && hero.modes.iter().flat_map(|m| &m.channels).all(|c| c.functions.is_empty()));
+        let render = |data: &ShowData| sl_show::render::render(&data.patch, &data.values, data.master);
+        assert_eq!(render(&loaded.data), render(&detailed().data), "the same DMX");
+    }
+
+    #[test]
+    fn hand_edits_that_break_named_ranges_are_refused() {
+        let hero = i64::try_from(detailed().data.patch.types.len() - 1).unwrap();
+        for edit in [
+            format!("UPDATE channel_functions SET wheel = 9 WHERE type_id = {hero} AND wheel = 0"),
+            format!("UPDATE channel_functions SET position = 7 WHERE type_id = {hero} AND position = 1"),
+            format!("UPDATE channel_sets SET position = 40 WHERE type_id = {hero} AND position = 2"),
+            format!("UPDATE wheel_slots SET red = NULL WHERE type_id = {hero} AND wheel = 0 AND position = 1"),
+            format!("UPDATE wheel_slots SET image = zeroblob(3000000) WHERE type_id = {hero} AND wheel = 1 AND position = 2"),
+            format!("UPDATE channel_functions SET physical_to = NULL WHERE type_id = {hero} AND physical_from IS NOT NULL"),
+            format!("UPDATE channel_functions SET channel = 99 WHERE type_id = {hero} AND mode = 0 AND channel = 0"),
+            format!("UPDATE wheels SET position = 5 WHERE type_id = {hero} AND position = 2"),
+        ] {
+            let dir = tempfile::tempdir().unwrap();
+            let path = dir.path().join("abime.softlight");
+            save(&path, &detailed()).unwrap();
+            Connection::open(&path).unwrap().execute_batch(&edit).unwrap();
+            assert!(matches!(load(&path), Err(StoreError::Invalid(_))), "{edit}: {:?}", load(&path));
+        }
     }
 
     #[test]

@@ -278,6 +278,9 @@ pub struct EditAids {
     /// The stage size and fixed point typed in the inspector's « Plateau »
     /// section, not applied yet (dashed on the plan); `None`: nothing typed.
     pub stage_edit: Option<StageEdit>,
+    /// Control commands (reset…) being sent, a few seconds each, never
+    /// saved (`patch_bridge::control_hold`).
+    pub controls: crate::patch_bridge::control_hold::Holds,
 }
 
 /// What the point-by-point drawing tool makes.
@@ -408,6 +411,8 @@ pub struct Show {
     /// The stage's size (shared by every scene, saved with the show): the
     /// plan's coordinates run from its lointain-jardin corner.
     pub stage: Stage,
+    /// The palettes (colour, gobo, position, beam), saved with the show.
+    pub palettes: Vec<crate::fixture_palettes::Palette>,
     /// What the patch says each fixture really is (maker, model, mode, plan
     /// look, attributes, resting values, colour system, other channels): a
     /// mirror of the patch, never saved, kept up to date at the start of
@@ -483,6 +488,7 @@ impl Show {
             render_quality: crate::render::Quality::Sharp,
             notes: String::new(),
             stage: Stage::default(),
+            palettes: Vec::new(),
             real_types: crate::real_types::RealTypes::default(),
             motion: crate::motion::MotionTable::default(),
             motors: crate::motion::motors::Motors::default(),

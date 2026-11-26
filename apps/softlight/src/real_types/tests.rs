@@ -17,7 +17,7 @@ fn fixture(id: u32, ty: usize, channel: u16) -> Fixture {
 /// A type made of `layout`, every channel 8 bits.
 fn synthetic(maker: &str, name: &str, layout: &[(Real, Home)]) -> FixtureType {
     let channels: Vec<(Real, Resolution, Home)> = layout.iter().map(|(a, h)| (a.clone(), Resolution::Coarse, *h)).collect();
-    FixtureType { manufacturer: maker.to_owned(), name: name.to_owned(), modes: vec![mode("Standard", &channels)] }
+    FixtureType { manufacturer: maker.to_owned(), name: name.to_owned(), modes: vec![mode("Standard", &channels)], wheels: Vec::new() }
 }
 
 /// A moving wash: pan, tilt, dimmer, zoom; no gobo, prism or iris.
@@ -77,11 +77,11 @@ fn a_patched_lyre_basique_offers_what_its_mode_has() {
     let (show, _) = rig();
     use Attribute as A;
     let offered: Vec<Attribute> = show.fixture_attributes(0).iter().collect();
-    assert_eq!(offered, [A::Dimmer, A::Pan, A::Tilt, A::PanTiltSpeed, A::ColorWheel, A::Gobo1, A::Zoom, A::Focus]);
+    assert_eq!(offered, [A::Dimmer, A::Strobe, A::Pan, A::Tilt, A::PanTiltSpeed, A::ColorWheel, A::Gobo1, A::Zoom, A::Focus]);
     let head = show.real_types.of(0).unwrap();
     assert_eq!(head.color.label(), "Roue de couleurs");
     assert!(!head.color.takes_swatches());
-    assert_eq!(head.others, ["Shutter"]);
+    assert!(head.others.is_empty(), "its shutter is the Strobe row");
     assert_eq!(show.color_label(0), "Roue de couleurs");
     // The LED RGB: intensity only, and RGB.
     assert_eq!(show.fixture_attributes(1).iter().collect::<Vec<_>>(), [A::Dimmer]);
@@ -93,8 +93,9 @@ fn an_rgbw_head_shows_rgbw_and_lists_its_other_channels() {
     let (show, _) = rig_of(vec![rgbw_head()], &[builtin::types().len()]);
     let head = show.real_types.of(0).unwrap();
     assert_eq!(head.color.label(), "RGBW");
-    assert_eq!(head.others, ["Blade1A"]);
-    assert_eq!(show.fixture_attributes(0).iter().collect::<Vec<_>>(), [Attribute::Dimmer, Attribute::Pan, Attribute::Tilt, Attribute::Zoom]);
+    assert!(head.others.is_empty(), "the blade has a row of its own");
+    assert_eq!(show.fixture_attributes(0).iter().collect::<Vec<_>>(), [Attribute::Dimmer, Attribute::Pan, Attribute::Tilt, Attribute::Zoom, Attribute::Extra1]);
+    assert_eq!(head.extra_label(0).as_deref(), Some("Blade1A"));
 }
 
 /// The DMX of the show now, with no picture on the canvas.
@@ -200,7 +201,7 @@ fn the_timeline_offers_what_each_fixture_has() {
     show.focus = crate::model::Focus::Fixtures;
     show.selection = std::iter::once(0).collect();
     let mut expected = vec![Setting::FixtureIntensity(0), Setting::FixtureColor(0)];
-    expected.extend([A::Pan, A::Tilt, A::PanTiltSpeed, A::ColorWheel, A::Gobo1, A::Zoom, A::Focus].map(|a| Setting::Attr(0, a)));
+    expected.extend([A::Strobe, A::Pan, A::Tilt, A::PanTiltSpeed, A::ColorWheel, A::Gobo1, A::Zoom, A::Focus].map(|a| Setting::Attr(0, a)));
     assert_eq!(show.animatable_settings(), expected, "a patched Lyre basique");
     // A demo wash, « hors patch »: its profile, strobe included.
     let mut demo = Show::demo(Path::new("x"), Path::new("x"));

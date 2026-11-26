@@ -293,7 +293,7 @@ mod tests {
         let layout = |attributes: &[Real]| attributes.iter().map(|a| (a.clone(), Resolution::Coarse, Home::ZERO)).collect::<Vec<_>>();
         let mode = pixel_mode("M", &layout(whole), &layout(pixel), pixels);
         let mut patch = sl_show::Show::new();
-        patch.apply(sl_show::Command::AddType(sl_show::FixtureType { manufacturer: "Test".to_owned(), name: "T".to_owned(), modes: vec![mode] })).unwrap();
+        patch.apply(sl_show::Command::AddType(sl_show::FixtureType { manufacturer: "Test".to_owned(), name: "T".to_owned(), modes: vec![mode], wheels: Vec::new() })).unwrap();
         let ty = patch.patch().types.len() - 1;
         (patch, ty)
     }
@@ -360,9 +360,9 @@ mod tests {
         use sl_show::fixture_type::{Channel, Home, Mode, Resolution};
         // Cell 1: a dimmer and a red, green, blue; cell 2: colours alone.
         let layout = [(1, Real::Dimmer), (1, Real::Red), (1, Real::Green), (1, Real::Blue), (2, Real::Red), (2, Real::Green), (2, Real::Blue)];
-        let channels = (0u16..).zip(layout).map(|(offset, (cell, attribute))| Channel { attribute, offset, resolution: Resolution::Coarse, home: Home::ZERO, cell }).collect();
+        let channels = (0u16..).zip(layout).map(|(offset, (cell, attribute))| Channel::plain(attribute, offset, Resolution::Coarse, Home::ZERO, cell)).collect();
         let mut patch = sl_show::Show::new();
-        patch.apply(sl_show::Command::AddType(sl_show::FixtureType { manufacturer: "Test".to_owned(), name: "T".to_owned(), modes: vec![Mode { name: "M".to_owned(), channels }] })).unwrap();
+        patch.apply(sl_show::Command::AddType(sl_show::FixtureType { manufacturer: "Test".to_owned(), name: "T".to_owned(), modes: vec![Mode { name: "M".to_owned(), channels }], wheels: Vec::new() })).unwrap();
         let ty = patch.patch().types.len() - 1;
         let (mut show, patch, sampled) = rig_in(patch, ty, 0, Kind::LedBar);
         show.output.set(Setting::FixtureIntensity(0), Value::Number(0.5));

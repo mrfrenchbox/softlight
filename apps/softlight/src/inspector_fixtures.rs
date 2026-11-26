@@ -7,9 +7,13 @@
 //! any of them has, each row acting only on the fixtures that have it, with
 //! a count (« 2/3 ») when not all do (`rules.rs`). Each attribute has a
 //! slider, its origin chip, a MIDI button and a tempo button that runs an
-//! effect spread along those fixtures. The header (`header.rs`) names the
-//! real type or the models of the selection; the colour section and the
-//! folded « Autres canaux » list are in `color.rs`.
+//! effect spread along those fixtures; a channel its GDTF file describes
+//! gets named buttons instead (`course.rs`: functions, named ranges, gobo
+//! pictures, colour swatches, shutter in hertz, rotations). The header
+//! (`header.rs`) names the real type or the models of the selection; the
+//! colour section and the folded « Autres canaux » list are in `color.rs`;
+//! the palettes line of four sections in `palettes.rs`; the confirmed
+//! control commands (reset…) in `controls.rs`.
 //!
 //! With nothing selected it shows the stage's « Plateau » section instead
 //! (`inspector_stage.rs`).
@@ -33,6 +37,16 @@ mod color;
 mod header;
 /// The rules for a (mixed) selection, as pure functions.
 pub mod rules;
+/// What named buttons give each fixture of a mixed selection.
+pub mod course_rules;
+/// A row for a channel its GDTF file describes: named buttons.
+mod course;
+/// The « Contrôle » section: reset, lamp… with confirmation.
+mod controls;
+/// Thumbnails of the gobo pictures.
+mod thumbnails;
+/// The palettes line of the Couleur, Gobo, Position and Faisceau sections.
+mod palettes;
 
 use rules::Row;
 
@@ -70,6 +84,9 @@ pub fn fixtures_panel(ui: &mut Ui, show: &mut Show) {
             continue;
         }
         folding_section(ui, family.label(), family.label(), true, |ui| {
+            if let Some(pool) = crate::fixture_palettes::Pool::of_family(family) {
+                palettes::palette_line(ui, show, &selected, pool);
+            }
             match family {
                 Family::Color => color::color_section(ui, show, &selected),
                 Family::Position => position_presets(ui, show, &selected),
@@ -83,6 +100,7 @@ pub fn fixtures_panel(ui: &mut Ui, show: &mut Show) {
             }
         });
     }
+    controls::controls_section(ui, show, &selected);
     color::other_channels(ui, show, &selected);
     section_header(ui, "Mémoriser", None);
     if ui
@@ -113,40 +131,74 @@ fn folding_section(ui: &mut Ui, key: &str, title: &str, open_by_default: bool, a
 fn attr_row(ui: &mut Ui, show: &mut Show, total: usize, row: &Row) {
     let Some(first) = row.first() else { return };
     let attribute = row.attribute;
+    // A channel its GDTF file describes: named buttons (`course.rs`).
+    if let Some(described) = course_rules::course_of(show, first, attribute).filter(|_| attribute != crate::fixtures::Attribute::Dimmer).cloned() {
+        course::course_row(ui, show, total, row, &described);
+        return;
+    }
     let setting = attr_setting(first, attribute);
-    let fx_setting = Setting::AttrFx(first, attribute);
-    let target = rules::midi_target(show, row);
-    let key = target.key.clone();
-    let learning = show.midi_learning(&key);
     let mut value = show.live.number(setting, show.attr_default(first, attribute));
     let shown = show.output.number(setting, value);
-    let fx = show.live.effect(fx_setting);
+    let label = row_label(show, row);
     let line = ui.horizontal(|ui| {
-        ui.add_sized([LABEL_WIDTH, theme::ROW_HEIGHT], egui::Label::new(RichText::new(attribute.label()).color(theme::TEXT_MUTED)).truncate());
+        ui.add_sized([LABEL_WIDTH, theme::ROW_HEIGHT], egui::Label::new(RichText::new(label).color(theme::TEXT_MUTED)).truncate());
         ui.spacing_mut().slider_width = 110.0;
         let changed = ui.add(egui::Slider::new(&mut value, 0.0..=1.0).show_value(false)).changed();
         ui.label(RichText::new(format!("{:>3.0} %", shown * 100.0)).monospace());
-        if let Some(count) = row.coverage(total) {
-            ui.label(RichText::new(count).small().color(theme::TEXT_FAINT))
-                .on_hover_text(format!("Seuls {} des {total} projecteurs sélectionnés ont ce réglage : il ne touche qu'eux", row.having.len()));
-        }
-        origin_chip(ui, show, setting);
-        let midi = show.midi_for(&key);
-        let assigned = midi.is_some();
-        let tip = midi.map_or_else(|| "Assigner à un contrôle MIDI (apprendre)".to_owned(), |c| format!("Assigné à {c}"));
-        if icon_button(ui, icon::PIANO_KEYS, &tip, assigned || learning).clicked() {
-            show.midi_learn = Some(target.clone());
-        }
-        let tempo = icon_button(ui, icon::METRONOME, "Effet au tempo sur cet attribut, réparti sur la sélection", fx.is_some()).clicked();
-        (changed, tempo)
+        (changed, row_tools(ui, show, total, row))
     });
     let (changed, tempo) = line.inner;
     if changed {
         rules::set_value(show, row, value);
     }
-    if tempo {
+    tempo_and_effect(ui, show, row, tempo);
+}
+
+/// A row's name: the attribute's, except on a patched fixture its strobe,
+/// which is its shutter channel (« Shutter »), and its other channels,
+/// named by their file (`RealType::extra_label`).
+fn row_label(show: &Show, row: &Row) -> String {
+    let Some(real) = row.first().and_then(|i| show.real_types.of(i)) else { return row.attribute.label().to_owned() };
+    match (row.attribute, row.attribute.extra_index()) {
+        (crate::fixtures::Attribute::Strobe, _) => "Shutter".to_owned(),
+        (_, Some(k)) => real.extra_label(k).unwrap_or_else(|| row.attribute.label().to_owned()),
+        _ => row.attribute.label().to_owned(),
+    }
+}
+
+/// The end of a row's line: the count when only part of the `total`
+/// selected have it, the origin chip, the MIDI and tempo buttons. Returns
+/// whether the tempo button was clicked.
+fn row_tools(ui: &mut Ui, show: &mut Show, total: usize, row: &Row) -> bool {
+    let Some(first) = row.first() else { return false };
+    let attribute = row.attribute;
+    let target = rules::midi_target(show, row);
+    let key = target.key.clone();
+    let learning = show.midi_learning(&key);
+    if let Some(count) = row.coverage(total) {
+        ui.label(RichText::new(count).small().color(theme::TEXT_FAINT))
+            .on_hover_text(format!("Seuls {} des {total} projecteurs sélectionnés ont ce réglage : il ne touche qu'eux", row.having.len()));
+    }
+    origin_chip(ui, show, attr_setting(first, attribute));
+    let midi = show.midi_for(&key);
+    let assigned = midi.is_some();
+    let tip = midi.map_or_else(|| "Assigner à un contrôle MIDI (apprendre)".to_owned(), |c| format!("Assigné à {c}"));
+    if icon_button(ui, icon::PIANO_KEYS, &tip, assigned || learning).clicked() {
+        show.midi_learn = Some(target);
+    }
+    let running = show.live.effect(Setting::AttrFx(first, attribute)).is_some();
+    icon_button(ui, icon::METRONOME, "Effet au tempo sur cet attribut, réparti sur la sélection", running).clicked()
+}
+
+/// Starts or stops the row's tempo effect when its button was clicked,
+/// then shows the effect's settings while one runs.
+fn tempo_and_effect(ui: &mut Ui, show: &mut Show, row: &Row, clicked: bool) {
+    let Some(first) = row.first() else { return };
+    let fx = show.live.effect(Setting::AttrFx(first, row.attribute));
+    if clicked {
         let next = if fx.is_some() { None } else { Some(default_effect()) };
         rules::set_effect(show, row, next, 1.0);
+        return;
     }
     if let Some(fx) = fx {
         effect_settings(ui, show, row, fx);

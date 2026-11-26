@@ -3914,6 +3914,7 @@ dependencies = [
  "rusqlite",
  "sl-dmx",
  "sl-engine",
+ "sl-gdtf",
  "sl-show",
  "tempfile",
 ]

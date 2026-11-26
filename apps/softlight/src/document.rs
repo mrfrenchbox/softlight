@@ -52,12 +52,14 @@ pub const PART: &str = "canevas";
 /// (`Setting::MediaVideo` and `Setting::SurfaceVideo` with their tempo
 /// effects). An older softlight would drop all of them on its next save,
 /// so it refuses a format 4 canvas: the file changed once for the series.
+/// 5 (26 November 2026, named ranges of GDTF files): the palettes
+/// (`palettes`; absent before: none). An older softlight would drop them.
 /// Older canvases still open (format 1: every fixture has a group,
 /// materials have absolute paths, no notes); an older softlight refuses a
 /// newer format instead of calling it damaged (it would not know
 /// `MovingHead`), looking for the materials in the wrong folder or
 /// dropping what it does not know on its next save.
-pub const FORMAT: u32 = 4;
+pub const FORMAT: u32 = 5;
 
 /// The canvas as read back.
 #[derive(Debug, Deserialize)]
@@ -94,6 +96,9 @@ struct Document {
     /// when every type turns at the prudent defaults.
     #[serde(default)]
     motion: crate::motion::MotionTable,
+    /// Read entry by entry (`fixture_palettes::read`); absent before format 5.
+    #[serde(default)]
+    palettes: Option<serde_json::Value>,
 }
 
 /// The stage size as read back, before it is checked (`Stage::repaired`):
@@ -133,6 +138,7 @@ struct DocumentRef<'a> {
     stage: Stage,
     #[serde(skip_serializing_if = "crate::motion::table::nothing_to_save")]
     motion: &'a crate::motion::MotionTable,
+    palettes: &'a [crate::fixture_palettes::Palette],
 }
 
 /// An output as read back. Where it goes is not part of `Output` (the
@@ -200,6 +206,7 @@ pub fn to_text(show: &Show, monitors: &[Monitor]) -> Result<String, String> {
         notes: &show.notes,
         stage: show.stage,
         motion: &show.motion,
+        palettes: &show.palettes,
     };
     serde_json::to_string(&document).map_err(|e| format!("canevas non enregistrable : {e}"))
 }
@@ -247,6 +254,7 @@ pub fn from_text(text: &str, materials: &Path, monitors: &[Monitor]) -> Result<(
     let (motion, motion_warnings) = document.motion.repaired();
     show.motion = motion;
     warnings.extend(motion_warnings);
+    show.palettes = crate::fixture_palettes::read(document.palettes, &mut warnings);
     add_missing_built_ins(&mut show.library);
     // New user materials since the save join the library (at the end).
     show.reload_user_materials();

@@ -1,6 +1,6 @@
 //! What a mode's channels say beyond the canvas attributes: its colour
 //! system (« RGBW », « CMY + roue »…) and the channels softlight cannot
-//! set yet (« Autres canaux »: shutter, amber, control, and every GDTF
+//! set yet (« Autres canaux »: amber, control, and every GDTF
 //! name kept as `Other`, such as CMY or framing blades).
 //!
 //! Pure functions of a patch mode, called by `RealType::of` when the
@@ -88,7 +88,7 @@ pub fn color_system(mode: &Mode) -> ColorSystem {
 }
 
 /// The channels softlight cannot set yet, by name, each once, in channel
-/// order: shutter, amber and control, every GDTF name kept as `Other`
+/// order: amber and control, every GDTF name kept as `Other`
 /// (« NoFeature » aside), and red, green or blue when the three are not
 /// all there (no colour is sent then).
 #[must_use]
@@ -97,7 +97,6 @@ pub fn other_channels(mode: &Mode) -> Vec<String> {
     let mut names: Vec<String> = Vec::new();
     for channel in &mode.channels {
         let name = match &channel.attribute {
-            Real::Shutter => "Shutter",
             Real::Amber => "Amber",
             Real::Control => "Control",
             Real::Red if !rgb => "Red",
@@ -150,7 +149,7 @@ mod tests {
     #[test]
     fn other_channels_are_listed_once_by_name() {
         let names = other_channels(&of(&[Real::Shutter, Real::Pan, other("Blade1A"), other("Blade1A"), other("NoFeature"), Real::Amber, Real::Control]));
-        assert_eq!(names, ["Shutter", "Blade1A", "Amber", "Control"]);
+        assert_eq!(names, ["Blade1A", "Amber", "Control"], "the shutter is the Strobe row");
         // Red and green without blue send nothing: listed too.
         assert_eq!(other_channels(&of(&[Real::Red, Real::Green, Real::Dimmer])), ["Red", "Green"]);
         assert!(other_channels(&of(&[Real::Red, Real::Green, Real::Blue])).is_empty());

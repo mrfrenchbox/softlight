@@ -165,7 +165,7 @@ mod tests {
         let pan = || (Real::Pan, Resolution::Coarse, Home::HALF);
         let dimmer = || (Real::Dimmer, Resolution::Coarse, Home::ZERO);
         let extended = mode("Étendu", &[pan(), dimmer(), (Real::Zoom, Resolution::Coarse, Home::HALF)]);
-        FixtureType { manufacturer: maker.to_owned(), name: "MAC Aura XB".to_owned(), modes: vec![mode("Standard", &[pan(), dimmer()]), extended] }
+        FixtureType { manufacturer: maker.to_owned(), name: "MAC Aura XB".to_owned(), modes: vec![mode("Standard", &[pan(), dimmer()]), extended], wheels: Vec::new() }
     }
 
     /// Two Lyre basique (101, 102), then a MAC Aura XB in each mode (103,

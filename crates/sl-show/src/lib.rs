@@ -15,6 +15,7 @@ pub mod cell_lights;
 pub mod command;
 pub mod dimmers;
 pub mod fixture_type;
+pub mod functions;
 pub mod outputs;
 pub mod patch;
 pub mod render;
