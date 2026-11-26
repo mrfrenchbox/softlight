@@ -291,17 +291,31 @@ fn settings(ui: &mut Ui, dialog: &mut AddDialog, show: &Show, patch: &sl_show::S
         ui.label("Nom");
         ui.text_edit_singleline(&mut dialog.name);
         ui.end_row();
-        ui.label("Adresse de départ");
-        ui.horizontal(|ui| {
-            ui.checkbox(&mut dialog.patched, "");
-            ui.add_enabled(dialog.patched, egui::DragValue::new(&mut dialog.start.universe).range(1..=u16::MAX).prefix("univers "));
-            ui.add_enabled(dialog.patched, egui::DragValue::new(&mut dialog.start.channel).range(1..=sl_dmx::DMX_SLOT_COUNT).prefix("canal "));
-            if ui.add_enabled(dialog.patched, egui::Button::new("Première libre")).clicked() {
-                dialog.find_room(patch);
-            }
-        });
-        ui.end_row();
+        address_rows(ui, dialog, patch);
     });
+}
+
+/// « Patcher », « Univers » and « Adresse de départ » (1 to 512), with the
+/// channels each fixture takes from there (« 17 → 27, 11 canaux »).
+fn address_rows(ui: &mut Ui, dialog: &mut AddDialog, patch: &sl_show::Show) {
+    ui.label("Patcher");
+    ui.checkbox(&mut dialog.patched, "Avec une adresse DMX").on_hover_text("Décoché : ajoutés sans adresse, à patcher plus tard dans la vue Patch");
+    ui.end_row();
+    ui.label("Univers");
+    ui.add_enabled(dialog.patched, egui::DragValue::new(&mut dialog.start.universe).range(1..=u16::MAX)).on_hover_text("Univers DMX du premier projecteur : 1, 2, 3…");
+    ui.end_row();
+    ui.label("Adresse de départ");
+    ui.horizontal(|ui| {
+        ui.add_enabled(dialog.patched, egui::DragValue::new(&mut dialog.start.channel).range(1..=sl_dmx::DMX_SLOT_COUNT))
+            .on_hover_text("Adresse du premier projecteur dans l'univers, de 1 à 512 ; les suivants viennent juste après");
+        let footprint = dialog.footprint(patch);
+        let span = crate::patch_view::span_text(dialog.patched.then_some(dialog.start), footprint);
+        ui.label(RichText::new(if dialog.count > 1 { format!("{span} chacun") } else { span }).color(theme::TEXT_MUTED));
+        if ui.add_enabled(dialog.patched, egui::Button::new("Première libre")).clicked() {
+            dialog.find_room(patch);
+        }
+    });
+    ui.end_row();
 }
 
 /// The group the fixtures join: a new one (its name can be typed), one of
