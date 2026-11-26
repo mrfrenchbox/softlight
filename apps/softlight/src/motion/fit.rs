@@ -10,7 +10,10 @@
 //!   of the cycle, so the head arrives and rests before the next one:
 //!   4·A / speed (the ramp's slow rise is then well within the motor);
 //! - random: a new level each cycle, at most A away; reached within half a
-//!   cycle: 2·A / speed.
+//!   cycle: 2·A / speed;
+//! - double sine (two swings per cycle): 2π·A / speed;
+//! - drift (half a cosine from one random level to the next): π/2·A /
+//!   speed.
 //!
 //! With « Adapter à la lyre » on, a cycle shorter than that is lengthened
 //! to the next power-of-two number of beats (1/4, 1/2, 1, 2, 4…), so it
@@ -68,6 +71,10 @@ pub fn min_cycle_seconds(wave: Wave, swing: f32, speed: f32) -> f32 {
         Wave::Sine => std::f32::consts::PI,
         Wave::Square | Wave::Ramp => 4.0,
         Wave::Random => 2.0,
+        // Twice the sine's swings in one cycle.
+        Wave::Double => 2.0 * std::f32::consts::PI,
+        // Half a cosine from one level to the next: at most π/2 · A per cycle.
+        Wave::Drift => std::f32::consts::FRAC_PI_2,
     };
     per_degree * swing / speed.max(f32::EPSILON)
 }
@@ -164,6 +171,8 @@ mod tests {
         assert!((min_cycle_seconds(Wave::Square, 100.0, 200.0) - 2.0).abs() < 1e-5, "the jump in a quarter of the cycle");
         assert!((min_cycle_seconds(Wave::Ramp, 100.0, 200.0) - 2.0).abs() < 1e-5);
         assert!((min_cycle_seconds(Wave::Random, 100.0, 200.0) - 1.0).abs() < 1e-5, "within half a step");
+        assert!((min_cycle_seconds(Wave::Double, 100.0, 200.0) - std::f32::consts::PI).abs() < 1e-5, "twice the sine's speed");
+        assert!((min_cycle_seconds(Wave::Drift, 100.0, 200.0) - std::f32::consts::FRAC_PI_4).abs() < 1e-5, "half a cosine per step");
         assert_eq!(min_cycle_seconds(Wave::Sine, 0.0, 200.0), 0.0, "no swing, no limit");
         assert_eq!(min_cycle_seconds(Wave::Sine, f32::NAN, 200.0), 0.0);
     }

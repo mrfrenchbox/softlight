@@ -17,6 +17,7 @@ pub mod fit;
 pub mod limits;
 pub mod live;
 pub mod motors;
+pub mod ramps;
 mod show_ops;
 mod show_tick;
 pub mod table;

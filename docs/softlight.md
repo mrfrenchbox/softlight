@@ -112,7 +112,8 @@ Avec des projecteurs de modèles différents :
 
 Pour tous :
 
-- Les familles (Dimmer, Position, Couleur, Gobo, Faisceau, Focus) se replient, et gardent leur état.
+- Les familles (Dimmer, Position, Couleur, Gobo, Faisceau) se replient, et gardent leur état. Elles gardent l'intensité, le shutter, les couleurs, les presets de position et la ligne Palettes.
+- **Valeurs manuelles**, replié au départ : tous les autres canaux, valeur par valeur, rangés par famille (Position, Couleur, Gobo, Faisceau, Focus, Autres), avec leurs boutons nommés, leur MIDI et leur effet au tempo. C'est pour tester un canal ; pour jouer, le panneau **Palettes** en bas.
 - La ligne **Couleur** nomme le vrai système : RGB, RGBW, RGBA, RGBWA, CMY, CMY + roue, Roue de couleurs, Blanc, Pas de couleur. Les pastilles de couleur ne partent en DMX que vers le rouge, le vert, le bleu et le blanc. Une note le dit quand un projecteur ne peut pas les suivre (roue seule, CMY, pas de couleur) et quand l'ambre reste à sa valeur de repos.
 - **Autres canaux**, replié au départ, liste par leur nom GDTF les canaux que softlight ne sait pas encore régler (ambre, le rouge sans vert ni bleu, un neuvième canal « autre » et les suivants…).
 - Un réglage jamais touché part de la valeur de repos du projecteur : le zoom d'une « Lyre basique » affiche 50 %, sa vitesse P/T 0 %. L'intensité repose toujours à 0. Un réglage que plus aucune scène ni cue ne pilote revient à sa valeur de repos.
@@ -166,6 +167,55 @@ Une lyre ne tourne pas plus vite que son moteur. Un effet au tempo sur le pan ou
 - **réglé à la main** : **Revenir aux valeurs d'origine** reprend celles du fichier, ou les valeurs prudentes. Relire le fichier GDTF ne change pas ce que tu as tapé.
 
 **Les shows d'avant** : leurs effets gardent leur cycle, sauf quand il est trop rapide pour la lyre : « Adapter à la lyre » est coché aussi pour eux, donc un effet qui faisait décrocher la lyre est maintenant ralenti (sur le plan comme en DMX). Décoche-le sur l'effet pour retrouver l'ancien comportement.
+
+## Le panneau Palettes : jouer en cliquant des tuiles
+
+Dans le panneau du bas, menu en haut à gauche, choisis **Palettes**. Tout ce que savent faire les projecteurs du show y est, prêt à jouer, **sans rien enregistrer avant** : softlight lit le fichier de chaque projecteur. Tu cliques une tuile, comme tu lancerais une scène ; tu ne cherches jamais un pourcentage. Le panneau marche en Édition comme en Live.
+
+**Sur qui joue un clic** : sur les projecteurs sélectionnés (sur le plan, dans les listes, ou un groupe entier par double-clic) ; avec **rien de sélectionné, sur tous les projecteurs** qui savent le faire. La ligne du haut le dit. Chaque projecteur le fait à sa façon, et un projecteur qui ne sait pas le faire n'est pas touché (sa tuile est grisée quand aucun ne sait).
+
+**Les familles** (les boutons en haut ne montrent qu'une famille, **Tout** les montre toutes) :
+
+- **Couleur** : douze couleurs (rouge, orange, ambre, jaune, vert, cyan, bleu, lavande, magenta, rose, blanc chaud, blanc), puis une ligne par roue de couleurs, un filtre par tuile, de sa vraie couleur (« Couleurs · Hero Spot 90 »). Une barre LED ou un wash RGB ou RGBW mélange la couleur (le blanc commun part dans la LED blanche) ; une lyre qui n'a qu'une roue prend **le filtre le plus proche**. Un filtre de roue cliqué donne aux projecteurs LED sa couleur.
+- **Gobo** : chaque gobo de chaque roue, avec son image quand le fichier GDTF en a une ; puis la rotation des gobos : arrêtée, gauche ou droite, lente ou rapide.
+- **Faisceau** : sans prisme, prisme, prisme tournant ; frost ou pas ; zoom serré, moyen, large (d'après les angles du fichier ; sans angles, le bas du canal est pris pour serré) ; shutter ouvert, strobe lent (3 flashs par seconde), strobe rapide (15), ramenés à ce que sait faire chaque projecteur.
+- **Position** : les positions du groupe (voir plus bas).
+- **Mouvements** : les mouvements du groupe (voir plus bas), puis les **programmes internes** de chaque modèle (« Show auto 1 », « Programme PT 3 »… de la Hero Spot 90 ; « Aucun » les arrête).
+- **Intensité** : éteint, 25 %, 50 %, 75 %, plein feu.
+
+**Tes palettes** (celles enregistrées avec **+** dans l'inspecteur) viennent ensuite dans leur famille, sur la ligne « Mes palettes ».
+
+**La pastille** : une tuile cochée (cadre orange et petite coche) est déjà en place sur la sélection, ou sur tous quand rien n'est sélectionné.
+
+**Comme à la main** : ce qu'une tuile règle passe devant les cues, comme un geste dans l'inspecteur, jusqu'à la prochaine scène lancée ou **Revenir à la scène**. Ctrl+Z défait un clic. **Mémoriser** (nouvelle scène, « Mettre à jour ») et **Nouvelle cue avec ces réglages** gardent ce que les tuiles ont réglé, mouvements compris, comme n'importe quel réglage.
+
+### Positions du groupe
+
+**Public, Centre scène, Plafond, Sol devant, Croisé, Éventail large, Éventail serré, Parallèle.** softlight vise depuis la place de chaque lyre sur le plan, avec sa vraie course en degrés (celle de « Vitesse des moteurs ») :
+
+- **Public** : chaque faisceau droit vers le public devant lui, à hauteur des yeux.
+- **Centre scène** : tous les faisceaux se croisent au milieu du plateau, au sol.
+- **Plafond** : le plus haut que la lyre peut, en penchant vers le lointain (jamais vers le public).
+- **Sol devant** : le sol au nez de scène, devant chaque lyre.
+- **Croisé** : les deux moitiés du groupe en miroir : la première lyre vise devant la dernière, et ainsi de suite.
+- **Éventail large / serré** : les faisceaux s'ouvrent dans l'ordre du groupe, sur 100° ou 40°.
+- **Parallèle** : tous les faisceaux dans le même sens, penchés vers le public.
+
+Chaque groupe s'ouvre pour lui-même, dans son ordre (onglet Groupes) ; les projecteurs sans groupe en forment un. Une position ne coupe pas un mouvement : le mouvement continue autour de la nouvelle position.
+
+softlight suppose que le milieu de la course du pan regarde le public, et le milieu du tilt pointe droit vers le bas (lyres **Accrochées**, à 6 m) ou droit vers le haut (**Au sol**) : à choisir à côté du titre Position, enregistré avec le show. Si les lyres partent du mauvais côté pour « Centre scène », coche **Pan inversé**. Pour que « Public » regarde le public, accroche la lyre base tournée comme la notice l'indique pour son pan au milieu.
+
+### Mouvements du groupe
+
+**Cercle, Huit, Vague pan, Vague tilt, Ballyhoo** (grands balayages en huit debout), **Aléatoire doux** (la tête glisse d'un endroit au hasard à l'autre). Un clic lance le mouvement sur le groupe, au tempo, autour de là où sont les lyres ; **un second clic**, ou **Stop mouvement**, l'arrête. Le mouvement démarre et s'arrête **en douceur** (une seconde et demie), sans à-coup. Stop mouvement arrête aussi un mouvement qu'une cue en cours joue.
+
+À côté du titre Mouvements :
+
+- **Taille** : l'ampleur, de 5° à 360°, la même pour toutes les lyres (chacune la prend sur sa propre course).
+- **Cycle** : la durée d'un tour, en temps, avec **÷2** (plus vite) et **×2** (plus lent).
+- **Ensemble** (toutes pareilles), **Décalé** (chaque lyre un peu plus tard que la précédente, dans l'ordre du groupe), **Symétrique** (la seconde moitié du groupe en miroir).
+
+Changer la taille, le cycle ou la répartition change le mouvement en cours. Ce sont les effets de pan et de tilt de l'inspecteur, avec **Adapter à la lyre** : un mouvement trop rapide pour un moteur est ralenti au cycle suivant (voir plus haut), jamais au-delà de ce que la lyre suit. On les retrouve dans **Valeurs manuelles** de l'inspecteur, réglables un par un.
 
 ## Pixel mapping et barres LED
 
