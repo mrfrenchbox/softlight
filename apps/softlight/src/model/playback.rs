@@ -66,15 +66,31 @@ impl Show {
     /// Puts what the inspector shows (the selected fixtures, the focused
     /// surface, a media's own settings, or a group's fixtures and
     /// surfaces) back to what the current scene says, dropping changes
-    /// made since and letting go of what is held by hand.
+    /// made since and letting go of what is held by hand. With fixtures in
+    /// focus and none selected, every fixture (the Palettes panel plays on
+    /// all of them then).
     pub fn revert_selection(&mut self) {
         let (fixtures, surfaces, media): (BTreeSet<usize>, BTreeSet<usize>, Option<usize>) = match self.focus {
+            Focus::Fixtures if self.selection.is_empty() => ((0..self.elements.len()).collect(), BTreeSet::new(), None),
             Focus::Fixtures => (self.selection.clone(), BTreeSet::new(), None),
             Focus::Surface(i) => (BTreeSet::new(), BTreeSet::from([i]), None),
             Focus::Media(m) => (BTreeSet::new(), BTreeSet::new(), Some(m)),
             Focus::Group(g) => (self.group_members(g).collect(), self.group_surfaces(g).collect(), None),
             _ => (BTreeSet::new(), BTreeSet::new(), None),
         };
+        self.revert(&fixtures, &surfaces, media);
+    }
+
+    /// « Tout relâcher » of the Palettes panel: every fixture back to the
+    /// current scene, nothing held by hand on any of them.
+    pub fn revert_all_fixtures(&mut self) {
+        let all: BTreeSet<usize> = (0..self.elements.len()).collect();
+        self.revert(&all, &BTreeSet::new(), None);
+    }
+
+    /// Puts these fixtures, surfaces and media back to the current scene,
+    /// letting go of what is held by hand on them.
+    fn revert(&mut self, fixtures: &BTreeSet<usize>, surfaces: &BTreeSet<usize>, media: Option<usize>) {
         let concerned = |s: Setting| {
             fixture_of(s).is_some_and(|f| fixtures.contains(&f))
                 || surface_of(s).is_some_and(|i| surfaces.contains(&i))
@@ -291,8 +307,8 @@ impl Show {
     fn apply_attribute_effects(&mut self, mut out: State) -> State {
         let beats = self.beat_clock;
         self.refresh_motion();
-        // Movements growing or shrinking (`motion/ramps.rs`): a stopped one
-        // plays on until it has shrunk.
+        // Movements growing, shrinking or blending (`motion/ramps.rs`): a
+        // stopped one plays on until it has shrunk.
         let ramps = self.motion_live.ramps.tick(self.now, &out);
         for ramp in &ramps {
             if let Some(fx) = ramp.added {
@@ -308,11 +324,13 @@ impl Show {
             .collect();
         let asked: Vec<(Setting, crate::fixtures::AttributeEffect)> = effects.iter().map(|(s, _, _, fx)| (*s, *fx)).collect();
         let played = self.play_effects(&asked, &out);
-        for ((fx_setting, setting, default, _), fx) in effects.into_iter().zip(played) {
-            let fx = crate::fixtures::AttributeEffect { size: fx.size * crate::motion::ramps::scale_of(&ramps, fx_setting), ..fx };
+        let mut remembered = Vec::with_capacity(effects.len());
+        for ((fx_setting, setting, default, raw), fx) in effects.into_iter().zip(played) {
             let base = out.number(setting, default);
-            out.set(setting, Value::Number(fx.apply(base, beats)));
+            out.set(setting, Value::Number(crate::motion::ramps::value_of(&ramps, fx_setting, fx, base, beats)));
+            remembered.push((fx_setting, raw, fx));
         }
+        self.motion_live.ramps.remember(remembered);
         self.hold_speed_fastest(&mut out);
         out
     }
