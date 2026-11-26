@@ -18,7 +18,7 @@
   },
   "uncertain": [
     "Mode standard, canal 1 : le guide Behringer confirme que le mouvement et le toucher des faders sont des CC (couche B : 28 et suivants, 111 et suivants) et les appuis des notes ; les numéros de la couche A (faders 1 à 9, toucher 101 à 109, encodeurs 10 à 25, appuis 0 à 15, boutons 16 à 54) en découlent, à vérifier sur l'appareil.",
-    "LED des boutons par les notes 0 à 38 du canal global (1 supposé) : 0 éteint, 1 allumé, 2 clignote, comme sur l'X-Touch Mini ; seule la couche A est suivie.",
-    "Faders motorisés et anneaux suivent la valeur renvoyée sur leur propre CC ; si les anneaux ne suivent pas, le guide leur donne des CC à part (26 à 41 sur le canal global)."
+    "La table de réception publiée (« RX MIDI data » du guide) confirme, sur le canal global : LED des 39 boutons par les notes 0 à 38 (0 éteint, 1 allumé, 2 clignote), position des faders motorisés par les CC 1 à 9, anneaux par les CC 10 à 25. Ce sont les CC que ces contrôles envoient si le canal global est 1, comme supposé ; seule la couche A est suivie.",
+    "Les faders sont pris pour motorisés sans attendre leur toucher : un fader en route vers une valeur rappelée n'est pas pris pour la main. Si les anneaux ne suivent pas la valeur, la table leur donne aussi un affichage à part (CC 26 à 41 du canal global), pas utilisé. En mode MC, choisir le profil Mackie Control."
   ]
 }

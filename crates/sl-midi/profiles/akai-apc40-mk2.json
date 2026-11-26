@@ -27,9 +27,10 @@
     "mono": { "off": { "value": 0 }, "on": { "value": 1 }, "available": { "value": 0 }, "running": { "value": 1 } }
   },
   "uncertain": [
-    "Message d'accueil : mode « Ableton alternatif » (42), où toutes les LED et tous les anneaux sont commandés par l'ordinateur (d'après le protocole publié par Akai et les retours d'utilisateurs), à voir sur l'appareil.",
+    "Message d'accueil : mode « Ableton alternatif » (42), où tous les boutons sont momentanés et toutes les LED et tous les anneaux commandés par l'ordinateur (octets confirmés par des utilisateurs du protocole publié par Akai), à voir sur l'appareil.",
     "Style des anneaux « volume » (2) choisi au branchement par les CC 24 à 31 et 56 à 63.",
-    "Couleurs des pads par la vélocité (palette : 9 orange, 21 vert, 3 blanc), clignotement par le canal 15.",
+    "Couleurs des pads de clips par la vélocité (palette : 9 orange, 21 vert, 3 blanc) et clignotement par le canal (15 : au quart de temps), d'après des extraits du protocole ; les 5 boutons de lancement des scènes sont supposés en couleurs comme les pads.",
+    "Boutons des pistes (armement, solo, activateur, sélection, arrêt des clips) : LED sur la même note et le même canal que le bouton, 0 éteint, 1 allumé, 2 clignote pour l'arrêt des clips.",
     "Boutons rotatifs de l'appareil sur les CC 16 à 23 du canal 1 : ils peuvent changer de canal avec la piste choisie."
   ]
 }
