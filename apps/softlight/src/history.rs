@@ -145,6 +145,12 @@ impl History {
         self.aside = Some(Snapshot::of(&Now::of(show, &clean, monitors)));
     }
 
+    /// The press kept the field (a click inside it): what was kept aside
+    /// is forgotten, the typing goes on.
+    pub fn drop_aside(&mut self) {
+        self.aside = None;
+    }
+
     /// A field was left: what was typed is a step of its own, as the show
     /// was kept aside before the press that left it (or as it is now).
     pub fn field_left(&mut self, show: &mut Show, patch: &mut sl_show::Show, monitors: &[Monitor]) {

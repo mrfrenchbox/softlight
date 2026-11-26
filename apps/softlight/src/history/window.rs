@@ -52,6 +52,8 @@ impl crate::DesignApp {
         let end = self.history.watch.end(signs(ctx), ctx.input(|i| i.time));
         if end.left_field {
             self.history.field_left(&mut self.show, &mut self.patch, &self.monitors);
+        } else {
+            self.history.drop_aside();
         }
         if end.look || self.history.patch_changed(&self.patch) {
             self.history.look(&mut self.show, &mut self.patch, &self.monitors);
