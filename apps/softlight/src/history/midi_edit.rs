@@ -1,8 +1,8 @@
 //! A change of the MIDI assignments, kept assignment by assignment (by the
 //! key of what each drives), so that putting it back never loses an
 //! assignment made since by a MIDI learn in the background, which is not a
-//! step (`Show::note_learned`). The controllers' switches and profiles
-//! and « Suivre l'horloge MIDI » are kept whole.
+//! step (`Show::note_learned`). The controllers' switches and profiles,
+//! « Suivre l'horloge MIDI » and the gamepads' map are kept whole.
 //!
 //! Made by `step::diff`, put back by `step/put.rs`, on the window's thread.
 
@@ -11,6 +11,7 @@ use std::collections::BTreeSet;
 use super::edit::{Pair, Way};
 use crate::midi::MidiMap;
 use crate::midi::assignments::{Assignment, DeviceSetting};
+use crate::pads::mapping::PadMap;
 
 /// One assignment as it was: its place in the list, and itself.
 type Placed = Option<(usize, Assignment)>;
@@ -21,8 +22,9 @@ pub struct MidiEdit {
     /// Each assignment that changed, by its target's key, before and after
     /// (`None`: no assignment for that key).
     pub assignments: Vec<(String, Pair<Placed>)>,
-    /// The controllers' settings and the clock switch, if they changed.
-    pub rest: Option<Pair<(Vec<DeviceSetting>, bool)>>,
+    /// The controllers' settings, the clock switch and the gamepads'
+    /// map, if they changed.
+    pub rest: Option<Pair<(Vec<DeviceSetting>, bool, PadMap)>>,
 }
 
 /// The change from `before` to `after`, if any. An assignment that only
@@ -41,7 +43,7 @@ pub fn midi_edit(before: &MidiMap, after: &MidiMap) -> Option<MidiEdit> {
             (!same).then(|| (key.to_owned(), pair))
         })
         .collect();
-    let rest = Pair { before: (before.devices.clone(), before.follow_clock), after: (after.devices.clone(), after.follow_clock) };
+    let rest = Pair { before: (before.devices.clone(), before.follow_clock, before.pads.clone()), after: (after.devices.clone(), after.follow_clock, after.pads.clone()) };
     let rest = (rest.before != rest.after).then_some(rest);
     Some(MidiEdit { assignments, rest })
 }
@@ -59,7 +61,7 @@ pub fn put_midi(map: &mut MidiMap, edit: &MidiEdit, way: Way) {
         map.assignments.insert(at, assignment.clone());
     }
     if let Some(rest) = &edit.rest {
-        (map.devices, map.follow_clock) = rest.to(way).clone();
+        (map.devices, map.follow_clock, map.pads) = rest.to(way).clone();
     }
 }
 

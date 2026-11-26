@@ -90,8 +90,10 @@ mod inspector_surface;
 mod inspector_video;
 mod interfaces;
 mod interfaces_midi;
+mod interfaces_pads;
 mod interfaces_view;
 mod isf;
+mod joystick;
 mod keys;
 mod layers;
 mod main_window;
@@ -104,6 +106,7 @@ mod output_view;
 mod output_warp;
 mod output_window;
 mod outputs;
+mod pads;
 mod palette;
 mod patch_bridge;
 mod patch_view;
@@ -213,6 +216,8 @@ struct DesignApp {
     interfaces: interfaces::Interfaces,
     /// The MIDI controllers, their ports followed in the background.
     midi: midi::Midi,
+    /// The gamepads, read in the background.
+    pads: pads::Pads,
     /// The real patch: fixture types, fixtures, addresses, destinations.
     patch: sl_show::Show,
     /// The DMX output: off at launch and whenever another show is put in
@@ -327,6 +332,7 @@ impl DesignApp {
         let history = history::History::new(&mut show, &patch, &monitors);
         // A review picture never takes the controllers from other programs.
         let midi = if capture.active() { midi::Midi::without_devices() } else { midi::Midi::start() };
+        let pads = if capture.active() { pads::Pads::without_devices() } else { pads::Pads::start() };
         Self {
             show,
             canvas: CanvasState::default(),
@@ -342,6 +348,7 @@ impl DesignApp {
             files,
             interfaces: interfaces::Interfaces::start(),
             midi,
+            pads,
             patch,
             dmx: dmx_output::DmxOutput::default(),
             frames: sl_engine::Frames::default(),
@@ -385,6 +392,7 @@ impl DesignApp {
         self.assets = Assets::default();
         self.layers.forget_show();
         self.midi.show_replaced();
+        self.pads.show_replaced();
         self.conversions.forget_show();
         // Opening a show is not a step: its history starts here.
         self.new_history();
@@ -534,6 +542,7 @@ impl DesignApp {
         if served.deleted {
             // A controller's Flash, the menus remember fixtures by number.
             self.midi.show_replaced();
+            self.pads.show_replaced();
             self.forget_numbers();
         }
         if let Some((text, error)) = served.message {
@@ -559,7 +568,7 @@ impl DesignApp {
 
     /// The status bar, the sidebar, the inspector and the bottom panel.
     fn side_panels(&mut self, ui: &mut egui::Ui, links: &bars::Links) {
-        for (text, error) in self.midi.take_messages() {
+        for (text, error) in self.midi.take_messages().into_iter().chain(self.pads.take_messages()) {
             self.files.tell(text, error);
         }
         egui::Panel::bottom("status").exact_size(28.0).frame(panel_frame().inner_margin(egui::Margin::symmetric(12, 4))).show(ui, |ui| {
@@ -599,7 +608,7 @@ impl DesignApp {
                 View::Outputs => {
                     // Built only here: one line per box, while the view is open.
                     let usb_lines = self.dmx.usb_lines();
-                    let seen = interfaces_view::Seen { monitors: &self.monitors, watched: around.watched, nodes: around.nodes, discovery_error: around.discovery_error, usb_lines: &usb_lines, midi: &self.midi };
+                    let seen = interfaces_view::Seen { monitors: &self.monitors, watched: around.watched, nodes: around.nodes, discovery_error: around.discovery_error, usb_lines: &usb_lines, midi: &self.midi, pads: &self.pads };
                     let dmx = interfaces_view::DmxSeen { status: around.dmx_status, on: self.dmx.is_on(), network_down: self.dmx.network_down(), usb_error: self.dmx.usb_error() };
                     interfaces_view::interfaces(ui, &mut self.show, &seen, &mut self.patch, dmx)
                 }
@@ -649,6 +658,7 @@ impl DesignApp {
         // The mirror of the patch, before anything reads it this frame.
         real_types::sync(&mut self.show, &self.patch);
         self.midi.input(&mut self.show, now);
+        self.pads.input(&mut self.show, now);
         self.show.update(now);
         self.timings.lap(perf::Part::Prepare);
         if let Some(render_state) = frame.wgpu_render_state() {

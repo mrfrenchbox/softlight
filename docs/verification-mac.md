@@ -135,6 +135,18 @@ Le code a déjà été relu pour macOS et corrigé là où c'était possible san
 - [ ] « Suivre l'horloge MIDI » avec une table de mixage : le BPM affiché doit être celui de la table, sans trembler ; couper l'horloge : le Tap reprend la main.
 - [ ] Laisser tourner une heure sans contrôleur branché : mémoire et processeur de softlight stables dans le Moniteur d'activité (softlight relit la liste des ports toutes les 2 s).
 
+## 7 ter. Joystick et manettes
+
+- [ ] Sans rien lancer d'autre : `cargo run -p sl-gamepad --example list_pads` (pas de fenêtre), manette DualSense branchée en USB. Noter ce qu'il affiche : la manette doit apparaître sous « gilrs » ou sous « hidapi (Sony 054c) » (ou les deux), puis dans « 3 s avec le hub » comme `Connected`. Si macOS demande « Surveillance de l'entrée » pour Terminal, accepter et relancer.
+- [ ] Même chose en Bluetooth (associer : Create + PS), puis avec une manette Xbox si disponible.
+- [ ] softlight : vue Interfaces > Manettes : la DualSense apparaît en une seconde, « lue en direct (HID) » ou « lue par le système » ; bouger les sticks, enfoncer L2 et R2, appuyer sur chaque bouton : la vue en direct suit, les bons noms s'allument (croix = « ✕ A », flèches…). Noter un bouton qui allume le mauvais nom.
+- [ ] Débrancher la manette en tenant Rond (flash) : la lumière revient, la barre d'état dit « Manette débranchée ». Rebrancher : elle reprend seule.
+- [ ] Sélectionner les lyres, pousser le stick gauche : elles tournent, de plus en plus vite quand on pousse plus ; lâché, elles s'arrêtent. Haut = le faisceau monte. Le stick droit vise finement. Sur les vraies lyres : elles ne décrochent jamais.
+- [ ] L2 / R2 : intensité ; Create tenu + R2 : zoom. Flèches : couleurs et gobos (noms de la Hero Spot 90 dans la barre d'état). L1 / R1 : groupes ; Create + R1 : une lyre à la fois. Croix : Go ; carré : noir ; triangle : tap ; Options : revenir à la scène.
+- [ ] Piano d'un réglage de l'inspecteur, puis appuyer sur PS : la barre d'état dit l'assignation ; PS bascule ce réglage.
+- [ ] softlight réduit dans le Dock : la manette agit toujours sur la lumière.
+- [ ] Inspecteur, section Position : glisser dans le cadre du joystick (Relatif, Absolu, Maj, Centrer) ; un Cmd+Z défait un glisser entier.
+
 ## 8. Arrière-plan et fin
 
 - [ ] Lancer une scène animée ou une timeline **sans** sortie vidéo affichée, puis réduire softlight dans le Dock ou mettre une autre app en plein écran : la lumière doit continuer de bouger. Noter si le compteur « en retard » augmente.

@@ -108,6 +108,13 @@ impl Show {
         self.noted.played.settings.insert(setting);
     }
 
+    /// A gamepad changed `setting` some other way than one value
+    /// (« Revenir à la scène » from its button): its live value and its
+    /// hold are playing's, as they are now; never a step.
+    pub fn note_from_controller(&mut self, setting: Setting) {
+        self.note_given_back(setting);
+    }
+
     /// A MIDI learn completed (in the tick that applies MIDI input): the
     /// assignment it made is not a step of the undo history.
     pub fn note_learned(&mut self) {
