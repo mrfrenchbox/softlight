@@ -1,7 +1,9 @@
 //! The "Patch" view: every fixture of the real patch, with its number,
 //! name, type, mode, DMX address and the canvas tab it lives in. Adding
 //! (from a built-in type or a GDTF file), removing and re-addressing are
-//! undoable here. Addresses apply when a number is let go, so the
+//! each one step of the show's undo history (`history.rs`: Ctrl+Z, the ☰
+//! menu; the view has no undo of its own any more). Addresses apply when a
+//! number is let go, so the
 //! addresses passed through on the way are never sent light. Live locks
 //! the patch (`Show::patch_editable`): those buttons are greyed, with a
 //! hint.
@@ -104,7 +106,8 @@ pub fn patch_view(ui: &mut Ui, show: &Show, patch: &mut sl_show::Show, state: &m
 
 /// Title and count, Ajouter (the add dialog, on a « Lyre basique »; its
 /// canvas tab follows the type chosen), Retirer (the selection), undo and
-/// redo; all greyed while the patch is locked (`editable` off).
+/// redo are the show's (Ctrl+Z, Ctrl+Y, ☰ menu); all greyed while the patch
+/// is locked (`editable` off).
 fn toolbar(ui: &mut Ui, patch: &mut sl_show::Show, state: &mut PatchViewState, editable: bool) {
     ui.horizontal(|ui| {
         ui.label(RichText::new(format!("{}  Patch · {} projecteur(s)", icon::PLUGS_CONNECTED, patch.patch().fixtures.len())).heading());
@@ -115,18 +118,12 @@ fn toolbar(ui: &mut Ui, patch: &mut sl_show::Show, state: &mut PatchViewState, e
         let remove = egui::Button::new(format!("{} Retirer", icon::TRASH));
         if ui
             .add_enabled(editable && !state.selection.is_empty(), remove)
-            .on_hover_text("Retirer la sélection du patch ; sur le canevas, ils restent « hors patch » jusqu'à Annuler")
+            .on_hover_text("Retirer la sélection du patch ; sur le canevas, ils restent « hors patch » jusqu'à Annuler (Ctrl+Z)")
             .clicked()
         {
             let commands = state.selection.iter().map(|id| Command::RemoveFixture(*id)).collect();
             apply(patch, Command::Batch(commands), state);
             state.selection.clear();
-        }
-        if ui.add_enabled(editable && patch.can_undo(), egui::Button::new(icon::ARROW_COUNTER_CLOCKWISE)).on_hover_text("Annuler la dernière modification du patch").clicked() {
-            patch.undo();
-        }
-        if ui.add_enabled(editable && patch.can_redo(), egui::Button::new(icon::ARROW_CLOCKWISE)).on_hover_text("Refaire").clicked() {
-            patch.redo();
         }
     });
 }
@@ -226,8 +223,9 @@ fn address_cell(ui: &mut Ui, patch: &sl_show::Patch, state: &mut PatchViewState,
     asked
 }
 
-/// Applies a patch change as its own undo step; a refusal (two fixtures
-/// on the same channels…) is shown.
+/// Applies a patch change, one command (the show's history makes it a step
+/// of its own: `History::patch_changed`); a refusal (two fixtures on the
+/// same channels…) is shown.
 fn apply(patch: &mut sl_show::Show, command: Command, state: &mut PatchViewState) {
     patch.end_gesture();
     state.message = patch.apply(command).err().map(|e| (e.to_string(), true));

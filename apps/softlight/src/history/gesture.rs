@@ -92,11 +92,13 @@ impl Watch {
         End { left_field, look }
     }
 
-    /// Whether a gesture is in progress: a button or an arrow held, a field
-    /// typed in. Undo then waits.
+    /// Whether a drag or a nudge is in progress: a button or an arrow
+    /// held. Undo then waits. (A field typed in never sees Ctrl+Z reach the
+    /// history: the field takes it; what it holds is noted before an undo
+    /// asked from a menu.)
     #[must_use]
     pub const fn busy(signs: Signs) -> bool {
-        signs.down || signs.arrows || signs.typing.is_some()
+        signs.down || signs.arrows
     }
 }
 

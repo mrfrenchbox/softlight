@@ -23,8 +23,14 @@ fn signs(ctx: &egui::Context) -> Signs {
         down: i.pointer.any_down(),
         arrows: ARROWS.iter().any(|k| i.key_down(*k)),
         typing,
-        active: !i.raw.dropped_files.is_empty() || i.raw.events.iter().any(|e| !matches!(e, Event::PointerMoved(_) | Event::MouseMoved(_) | Event::PointerGone | Event::WindowFocused(_))),
+        active: !i.raw.dropped_files.is_empty() || i.raw.events.iter().any(changes_something),
     })
+}
+
+/// Whether an input event may change the show: not the pointer moving,
+/// leaving, or scrolling and zooming the view.
+const fn changes_something(event: &Event) -> bool {
+    !matches!(event, Event::PointerMoved(_) | Event::MouseMoved(_) | Event::PointerGone | Event::WindowFocused(_) | Event::MouseWheel { .. } | Event::Zoom(_) | Event::Rotate(_))
 }
 
 impl crate::DesignApp {
