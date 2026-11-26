@@ -6,14 +6,14 @@
 //! one bulk transfer of a fixed 832-byte packet to endpoint 1 OUT per
 //! update, the whole universe every time. The packet is 26 chunks of 32
 //! bytes. Each chunk carries 20 channels (the last one 12) in groups of 4,
-//! between fixed bytes: 0x80, the chunk's first channel / 2, then for
-//! each group a marker (0x84, or 0x04 for the last group of the packet,
-//! and at byte 26 of the full chunks) and, after the group, the next
-//! group's first channel / 2 (0x00 at the end of a full chunk). OLA gives
-//! a transfer 50 ms ("50ms is ok") and sends a new packet at each change;
-//! softlight streams it at the usual 40 updates a second, which these
-//! boxes also want (they go back to an error state after about 400 ms
-//! without traffic, OLA pull request 1887 on the SIUDI family).
+//! between fixed bytes: 0x80 and the chunk's first channel / 2; before
+//! each group a marker, 0x84, or 0x04 before the chunk's last group; after
+//! each group the next group's first channel / 2 (0x00 after the last
+//! group of a full chunk). OLA gives a transfer 50 ms ("50ms is ok") and
+//! sends one packet per DMX update it gets; softlight streams it at the
+//! usual 40 updates a second, as the later SIUDI boxes require (they fall
+//! back to an error state after about 400 ms without traffic, OLA pull
+//! request 1887).
 //!
 //! The USBDMX2 shows itself as 0962:2000 until its software loads its
 //! firmware, then as 0962:2001. softlight cannot load that firmware: a box
@@ -24,9 +24,9 @@
 //! published. `sl-test usb-sonde` describes it without sending anything.
 //!
 //! Raw USB (`raw_usb.rs`): WinUSB from Zadig on Windows, nothing on macOS.
-//! Called on the box's own thread (sl-engine `usb_output.rs`), never from
-//! the window: an update is one transfer of at most `TIMEOUT` (twice that
-//! when the box stalled it once).
+//! Called on the box's own thread (sl-engine `usb_output.rs`), every 25 ms,
+//! never from the window: an update is one transfer of at most `TIMEOUT`
+//! (twice that when the box stalled it once).
 
 use std::time::Duration;
 

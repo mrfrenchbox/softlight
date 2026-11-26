@@ -12,7 +12,8 @@
 //! (request 0xA0, device to host, one byte) at two addresses. The device
 //! is never configured (on macOS a device left unconfigured stays so).
 //!
-//! Called by `sl-test usb-sonde` on its main thread, never by softlight:
+//! Called by `sl-test usb-sonde` on its main thread, once per run, never
+//! by softlight:
 //! a probe takes well under a second while the device answers (each
 //! request waits at most `TIMEOUT`).
 
