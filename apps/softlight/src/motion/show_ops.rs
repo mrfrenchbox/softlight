@@ -1,28 +1,24 @@
-//! The movement rules applied to the show: each fixture's limits (by its
-//! type), each pan or tilt effect's cycle as played, the « Vitesse P/T »
-//! channel held at its fastest during effects, and the simulated motors.
+//! The movement rules applied to the show, read side: each fixture's
+//! limits (by its type), the travel its patch type keeps, and each pan or
+//! tilt effect's cycle as chosen, as needed and as played. The tick's
+//! work (effects played, speed channel, motors) is in `show_tick.rs`.
 //!
-//! `fitted_effect` and `hold_speed_fastest` run inside `Show::update`
-//! (`model/playback.rs`) and `advance_motors` right after it, on every
-//! tick, under the application's lock; `effect_fit` and `drawn_attr` are
-//! read by the inspector and the plan every frame.
-
-use std::collections::BTreeSet;
+//! `motion_limits` and `effect_fit` are read by the inspector every frame
+//! and by `show_tick.rs` on every tick, under the application's lock.
 
 use super::fit::{BEATS_PER_BAR, Fit, fit, min_cycle_seconds};
-use super::limits::Limits;
-use super::motors::{Goal, Goals};
+use super::limits::{DEGREES_RANGE, Limits};
 use crate::fixtures::{Attribute, AttributeEffect};
 use crate::model::Show;
-use crate::state::{Setting, State, Value};
+use crate::state::{Setting, State};
 
-/// The axes a motor turns, in the motors' order.
-const AXES: [Attribute; 2] = [Attribute::Pan, Attribute::Tilt];
 /// The shortest cycle an effect plays, in bars (as `AttributeEffect::apply`).
 const MIN_BARS: f32 = 0.0625;
+/// Values on a channel's 16-bit scale.
+const DMX_STEPS: f32 = 65_536.0;
 
 /// The other axis of a moving head.
-const fn partner(attribute: Attribute) -> Option<Attribute> {
+pub(super) const fn partner(attribute: Attribute) -> Option<Attribute> {
     match attribute {
         Attribute::Pan => Some(Attribute::Tilt),
         Attribute::Tilt => Some(Attribute::Pan),
@@ -57,30 +53,56 @@ impl Show {
         limits
     }
 
+    /// The limits of a fixture this tick (worked out once per type at the
+    /// start of the tick, `Show::refresh_motion`), else as `motion_limits`.
+    #[must_use]
+    pub(crate) fn tick_limits(&self, fixture: usize) -> Limits {
+        self.motion_live.limits.get(fixture).copied().unwrap_or_else(|| self.motion_limits(fixture))
+    }
+
     /// The travel in degrees of a patched fixture's pan or tilt, from the
-    /// physical range its type's channel function keeps (GDTF
-    /// `PhysicalFrom` / `PhysicalTo`, saved with the patch): known even
-    /// for a type read before softlight kept its speeds.
+    /// physical range its type keeps in the patch (GDTF `PhysicalFrom` /
+    /// `PhysicalTo`): the function covering most of the channel, its range
+    /// stretched to the whole channel (a pan of 540° on the first half of
+    /// the channel turns 1080° over all of it). Known even for a type read
+    /// before softlight kept its speeds.
     #[must_use]
     pub fn patch_travel(&self, fixture: usize, attribute: Attribute) -> Option<f32> {
         let course = self.real_types.of(fixture)?.courses.get(attribute)?;
-        let span = course.functions.all().iter().find_map(|f| f.physical.filter(|s| !s.flat()))?;
-        Some((span.to - span.from).abs()).filter(|d| super::limits::DEGREES_RANGE.contains(d))
+        let widest = course
+            .functions
+            .all()
+            .iter()
+            .filter_map(|f| Some((f.physical.filter(|s| !s.flat())?, f.range)))
+            .max_by_key(|(_, range)| range.to - range.from)?;
+        let (span, range) = widest;
+        let share = (f32::from(range.to - range.from) + 1.0) / DMX_STEPS;
+        Some((span.to - span.from).abs() / share).filter(|d| DEGREES_RANGE.contains(d))
     }
 
     /// The cycle of the effect `state` runs on `attribute` (pan or tilt) of
-    /// `fixture`, as chosen and as played. When pan and tilt of a fixture
-    /// both adapt with the same cycle, they keep playing the same one (the
-    /// longer), so a circle stays a circle. `None` without such an effect.
+    /// `fixture`: as chosen, as played (the last tick's, `cycles.rs`) and
+    /// what the motor needs. `None` without such an effect.
     #[must_use]
     pub fn effect_fit(&self, fixture: usize, attribute: Attribute, state: &State) -> Option<Fit> {
+        let (fit, _) = self.fit_and_partner(fixture, attribute, state)?;
+        let identity = self.motion_live.keys.get(fixture).copied().or_else(|| self.elements.get(fixture).map(super::live::identity));
+        let key = (identity?, attribute);
+        Some(Fit { beats: self.motion_live.cycles.cycle(key).unwrap_or(fit.beats), ..fit })
+    }
+
+    /// The fit of an effect this tick, and the other axis it plays with:
+    /// when pan and tilt of a fixture both adapt with the same cycle, they
+    /// play the same one (the longer), so a circle stays a circle.
+    pub(super) fn fit_and_partner(&self, fixture: usize, attribute: Attribute, state: &State) -> Option<(Fit, Option<Attribute>)> {
         let fx = state.effect(Setting::AttrFx(fixture, attribute))?;
-        let limits = self.motion_limits(fixture);
+        let limits = self.tick_limits(fixture);
         let own = self.own_fit(&limits, attribute, &fx)?;
         let other = partner(attribute).and_then(|p| Some((p, state.effect(Setting::AttrFx(fixture, p))?)));
         let together = other.filter(|(_, o)| fx.adapt && o.adapt && (o.bars - fx.bars).abs() < f32::EPSILON);
-        let partner_fit = together.and_then(|(p, o)| self.own_fit(&limits, p, &o));
-        Some(partner_fit.map_or(own, |p| Fit { beats: own.beats.max(p.beats), ..own }))
+        let Some((p, o)) = together else { return Some((own, None)) };
+        let Some(theirs) = self.own_fit(&limits, p, &o) else { return Some((own, None)) };
+        Some((Fit { beats: own.beats.max(theirs.beats), needed: own.needed.max(theirs.needed), ..own }, Some(p)))
     }
 
     /// One axis's cycle, from its own effect only.
@@ -89,62 +111,6 @@ impl Show {
         let swing = fx.size.clamp(0.0, 1.0) * axis.degrees;
         let chosen = fx.bars.max(MIN_BARS) * BEATS_PER_BAR;
         Some(fit(chosen, min_cycle_seconds(fx.wave, swing, axis.speed), self.bpm, fx.adapt))
-    }
-
-    /// The effect of `fx_setting` as it plays: on pan and tilt, with the
-    /// cycle adapted to the fixture (`effect_fit`); others unchanged.
-    #[must_use]
-    pub(crate) fn fitted_effect(&self, fx_setting: Setting, fx: AttributeEffect, state: &State) -> AttributeEffect {
-        let Setting::AttrFx(fixture, attribute) = fx_setting else { return fx };
-        match self.effect_fit(fixture, attribute, state) {
-            Some(f) if f.changed() => AttributeEffect { bars: f.beats / BEATS_PER_BAR, ..fx },
-            _ => fx,
-        }
-    }
-
-    /// While an effect moves a fixture's pan or tilt, its « Vitesse P/T »
-    /// channel goes to its fastest, unless something sets it (the scene, a
-    /// cue, the user's hand).
-    pub(crate) fn hold_speed_fastest(&self, out: &mut State) {
-        let moving: BTreeSet<usize> = out
-            .iter()
-            .filter_map(|(s, v)| match (s, v) {
-                (Setting::AttrFx(i, Attribute::Pan | Attribute::Tilt), Value::Effect(fx)) if fx.size > 0.0 => Some(*i),
-                _ => None,
-            })
-            .collect();
-        for fixture in moving {
-            let speed = Setting::Attr(fixture, Attribute::PanTiltSpeed);
-            if self.has_attribute(fixture, Attribute::PanTiltSpeed) && !out.contains(speed) {
-                out.set(speed, Value::Number(self.motion_limits(fixture).speed_fast_end));
-            }
-        }
-    }
-
-    /// Moves every simulated head toward what is sent out now, at its
-    /// type's top speed (`motors.rs`).
-    pub(crate) fn advance_motors(&mut self) {
-        let goals: Vec<Goals> = (0..self.elements.len())
-            .map(|fixture| {
-                let limits = self.motion_limits(fixture);
-                AXES.map(|a| {
-                    let speed = limits.axis(a).map_or(f32::INFINITY, super::limits::AxisLimits::units_per_second);
-                    self.has_attribute(fixture, a).then(|| Goal { target: self.attr(fixture, a), units_per_second: speed })
-                })
-            })
-            .collect();
-        let now = self.now;
-        self.motors.advance(now, &goals);
-    }
-
-    /// The value the plan draws: for pan and tilt, where the simulated
-    /// motor is; for the rest, what is sent out (`Show::attr`).
-    #[must_use]
-    pub fn drawn_attr(&self, fixture: usize, attribute: Attribute) -> f32 {
-        AXES.iter()
-            .position(|a| *a == attribute)
-            .and_then(|axis| self.motors.position(fixture, axis))
-            .unwrap_or_else(|| self.attr(fixture, attribute))
     }
 }
 

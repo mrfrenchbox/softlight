@@ -95,6 +95,37 @@ pub fn fit(chosen: f32, min_seconds: f32, bpm: f32, adapt: bool) -> Fit {
     Fit { beats: beats.max(chosen), ..keep }
 }
 
+/// How far under a shorter cycle the need must fall before a lengthened
+/// effect goes back to it: a tenth of it.
+pub const SHORTEN_MARGIN: f32 = 0.1;
+
+/// The cycle to play this tick, from the one played until now
+/// (`previous`, `None` for an effect that starts) and this tick's `fit`.
+/// A longer cycle is taken at once (the motor needs it); a shorter one
+/// only once the need is clearly under it (`SHORTEN_MARGIN`), so a tempo
+/// wavering around a limit (a MIDI clock, a tap) does not switch it back
+/// and forth. Adaptation off plays the chosen cycle.
+#[must_use]
+pub fn next_cycle(previous: Option<f32>, fit: Fit, adapt: bool) -> f32 {
+    let target = fit.beats;
+    let Some(previous) = previous.filter(|p| p.is_finite() && *p > 0.0) else { return target };
+    if !adapt || target > previous + SAME {
+        return target;
+    }
+    let clearly_enough = fit.needed < target * (1.0 - SHORTEN_MARGIN);
+    if target < previous - SAME && clearly_enough { target } else { previous }
+}
+
+/// The offset, in cycles, that keeps an effect where it is in its swing
+/// when its cycle goes from `old_cycle` to `new_cycle` beats at `beat` of
+/// the beat clock: the value does not jump, only its speed changes.
+/// Kept within 0..1.
+#[must_use]
+pub fn continued_offset(beat: f64, old_cycle: f32, old_offset: f64, new_cycle: f32) -> f64 {
+    let at = beat / f64::from(old_cycle.max(SAME)) + old_offset;
+    (at - beat / f64::from(new_cycle.max(SAME))).rem_euclid(1.0)
+}
+
 /// Half the cycle, not below the shortest offered (1/4 beat).
 #[must_use]
 pub fn halved(beats: f32) -> f32 {
@@ -181,6 +212,46 @@ mod tests {
     fn a_stopped_tempo_or_no_limit_changes_nothing() {
         for (min, bpm) in [(3.0, 0.0), (3.0, f32::NAN), (0.0, 120.0), (f32::INFINITY, 120.0)] {
             assert_eq!(fit(1.0, min, bpm, true), Fit { chosen: 1.0, beats: 1.0, needed: 0.0 }, "{min} {bpm}");
+        }
+    }
+
+    #[test]
+    fn a_wavering_tempo_near_a_limit_switches_the_cycle_once() {
+        // The need wavers around 8 beats: the cycle goes to 16 and stays.
+        let mut played = None;
+        let mut changes = 0;
+        for tick in 0..100 {
+            let needed = if tick % 2 == 0 { 7.9 } else { 8.1 };
+            let f = fit(1.0, needed / 2.0, 120.0, true);
+            let next = next_cycle(played, f, true);
+            if played.is_some_and(|p| p != next) {
+                changes += 1;
+            }
+            played = Some(next);
+        }
+        assert_eq!((played, changes), (Some(16.0), 1));
+    }
+
+    #[test]
+    fn a_lengthened_cycle_comes_back_once_the_need_is_clearly_under() {
+        let at = |needed_beats: f32| fit(1.0, needed_beats / 2.0, 120.0, true);
+        assert_eq!(next_cycle(Some(16.0), at(7.5), true), 16.0, "7.5 is not clearly under 8");
+        assert_eq!(next_cycle(Some(16.0), at(7.0), true), 8.0);
+        assert_eq!(next_cycle(Some(16.0), at(0.5), true), 1.0, "straight back to the choice");
+        assert_eq!(next_cycle(Some(4.0), at(12.0), true), 16.0, "longer at once");
+        assert_eq!(next_cycle(None, at(7.9), true), 8.0, "a new effect takes its fit");
+        assert_eq!(next_cycle(Some(16.0), fit(1.0, 3.95, 120.0, false), false), 1.0, "adaptation off: the choice");
+        assert_eq!(next_cycle(Some(f32::NAN), at(7.9), true), 8.0);
+    }
+
+    #[test]
+    fn a_new_cycle_continues_from_where_the_swing_is() {
+        for (beat, old, new) in [(10.3_f64, 4.0_f32, 8.0_f32), (1e7 + 0.37, 16.0, 2.0), (0.0, 1.0, 32.0)] {
+            let offset = continued_offset(beat, old, 0.2, new);
+            assert!((0.0..1.0).contains(&offset));
+            let before = Wave::Sine.at(beat / f64::from(old) + 0.2);
+            let after = Wave::Sine.at(beat / f64::from(new) + offset);
+            assert!((before - after).abs() < 1e-3, "{beat} {old} → {new}: {before} then {after}");
         }
     }
 

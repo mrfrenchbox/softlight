@@ -94,6 +94,8 @@ pub struct Step {
     pub notes: Option<Pair<String>>,
     pub stage: Option<Pair<Stage>>,
     pub palettes: Option<Pair<Vec<crate::fixture_palettes::Palette>>>,
+    /// « Vitesse des moteurs », and what a GDTF file said of a type added.
+    pub motion: Option<Pair<crate::motion::MotionTable>>,
     pub patch: Option<Pair<Arc<sl_show::Show>>>,
     /// The running scene, when a scene stored or deleted changed which
     /// one it is (`put.rs` says when it comes back).
@@ -124,6 +126,7 @@ pub fn diff(base: &Snapshot, noted: (&State, &BTreeSet<Setting>), now: &Now<'_>,
         notes: (base.notes != now.notes).then(|| Pair { before: base.notes.clone(), after: now.notes.to_owned() }),
         stage: pair(&base.stage, &now.stage),
         palettes: (base.palettes != now.palettes).then(|| Pair { before: base.palettes.clone(), after: now.palettes.to_vec() }),
+        motion: (base.motion != *now.motion).then(|| Pair { before: base.motion.clone(), after: now.motion.clone() }),
         patch: (base.patch.revision() != now.patch.revision()).then(|| Pair { before: Arc::clone(&base.patch), after: Arc::clone(now.patch) }),
         ..Step::default()
     };
@@ -220,6 +223,7 @@ impl Step {
             && self.notes.is_none()
             && self.stage.is_none()
             && self.palettes.is_none()
+            && self.motion.is_none()
             && self.patch.is_none()
     }
 

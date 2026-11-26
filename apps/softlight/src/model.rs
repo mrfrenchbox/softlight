@@ -420,8 +420,9 @@ pub struct Show {
     pub real_types: crate::real_types::RealTypes,
     /// How far and how fast each fixture type turns (saved with the show).
     pub motion: crate::motion::MotionTable,
-    /// Where each head is on the plan (`motion::motors`, never saved).
-    pub motors: crate::motion::motors::Motors,
+    /// Where each head is on the plan, the cycles effects play (`motion`,
+    /// never saved).
+    pub motion_live: crate::motion::live::Runtime,
 }
 
 impl Show {
@@ -491,7 +492,7 @@ impl Show {
             palettes: Vec::new(),
             real_types: crate::real_types::RealTypes::default(),
             motion: crate::motion::MotionTable::default(),
-            motors: crate::motion::motors::Motors::default(),
+            motion_live: crate::motion::live::Runtime::default(),
         }
     }
 

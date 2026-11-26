@@ -396,6 +396,8 @@ pub fn add(show: &mut Show, patch: &mut sl_show::Show, fixtures: Vec<Fixture>, k
             fixture: Some(fixture.id.0),
         });
     }
+    // What their GDTF file said of the movement, now that the type is used.
+    crate::motion::adopt_pending(show, patch.patch());
     Ok(added)
 }
 

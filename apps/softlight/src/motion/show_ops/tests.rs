@@ -1,39 +1,19 @@
-//! The movement rules on a show: adapted cycles, the speed channel, the
-//! simulated motors.
+//! The movement rules on a show, read side: adapted cycles, limits by
+//! type, the travel kept in the patch, the limits in the show file.
 
 use std::path::Path;
 
 use super::*;
-use crate::fixtures::{SPOT, WASH, Wave};
-use crate::model::{Element, Kind};
+use crate::fixtures::{SPOT, WASH};
 use crate::motion::limits::AxisLimits;
-
-/// A show with fixtures « hors patch » of these profiles, at 120 BPM.
-fn show_of(profiles: &[crate::fixtures::Profile]) -> Show {
-    let mut show = Show::empty(Path::new("pas-de-materiaux"));
-    for (i, profile) in profiles.iter().enumerate() {
-        #[allow(clippy::cast_precision_loss)] // a few fixtures
-        let x = i as f32;
-        show.elements.push(Element { name: format!("Lyre {}", i + 1), kind: Kind::MovingHead, profile: *profile, group: None, pos: egui::Pos2::new(x, 1.0), address: String::new(), locked: false, fixture: None });
-    }
-    show.bpm = 120.0;
-    show
-}
-
-/// A sine over `beats`, full travel, from the start of its cycle.
-fn sine(beats: f32) -> AttributeEffect {
-    AttributeEffect { wave: Wave::Sine, bars: beats / BEATS_PER_BAR, size: 1.0, phase: 0.0, adapt: true }
-}
+use crate::motion::table::Source;
+use crate::motion::testing::{hero_show, show_of, sine, sine_at};
+use crate::state::Value;
 
 /// Runs the show to `seconds` (one tick at 0, one then).
 fn run_to(show: &mut Show, seconds: f64) {
     show.update(0.0);
     show.update(seconds);
-}
-
-/// What a sine of `beats` per cycle around the middle gives at `beat`.
-fn sine_at(beat: f32, beats: f32) -> f32 {
-    0.5 + (beat / beats * std::f32::consts::TAU).sin() * 0.5
 }
 
 #[test]
@@ -69,7 +49,8 @@ fn an_effect_the_motor_follows_is_left_alone() {
     show.live.set(Setting::AttrFx(0, Attribute::Tilt), Value::Effect(small));
     run_to(&mut show, 0.5);
     assert!(!show.effect_fit(0, Attribute::Tilt, &show.output).unwrap().changed());
-    assert_eq!(show.fitted_effect(Setting::AttrFx(0, Attribute::Tilt), small, &show.output), small);
+    let tilt = show.output.number(Setting::Attr(0, Attribute::Tilt), -1.0);
+    assert!((tilt - small.apply(0.5, 1.0)).abs() < 1e-5, "{tilt}");
 }
 
 #[test]
@@ -117,61 +98,6 @@ fn a_faster_tempo_lengthens_the_cycle_in_beats() {
 }
 
 #[test]
-fn the_speed_channel_is_at_its_fastest_during_an_effect_unless_set() {
-    let mut show = show_of(&[SPOT, SPOT]);
-    let speed = |show: &Show, i: usize| show.output.get(Setting::Attr(i, Attribute::PanTiltSpeed)).cloned();
-    run_to(&mut show, 0.1);
-    assert_eq!(speed(&show, 0), None, "no effect: nothing held");
-    show.set_attr_effect(&[0, 1], Attribute::Tilt, Some(sine(4.0)), 0.0);
-    show.live.set(Setting::Attr(1, Attribute::PanTiltSpeed), Value::Number(0.6));
-    run_to(&mut show, 0.1);
-    assert_eq!(speed(&show, 0), Some(Value::Number(0.0)), "fastest: 0 on most moving heads");
-    assert_eq!(speed(&show, 1), Some(Value::Number(0.6)), "the user's value stays");
-    // A type whose speed channel is fastest at the top.
-    let mut upside = Limits::PRUDENT;
-    upside.speed_fast_end = 1.0;
-    show.motion.set("", SPOT.name, upside);
-    run_to(&mut show, 0.1);
-    assert_eq!(speed(&show, 0), Some(Value::Number(1.0)));
-    // An effect with no swing does not move: nothing held.
-    show.set_attr_effect(&[0], Attribute::Tilt, Some(AttributeEffect { size: 0.0, ..sine(4.0) }), 0.0);
-    run_to(&mut show, 0.1);
-    assert_eq!(speed(&show, 0), None);
-}
-
-#[test]
-fn the_plan_shows_the_head_on_its_way_after_a_jump() {
-    let mut show = show_of(&[SPOT]);
-    show.live.set(Setting::Attr(0, Attribute::Pan), Value::Number(0.0));
-    show.update(0.0);
-    assert_eq!(show.drawn_attr(0, Attribute::Pan), 0.0, "opened where it is");
-    // A jump to the other end: the prudent pan crosses in 2.5 s.
-    show.live.set(Setting::Attr(0, Attribute::Pan), Value::Number(1.0));
-    show.update(1.0);
-    assert_eq!(show.attr(0, Attribute::Pan), 1.0, "the DMX asks for the end at once");
-    assert!((show.drawn_attr(0, Attribute::Pan) - 0.4).abs() < 1e-4, "{}", show.drawn_attr(0, Attribute::Pan));
-    show.update(3.0);
-    assert_eq!(show.drawn_attr(0, Attribute::Pan), 1.0);
-    // Not a pan or tilt: drawn as sent.
-    assert_eq!(show.drawn_attr(0, Attribute::Zoom), show.attr(0, Attribute::Zoom));
-}
-
-#[test]
-fn a_too_fast_effect_shows_a_smaller_swing_on_the_plan() {
-    let mut show = show_of(&[SPOT]);
-    let fast = AttributeEffect { adapt: false, ..sine(1.0) };
-    show.live.set(Setting::AttrFx(0, Attribute::Pan), Value::Effect(fast));
-    let (mut lowest, mut highest) = (1.0_f32, 0.0_f32);
-    for tick in 0..200 {
-        show.update(f64::from(tick) * 0.02);
-        lowest = lowest.min(show.drawn_attr(0, Attribute::Pan));
-        highest = highest.max(show.drawn_attr(0, Attribute::Pan));
-    }
-    // A 0.5 s cycle at 40 % a second: a fifth of the travel at most.
-    assert!(highest - lowest < 0.25, "{lowest}..{highest}");
-}
-
-#[test]
 fn an_effect_saved_before_adaptation_adapts() {
     let old = r#"{"wave":"Sine","bars":0.25,"size":1.0,"phase":0.0}"#;
     let fx: AttributeEffect = serde_json::from_str(old).unwrap();
@@ -201,34 +127,49 @@ fn the_limits_are_saved_with_the_show_and_older_shows_open_without() {
     assert_eq!(warnings.len(), 1, "{warnings:?}");
 }
 
-/// A show with one Hero Spot 90 of the hand-written description in its
-/// 16-channel mode, patched, its type read with or without its speeds
-/// learnt; `None` when the description is not there.
-fn hero_show(learn: bool) -> Option<Show> {
-    use crate::patch_bridge::{GroupChoice, add};
-    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../gdtf-a-tester/Varytec@Hero_Spot_90@softlight/description.xml");
-    let read = sl_gdtf::description::parse(&std::fs::read_to_string(path).ok()?).ok()?;
-    let mut show = Show::empty(Path::new("pas-de-materiaux"));
-    if learn {
-        show.motion.learn_file(&read.fixture_type.manufacturer, &read.fixture_type.name, &read.motion);
-    }
-    let mut patch = sl_show::Show::new();
-    patch.apply(sl_show::Command::AddType(read.fixture_type)).ok()?;
-    let index = patch.patch().types.len() - 1;
-    let fixture = sl_show::Fixture { id: sl_show::FixtureId(1), name: "Hero".to_owned(), fixture_type: index, mode: 0, address: None, position: sl_show::Position::default() };
-    add(&mut show, &mut patch, vec![fixture], Kind::MovingHead, &GroupChoice::Without).ok()?;
-    crate::real_types::sync(&mut show, &patch);
-    Some(show)
+#[test]
+fn a_malformed_limits_entry_is_dropped_and_the_show_still_opens() {
+    let mut show = show_of(&[SPOT, WASH]);
+    let mut mine = Limits::PRUDENT;
+    mine.pan.speed = 300.0;
+    show.motion.set("", SPOT.name, mine);
+    show.motion.set("", WASH.name, mine);
+    let text = crate::document::to_text(&show, &[]).unwrap();
+    let mut canvas: serde_json::Value = serde_json::from_str(&text).unwrap();
+    canvas["motion"][0]["limits"] = "beaucoup".into();
+    let (back, warnings) = crate::document::from_text(&canvas.to_string(), Path::new("pas-de-materiaux"), &[]).unwrap();
+    assert_eq!(warnings.len(), 1, "{warnings:?}");
+    assert_eq!(back.motion_limits(0), Limits::PRUDENT, "the spot's entry is dropped");
+    assert_eq!(back.motion_limits(1).pan.speed, 300.0, "the wash's is kept");
+    // Not a list at all: one warning, the show opens.
+    canvas["motion"] = serde_json::json!({ "pas": "une liste" });
+    let (back, warnings) = crate::document::from_text(&canvas.to_string(), Path::new("pas-de-materiaux"), &[]).unwrap();
+    assert_eq!(warnings.len(), 1, "{warnings:?}");
+    assert!(back.motion.is_empty());
 }
 
 #[test]
 fn a_patched_type_turns_over_its_files_travel_even_read_before() {
-    let Some(show) = hero_show(false) else { return };
     // Read before softlight kept speeds: the travel is in the patch.
+    let (show, _) = hero_show(false);
     assert_eq!(show.patch_travel(0, Attribute::Pan), Some(540.0));
     assert_eq!(show.patch_travel(0, Attribute::Tilt), Some(270.0));
     assert_eq!(show.motion_limits(0), Limits::PRUDENT, "540° and 270° at the prudent speeds");
-    let Some(learnt) = hero_show(true) else { return };
-    assert_eq!(learnt.motion.source("Varytec", "Hero Spot 90"), crate::motion::table::Source::File);
+    assert!(show.motion.is_empty());
+    // Read in the add dialog, then fixtures added: the file's limits.
+    let (learnt, _) = hero_show(true);
+    assert_eq!(learnt.motion.source("Varytec", "Hero Spot 90"), Source::File);
     assert_eq!(learnt.motion_limits(0).tilt, AxisLimits { degrees: 270.0, speed: crate::motion::limits::DEFAULT_TILT_SPEED });
+    assert!(learnt.motion_live.pending.is_empty(), "taken");
+}
+
+#[test]
+fn a_file_only_browsed_in_the_dialog_leaves_the_show_alone() {
+    let mut show = show_of(&[SPOT]);
+    let read = crate::motion::testing::hero_description();
+    show.motion_live.file_read(&read.fixture_type.manufacturer, &read.fixture_type.name, read.motion);
+    let patch = sl_show::Show::new();
+    crate::motion::adopt_pending(&mut show, patch.patch());
+    assert!(show.motion.is_empty(), "no Hero Spot 90 added: nothing saved");
+    assert_eq!(show.motion_live.pending.len(), 1, "still waiting");
 }

@@ -25,32 +25,39 @@ pub struct Goal {
 /// axis the fixture does not have.
 pub type Goals = [Option<Goal>; AXES];
 
-/// The heads of every fixture, by index (see the module doc).
+/// A head: the identity of its fixture (`live::identity`) and where it
+/// is, `[pan, tilt]`, `None` for an axis it lacks.
+type Head = (u64, [Option<f32>; AXES]);
+
+/// The heads of every fixture, in the order of the fixtures at the last
+/// step (see the module doc).
 #[derive(Debug, Default)]
 pub struct Motors {
-    /// Where each head is, `[pan, tilt]`; `None` for an axis it lacks.
-    heads: Vec<[Option<f32>; AXES]>,
+    /// Each fixture's head, by index.
+    heads: Vec<Head>,
     /// The time of the last step, in seconds (`Show::now`).
     last: Option<f64>,
 }
 
 impl Motors {
     /// Moves every head toward its goal for the time since the last call.
-    /// The first call, a change in the number of fixtures (added or
-    /// deleted) and a newly present axis put the heads straight on their
-    /// target: the plan opens where the fixtures already are.
-    pub fn advance(&mut self, now: f64, goals: &[Goals]) {
+    /// `goals` gives each fixture's identity and goals, in the fixtures'
+    /// order. A head keeps its place when fixtures are added, deleted or
+    /// put back (it is found by identity); a new head, and a newly present
+    /// axis, start straight on their target: the plan opens where the
+    /// fixtures already are.
+    pub fn advance(&mut self, now: f64, goals: &[(u64, Goals)]) {
         let elapsed = self.last.map_or(0.0, |last| now - last);
         #[allow(clippy::cast_possible_truncation)] // a frame's time
         let elapsed = if elapsed.is_finite() { elapsed.max(0.0) as f32 } else { 0.0 };
         if now.is_finite() {
             self.last = Some(now);
         }
-        if self.heads.len() != goals.len() {
-            self.heads = goals.iter().map(|g| g.map(|axis| axis.map(|a| a.target))).collect();
-            return;
+        let same_fixtures = self.heads.len() == goals.len() && self.heads.iter().zip(goals).all(|(h, g)| h.0 == g.0);
+        if !same_fixtures {
+            self.heads = goals.iter().map(|(key, _)| (*key, self.place_of(*key))).collect();
         }
-        for (head, goal) in self.heads.iter_mut().zip(goals) {
+        for ((_, head), (_, goal)) in self.heads.iter_mut().zip(goals) {
             for (position, goal) in head.iter_mut().zip(goal) {
                 *position = match (*position, goal) {
                     (_, None) => None,
@@ -61,10 +68,23 @@ impl Motors {
         }
     }
 
+    /// Where the head of fixture `key` was at the last step (nowhere for a
+    /// new fixture).
+    fn place_of(&self, key: u64) -> [Option<f32>; AXES] {
+        self.heads.iter().find(|h| h.0 == key).map_or([None; AXES], |h| h.1)
+    }
+
     /// Where a fixture's head is on `axis` (0 pan, 1 tilt), once simulated.
     #[must_use]
     pub fn position(&self, fixture: usize, axis: usize) -> Option<f32> {
-        self.heads.get(fixture)?.get(axis).copied().flatten()
+        self.heads.get(fixture)?.1.get(axis).copied().flatten()
+    }
+
+    /// The identity of the fixture whose head is at `fixture` (the order
+    /// of the last step).
+    #[must_use]
+    pub fn key(&self, fixture: usize) -> Option<u64> {
+        self.heads.get(fixture).map(|h| h.0)
     }
 }
 
@@ -86,8 +106,9 @@ pub fn step(at: f32, target: f32, max_step: f32) -> f32 {
 mod tests {
     use super::*;
 
-    fn pan(target: f32, units_per_second: f32) -> Goals {
-        [Some(Goal { target, units_per_second }), None]
+    /// Fixture `key`'s pan aiming at `target`.
+    fn pan(key: u64, target: f32, units_per_second: f32) -> (u64, Goals) {
+        (key, [Some(Goal { target, units_per_second }), None])
     }
 
     #[test]
@@ -103,33 +124,40 @@ mod tests {
     #[test]
     fn the_head_starts_on_its_target_then_follows_at_its_speed() {
         let mut motors = Motors::default();
-        motors.advance(10.0, &[pan(0.0, 0.4)]);
+        motors.advance(10.0, &[pan(7, 0.0, 0.4)]);
         assert_eq!(motors.position(0, 0), Some(0.0), "opened where it is");
         assert_eq!(motors.position(0, 1), None, "no tilt");
+        assert_eq!(motors.key(0), Some(7));
         // A jump to the other end: 40 % a second, so 2.5 s for the whole.
-        motors.advance(11.0, &[pan(1.0, 0.4)]);
+        motors.advance(11.0, &[pan(7, 1.0, 0.4)]);
         assert!((motors.position(0, 0).unwrap() - 0.4).abs() < 1e-5);
-        motors.advance(12.0, &[pan(1.0, 0.4)]);
-        motors.advance(13.0, &[pan(1.0, 0.4)]);
+        motors.advance(12.0, &[pan(7, 1.0, 0.4)]);
+        motors.advance(13.0, &[pan(7, 1.0, 0.4)]);
         assert_eq!(motors.position(0, 0), Some(1.0));
     }
 
     #[test]
     fn time_going_backwards_moves_nothing() {
         let mut motors = Motors::default();
-        motors.advance(5.0, &[pan(0.0, 0.4)]);
-        motors.advance(4.0, &[pan(1.0, 0.4)]);
+        motors.advance(5.0, &[pan(1, 0.0, 0.4)]);
+        motors.advance(4.0, &[pan(1, 1.0, 0.4)]);
         assert_eq!(motors.position(0, 0), Some(0.0));
-        motors.advance(f64::NAN, &[pan(1.0, 0.4)]);
+        motors.advance(f64::NAN, &[pan(1, 1.0, 0.4)]);
         assert_eq!(motors.position(0, 0), Some(0.0));
     }
 
     #[test]
-    fn fixtures_added_or_deleted_start_again_on_their_targets() {
+    fn heads_keep_their_place_when_fixtures_come_and_go() {
         let mut motors = Motors::default();
-        motors.advance(0.0, &[pan(0.0, 0.4)]);
-        motors.advance(1.0, &[pan(1.0, 0.4), pan(0.3, 0.4)]);
-        assert_eq!((motors.position(0, 0), motors.position(1, 0)), (Some(1.0), Some(0.3)));
+        motors.advance(0.0, &[pan(1, 0.0, 0.4), pan(2, 0.0, 0.4)]);
+        motors.advance(1.0, &[pan(1, 1.0, 0.4), pan(2, 1.0, 0.4)]);
+        // The first deleted: the second is still on its way, now first.
+        motors.advance(1.0, &[pan(2, 1.0, 0.4)]);
+        assert!((motors.position(0, 0).unwrap() - 0.4).abs() < 1e-5);
+        // A new one in front: it starts on its target, the other keeps going.
+        motors.advance(1.0, &[pan(3, 0.3, 0.4), pan(2, 1.0, 0.4)]);
+        assert_eq!(motors.position(0, 0), Some(0.3));
+        assert!((motors.position(1, 0).unwrap() - 0.4).abs() < 1e-5, "found again by identity");
         assert_eq!(motors.position(5, 0), None);
     }
 }

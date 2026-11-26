@@ -119,6 +119,11 @@ fn gestures() -> Vec<(&'static str, Gesture)> {
             crate::inspector_groups::new_fixture_group(s, "Bloc".to_owned(), None, &[1, 2]);
         }),
         ("notes", |s, _| s.notes.push_str("Noir salle à 20 h 58")),
+        ("vitesse des moteurs", |s, _| {
+            let mut slow = crate::motion::limits::Limits::PRUDENT;
+            slow.pan.speed = 90.0;
+            s.motion.set("", crate::fixtures::SPOT.name, slow);
+        }),
         ("palette", |s, _| s.palettes.push(crate::fixture_palettes::Palette { name: "Chant".to_owned(), pool: crate::fixture_palettes::Pool::Position, color: None, values: Vec::new() })),
         ("midi", |s, _| {
             let control = crate::midi::assignments::ControlRef { device: Some("X-Touch".to_owned()), channel: 1, kind: sl_midi::control::ControlKind::Cc, number: 7 };
@@ -519,10 +524,12 @@ fn every_part_of_the_canvas_file_is_known_to_the_history() {
     // A new saved field must be undone by the history, or said here to be
     // playing (master, tempo) or not the history's (the format, the old
     // MIDI list): add it to the history's snapshot, then here.
-    let bench = Bench::demo();
+    let mut bench = Bench::demo();
+    // Written only when a type has limits of its own.
+    bench.show.motion.set("", crate::fixtures::SPOT.name, crate::motion::limits::Limits { speed_fast_end: 1.0, ..crate::motion::limits::Limits::PRUDENT });
     let text = crate::document::to_text(&bench.show, &[]).unwrap();
     let canvas: serde_json::Value = serde_json::from_str(&text).unwrap();
     let keys: Vec<&str> = canvas.as_object().unwrap().keys().map(String::as_str).collect();
-    let known = ["bpm", "cues", "elements", "format", "groups", "library", "live", "master", "midi", "midi_map", "notes", "outputs", "palettes", "scenes", "stage", "surfaces"];
+    let known = ["bpm", "cues", "elements", "format", "groups", "library", "live", "master", "midi", "midi_map", "motion", "notes", "outputs", "palettes", "scenes", "stage", "surfaces"];
     assert_eq!(keys, known);
 }

@@ -83,14 +83,15 @@ impl Limits {
     pub const PRUDENT: Self = Self {
         pan: AxisLimits { degrees: DEFAULT_PAN_DEGREES, speed: DEFAULT_PAN_SPEED },
         tilt: AxisLimits { degrees: DEFAULT_TILT_DEGREES, speed: DEFAULT_TILT_SPEED },
-        speed_fast_end: 0.0,
+        // One convention with the canvas: « Vitesse P/T » rests at its fastest.
+        speed_fast_end: Attribute::PanTiltSpeed.default_value(),
     };
 
     /// What a GDTF file says, each missing number taken from the defaults.
     #[must_use]
     pub fn from_gdtf(motion: &sl_gdtf::motion::Motion) -> Self {
         let axis = |read: sl_gdtf::motion::Axis, default: AxisLimits| AxisLimits { degrees: read.degrees.unwrap_or(default.degrees), speed: read.speed.unwrap_or(default.speed) };
-        let limits = Self { pan: axis(motion.pan, Self::PRUDENT.pan), tilt: axis(motion.tilt, Self::PRUDENT.tilt), speed_fast_end: motion.speed_fast_end.unwrap_or(0.0) };
+        let limits = Self { pan: axis(motion.pan, Self::PRUDENT.pan), tilt: axis(motion.tilt, Self::PRUDENT.tilt), speed_fast_end: motion.speed_fast_end.unwrap_or(Self::PRUDENT.speed_fast_end) };
         limits.repaired().0
     }
 
@@ -127,7 +128,8 @@ mod tests {
         assert!((limits.pan.full_travel_seconds() - 2.5).abs() < 1e-4);
         assert!((limits.tilt.full_travel_seconds() - 1.5).abs() < 1e-4);
         assert!((limits.pan.units_per_second() - 0.4).abs() < 1e-4, "a whole pan in 2.5 s: 40 % a second");
-        assert_eq!(limits.speed_fast_end, 0.0);
+        assert_eq!(limits.speed_fast_end, 0.0, "fast at 0, as the Hero Spot 90");
+        assert_eq!(limits.speed_fast_end, Attribute::PanTiltSpeed.default_value(), "one convention with the canvas");
     }
 
     #[test]

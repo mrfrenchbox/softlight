@@ -164,6 +164,9 @@ fn type_limits(ui: &mut Ui, show: &mut Show, (maker, model, fixture): (&str, &st
     ui.label(RichText::new(origin).small().color(theme::TEXT_FAINT));
     let mut changed = axis_row(ui, "Pan", &mut limits.pan);
     changed |= axis_row(ui, "Tilt", &mut limits.tilt);
+    if show.has_attribute(fixture, Attribute::PanTiltSpeed) {
+        changed |= fast_end_row(ui, &mut limits.speed_fast_end);
+    }
     if changed {
         show.motion.set(maker, model, limits);
     }
@@ -171,6 +174,22 @@ fn type_limits(ui: &mut Ui, show: &mut Show, (maker, model, fixture): (&str, &st
         show.motion.reset(maker, model);
     }
     ui.add_space(theme::UNIT * 0.5);
+}
+
+/// « Vitesse P/T  Rapide à 0 · Rapide à 100 % »: which end of the speed
+/// channel turns fastest, where effects hold it.
+fn fast_end_row(ui: &mut Ui, fast_end: &mut f32) -> bool {
+    let before = *fast_end;
+    ui.horizontal(|ui| {
+        ui.add_sized([theme::UNIT * 5.0, theme::ROW_HEIGHT], egui::Label::new(RichText::new("Vitesse P/T").color(theme::TEXT_MUTED)).truncate());
+        let tip = "Pendant un effet de pan ou de tilt, le canal Vitesse P/T est tenu à ce bout, sauf si tu le règles. Regarde la notice : « 0 = rapide » sur presque toutes les lyres.";
+        for (value, label) in [(0.0, "Rapide à 0"), (1.0, "Rapide à 100 %")] {
+            if ui.add(choice_button((*fast_end - value).abs() < 0.5, label)).on_hover_text(tip).clicked() {
+                *fast_end = value;
+            }
+        }
+    });
+    (*fast_end - before).abs() > f32::EPSILON
 }
 
 /// « Pan  540°  216 °/s  (2,5 s) »: travel and speed typed; the time a whole
