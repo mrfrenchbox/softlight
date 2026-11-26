@@ -67,6 +67,8 @@ pub struct Now<'a> {
     pub notes: &'a str,
     pub stage: Stage,
     pub palettes: &'a [crate::fixture_palettes::Palette],
+    /// How fast each fixture type turns (« Vitesse des moteurs »).
+    pub motion: &'a crate::motion::MotionTable,
     /// The running scene (only to put it back after « Enregistrer »).
     pub current: Option<usize>,
     pub live: &'a State,
@@ -92,6 +94,7 @@ impl<'a> Now<'a> {
             notes: &show.notes,
             stage: show.stage,
             palettes: &show.palettes,
+            motion: &show.motion,
             current: show.current_scene,
             live: &show.live,
             held: show.held(),
@@ -122,6 +125,7 @@ pub struct Snapshot {
     pub notes: String,
     pub stage: Stage,
     pub palettes: Vec<crate::fixture_palettes::Palette>,
+    pub motion: crate::motion::MotionTable,
     pub current: Option<usize>,
     /// The live state and its holds (only for a field left while a new
     /// gesture began, `History::keep_candidate`; otherwise the show's own
@@ -148,6 +152,7 @@ impl Snapshot {
             notes: now.notes.to_owned(),
             stage: now.stage,
             palettes: now.palettes.to_vec(),
+            motion: now.motion.clone(),
             current: now.current,
             live: now.live.clone(),
             held: now.held.clone(),
@@ -171,6 +176,7 @@ impl Snapshot {
             notes: &self.notes,
             stage: self.stage,
             palettes: &self.palettes,
+            motion: &self.motion,
             current: self.current,
             live: &self.live,
             held: &self.held,

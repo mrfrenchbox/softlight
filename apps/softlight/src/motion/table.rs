@@ -117,6 +117,31 @@ impl MotionTable {
         self.types.retain(|t| t.file.is_some() || t.limits != Limits::PRUDENT);
     }
 
+    /// The table of a show file, read entry by entry: an entry that cannot
+    /// be read is left out with a warning, never the rest, and what is not
+    /// a list at all is one warning; then put right (`repaired`). Absent:
+    /// empty.
+    #[must_use]
+    pub fn read(saved: Option<serde_json::Value>, warnings: &mut Vec<String>) -> Self {
+        let entries = match saved {
+            None | Some(serde_json::Value::Null) => return Self::default(),
+            Some(serde_json::Value::Array(entries)) => entries,
+            Some(_) => {
+                warnings.push("vitesses des lyres illisibles : vitesses prudentes par défaut".to_owned());
+                return Self::default();
+            }
+        };
+        let total = entries.len();
+        let types: Vec<TypeMotion> = entries.into_iter().filter_map(|e| serde_json::from_value(e).ok()).collect();
+        let unread = total - types.len();
+        if unread > 0 {
+            warnings.push(format!("{unread} vitesse(s) de lyre illisible(s) laissée(s) de côté"));
+        }
+        let (table, repairs) = Self { types }.repaired();
+        warnings.extend(repairs);
+        table
+    }
+
     /// The table of a show file put right: impossible numbers back within
     /// range, at most `MAX_TYPES` types, the first of two entries for one
     /// type kept. One warning line per kind of repair.

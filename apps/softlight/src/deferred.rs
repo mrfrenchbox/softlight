@@ -362,8 +362,9 @@ impl crate::DesignApp {
         }
         if let Some(dialog) = self.patch_view.add.as_mut() {
             if let Ok(read) = &read {
-                // How far and how fast it turns, kept with the show.
-                self.show.motion.learn_file(&read.fixture_type.manufacturer, &read.fixture_type.name, &read.motion);
+                // How far and how fast it turns: kept with the show once
+                // fixtures of this type are added (`motion::adopt_pending`).
+                self.show.motion_live.file_read(&read.fixture_type.manufacturer, &read.fixture_type.name, read.motion);
             }
             self.patch_view.message = Some(crate::add_fixtures::gdtf_read(path, read, dialog, &mut self.patch));
         }

@@ -197,12 +197,14 @@ impl Attribute {
 
     /// The canvas' value when nothing sets it (0..1), for fixtures « hors
     /// patch » and attributes a real type lacks; a patched fixture rests at
-    /// its channel's home instead (`Show::attr_default`).
+    /// its channel's home instead (`Show::attr_default`). « Vitesse P/T »
+    /// rests at 0, its fastest on almost every moving head: the same
+    /// convention as the motors' limits (`motion::limits::Limits::PRUDENT`).
     #[must_use]
     pub const fn default_value(self) -> f32 {
         match self {
             Self::Pan | Self::Tilt | Self::Gobo1Rotation | Self::PrismRotation => 0.5,
-            Self::PanTiltSpeed | Self::Iris => 1.0,
+            Self::Iris => 1.0,
             Self::Zoom => 0.4,
             Self::Focus => 0.5,
             _ => 0.0,

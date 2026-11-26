@@ -2,7 +2,8 @@
 //! Ctrl+Maj+Z, the ☰ menu), for everything saved in the show that does
 //! not play: the plan, surfaces, cut-outs, media and their settings,
 //! effects, scenes, cues, timelines, groups, outputs and their
-//! calibration, the patch, MIDI assignments, notes, palettes, and the live settings
+//! calibration, the patch, MIDI assignments, notes, palettes, the motor
+//! speeds of the fixture types, and the live settings
 //! the inspector changes.
 //!
 //! How it works: the history keeps a snapshot of the show as it last
@@ -356,6 +357,9 @@ impl Snapshot {
         }
         if let Some(Pair { after, .. }) = &step.palettes {
             after.clone_into(&mut self.palettes);
+        }
+        if let Some(Pair { after, .. }) = &step.motion {
+            after.clone_into(&mut self.motion);
         }
         self.stage = now.stage;
         self.patch = Arc::clone(now.patch);

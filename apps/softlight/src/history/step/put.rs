@@ -124,6 +124,9 @@ impl Step {
         if let Some(palettes) = &self.palettes {
             palettes.to(way).clone_into(&mut show.palettes);
         }
+        if let Some(motion) = &self.motion {
+            motion.to(way).clone_into(&mut show.motion);
+        }
         if let Some(stage) = &self.stage {
             show.stage = *stage.to(way);
             show.aids.view_shift += self.shift(way);

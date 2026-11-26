@@ -93,9 +93,10 @@ struct Document {
     #[serde(default)]
     stage: SavedStage,
     /// How far and how fast each fixture type turns; absent before, or
-    /// when every type turns at the prudent defaults.
+    /// when every type turns at the prudent defaults. Read entry by entry
+    /// (`MotionTable::read`).
     #[serde(default)]
-    motion: crate::motion::MotionTable,
+    motion: Option<serde_json::Value>,
     /// Read entry by entry (`fixture_palettes::read`); absent before format 5.
     #[serde(default)]
     palettes: Option<serde_json::Value>,
@@ -251,9 +252,7 @@ pub fn from_text(text: &str, materials: &Path, monitors: &[Monitor]) -> Result<(
     show.midi_map = MidiMap::read(document.midi, document.midi_map, &mut warnings);
     show.notes = document.notes;
     show.stage = stage;
-    let (motion, motion_warnings) = document.motion.repaired();
-    show.motion = motion;
-    warnings.extend(motion_warnings);
+    show.motion = crate::motion::MotionTable::read(document.motion, &mut warnings);
     show.palettes = crate::fixture_palettes::read(document.palettes, &mut warnings);
     add_missing_built_ins(&mut show.library);
     // New user materials since the save join the library (at the end).

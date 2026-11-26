@@ -287,17 +287,20 @@ impl Show {
     /// beat clock so effects started at different times stay in sync, and a
     /// tempo change bends them without a jump. Pan and tilt effects play
     /// at what each fixture's motor follows, and keep its « Vitesse P/T »
-    /// at its fastest (`motion/show_ops.rs`).
-    fn apply_attribute_effects(&self, mut out: State) -> State {
+    /// at its fastest (`motion/show_tick.rs`).
+    fn apply_attribute_effects(&mut self, mut out: State) -> State {
         let beats = self.beat_clock;
-        let effects: Vec<(Setting, f32, crate::fixtures::AttributeEffect)> = out
+        self.refresh_motion();
+        let effects: Vec<(Setting, Setting, f32, crate::fixtures::AttributeEffect)> = out
             .iter()
             .filter_map(|(s, v)| match v {
-                Value::Effect(fx) => self.effect_target(*s, &out).map(|(target, default)| (target, default, self.fitted_effect(*s, *fx, &out))),
+                Value::Effect(fx) => self.effect_target(*s, &out).map(|(target, default)| (*s, target, default, *fx)),
                 _ => None,
             })
             .collect();
-        for (setting, default, fx) in effects {
+        let asked: Vec<(Setting, crate::fixtures::AttributeEffect)> = effects.iter().map(|(s, _, _, fx)| (*s, *fx)).collect();
+        let played = self.play_effects(&asked, &out);
+        for ((_, setting, default, _), fx) in effects.into_iter().zip(played) {
             let base = out.number(setting, default);
             out.set(setting, Value::Number(fx.apply(base, beats)));
         }
