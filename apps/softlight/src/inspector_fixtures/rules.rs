@@ -60,6 +60,14 @@ pub fn set_value(show: &mut Show, row: &Row, value: f32) {
     }
 }
 
+/// Gives each fixture its own value of the row's attribute, by hand
+/// (`course_rules`: named buttons on a mixed selection).
+pub fn set_values(show: &mut Show, attribute: Attribute, values: &[(usize, f32)]) {
+    for (i, value) in values {
+        show.set_by_hand(attr_setting(*i, attribute), Value::Number(*value));
+    }
+}
+
 /// Starts (`Some`) or stops a tempo effect on the row's attribute, spread
 /// along the fixtures that have it only. Started, it is held by hand;
 /// stopped, let go.

@@ -4,8 +4,12 @@
 //! colour or the picture under it, pan/tilt, beam…) becomes DMX values;
 //! master and blackout apply on the way out.
 //!
-//! Not sent yet, on purpose: strobe (the meaning of a shutter channel's
-//! values depends on the fixture; sending the canvas' 0 would close it).
+//! The canvas' Strobe drives the shutter channel, as its raw value (the
+//! inspector shows it through the shutter's functions: closed, open,
+//! strobe in flashes per second). Left alone, a shutter whose GDTF file
+//! says where it is open is held open, whatever the file's resting value.
+//! Control commands (reset…) are held a few seconds, never stored
+//! (`control_hold.rs`).
 //!
 //! What a mode can be given is decided once, by `ATTRIBUTES` and
 //! `offered` (and where its light goes, cell by cell, by `light::Layout`),
@@ -35,11 +39,13 @@ use crate::fixtures::{self, Attribute as Canvas};
 use crate::model::{Element, Group, Kind, Member, Show};
 use crate::pixel_map::{PixelMap, Placements, Sampled};
 
-/// Canvas attributes and the patch attributes they drive (strobe aside):
+/// Canvas attributes and the patch attributes they drive (the intensity
+/// aside):
 /// the one table both the DMX (`live_values`) and the inspector (through
 /// `offered` and `real_types`) read, so what the inspector offers is what
 /// reaches the fixture.
-pub const ATTRIBUTES: [(Canvas, Real); 14] = [
+pub const ATTRIBUTES: [(Canvas, Real); 15] = [
+    (Canvas::Strobe, Real::Shutter),
     (Canvas::Pan, Real::Pan),
     (Canvas::Tilt, Real::Tilt),
     (Canvas::PanTiltSpeed, Real::PanTiltSpeed),
@@ -62,13 +68,19 @@ pub mod light;
 /// Where added fixtures land: rows across the stage (`rows::place`).
 mod rows;
 
+/// Control commands (reset…) held a few seconds, never stored.
+pub mod control_hold;
+
 /// A show made before pixel cells sends the same DMX as before.
 #[cfg(test)]
 mod old_shows;
 
+/// The user's Varytec Hero Spot 90: named ranges, shutter, reset.
+#[cfg(test)]
+mod hero_spot;
+
 /// The patch attribute a canvas attribute drives (`ATTRIBUTES`); `None`
-/// for the dimmer (the intensity, handled with the colour) and the strobe
-/// (never sent).
+/// for the dimmer (the intensity, handled with the colour).
 #[must_use]
 pub fn real_attribute(canvas: Canvas) -> Option<Real> {
     ATTRIBUTES.iter().find(|(c, _)| *c == canvas).map(|(_, real)| real.clone())
@@ -77,7 +89,7 @@ pub fn real_attribute(canvas: Canvas) -> Option<Real> {
 /// What softlight can set on a fixture of this mode: each canvas attribute
 /// of `ATTRIBUTES` whose channel the mode has, plus the intensity (the
 /// canvas `Dimmer`) when its light can be set (`light_controllable`).
-/// Never the strobe. `live_values` sends exactly these.
+/// The strobe when it has a shutter. `live_values` sends exactly these.
 #[must_use]
 pub fn offered(mode: &sl_show::Mode) -> fixtures::AttrSet {
     let base = if light_controllable(mode) { fixtures::AttrSet::EMPTY.with(Canvas::Dimmer) } else { fixtures::AttrSet::EMPTY };
@@ -172,7 +184,13 @@ fn live_values(map: &PixelMap<'_>, values: &mut Values, cells: &mut CellLights) 
             // a moving head never makes it move or close its iris.
             if real.attributes.has(canvas) && show.output.contains(crate::model::attr_setting(index, canvas)) {
                 values.set(id, attribute, Some(show.attr(index, canvas)));
+            } else if let (Canvas::Strobe, Some(open)) = (canvas, real.courses.shutter_open) {
+                // Held open, whatever the file's resting value (constat 2).
+                values.set(id, attribute, Some(crate::real_types::courses::unit(open)));
             }
+        }
+        if let Some(command) = show.aids.controls.value(id.0, show.now) {
+            values.set(id, Real::Control, Some(command));
         }
     }
 }

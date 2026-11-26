@@ -386,14 +386,14 @@ fn draw_gobo(painter: &Painter, scene: &Scene<'_>, (index, gobo): (usize, f32), 
     }
 }
 
-/// 1 or 0: strobe chops the light at a rate set by the strobe attribute
-/// (never for a patched fixture: `drawn`).
+/// 1 or 0: strobe chops the light at the rate the fixture's shutter gives
+/// (`Show::plan_strobe`: a patched fixture's real flashes per second).
 fn strobe_gate(scene: &Scene<'_>, index: usize) -> f32 {
-    let strobe = if drawn(scene.show, index, Attribute::Strobe) { scene.show.attr(index, Attribute::Strobe) } else { 0.0 };
-    if strobe < 0.05 {
-        return 1.0;
-    }
-    let rate = 2.0 + f64::from(strobe) * 18.0;
+    let rate = match scene.show.plan_strobe(index) {
+        crate::real_types::Flash::Steady => return 1.0,
+        crate::real_types::Flash::Dark => return 0.0,
+        crate::real_types::Flash::Rate(hz) => f64::from(hz),
+    };
     if (scene.time * rate).fract() < 0.3 { 1.0 } else { 0.0 }
 }
 

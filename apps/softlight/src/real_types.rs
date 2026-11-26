@@ -35,6 +35,9 @@ use crate::model::{Element, Kind, Show};
 
 /// The colour system and the other channels of a mode.
 pub mod channels;
+/// What each channel does along its course: functions, named ranges,
+/// wheels, control commands, shutter.
+pub mod courses;
 
 pub use channels::ColorSystem;
 
@@ -73,15 +76,20 @@ pub struct RealType {
     pub light: crate::patch_bridge::light::Layout,
     /// The channels softlight cannot set yet, by name (« Autres canaux »).
     pub others: Vec<String>,
+    /// What its channels do along their course, when its GDTF file says.
+    pub courses: courses::Courses,
 }
 
 impl RealType {
     /// The type of a patch fixture's mode.
     fn of(fixture_type: &sl_show::FixtureType, mode: &Mode) -> Self {
         let attributes = crate::patch_bridge::offered(mode);
+        let courses = courses::Courses::of(mode, &fixture_type.wheels, attributes);
         let mut homes = [0; 16];
         for attribute in attributes.iter() {
-            let home = crate::patch_bridge::real_attribute(attribute).and_then(|real| mode.channel(&real)).map(|c| c.home.raw());
+            // The shutter rests open when its file says where (constat 2).
+            let open = (attribute == Attribute::Strobe).then_some(courses.shutter_open).flatten();
+            let home = open.or_else(|| crate::patch_bridge::real_attribute(attribute).and_then(|real| mode.channel(&real)).map(|c| c.home.raw()));
             if let (Some(home), Some(slot)) = (home, homes.get_mut(attribute.index())) {
                 *slot = home;
             }
@@ -96,13 +104,15 @@ impl RealType {
             homes,
             color: channels::color_system(mode),
             light: crate::patch_bridge::light::Layout::of(mode),
-            others: channels::other_channels(mode),
+            others: channels::other_channels(mode).into_iter().filter(|n| n != "Control" || courses.controls.is_empty()).collect(),
+            courses,
         }
     }
 
     /// Where an attribute rests when nothing sets it (0..1): its channel's
-    /// home value. `None` when the type lacks it, and for the intensity
-    /// (which always rests at zero) and the strobe (never sent).
+    /// home value (for the strobe, where its shutter is open when the file
+    /// says). `None` when the type lacks it, and for the intensity (which
+    /// always rests at zero).
     #[must_use]
     pub fn home(&self, attribute: Attribute) -> Option<f32> {
         if attribute == Attribute::Dimmer || !self.attributes.has(attribute) {
@@ -268,6 +278,41 @@ impl Show {
             (Some(real), _) => real.color.label(),
             (None, Some(e)) => e.profile.color.to_owned(),
             (None, None) => String::new(),
+        }
+    }
+}
+
+/// How the plan draws a fixture's strobe.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Flash {
+    /// Steady light (no strobe, or a shutter whose course is not known).
+    Steady,
+    /// Shutter closed: no light.
+    Dark,
+    /// Flashing, this many times a second.
+    Rate(f32),
+}
+
+/// Flashes per second a strobe without a known speed is drawn at.
+const UNKNOWN_RATE: f32 = 8.0;
+
+impl Show {
+    /// How the plan draws a fixture's strobe: a patched fixture's shutter
+    /// as its file describes it (closed, open, real flashes per second);
+    /// a fixture « hors patch », its Strobe value (2 to 20 a second).
+    #[must_use]
+    pub fn plan_strobe(&self, index: usize) -> Flash {
+        let value = self.attr(index, Attribute::Strobe);
+        let Some(real) = self.real_types.of(index) else {
+            return if value < 0.05 { Flash::Steady } else { Flash::Rate(2.0 + value * 18.0) };
+        };
+        let Some((course, shutter)) = real.courses.get(Attribute::Strobe).and_then(|c| Some((c, courses::Shutter::of(c)?))) else { return Flash::Steady };
+        match shutter.state(course, value) {
+            courses::ShutterState::Open => Flash::Steady,
+            courses::ShutterState::Closed => Flash::Dark,
+            courses::ShutterState::Strobe(Some(hz)) if hz <= 0.0 => Flash::Steady,
+            courses::ShutterState::Strobe(hz) => Flash::Rate(hz.unwrap_or(UNKNOWN_RATE)),
+            courses::ShutterState::Other(_) => Flash::Rate(UNKNOWN_RATE),
         }
     }
 }

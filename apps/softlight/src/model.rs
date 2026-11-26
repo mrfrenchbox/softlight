@@ -276,6 +276,9 @@ pub struct EditAids {
     /// The stage size and fixed point typed in the inspector's « Plateau »
     /// section, not applied yet (dashed on the plan); `None`: nothing typed.
     pub stage_edit: Option<StageEdit>,
+    /// Control commands (reset…) being sent, a few seconds each, never
+    /// saved (`patch_bridge::control_hold`).
+    pub controls: crate::patch_bridge::control_hold::Holds,
 }
 
 /// What the point-by-point drawing tool makes.

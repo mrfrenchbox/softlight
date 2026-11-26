@@ -46,7 +46,7 @@ fn two_spots_and_a_wash_show_every_attribute_with_its_coverage() {
     let pan = row(&rows, Attribute::Pan);
     assert_eq!((pan.having.len(), pan.coverage(3)), (3, None), "all three: no count");
     assert_eq!(row(&rows, Attribute::Zoom).having.len(), 3);
-    assert!(rows.iter().all(|r| r.attribute != Attribute::Strobe), "never sent: no row for patched fixtures");
+    assert_eq!(row(&rows, Attribute::Strobe).having, [0, 1], "the shutter of the two spots; the wash has none");
     assert!(rows.iter().all(|r| r.attribute != Attribute::Prism), "nobody has it");
     // In the inspector's order.
     let order: Vec<usize> = rows.iter().map(|r| r.attribute.index()).collect();
@@ -143,7 +143,7 @@ fn the_colour_line_and_the_other_channels_cover_the_selection() {
     assert_eq!(color_labels(&show, &SPOTS_AND_WASH), ["Roue de couleurs", "Pas de couleur"]);
     assert_eq!(beyond_swatches(&show, &SPOTS_AND_WASH), 3, "a wheel and no colour: the swatches only colour the plan");
     assert_eq!(beyond_swatches(&show, &[3]), 0, "the LED RGB takes them");
-    assert_eq!(other_channels(&show, &SPOTS_AND_WASH), [("Shutter".to_owned(), 2)]);
+    assert!(other_channels(&show, &SPOTS_AND_WASH).is_empty(), "the shutter is the Strobe row now");
     assert_eq!(without_light(&show, &SPOTS_AND_WASH), 0);
 }
 

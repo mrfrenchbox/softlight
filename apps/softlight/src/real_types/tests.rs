@@ -77,11 +77,11 @@ fn a_patched_lyre_basique_offers_what_its_mode_has() {
     let (show, _) = rig();
     use Attribute as A;
     let offered: Vec<Attribute> = show.fixture_attributes(0).iter().collect();
-    assert_eq!(offered, [A::Dimmer, A::Pan, A::Tilt, A::PanTiltSpeed, A::ColorWheel, A::Gobo1, A::Zoom, A::Focus]);
+    assert_eq!(offered, [A::Dimmer, A::Strobe, A::Pan, A::Tilt, A::PanTiltSpeed, A::ColorWheel, A::Gobo1, A::Zoom, A::Focus]);
     let head = show.real_types.of(0).unwrap();
     assert_eq!(head.color.label(), "Roue de couleurs");
     assert!(!head.color.takes_swatches());
-    assert_eq!(head.others, ["Shutter"]);
+    assert!(head.others.is_empty(), "its shutter is the Strobe row");
     assert_eq!(show.color_label(0), "Roue de couleurs");
     // The LED RGB: intensity only, and RGB.
     assert_eq!(show.fixture_attributes(1).iter().collect::<Vec<_>>(), [A::Dimmer]);
@@ -200,7 +200,7 @@ fn the_timeline_offers_what_each_fixture_has() {
     show.focus = crate::model::Focus::Fixtures;
     show.selection = std::iter::once(0).collect();
     let mut expected = vec![Setting::FixtureIntensity(0), Setting::FixtureColor(0)];
-    expected.extend([A::Pan, A::Tilt, A::PanTiltSpeed, A::ColorWheel, A::Gobo1, A::Zoom, A::Focus].map(|a| Setting::Attr(0, a)));
+    expected.extend([A::Strobe, A::Pan, A::Tilt, A::PanTiltSpeed, A::ColorWheel, A::Gobo1, A::Zoom, A::Focus].map(|a| Setting::Attr(0, a)));
     assert_eq!(show.animatable_settings(), expected, "a patched Lyre basique");
     // A demo wash, « hors patch »: its profile, strobe included.
     let mut demo = Show::demo(Path::new("x"), Path::new("x"));
