@@ -47,6 +47,24 @@ pub enum Attribute {
     Zoom,
     /// Sharpness of the beam and gobo edges.
     Focus,
+    /// The first of a patched type's other channels (automatic shows,
+    /// programmes, a second wheel…): what it is depends on the type
+    /// (`RealType::extras`), in channel order.
+    Extra1,
+    /// The second other channel.
+    Extra2,
+    /// The third.
+    Extra3,
+    /// The fourth.
+    Extra4,
+    /// The fifth.
+    Extra5,
+    /// The sixth.
+    Extra6,
+    /// The seventh.
+    Extra7,
+    /// The eighth (more are listed in « Autres canaux », read only).
+    Extra8,
 }
 
 /// Feature families, in console order.
@@ -64,11 +82,13 @@ pub enum Family {
     Beam,
     /// Zoom and focus.
     Focus,
+    /// A type's other channels (« Autres »).
+    Other,
 }
 
 impl Family {
     /// Every family, in the inspector's order.
-    pub const ALL: [Self; 6] = [Self::Dimmer, Self::Position, Self::Color, Self::Gobo, Self::Beam, Self::Focus];
+    pub const ALL: [Self; 7] = [Self::Dimmer, Self::Position, Self::Color, Self::Gobo, Self::Beam, Self::Focus, Self::Other];
 
     /// The family's heading in the inspector.
     #[must_use]
@@ -80,6 +100,7 @@ impl Family {
             Self::Gobo => "Gobo",
             Self::Beam => "Faisceau",
             Self::Focus => "Focus",
+            Self::Other => "Autres",
         }
     }
 }
@@ -87,7 +108,7 @@ impl Family {
 impl Attribute {
     /// Every attribute, in the inspector's order (family by family); also
     /// the order of `AttrSet`'s bits.
-    pub const ALL: [Self; 16] = [
+    pub const ALL: [Self; 24] = [
         Self::Dimmer,
         Self::Strobe,
         Self::Pan,
@@ -104,9 +125,26 @@ impl Attribute {
         Self::Frost,
         Self::Zoom,
         Self::Focus,
+        Self::Extra1,
+        Self::Extra2,
+        Self::Extra3,
+        Self::Extra4,
+        Self::Extra5,
+        Self::Extra6,
+        Self::Extra7,
+        Self::Extra8,
     ];
 
-    /// Its place in `ALL` (0..16).
+    /// The other channels' attributes, in order.
+    pub const EXTRAS: [Self; 8] = [Self::Extra1, Self::Extra2, Self::Extra3, Self::Extra4, Self::Extra5, Self::Extra6, Self::Extra7, Self::Extra8];
+
+    /// Which other channel it is (0 for `Extra1`), if it is one.
+    #[must_use]
+    pub fn extra_index(self) -> Option<usize> {
+        Self::EXTRAS.iter().position(|e| *e == self)
+    }
+
+    /// Its place in `ALL` (0..24).
     #[must_use]
     pub const fn index(self) -> usize {
         self as usize
@@ -122,6 +160,7 @@ impl Attribute {
             Self::Gobo1 | Self::Gobo1Rotation | Self::Gobo2 => Family::Gobo,
             Self::Prism | Self::PrismRotation | Self::Iris | Self::Frost => Family::Beam,
             Self::Zoom | Self::Focus => Family::Focus,
+            Self::Extra1 | Self::Extra2 | Self::Extra3 | Self::Extra4 | Self::Extra5 | Self::Extra6 | Self::Extra7 | Self::Extra8 => Family::Other,
         }
     }
 
@@ -145,6 +184,14 @@ impl Attribute {
             Self::Frost => "Frost",
             Self::Zoom => "Zoom",
             Self::Focus => "Focus",
+            Self::Extra1 => "Canal libre 1",
+            Self::Extra2 => "Canal libre 2",
+            Self::Extra3 => "Canal libre 3",
+            Self::Extra4 => "Canal libre 4",
+            Self::Extra5 => "Canal libre 5",
+            Self::Extra6 => "Canal libre 6",
+            Self::Extra7 => "Canal libre 7",
+            Self::Extra8 => "Canal libre 8",
         }
     }
 
@@ -167,7 +214,7 @@ impl Attribute {
 /// its profile's). Copy and tiny, so the inspector and the plan can ask it
 /// every frame.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
-pub struct AttrSet(u16);
+pub struct AttrSet(u32);
 
 impl AttrSet {
     /// No attribute.

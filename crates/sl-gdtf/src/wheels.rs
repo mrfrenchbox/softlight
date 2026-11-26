@@ -1,0 +1,158 @@
+//! A fixture type's wheels (GDTF `Wheels`): each slot's name, its colour
+//! (given in CIE xyY, turned into sRGB here) and its picture, a PNG of the
+//! archive's `wheels/` folder named by `MediaFileName`.
+//!
+//! Bounded: wheels, slots and pictures beyond the limits below are left
+//! out with a warning, so a damaged or absurd file cannot fill the show.
+//! Pictures are kept as the file holds them (PNG bytes); the application
+//! decodes them when it first shows them.
+//!
+//! Called once per file by `description::parse_with_media`, on the
+//! caller's thread.
+
+use std::sync::Arc;
+
+use roxmltree::Node;
+use sl_show::functions::{Image, Slot, Wheel};
+
+/// Wheels read per type at most.
+const MAX_WHEELS: usize = 32;
+/// Slots read per wheel at most.
+const MAX_SLOTS: usize = 256;
+/// Largest picture kept, in bytes (real gobo pictures are a few dozen
+/// kilobytes).
+pub const MAX_IMAGE_BYTES: usize = 2 * 1024 * 1024;
+/// All the pictures of one type together, in bytes.
+const MAX_IMAGES_BYTES: usize = 32 * 1024 * 1024;
+
+/// Reads the wheels of a `FixtureType` element. `media` gives the bytes of
+/// an archive file by its path (`wheels/image_0001.png`), at most
+/// `MAX_IMAGE_BYTES + 1` of them, or `None`.
+pub fn read(fixture: Node<'_, '_>, media: &mut dyn FnMut(&str) -> Option<Vec<u8>>, warnings: &mut Vec<String>) -> Vec<Wheel> {
+    let nodes: Vec<Node<'_, '_>> = fixture.descendants().filter(|n| n.has_tag_name("Wheel") && n.parent().is_some_and(|p| p.has_tag_name("Wheels"))).collect();
+    if nodes.len() > MAX_WHEELS {
+        warnings.push(format!("{} roues au-delà de {MAX_WHEELS} ignorées", nodes.len() - MAX_WHEELS));
+    }
+    let mut images = Pictures { media, total: 0, missing: 0, too_big: 0 };
+    let wheels = nodes.into_iter().take(MAX_WHEELS).map(|node| one_wheel(node, &mut images, warnings)).collect();
+    if images.missing > 0 {
+        warnings.push(format!("{} image(s) de roue absente(s) de l'archive : leur nom est affiché à la place", images.missing));
+    }
+    if images.too_big > 0 {
+        warnings.push(format!("{} image(s) de roue trop grosse(s) ignorée(s)", images.too_big));
+    }
+    wheels
+}
+
+/// One `Wheel` and its slots.
+fn one_wheel(node: Node<'_, '_>, images: &mut Pictures<'_>, warnings: &mut Vec<String>) -> Wheel {
+    let name = node.attribute("Name").unwrap_or("Roue").to_owned();
+    let nodes: Vec<Node<'_, '_>> = node.children().filter(|n| n.has_tag_name("Slot")).collect();
+    if nodes.len() > MAX_SLOTS {
+        warnings.push(format!("roue « {name} » : {} emplacements au-delà de {MAX_SLOTS} ignorés", nodes.len() - MAX_SLOTS));
+    }
+    let slots = nodes
+        .into_iter()
+        .take(MAX_SLOTS)
+        .zip(1usize..)
+        .map(|(slot, number)| Slot {
+            name: slot.attribute("Name").map(str::trim).filter(|n| !n.is_empty()).map_or_else(|| format!("{name} {number}"), str::to_owned),
+            color: slot.attribute("Color").and_then(xyy_to_srgb),
+            image: slot.attribute("MediaFileName").filter(|m| !m.trim().is_empty()).and_then(|m| images.get(m.trim())),
+        })
+        .collect();
+    Wheel { name, slots }
+}
+
+/// The pictures read so far, and what was left out.
+struct Pictures<'a> {
+    /// Reads an archive file.
+    media: &'a mut dyn FnMut(&str) -> Option<Vec<u8>>,
+    /// Bytes kept so far.
+    total: usize,
+    /// Pictures named but not in the archive.
+    missing: usize,
+    /// Pictures over the size limits.
+    too_big: usize,
+}
+
+impl Pictures<'_> {
+    /// The picture of a `MediaFileName`: `wheels/<name>`, with `.png` added
+    /// when the name has no extension.
+    fn get(&mut self, name: &str) -> Option<Image> {
+        let file = if name.contains('.') { format!("wheels/{name}") } else { format!("wheels/{name}.png") };
+        let Some(bytes) = (self.media)(&file) else {
+            self.missing += 1;
+            return None;
+        };
+        if bytes.len() > MAX_IMAGE_BYTES || self.total + bytes.len() > MAX_IMAGES_BYTES {
+            self.too_big += 1;
+            return None;
+        }
+        self.total += bytes.len();
+        Some(Image(Arc::from(bytes)))
+    }
+}
+
+/// A GDTF colour « x,y,Y » (CIE 1931) as an sRGB colour of full
+/// brightness: the filter's hue, whatever its transmission.
+#[must_use]
+pub fn xyy_to_srgb(text: &str) -> Option<[u8; 3]> {
+    let mut parts = text.split(',').map(|p| p.trim().parse::<f64>().ok());
+    let (x, y) = (parts.next()??, parts.next()??);
+    if !(x.is_finite() && y.is_finite()) || y <= 0.0 || x < 0.0 || x + y > 1.0 {
+        return None;
+    }
+    let (cx, cz) = (x / y, (1.0 - x - y) / y);
+    // XYZ (Y = 1) to linear sRGB (D65).
+    let linear = [3.2406 * cx - 1.5372 - 0.4986 * cz, -0.9689 * cx + 1.8758 + 0.0415 * cz, 0.0557 * cx - 0.2040 + 1.0570 * cz].map(|c: f64| c.max(0.0));
+    let peak = linear.iter().copied().fold(0.0, f64::max);
+    if peak <= 0.0 {
+        return None;
+    }
+    Some(linear.map(|c| encode(c / peak)))
+}
+
+/// A linear 0..=1 value as an 8-bit sRGB one.
+fn encode(linear: f64) -> u8 {
+    let c = if linear <= 0.003_130_8 { 12.92 * linear } else { 1.055 * linear.powf(1.0 / 2.4) - 0.055 };
+    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)] // clamped to 0..=255
+    let byte = (c.clamp(0.0, 1.0) * 255.0).round() as u8;
+    byte
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn white_red_and_blue_filters_keep_their_colour() {
+        assert_eq!(xyy_to_srgb("0.3127,0.3290,100"), Some([255, 255, 255]), "D65 white");
+        let red = xyy_to_srgb("0.64,0.33,21.26").unwrap();
+        assert!(red[0] == 255 && red[1] < 30 && red[2] < 30, "{red:?}");
+        let blue = xyy_to_srgb("0.15,0.06,7.22").unwrap();
+        assert!(blue[2] == 255 && blue[0] < 30, "{blue:?}");
+        assert_eq!(xyy_to_srgb("rouge"), None);
+        assert_eq!(xyy_to_srgb("0.5,0"), None);
+    }
+
+    #[test]
+    fn slots_get_their_names_colours_and_pictures() {
+        let xml = r#"<FixtureType><Wheels><Wheel Name="Gobos">
+            <Slot Name="Open"/><Slot Name="Étoile" MediaFileName="etoile"/><Slot MediaFileName="absente"/><Slot Name="Énorme" MediaFileName="gros.png"/>
+        </Wheel></Wheels></FixtureType>"#;
+        let document = roxmltree::Document::parse(xml).unwrap();
+        let mut media = |path: &str| match path {
+            "wheels/etoile.png" => Some(vec![1, 2, 3]),
+            "wheels/gros.png" => Some(vec![0; MAX_IMAGE_BYTES + 1]),
+            _ => None,
+        };
+        let mut warnings = Vec::new();
+        let wheels = read(document.root_element(), &mut media, &mut warnings);
+        let slots = &wheels[0].slots;
+        assert_eq!(slots.iter().map(|s| s.name.as_str()).collect::<Vec<_>>(), ["Open", "Étoile", "Gobos 3", "Énorme"]);
+        assert_eq!(slots[1].image.as_ref().map(|i| i.0.len()), Some(3));
+        assert!(slots[2].image.is_none() && slots[3].image.is_none());
+        assert_eq!(warnings.len(), 2, "{warnings:?}");
+    }
+}

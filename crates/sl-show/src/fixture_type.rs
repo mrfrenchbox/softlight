@@ -9,6 +9,8 @@
 //! resolutions, resting values), by the patch's checks, and by the patch
 //! view and add dialog. `sl-store` saves types with the show.
 
+use crate::functions::{Functions, Wheel};
+
 /// What a channel controls, named after GDTF attribute families.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum Attribute {
@@ -106,6 +108,18 @@ pub struct Channel {
     /// 1 and up for its cells (the pixels of a LED bar, in order along it,
     /// the heads of a multi-head). At most [`MAX_CELLS`].
     pub cell: u16,
+    /// What the channel does along its course (functions, named ranges),
+    /// as its GDTF file says; empty for built-in types and types saved
+    /// before softlight read them.
+    pub functions: Functions,
+}
+
+impl Channel {
+    /// A channel with no functions described: a built-in type's.
+    #[must_use]
+    pub fn plain(attribute: Attribute, offset: u16, resolution: Resolution, home: Home, cell: u16) -> Self {
+        Self { attribute, offset, resolution, home, cell, functions: Functions::default() }
+    }
 }
 
 /// Most cells a mode can have: each needs at least one of the 512 slots.
@@ -222,7 +236,7 @@ impl Mode {
 }
 
 /// A kind of fixture (one GDTF file, or a built-in type).
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct FixtureType {
     /// The maker's name ("Générique" for the built-in types).
     pub manufacturer: String,
@@ -230,6 +244,10 @@ pub struct FixtureType {
     pub name: String,
     /// Its DMX modes; fixtures refer to one by its index here.
     pub modes: Vec<Mode>,
+    /// Its wheels (colours, gobos…), which channel functions refer to by
+    /// their place here; empty when the file has none, for built-in types
+    /// and for types saved before softlight read them.
+    pub wheels: Vec<Wheel>,
 }
 
 /// Builds a mode from attributes in channel order: a fine attribute takes
@@ -249,7 +267,7 @@ pub fn pixel_mode(name: &str, whole: &[(Attribute, Resolution, Home)], pixel: &[
     let cells = std::iter::once((0, whole)).chain((1..=pixels).map(|cell| (cell, pixel)));
     for (cell, layout) in cells {
         for (attribute, resolution, home) in layout {
-            channels.push(Channel { attribute: attribute.clone(), offset, resolution: *resolution, home: *home, cell });
+            channels.push(Channel::plain(attribute.clone(), offset, *resolution, *home, cell));
             offset = offset.saturating_add(resolution.width());
         }
     }
@@ -263,8 +281,8 @@ mod tests {
 
     #[test]
     fn a_mode_must_keep_each_slot_for_one_channel_within_512() {
-        let fine_pan = Channel { attribute: Attribute::Pan, offset: 0, resolution: Fine, home: Home::HALF, cell: 0 };
-        let tilt_on_fine_byte = Channel { attribute: Attribute::Tilt, offset: 1, resolution: Coarse, home: Home::HALF, cell: 0 };
+        let fine_pan = Channel::plain(Attribute::Pan, 0, Fine, Home::HALF, 0);
+        let tilt_on_fine_byte = Channel::plain(Attribute::Tilt, 1, Coarse, Home::HALF, 0);
         let overlapping = Mode { name: "M".to_owned(), channels: vec![fine_pan.clone(), tilt_on_fine_byte] };
         assert_eq!(overlapping.check(), Err(ModeError::Overlap { slot: 2 }));
         let past_the_end = Mode { name: "M".to_owned(), channels: vec![Channel { offset: 511, ..fine_pan.clone() }] };
@@ -292,7 +310,7 @@ mod tests {
 
     #[test]
     fn a_footprint_never_wraps_around() {
-        let m = Mode { name: "Cassé".to_owned(), channels: vec![Channel { attribute: Attribute::Pan, offset: u16::MAX - 1, resolution: Fine, home: Home::ZERO, cell: 0 }] };
+        let m = Mode { name: "Cassé".to_owned(), channels: vec![Channel::plain(Attribute::Pan, u16::MAX - 1, Fine, Home::ZERO, 0)] };
         assert_eq!(m.footprint(), u16::MAX);
     }
 
@@ -312,7 +330,7 @@ mod tests {
 
     #[test]
     fn a_cell_number_must_fit_a_universe() {
-        let pixel = |cell: u16| Mode { name: "M".to_owned(), channels: vec![Channel { attribute: Attribute::Red, offset: 0, resolution: Coarse, home: Home::ZERO, cell }] };
+        let pixel = |cell: u16| Mode { name: "M".to_owned(), channels: vec![Channel::plain(Attribute::Red, 0, Coarse, Home::ZERO, cell)] };
         assert_eq!(pixel(MAX_CELLS).check(), Ok(()));
         assert_eq!(pixel(MAX_CELLS + 1).check(), Err(ModeError::TooManyCells { cell: MAX_CELLS + 1 }));
         assert!(ModeError::TooManyCells { cell: 600 }.to_string().contains("600"));

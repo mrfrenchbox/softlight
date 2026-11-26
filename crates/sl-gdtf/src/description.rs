@@ -23,6 +23,7 @@ use sl_show::fixture_type::{Channel, Home, MAX_CELLS, Mode, Resolution};
 use crate::GdtfError;
 use crate::attributes::attribute;
 use crate::cells::{Cells, ChannelBreak};
+use crate::functions::Context;
 use crate::geometry::Geometries;
 
 /// What a description gave, and what the user should know about it.
@@ -35,8 +36,15 @@ pub struct Description {
     pub warnings: Vec<String>,
 }
 
-/// Reads the text of a `description.xml`.
+/// Reads the text of a `description.xml`, without the archive: wheels keep
+/// their slots' names and colours, not their pictures.
 pub fn parse(xml: &str) -> Result<Description, GdtfError> {
+    parse_with_media(xml, &mut |_| None)
+}
+
+/// Reads the text of a `description.xml`; `media` gives the bytes of
+/// another file of the archive by its path (`wheels/image_0001.png`).
+pub fn parse_with_media(xml: &str, media: &mut dyn FnMut(&str) -> Option<Vec<u8>>) -> Result<Description, GdtfError> {
     let document = Document::parse(xml).map_err(|e| GdtfError::Xml(e.to_string()))?;
     let fixture = document.descendants().find(|n| n.has_tag_name("FixtureType")).ok_or(GdtfError::NoFixtureType)?;
     let name = fixture.attribute("Name").or_else(|| fixture.attribute("LongName")).unwrap_or("Sans nom").to_owned();
@@ -44,12 +52,14 @@ pub fn parse(xml: &str) -> Result<Description, GdtfError> {
     let mut warnings = Vec::new();
     let mut modes = Vec::new();
     let geometries = Geometries::read(fixture);
+    let wheels = crate::wheels::read(fixture, media, &mut warnings);
+    let context = Context::read(fixture, &wheels);
     let mut refused = Vec::new();
     for node in fixture.descendants().filter(|n| n.has_tag_name("DMXMode")) {
         let mode_name = node.attribute("Name").unwrap_or("Mode");
         // A mode is only offered when it can be patched, saved and opened
         // again exactly: a wrong footprint is worse than a missing mode.
-        match read_mode(mode_name, node, &geometries, &mut warnings).and_then(usable) {
+        match read_mode(mode_name, node, (&geometries, &context), &mut warnings).and_then(usable) {
             Ok(mode) => modes.push(mode),
             Err(why) => refused.push(format!("mode « {mode_name} » : {why}, mode non proposé")),
         }
@@ -58,7 +68,7 @@ pub fn parse(xml: &str) -> Result<Description, GdtfError> {
         return Err(GdtfError::NoModes(refused));
     }
     warnings.extend(refused);
-    Ok(Description { fixture_type: FixtureType { manufacturer, name, modes }, warnings })
+    Ok(Description { fixture_type: FixtureType { manufacturer, name, modes, wheels }, warnings })
 }
 
 /// A mode read, if softlight can offer it; otherwise why not.
@@ -75,7 +85,7 @@ fn usable(mode: Mode) -> Result<Mode, String> {
 /// (`Cells`). Virtual channels (no DMX offset) are skipped; what cannot be
 /// read is left out with a warning, unless the mode would then not be the
 /// fixture's: the reason is returned.
-fn read_mode(name: &str, mode: Node<'_, '_>, geometries: &Geometries<'_, '_>, warnings: &mut Vec<String>) -> Result<Mode, String> {
+fn read_mode(name: &str, mode: Node<'_, '_>, (geometries, context): (&Geometries<'_, '_>, &Context<'_>), warnings: &mut Vec<String>) -> Result<Mode, String> {
     let expanded = geometries.expand(mode.attribute("Geometry")).map_err(|why| why.to_string())?;
     let repeated: HashSet<&str> = expanded.cells.iter().map(|r| r.geometry).chain(expanded.groups.iter().copied()).collect();
     let mut cells = Cells::new(expanded.cells.len());
@@ -89,7 +99,7 @@ fn read_mode(name: &str, mode: Node<'_, '_>, geometries: &Geometries<'_, '_>, wa
             continue;
         }
         let Some(offsets) = offsets(channel.attribute("Offset"), name, warnings) else { continue }; // Virtual channel.
-        let read = read_channel(channel, &offsets, name, warnings);
+        let read = read_channel(channel, &offsets, (name, context), warnings);
         match of_cell {
             Some(geometry) => cells.repeat(&read, on, geometry, &expanded.cells),
             None => cells.add_whole(read),
@@ -141,7 +151,7 @@ fn offsets(text: Option<&str>, mode: &str, warnings: &mut Vec<String>) -> Option
 
 /// One DMX channel: its attribute, 8 or 16 bits, and resting value.
 /// `offsets` holds at least one value above 0 (see [`offsets`]).
-fn read_channel(channel: Node<'_, '_>, offsets: &[u16], mode: &str, warnings: &mut Vec<String>) -> Channel {
+fn read_channel(channel: Node<'_, '_>, offsets: &[u16], (mode, context): (&str, &Context<'_>), warnings: &mut Vec<String>) -> Channel {
     let logical = channel.children().find(|n| n.has_tag_name("LogicalChannel"));
     let gdtf_attribute = logical.and_then(|l| l.attribute("Attribute")).unwrap_or("NoFeature");
     let resolution = if offsets.len() >= 2 { Resolution::Fine } else { Resolution::Coarse };
@@ -160,7 +170,8 @@ fn read_channel(channel: Node<'_, '_>, offsets: &[u16], mode: &str, warnings: &m
     };
     let offset = offsets.first().map_or(0, |first| first.saturating_sub(1));
     // A repeated cell's channels get their cell when placed (`Cells`).
-    Channel { attribute: attribute(gdtf_attribute), offset, resolution, home, cell: 0 }
+    let functions = crate::functions::read(channel, resolution, context, mode, warnings);
+    Channel { functions, ..Channel::plain(attribute(gdtf_attribute), offset, resolution, home, 0) }
 }
 
 /// The channel function in force at start-up: the one `InitialFunction`
@@ -180,7 +191,7 @@ fn initial_function<'a, 'input>(channel: Node<'a, 'input>, logical: Option<Node<
 
 /// A GDTF DMX value "value/bytes" (or a plain 8-bit number) as a resting
 /// value. Out-of-range values are clamped.
-fn parse_dmx_value(text: &str) -> Option<Home> {
+pub(crate) fn parse_dmx_value(text: &str) -> Option<Home> {
     let (value, bytes) = match text.split_once('/') {
         Some((v, b)) => (v.trim().parse::<u64>().ok()?, b.trim().parse::<u32>().ok()?),
         None => (text.trim().parse::<u64>().ok()?, 1),

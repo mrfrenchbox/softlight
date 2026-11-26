@@ -42,7 +42,7 @@ const GENERIC: &str = "Générique";
 /// The built-in types, in the order of the constants above.
 #[must_use]
 pub fn types() -> Vec<FixtureType> {
-    let generic = |name: &str, modes| FixtureType { manufacturer: GENERIC.to_owned(), name: name.to_owned(), modes };
+    let generic = |name: &str, modes| FixtureType { manufacturer: GENERIC.to_owned(), name: name.to_owned(), modes, wheels: Vec::new() };
     let mut types = vec![
         generic("Gradateur", vec![mode("1 canal", &[(A::Dimmer, Coarse, Home::ZERO)]), mode("16 bits", &[(A::Dimmer, Fine, Home::ZERO)])]),
         generic("LED RGB", vec![mode("3 canaux", &[(A::Red, Coarse, Home::ZERO), (A::Green, Coarse, Home::ZERO), (A::Blue, Coarse, Home::ZERO)])]),
@@ -101,7 +101,7 @@ fn led_bar(pixels: u16, white: bool) -> FixtureType {
         mode("Gradateur + une couleur", &dimmed),
     ];
     let name = format!("Barre LED {} {pixels} pixels", if white { "RGBW" } else { "RGB" });
-    FixtureType { manufacturer: GENERIC.to_owned(), name, modes }
+    FixtureType { manufacturer: GENERIC.to_owned(), name, modes, wheels: Vec::new() }
 }
 
 #[cfg(test)]

@@ -66,6 +66,7 @@ pub struct Now<'a> {
     pub midi: &'a MidiMap,
     pub notes: &'a str,
     pub stage: Stage,
+    pub palettes: &'a [crate::fixture_palettes::Palette],
     /// The running scene (only to put it back after « Enregistrer »).
     pub current: Option<usize>,
     pub live: &'a State,
@@ -90,6 +91,7 @@ impl<'a> Now<'a> {
             midi: &show.midi_map,
             notes: &show.notes,
             stage: show.stage,
+            palettes: &show.palettes,
             current: show.current_scene,
             live: &show.live,
             held: show.held(),
@@ -119,6 +121,7 @@ pub struct Snapshot {
     pub midi: MidiMap,
     pub notes: String,
     pub stage: Stage,
+    pub palettes: Vec<crate::fixture_palettes::Palette>,
     pub current: Option<usize>,
     /// The live state and its holds (only for a field left while a new
     /// gesture began, `History::keep_candidate`; otherwise the show's own
@@ -144,6 +147,7 @@ impl Snapshot {
             midi: now.midi.clone(),
             notes: now.notes.to_owned(),
             stage: now.stage,
+            palettes: now.palettes.to_vec(),
             current: now.current,
             live: now.live.clone(),
             held: now.held.clone(),
@@ -166,6 +170,7 @@ impl Snapshot {
             midi: &self.midi,
             notes: &self.notes,
             stage: self.stage,
+            palettes: &self.palettes,
             current: self.current,
             live: &self.live,
             held: &self.held,

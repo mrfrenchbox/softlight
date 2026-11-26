@@ -92,7 +92,7 @@ mod tests {
     use crate::fixture_type::{Home, Resolution};
 
     fn mode(channels: &[(u16, Attribute)]) -> Mode {
-        let channels = (0u16..).zip(channels).map(|(offset, (cell, attribute))| Channel { attribute: attribute.clone(), offset, resolution: Resolution::Coarse, home: Home::ZERO, cell: *cell }).collect();
+        let channels = (0u16..).zip(channels).map(|(offset, (cell, attribute))| Channel::plain(attribute.clone(), offset, Resolution::Coarse, Home::ZERO, *cell)).collect();
         Mode { name: "M".to_owned(), channels }
     }
 

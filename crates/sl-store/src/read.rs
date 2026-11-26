@@ -13,7 +13,7 @@ use sl_show::fixture_type::{Channel, Home, MAX_CELLS, Mode, Resolution};
 use sl_show::{Address, Fixture, FixtureId, FixtureType, Patch, Position, ShowData, Values};
 
 use crate::names::parse_attribute;
-use crate::{APPLICATION_ID, CELLS_SINCE, SCHEMA_VERSION, ShowFile, StoreError};
+use crate::{APPLICATION_ID, CELLS_SINCE, DETAILS_SINCE, SCHEMA_VERSION, ShowFile, StoreError};
 
 /// Opens a show file.
 pub fn load(path: &Path) -> Result<ShowFile, StoreError> {
@@ -71,7 +71,12 @@ fn read_show(db: &Connection, version: i64) -> Result<ShowFile, StoreError> {
     let master = read_master(db)?;
     // Before format 3, every channel and value is the whole fixture's.
     let cells = version >= CELLS_SINCE;
-    let patch = read_fixtures(db, read_types(db, cells)?)?;
+    let mut types = read_types(db, cells)?;
+    // Before format 4, no type has its functions and wheels.
+    if version >= DETAILS_SINCE {
+        crate::details::read(db, &mut types)?;
+    }
+    let patch = read_fixtures(db, types)?;
     let values = read_values(db, &patch, cells)?;
     let outputs = crate::routes::read(db, version)?;
     let mut statement = db.prepare("SELECT name, content FROM parts")?;
@@ -100,7 +105,7 @@ fn read_types(db: &Connection, cells: bool) -> Result<Vec<FixtureType>, StoreErr
         if from_sql(id)? != types.len() {
             return Err(invalid(format!("types de projecteurs mal numérotés ({id})")));
         }
-        types.push(FixtureType { manufacturer, name, modes: Vec::new() });
+        types.push(FixtureType { manufacturer, name, modes: Vec::new(), wheels: Vec::new() });
     }
     let mut statement = db.prepare("SELECT type_id, position, name FROM modes ORDER BY type_id, position")?;
     for row in statement.query_map([], |row| Ok((row.get::<_, i64>(0)?, row.get::<_, i64>(1)?, row.get::<_, String>(2)?)))? {
@@ -141,7 +146,7 @@ fn read_channels(db: &Connection, types: &mut [FixtureType], cells: bool) -> Res
             return Err(invalid(format!("canaux mal numérotés dans le mode « {} »", mode.name)));
         }
         let resolution = if fine { Resolution::Fine } else { Resolution::Coarse };
-        mode.channels.push(Channel { attribute: parse_attribute(&attribute), offset, resolution, home: Home::exact(home), cell });
+        mode.channels.push(Channel::plain(parse_attribute(&attribute), offset, resolution, Home::exact(home), cell));
     }
     Ok(())
 }

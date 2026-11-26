@@ -71,6 +71,7 @@ mod fine_mesh;
 mod fixture_delete;
 mod fixture_menu;
 mod fixture_models;
+mod fixture_palettes;
 mod fixtures;
 mod frame_pace;
 #[cfg(test)]

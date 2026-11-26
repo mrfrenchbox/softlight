@@ -93,6 +93,7 @@ pub struct Step {
     pub midi: Option<MidiEdit>,
     pub notes: Option<Pair<String>>,
     pub stage: Option<Pair<Stage>>,
+    pub palettes: Option<Pair<Vec<crate::fixture_palettes::Palette>>>,
     pub patch: Option<Pair<Arc<sl_show::Show>>>,
     /// The running scene, when a scene stored or deleted changed which
     /// one it is (`put.rs` says when it comes back).
@@ -122,6 +123,7 @@ pub fn diff(base: &Snapshot, noted: (&State, &BTreeSet<Setting>), now: &Now<'_>,
         midi: midi_edit(&base.midi, now.midi),
         notes: (base.notes != now.notes).then(|| Pair { before: base.notes.clone(), after: now.notes.to_owned() }),
         stage: pair(&base.stage, &now.stage),
+        palettes: (base.palettes != now.palettes).then(|| Pair { before: base.palettes.clone(), after: now.palettes.to_vec() }),
         patch: (base.patch.revision() != now.patch.revision()).then(|| Pair { before: Arc::clone(&base.patch), after: Arc::clone(now.patch) }),
         ..Step::default()
     };
@@ -217,6 +219,7 @@ impl Step {
             && self.midi.is_none()
             && self.notes.is_none()
             && self.stage.is_none()
+            && self.palettes.is_none()
             && self.patch.is_none()
     }
 
@@ -326,7 +329,7 @@ impl Step {
         let live = (self.live.len() * 2 + self.gone.len()) * SETTING_BYTES;
         let lists = list(self.groups.as_ref()) + list(self.elements.as_ref()) + list(self.surfaces.as_ref()) + list(self.outputs.as_ref()) + list(self.scenes.as_ref()) + list(self.cues.as_ref());
         let midi = self.midi.as_ref().map_or(0, |m| m.assignments.len() * SETTING_BYTES * 4);
-        let notes = self.notes.as_ref().map_or(0, |n| n.before.len() + n.after.len());
+        let notes = self.notes.as_ref().map_or(0, |n| n.before.len() + n.after.len()) + self.palettes.as_ref().map_or(0, |p| (p.before.len() + p.after.len()) * SETTING_BYTES * 8);
         let media = (self.media.len() + self.library.as_ref().map_or(0, |l| l.added.len())) * SETTING_BYTES * 8;
         // The patch before is the previous step's after: counted once.
         let patch = self.patch.as_ref().map_or(0, |p| patch_weight(&p.after));
