@@ -90,6 +90,10 @@ struct Document {
     /// Absent from canvases written before format 3: the old 20 × 12 m.
     #[serde(default)]
     stage: SavedStage,
+    /// How far and how fast each fixture type turns; absent before, or
+    /// when every type turns at the prudent defaults.
+    #[serde(default)]
+    motion: crate::motion::MotionTable,
 }
 
 /// The stage size as read back, before it is checked (`Stage::repaired`):
@@ -127,6 +131,8 @@ struct DocumentRef<'a> {
     midi: &'a MidiMap,
     notes: &'a str,
     stage: Stage,
+    #[serde(skip_serializing_if = "crate::motion::table::nothing_to_save")]
+    motion: &'a crate::motion::MotionTable,
 }
 
 /// An output as read back. Where it goes is not part of `Output` (the
@@ -193,6 +199,7 @@ pub fn to_text(show: &Show, monitors: &[Monitor]) -> Result<String, String> {
         midi: &show.midi_map,
         notes: &show.notes,
         stage: show.stage,
+        motion: &show.motion,
     };
     serde_json::to_string(&document).map_err(|e| format!("canevas non enregistrable : {e}"))
 }
@@ -237,6 +244,9 @@ pub fn from_text(text: &str, materials: &Path, monitors: &[Monitor]) -> Result<(
     show.midi_map = MidiMap::read(document.midi, document.midi_map, &mut warnings);
     show.notes = document.notes;
     show.stage = stage;
+    let (motion, motion_warnings) = document.motion.repaired();
+    show.motion = motion;
+    warnings.extend(motion_warnings);
     add_missing_built_ins(&mut show.library);
     // New user materials since the save join the library (at the end).
     show.reload_user_materials();

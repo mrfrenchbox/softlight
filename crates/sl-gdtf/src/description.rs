@@ -33,6 +33,9 @@ pub struct Description {
     /// What was skipped or changed, in French, one line each: the add
     /// dialog shows them.
     pub warnings: Vec<String>,
+    /// How far and how fast it turns, as far as the file says
+    /// (`motion.rs`).
+    pub motion: crate::motion::Motion,
 }
 
 /// Reads the text of a `description.xml`.
@@ -58,7 +61,8 @@ pub fn parse(xml: &str) -> Result<Description, GdtfError> {
         return Err(GdtfError::NoModes(refused));
     }
     warnings.extend(refused);
-    Ok(Description { fixture_type: FixtureType { manufacturer, name, modes }, warnings })
+    let motion = crate::motion::read(fixture);
+    Ok(Description { fixture_type: FixtureType { manufacturer, name, modes }, warnings, motion })
 }
 
 /// A mode read, if softlight can offer it; otherwise why not.

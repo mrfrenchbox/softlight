@@ -413,6 +413,10 @@ pub struct Show {
     /// mirror of the patch, never saved, kept up to date at the start of
     /// each frame (`real_types::sync`).
     pub real_types: crate::real_types::RealTypes,
+    /// How far and how fast each fixture type turns (saved with the show).
+    pub motion: crate::motion::MotionTable,
+    /// Where each head is on the plan (`motion::motors`, never saved).
+    pub motors: crate::motion::motors::Motors,
 }
 
 impl Show {
@@ -480,6 +484,8 @@ impl Show {
             notes: String::new(),
             stage: Stage::default(),
             real_types: crate::real_types::RealTypes::default(),
+            motion: crate::motion::MotionTable::default(),
+            motors: crate::motion::motors::Motors::default(),
         }
     }
 

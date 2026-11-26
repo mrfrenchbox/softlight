@@ -201,7 +201,7 @@ fn a_clock_free_effect_whose_setting_moves_is_drawn_every_frame() {
     assert_eq!(bench.frame(), DRAWN);
     assert_eq!(bench.frame(), KEPT, "nothing moves yet");
     // From the middle of its ramp, so the gain is not held at an end.
-    let sweep = crate::fixtures::AttributeEffect { wave: crate::fixtures::Wave::Ramp, bars: 4.0, size: 1.0, phase: 0.5 };
+    let sweep = crate::fixtures::AttributeEffect { wave: crate::fixtures::Wave::Ramp, bars: 4.0, size: 1.0, phase: 0.5, adapt: true };
     bench.set(Setting::MediaParamFx(gain, ParamKey::of(1)), Value::Effect(sweep));
     for _ in 0..4 {
         assert_eq!(bench.frame(), DRAWN, "its setting moved: another picture");

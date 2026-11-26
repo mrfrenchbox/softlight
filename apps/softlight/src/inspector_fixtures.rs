@@ -78,6 +78,9 @@ pub fn fixtures_panel(ui: &mut Ui, show: &mut Show) {
             for row in family_rows {
                 attr_row(ui, show, selected.len(), row);
             }
+            if family == Family::Position {
+                crate::motion::ui::limits_section(ui, show, &selected);
+            }
         });
     }
     color::other_channels(ui, show, &selected);
@@ -155,7 +158,11 @@ fn effect_settings(ui: &mut Ui, show: &mut Show, row: &Row, mut fx: AttributeEff
     let attribute = row.attribute;
     let spread = rules::current_spread(show, row);
     let mut chosen = spread;
-    let changed = effect_editor(ui, ("attr", attribute), &mut fx);
+    let changed = if crate::motion::ui::moves(attribute) {
+        crate::motion::ui::effect_editor(ui, show, &row.having, attribute, &mut fx)
+    } else {
+        effect_editor(ui, ("attr", attribute), &mut fx)
+    };
     if row.having.len() > 1 {
         ui.indent(("spread", attribute), |ui| {
             ui.horizontal(|ui| {

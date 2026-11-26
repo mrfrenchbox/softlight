@@ -111,7 +111,7 @@ fn set_group(show: &Show, state: &mut State, group: usize, l: &Look) {
             // A circle: pan and tilt sines a quarter-cycle apart, spread along the group.
             #[allow(clippy::cast_precision_loss)] // small counts
             let phase = position as f32 / count;
-            let fx = AttributeEffect { wave: Wave::Sine, bars: 1.0, size: 0.6, phase };
+            let fx = AttributeEffect { wave: Wave::Sine, bars: 1.0, size: 0.6, phase, adapt: true };
             state.set(Setting::AttrFx(i, Attribute::Pan), Value::Effect(fx));
             state.set(Setting::AttrFx(i, Attribute::Tilt), Value::Effect(AttributeEffect { phase: phase + 0.25, size: 0.4, ..fx }));
         }
@@ -216,7 +216,7 @@ fn chorus(show: &Show) -> Scene {
     let speed = input(show, "Plasma", "vitesse");
     s.set(Setting::SurfaceParam(WALL, speed), Value::Number(0.05));
     s.set(Setting::SurfaceParam(LED, speed), Value::Number(1.0));
-    s.set(Setting::SurfaceParamFx(SCREEN, input(show, "Plasma", "teinte")), Value::Effect(AttributeEffect { wave: Wave::Ramp, bars: 4.0, size: 1.0, phase: 0.0 }));
+    s.set(Setting::SurfaceParamFx(SCREEN, input(show, "Plasma", "teinte")), Value::Effect(AttributeEffect { wave: Wave::Ramp, bars: 4.0, size: 1.0, phase: 0.0, adapt: true }));
     set_attr(show, &mut s, FACE, Attribute::Prism, 1.0);
     set_attr(show, &mut s, FACE, Attribute::Zoom, 0.5);
     set_group(show, &mut s, FACE, &look(1.0, MAGENTA, true, false));
@@ -289,7 +289,7 @@ fn cues(show: &Show) -> Vec<Cue> {
     for i in show.group_members(FACE) {
         white_spots.set(Setting::FixtureColor(i), Value::Color(WHITE));
         // An effect of size zero holds the fixture still while the cue runs.
-        let still = AttributeEffect { wave: Wave::Sine, bars: 1.0, size: 0.0, phase: 0.0 };
+        let still = AttributeEffect { wave: Wave::Sine, bars: 1.0, size: 0.0, phase: 0.0, adapt: true };
         white_spots.set(Setting::AttrFx(i, Attribute::Pan), Value::Effect(still));
         white_spots.set(Setting::AttrFx(i, Attribute::Tilt), Value::Effect(still));
         white_spots.set(Setting::FixtureIntensity(i), Value::Number(1.0));

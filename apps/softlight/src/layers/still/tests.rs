@@ -426,7 +426,7 @@ fn a_live_input_in_an_effect_slot_moves_too() {
 
 /// A tempo effect that sweeps a setting's whole range in four bars.
 fn sweep() -> Value {
-    Value::Effect(crate::fixtures::AttributeEffect { wave: crate::fixtures::Wave::Ramp, bars: 4.0, size: 1.0, phase: 0.0 })
+    Value::Effect(crate::fixtures::AttributeEffect { wave: crate::fixtures::Wave::Ramp, bars: 4.0, size: 1.0, phase: 0.0, adapt: true })
 }
 
 /// The fingerprints of surface 0 at two times of the show's clock, half a
