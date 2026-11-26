@@ -82,7 +82,7 @@ fn a_plain_channel_has_no_course_and_a_built_in_type_none_at_all() {
     assert!(courses.get(Attribute::Dimmer).is_none(), "the intensity stays a slider");
     let built_in = &sl_show::builtin::types()[sl_show::builtin::MOVING_HEAD];
     let plain = courses_of(built_in);
-    assert_eq!(plain, Courses { wheels: Vec::new(), ..Courses::default() });
+    assert_eq!(plain, Courses::default());
     assert_eq!(plain.shutter_open, None, "its shutter rests open by itself");
 }
 

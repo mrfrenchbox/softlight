@@ -178,10 +178,23 @@ impl RealTypes {
         self.stamp = Some(stamp);
         let by_number: HashMap<u32, &sl_show::Fixture> = patch.patch().fixtures.iter().map(|f| (f.id.0, f)).collect();
         let mut of_element = Vec::with_capacity(elements.len());
+        // One type per (type, mode) of the patch, worked out once.
+        let mut known: HashMap<(usize, usize), Option<usize>> = HashMap::new();
         for element in elements {
-            let fixture = element.fixture.and_then(|n| by_number.get(&n).copied());
-            let found = fixture.and_then(|f| Some(RealType::of(patch.patch().types.get(f.fixture_type)?, patch.patch().mode_of(f).ok()?)));
-            of_element.push(found.map(|t| self.slot_for(t)));
+            let Some(f) = element.fixture.and_then(|n| by_number.get(&n).copied()) else {
+                of_element.push(None);
+                continue;
+            };
+            let slot = match known.get(&(f.fixture_type, f.mode)) {
+                Some(slot) => *slot,
+                None => {
+                    let found = patch.patch().types.get(f.fixture_type).zip(patch.patch().mode_of(f).ok()).map(|(t, m)| RealType::of(t, m));
+                    let slot = found.map(|t| self.slot_for(t));
+                    known.insert((f.fixture_type, f.mode), slot);
+                    slot
+                }
+            };
+            of_element.push(slot);
         }
         self.of_element = of_element;
         true

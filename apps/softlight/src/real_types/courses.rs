@@ -13,6 +13,8 @@
 //! (strobe on the drawing), the palettes and the DMX bridge, on the
 //! window's thread and the playback thread, under the application's lock.
 
+use std::sync::Arc;
+
 use sl_show::fixture_type::Resolution;
 use sl_show::functions::{Function, Functions, Range, Unit, Wheel};
 use sl_show::{Attribute as Real, Mode};
@@ -29,8 +31,8 @@ pub struct Course {
     pub resolution: Resolution,
     /// Its resting value.
     pub home: u16,
-    /// Its type's wheels, which its functions refer to by place.
-    pub wheels: Vec<Wheel>,
+    /// Its type's wheels, which its functions refer to by place (shared).
+    pub wheels: Arc<[Wheel]>,
 }
 
 impl Course {
@@ -89,8 +91,8 @@ pub struct Courses {
     /// The course of each canvas attribute's channel, by
     /// `Attribute::index`, when the file describes it.
     by_attribute: [Option<Course>; 24],
-    /// The type's wheels.
-    pub wheels: Vec<Wheel>,
+    /// The type's wheels (shared with its courses).
+    pub wheels: Arc<[Wheel]>,
     /// Its control channels.
     pub controls: Vec<Control>,
     /// Where its shutter is open (16-bit scale), when the file says.
@@ -102,15 +104,16 @@ impl Courses {
     /// offered (`attributes`), with its type's wheels.
     #[must_use]
     pub fn of(mode: &Mode, wheels: &[Wheel], attributes: crate::fixtures::AttrSet) -> Self {
-        let mut courses = Self { wheels: wheels.to_vec(), ..Self::default() };
+        let wheels: Arc<[Wheel]> = wheels.into();
+        let mut courses = Self { wheels: Arc::clone(&wheels), ..Self::default() };
         let extras = crate::patch_bridge::extra_channels(mode);
         for attribute in attributes.iter().filter(|a| *a != Attribute::Dimmer) {
-            let course = crate::patch_bridge::real_of(attribute, &extras).and_then(|real| mode.channels.iter().find(|c| c.cell == 0 && c.attribute == real)).and_then(|c| course_of(c, wheels));
+            let course = crate::patch_bridge::real_of(attribute, &extras).and_then(|real| mode.channels.iter().find(|c| c.cell == 0 && c.attribute == real)).and_then(|c| course_of(c, &wheels));
             if let Some(slot) = courses.by_attribute.get_mut(attribute.index()) {
                 *slot = course;
             }
         }
-        courses.controls = mode.channels.iter().filter(|c| c.cell == 0 && c.attribute == Real::Control).filter_map(|c| Some(Control { attribute: c.attribute.clone(), course: course_of(c, &[])? })).collect();
+        courses.controls = mode.channels.iter().filter(|c| c.cell == 0 && c.attribute == Real::Control).filter_map(|c| Some(Control { attribute: c.attribute.clone(), course: course_of(c, &Arc::from(Vec::new()))? })).collect();
         courses.shutter_open = courses.get(Attribute::Strobe).and_then(open_value);
         courses
     }
@@ -124,8 +127,8 @@ impl Courses {
 }
 
 /// A channel's course, when the file describes its functions.
-fn course_of(channel: &sl_show::fixture_type::Channel, wheels: &[Wheel]) -> Option<Course> {
-    (!channel.functions.is_empty()).then(|| Course { functions: channel.functions.clone(), resolution: channel.resolution, home: channel.home.raw(), wheels: wheels.to_vec() })
+fn course_of(channel: &sl_show::fixture_type::Channel, wheels: &Arc<[Wheel]>) -> Option<Course> {
+    (!channel.functions.is_empty()).then(|| Course { functions: channel.functions.clone(), resolution: channel.resolution, home: channel.home.raw(), wheels: Arc::clone(wheels) })
 }
 
 /// A value of the canvas (0..1) on the 16-bit scale.

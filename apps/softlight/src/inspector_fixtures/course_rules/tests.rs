@@ -85,6 +85,16 @@ fn a_rotation_turns_each_way_at_a_speed() {
 }
 
 #[test]
+fn a_plain_channel_follows_a_described_slider() {
+    let (show, _) = rig();
+    let pan = row_of(&show, Attribute::Pan);
+    let values = within(&show, &pan, "Pan", Within::Physical(0.0));
+    let hero = given(&values, 0).unwrap();
+    assert!((hero - 0.5).abs() < 1e-3, "0° is the middle of -270..270");
+    assert_eq!(given(&values, 1), Some(hero), "the Lyre basique's pan moves with it");
+}
+
+#[test]
 fn a_function_and_a_place_within_it() {
     let (show, _) = rig();
     let row = row_of(&show, Attribute::Gobo1);

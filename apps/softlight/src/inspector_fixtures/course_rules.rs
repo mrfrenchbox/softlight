@@ -74,16 +74,23 @@ pub enum Within {
 /// A move within the function `name`: each fixture's own function of
 /// that name, at the same physical value (or the same part of its range
 /// when it has no physical course).
+/// A fixture whose type does not describe the channel (a built-in type, a
+/// type saved before named ranges) takes the first fixture's value, as a
+/// plain slider gives it.
 #[must_use]
 pub fn within(show: &Show, row: &Row, name: &str, at: Within) -> Values {
-    each(show, row, |course| {
+    let mut values = each(show, row, |course| {
         let f = function_named(course, name)?;
         let raw = match at {
             Within::Physical(value) => f.raw_for(value).unwrap_or_else(|| f.range.middle()),
             Within::Fraction(fraction) => f.range.at(fraction),
         };
         Some(unit(raw))
-    })
+    });
+    if let Some(&(_, first)) = values.first() {
+        values.extend(row.having.iter().filter(|i| course_of(show, **i, row.attribute).is_none()).map(|i| (*i, first)));
+    }
+    values
 }
 
 /// What the shutter buttons ask.
