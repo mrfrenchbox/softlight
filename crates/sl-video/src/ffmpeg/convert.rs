@@ -11,6 +11,7 @@ use std::ffi::OsString;
 use std::io::BufReader;
 use std::path::{Path, PathBuf};
 use std::process::Child;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::thread::JoinHandle;
 
@@ -18,7 +19,8 @@ use crate::ffmpeg::{pipe, program};
 
 /// End of the name of the copy.
 const ENDING: &str = "hap.mov";
-/// End of its name while it is being written.
+/// End of its name while it is being written, before a number of its own
+/// (`unfinished_path`).
 const UNFINISHED: &str = "hap.mov.en-cours";
 /// HAP pictures are made of blocks of this side.
 const BLOCK: u32 = 4;
@@ -38,6 +40,15 @@ pub enum Progress {
 #[must_use]
 pub fn hap_path(source: &Path) -> PathBuf {
     source.with_extension(ENDING)
+}
+
+/// The name `source`'s copy is written under: its own to this conversion
+/// (this program's number, then a count), so that two conversions, even
+/// by two softlights at once, never write the same file.
+fn unfinished_path(source: &Path) -> PathBuf {
+    static COUNT: AtomicU64 = AtomicU64::new(0);
+    let count = COUNT.fetch_add(1, Ordering::Relaxed);
+    source.with_extension(format!("{UNFINISHED}-{}-{count}", std::process::id()))
 }
 
 /// Why a HAP copy of `source` cannot be made, if it cannot: it is already
@@ -73,7 +84,7 @@ impl Conversion {
         if let Some(refusal) = refusal(source) {
             return Err(refusal);
         }
-        let unfinished = source.with_extension(UNFINISHED);
+        let unfinished = unfinished_path(source);
         let args = arguments(source, &unfinished, alpha)?;
         let not_started = |e: std::io::Error| format!("ffmpeg n'a pas démarré ({e})");
         let mut child = program::command(ffmpeg).args(args).spawn().map_err(not_started)?;
@@ -175,8 +186,9 @@ fn spawn<T: Send + 'static>(work: impl FnOnce() -> T + Send + 'static) -> std::i
 /// What `ffmpeg` is told: the first real video track, at its displayed
 /// shape, sides rounded to whole blocks (HAP wants it), in HAP (HAP Alpha
 /// for a video with transparency), with its progress on its output. The
-/// file under the unfinished name is softlight's own: an older one, left
-/// by a stop, is written over.
+/// file under the unfinished name is this conversion's own
+/// (`unfinished_path`): `-y` only writes over one an earlier softlight
+/// left with the same number.
 fn arguments(source: &Path, unfinished: &Path, alpha: bool) -> Result<Vec<OsString>, String> {
     let before = ["-loglevel", "error", "-nostats", "-progress", "pipe:1", "-y"].map(OsString::from);
     let mut args = program::input(source, &before)?;
@@ -233,6 +245,18 @@ mod tests {
         assert!(after("-vf").contains("round(ih/4)*4"));
         let alpha = arguments(Path::new("a.mov"), Path::new("b"), true).unwrap();
         assert!(alpha.iter().any(|a| a == "hap_alpha"));
+    }
+
+    #[test]
+    fn two_conversions_never_write_the_same_unfinished_file() {
+        let first = unfinished_path(Path::new("clips/boucle.mp4"));
+        let second = unfinished_path(Path::new("clips/boucle.mp4"));
+        assert_ne!(first, second);
+        for path in [&first, &second] {
+            let name = path.file_name().unwrap().to_string_lossy();
+            assert!(name.starts_with(&format!("boucle.hap.mov.en-cours-{}-", std::process::id())), "{name}");
+            assert_eq!(path.parent(), Some(Path::new("clips")), "beside the video");
+        }
     }
 
     #[test]
