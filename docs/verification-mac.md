@@ -102,6 +102,15 @@ Le code a déjà été relu pour macOS et corrigé là où c'était possible san
 - [ ] Taper une vitesse dans « Vitesse des moteurs », puis ⌘Z : la valeur d'avant revient.
 - [ ] Un show enregistré sur le PC avec une vitesse tapée à la main la retrouve sur le Mac.
 
+### Panneau Palettes et déplacement par groupe
+
+- [ ] Panneau du bas, menu, **Palettes** : les tuiles apparaissent sans rien enregistrer (couleurs, filtres de la roue de la Hero Spot 90, gobos, rotations, prisme, shutter, positions, mouvements, programmes, intensités). Les images des gobos (BeskydBeam des échantillons) s'affichent, nettes, sur fond noir. Noter si le panneau saccade quand il est grand ouvert (les pastilles sont recalculées à chaque image).
+- [ ] Rien de sélectionné : « Rouge » colore tout le monde (LED mélangées, roue de la Hero sur son rouge). Sélectionner une lyre : seule elle change. La tuile cliquée porte la coche orange.
+- [ ] Lyres « Accrochées » (ou « Au sol » selon le montage), groupe des deux Hero : **Centre scène** doit croiser les faisceaux au milieu du plateau ; sinon cocher **Pan inversé** et noter. **Éventail large** s'ouvre dans l'ordre du groupe ; **Croisé** croise.
+- [ ] **Cercle** : le mouvement démarre sans à-coup, tourne au tempo ; un second clic l'arrête en douceur, la tête revient à sa position. Changer la **Taille** et le **Cycle** pendant qu'il tourne. Sur la vraie lyre : elle ne décroche jamais (le cycle est adapté au moteur).
+- [ ] « Nouvelle cue avec ces réglages » après un cercle : relancer la cue après « Revenir à la scène », le cercle revient. Ctrl+Z défait un clic de tuile.
+- [ ] Inspecteur : **Valeurs manuelles** est replié ; ouvert, chaque canal est là, avec ses boutons nommés.
+
 ## 7. Boîtier DMX USB
 
 - [ ] Fermer tout autre logiciel DMX (QLC+, logiciels Enttec…). Boîtier branché, taper `ls /dev/cu.*` dans Terminal et noter le résultat (`cu.usbserial-…` pour ENTTEC et câbles FTDI, `cu.usbmodem…` pour les boîtiers série USB).
