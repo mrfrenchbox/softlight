@@ -90,6 +90,14 @@ pub fn deletes_fixtures(show: &Show) -> bool {
     show.view == crate::model::View::Canvas && show.focus == Focus::Fixtures && !show.selection.is_empty()
 }
 
+/// Whether Delete or Backspace went down alone this frame (a Mac's ⌫ key
+/// is Backspace; Delete needs fn there): one deletion asked per press, a
+/// held key's repeats left out. Also read by the Patch view.
+#[must_use]
+pub fn delete_key_pressed(ctx: &egui::Context) -> bool {
+    pressed_once(ctx, Key::Delete) || pressed_once(ctx, Key::Backspace)
+}
+
 /// Keys 1 to 9 launch the scenes in that place.
 const SCENE_KEYS: [Key; 9] = [Key::Num1, Key::Num2, Key::Num3, Key::Num4, Key::Num5, Key::Num6, Key::Num7, Key::Num8, Key::Num9];
 
@@ -167,12 +175,13 @@ impl crate::DesignApp {
         if let Some((_, action)) = single.iter().find(|(k, _)| pressed(*k)) {
             return Some(*action);
         }
-        // A Mac's ⌫ key is Backspace (Delete needs fn): both delete.
-        if pressed(Key::Delete) || pressed(Key::Backspace) {
+        if delete_key_pressed(ctx) {
             if deletes_fixtures(&self.show) {
                 return Some(Action::DeleteFixtures);
             }
+            // In the Patch view the key is the table's (`patch_view`).
             if let Focus::Surface(index) = self.show.focus
+                && self.show.view != crate::model::View::Patch
                 && self.show.layout_editable()
                 && self.show.surfaces.get(index).is_some_and(|s| !s.locked)
             {
@@ -268,6 +277,26 @@ mod tests {
         // repeat since Z is still down. One step only.
         assert_eq!(frame(Key::Z, ctrl, true), Some(Action::Undo));
         assert_eq!(frame(Key::Z, ctrl, true), None, "a repeat does not undo again");
+    }
+
+    #[test]
+    fn the_delete_key_held_down_asks_once() {
+        let ctx = egui::Context::default();
+        let frame = |key: Key, modifiers: Modifiers| {
+            let press = egui::Event::Key { key, physical_key: Some(key), pressed: true, repeat: false, modifiers };
+            let mut found = false;
+            let mut output = ctx.run_ui(egui::RawInput { events: vec![press], ..Default::default() }, |ui| found = delete_key_pressed(ui.ctx()));
+            output.textures_delta.clear();
+            found
+        };
+        assert!(frame(Key::Delete, Modifiers::NONE));
+        assert!(!frame(Key::Delete, Modifiers::NONE), "still down: the keyboard's repeat");
+        assert!(frame(Key::Backspace, Modifiers::NONE), "a Mac's ⌫");
+        assert!(!frame(Key::Escape, Modifiers::NONE));
+        let release = |key| egui::Event::Key { key, physical_key: Some(key), pressed: false, repeat: false, modifiers: Modifiers::NONE };
+        let mut output = ctx.run_ui(egui::RawInput { events: vec![release(Key::Delete), release(Key::Backspace)], ..Default::default() }, |_| {});
+        output.textures_delta.clear();
+        assert!(!frame(Key::Delete, Modifiers { ctrl: true, command: true, ..Modifiers::default() }), "not with Ctrl");
     }
 
     #[test]

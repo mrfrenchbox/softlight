@@ -530,8 +530,9 @@ impl DesignApp {
             self.files.ask_before_deleting(false);
         }
         if served.deleted {
-            // A controller's Flash remembers settings by fixture number.
+            // A controller's Flash, the menus remember fixtures by number.
             self.midi.show_replaced();
+            self.forget_numbers();
         }
         if let Some((text, error)) = served.message {
             self.files.tell(text, error);
@@ -673,7 +674,7 @@ impl DesignApp {
         self.prepare_frame(&ctx, frame, now);
 
         // While a question is on screen, only its answer acts.
-        let asking = self.files.asking();
+        let asking = self.files.asking() || fixture_delete::asking(&ctx);
         let mut actions: Vec<Action> = if asking { Vec::new() } else { self.shortcuts(&ctx).into_iter().collect() };
         actions.extend(palette::palette(&ctx, &self.show, &mut self.palette));
         palette::help(&ctx, &self.show, &mut self.palette);
