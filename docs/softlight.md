@@ -168,6 +168,18 @@ Une lyre ne tourne pas plus vite que son moteur. Un effet au tempo sur le pan ou
 
 **Les shows d'avant** : leurs effets gardent leur cycle, sauf quand il est trop rapide pour la lyre : « Adapter à la lyre » est coché aussi pour eux, donc un effet qui faisait décrocher la lyre est maintenant ralenti (sur le plan comme en DMX). Décoche-le sur l'effet pour retrouver l'ancien comportement.
 
+### Le joystick
+
+En haut de la section **Position** de l'inspecteur, un cadre sert de joystick pour les lyres sélectionnées : de gauche à droite le pan, de haut en bas le tilt (le haut du cadre est le tilt à 0, comme la position « Ciel »).
+
+- Chaque lyre est un point orange (là où est son moteur en ce moment, comme sur le plan) avec un petit cercle (là où elle va). Le grand cercle blanc est le milieu des lyres.
+- **Relatif** (par défaut) : glisser n'importe où dans le cadre déplace toutes les lyres du même angle, à partir de là où chacune est : leur écart est gardé. Quand une lyre arrive au bout de sa course, toutes s'arrêtent dans ce sens, pour que l'écart ne change jamais tout seul.
+- **Absolu** : toutes les lyres vont sous le pointeur.
+- **Maj** en glissant : 10 fois plus fin (toujours relatif).
+- **Centrer** : pan et tilt au milieu de leur course. Les effets au tempo en cours continuent autour.
+- Le cadre est en degrés, d'après la course de chaque modèle (section « Vitesse des moteurs » : fichier GDTF, patch ou valeurs prudentes) ; deux modèles différents tournent donc du même angle. Sous le cadre : « Pan ±270° · tilt ±135° ».
+- Ce que tu règles ainsi compte comme réglé à la main (il passe devant les cues), et un glisser se défait en une seule fois avec Ctrl+Z. Le plan suit les moteurs simulés : une lyre lente arrive en retard, comme sur scène.
+
 ## Le panneau Palettes : jouer en cliquant des tuiles
 
 Dans le panneau du bas, menu en haut à gauche, choisis **Palettes**. Tout ce que savent faire les projecteurs du show y est, prêt à jouer, **sans rien enregistrer avant** : softlight lit le fichier de chaque projecteur. Tu cliques une tuile, comme tu lancerais une scène ; tu ne cherches jamais un pourcentage. Le panneau marche en Édition comme en Live.
@@ -394,6 +406,49 @@ Rien n'a encore été essayé sur un vrai contrôleur : les messages viennent de
 - Un fader motorisé sans détection du toucher, envoyé à une nouvelle valeur, dit où il passe en chemin : pendant 0,6 s ces positions ne sont pas prises pour ta main. Une main qui le tire dans l'autre sens, ou après, reprend la main tout de suite.
 - Pads de scène et de cue : éteint s'il n'y a rien, une couleur « disponible », une autre « en cours », qui clignote pendant un fondu. Sur une LED d'une seule couleur, « disponible » reste éteint.
 - Au branchement, à l'ouverture d'un show et au passage Édition / Live, tout le contrôleur est remis à jour. Ce qui ne pilote rien est éteint (et un fader motorisé redescend). Un contrôleur qu'il faut d'abord passer dans un mode (Launchpad, APC40, X-Touch Mini) reçoit ce message, puis le reste 0,2 s plus tard, le temps qu'il change de mode ; si le message n'a pas pu partir, il est renvoyé.
+
+## Manettes
+
+Une manette de jeu pilote les lyres : PlayStation 5 (DualSense) et PlayStation 4 (DualShock 4), en USB ou en Bluetooth, manettes Xbox et manettes génériques, plusieurs à la fois, sous Windows et sur Mac.
+
+### Brancher
+
+- Branche la manette en USB, ou associe-la en Bluetooth (DualSense : maintenir **Create** et **PS** jusqu'à ce que la barre clignote, puis l'associer dans les réglages Bluetooth). Elle apparaît en une seconde dans la vue **Interfaces**, section **Manettes**, avec son nom, un voyant qui s'allume quand elle bouge, et l'image de ses sticks, gâchettes et boutons en direct : c'est là que tu vérifies qu'elle répond.
+- « lue par le système » : la manette passe par Windows ou macOS (manettes Xbox et génériques). « lue en direct (HID) » : une manette Sony est lue par softlight lui-même, bouton par bouton, ce qui marche même quand le système la montre mal.
+- Débranchée, éteinte ou hors de portée, la barre d'état le dit (« Manette débranchée ») et tout ce que ses boutons tenaient est relâché (un flash s'éteint). Rebranchée, elle reprend toute seule.
+- **Utilisée** : décochée, la manette ne fait plus rien dans ce show.
+- DS4Windows, DSX ou Steam peuvent cacher la manette Sony (HidHide) et montrer à sa place une manette Xbox virtuelle : softlight voit alors cette manette Xbox, et tout marche pareil (les boutons portent les noms Xbox : A = croix, B = rond, X = carré, Y = triangle). Si la manette n'apparaît pas du tout, ferme ces logiciels.
+- Les manettes agissent aussi quand la fenêtre est cachée ou derrière un autre programme.
+
+### Ce que fait chaque partie (préréglage « Lyres »)
+
+| Sur la manette | Ce que ça fait |
+|---|---|
+| Stick gauche | Pan et tilt des lyres sélectionnées. Plus tu pousses, plus elles vont vite ; lâché, elles restent où elles sont. Vers le haut : le faisceau monte (tilt vers 0) |
+| Stick droit | Pareil, 10 fois plus fin, pour viser |
+| L2 / R2 (LT / RT) | Intensité de la sélection − / +, plus vite quand la gâchette est enfoncée à fond |
+| Create (Share, View) tenu + L2 / R2 | Zoom − / + |
+| Flèches gauche / droite | Couleur précédente / suivante |
+| Flèches haut / bas | Gobo précédent / suivant |
+| Croix (A) | Go : scène suivante |
+| Rond (B) | Flash : la sélection à fond tant que tu appuies ; relâché, tout revient comme avant |
+| Carré (X) | Noir, marche / arrêt |
+| Triangle (Y) | Tap tempo |
+| L1 / R1 (LB / RB) | Groupe précédent / suivant (la barre d'état dit lequel) |
+| Create tenu + L1 / R1 | Projecteur précédent / suivant dans le groupe |
+| Options (Menu) | Revenir à la scène, pour la sélection |
+| PS, L3, R3, pavé tactile, micro | Rien (à toi de les donner) |
+
+- **Vitesse des sticks** : stick gauche à fond, la moitié de la vitesse du moteur le plus lent de la sélection (section « Vitesse des moteurs ») ; la course du stick est progressive (à mi-course, le quart de la vitesse). Les lyres ne vont donc jamais plus vite que leur moteur, et gardent leur écart comme avec le joystick. Les petits mouvements du stick au repos (zone morte) sont ignorés.
+- **Couleurs** : une lyre à roue de couleurs passe d'un filtre à l'autre, avec les noms de son fichier GDTF (« Rouge », « Vert »…, dits dans la barre d'état) ; une roue sans noms avance par huitièmes. Une lyre à LED (rouge, vert, bleu, blanc) passe d'une pastille de l'inspecteur à la suivante. Après la dernière, la première revient.
+- **Gobos** : les gobos nommés de la roue (« Ouvert », « Gobo 1 »…), dans la fonction où elle est (les gobos fixes, ou les gobos qui tremblent si elle y est).
+- Tout ce que fait la manette compte comme réglé à la main : il passe devant les cues, jusqu'à la prochaine scène ou « Revenir à la scène ». Comme un contrôleur MIDI, ce n'est pas une étape de Ctrl+Z.
+
+### Changer les assignations
+
+- Vue Interfaces > Manettes > **Assignations des manettes** : chaque bouton, stick et gâchette, avec un menu de ce qu'il peut faire. Le titre dit « Lyres (modifié) » dès que tu changes quelque chose ; **Revenir au préréglage « Lyres »** remet tout comme à l'origine. Les assignations sont les mêmes pour toutes les manettes, et sont enregistrées dans le show (seulement si elles diffèrent du préréglage). Ctrl+Z défait un changement.
+- **Assigner un réglage** : le piano à droite d'un réglage de l'inspecteur (comme pour le MIDI), puis appuie sur un bouton ou enfonce une gâchette : le premier contrôle touché, MIDI ou manette, prend le réglage, et la barre d'état dit ce qu'il remplace. Un bouton sur un réglage bascule (comme un bouton MIDI), sur une scène, une cue, Go ou le Tap il déclenche ; une gâchette sur un réglage le suit (à moitié enfoncée : 50 %). Les sticks ne s'assignent pas : ils tournent les lyres. Le survol du piano dit sur quel bouton de la manette est le réglage.
+- Pas de vibration ni de couleur de la barre lumineuse pour l'instant.
 
 ## Tempo
 
