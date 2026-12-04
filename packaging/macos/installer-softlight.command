@@ -163,6 +163,21 @@ write_info_plist() {
 PLIST
 }
 
+# Les fiches GDTF écrites à la main : une par dossier de gdtf-a-tester qui
+# contient un description.xml, zippée sous le nom du dossier (« _ » lu
+# comme une espace). Rien n'échoue s'il n'y en a aucune.
+copy_gdtf_files() {
+    local folder name
+    mkdir -p "$DOCUMENTS/gdtf"
+    for folder in "$BUILD/sources/gdtf-a-tester/"*/; do
+        if [ -f "${folder}description.xml" ]; then
+            name="$(basename "$folder" | tr '_' ' ').gdtf"
+            rm -f "$DOCUMENTS/gdtf/$name"
+            (cd "$folder" && zip -q -r -X "$DOCUMENTS/gdtf/$name" .)
+        fi
+    done
+}
+
 make_app() {
     step "5/6 Rangement dans ~/Applications"
     local built="$BUILD/target/release"
@@ -179,8 +194,7 @@ make_app() {
     # matériaux restent dans ton dossier, pour survivre aux mises à jour.
     cp -R "$BUILD/sources/apps/softlight/demo" "$APP/Contents/MacOS/demo"
     ln -s "$MATERIALS" "$APP/Contents/MacOS/materiaux"
-    mkdir -p "$DOCUMENTS/gdtf"
-    cp "$BUILD/sources/gdtf-a-tester/"*.gdtf "$DOCUMENTS/gdtf/"
+    copy_gdtf_files
     cp "$BUILD/sources/docs/softlight.md" "$DOCUMENTS/mode-d-emploi.md"
     cp "$BUILD/sources/docs/verification-mac.md" "$DOCUMENTS/verification-mac.md"
     echo "Programme : $APP"

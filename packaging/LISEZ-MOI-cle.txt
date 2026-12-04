@@ -1,0 +1,17 @@
+softlight - cle USB du {{DATE}} (version {{COMMIT}})
+======================================================
+
+Deux versions du meme softlight (meme code) :
+
+- Windows : dossier "Windows\softlight". Copie ce dossier sur le PC (bureau,
+  ou laisse-le sur la cle) et double-clique sur softlight.exe. Rien a
+  installer. Lis Windows\softlight\LISEZ-MOI.txt.
+
+- Mac : dossier "Mac". Copie tout le dossier Mac sur le Mac (bureau par
+  exemple), puis double-clique sur "Installer softlight.command".
+  softlight est compile sur le Mac lui-meme : il faut Internet la premiere
+  fois, et 5 a 15 minutes. Lis Mac/LISEZ-MOI-Mac.txt.
+  Fais-le avant une soiree, pas sur place.
+
+Les shows (.softlight) passent d'un ordinateur a l'autre : les deux
+versions lisent et ecrivent le meme format.

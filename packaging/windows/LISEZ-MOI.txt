@@ -1,0 +1,58 @@
+softlight - version portable pour Windows ({{DATE}}, version {{COMMIT}})
+=========================================================================
+
+LANCER
+- Copie ce dossier ou tu veux (bureau, cle USB...), puis double-clique
+  sur softlight.exe. Rien a installer.
+- Garde ensemble softlight.exe et les dossiers "demo" et "materiaux" :
+  le show de demo (menu ☰ > Ouvrir le show de demo) y prend ses images et
+  ses videos, et tes propres materiaux ISF vont dans "materiaux".
+- Tout ce que sait faire softlight est explique dans mode-d-emploi.md.
+
+BOITIERS DMX USB
+- Certains boitiers demandent une fois, sur chaque PC, le pilote WinUSB
+  installe avec Zadig (zadig.akeo.ie : Options > List All Devices, choisis
+  le boitier et rien d'autre, WinUSB, Install Driver). C'est le cas des
+  uDMX et des anciens Sunlite (SIUDI-DMX OUT, USBDMX2). Le logiciel du
+  fabricant ne voit plus alors le boitier.
+- D'autres boitiers demandent le pilote de leur fabricant (FTDI).
+- sl-test.exe (en ligne de commande) : "sl-test usb" liste les boitiers,
+  "sl-test usb-sonde --boitier 1" en decrit un sans rien lui envoyer.
+
+PROJECTEURS SANS FICHIER GDTF
+- Le dossier gdtf contient des fiches ecrites d'apres la notice du
+  fabricant (par exemple le Varytec Hero Spot 90, modes 6 et 16 canaux).
+  Onglet Lyres > Ajouter des projecteurs > Fichier GDTF...
+
+VIDEOS
+- Le HAP (HAP, HAP Alpha, HAP Q) est lu par softlight sans rien d'autre :
+  c'est le format conseille pour le live.
+- Les autres formats (H.264, ProRes...) ont besoin du programme ffmpeg,
+  version 4.3 ou plus recente : pose ffmpeg.exe a cote de softlight.exe
+  (sur ffmpeg.org, une version Windows "essentials"), ou installe-le
+  ("winget install ffmpeg").
+
+SI CA RAME
+- Clique sur le compteur "N img/s" en bas : la fenetre Performances dit
+  quelle carte graphique est utilisee et ou passe le temps.
+- Compteur orange avec "arriere-plan" : garde softlight au premier plan
+  pendant un show.
+
+OU VONT TES REGLAGES
+- Preferences et dernier show ouvert : %APPDATA%\softlight, propres a
+  chaque PC.
+- Tes shows : la ou tu les enregistres (fichiers .softlight), avec leur
+  copie de secours a cote (.softlight.secours).
+
+ATTENTION AUX VERSIONS
+- Un softlight plus ancien refuse les shows enregistres par une version
+  plus recente. Mets tous tes ordinateurs (PC et Mac) a la meme version
+  avant d'echanger des shows. Tes anciens shows s'ouvrent ici sans rien
+  perdre.
+
+MATERIEL
+- Windows 10 ou 11, 64 bits, carte graphique DirectX 12 ou Vulkan. Aucune
+  bibliotheque Visual C++ a installer a part.
+- DMX par le reseau (Art-Net, sACN) : a la premiere sortie, Windows peut
+  demander d'autoriser softlight sur le reseau ; accepte pour le reseau
+  prive.

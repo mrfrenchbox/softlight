@@ -1,0 +1,45 @@
+softlight pour Mac ({{DATE}}, version {{COMMIT}})
+==================================================
+
+INSTALLER
+1. Copie tout ce dossier "Mac" sur le Mac (le bureau convient).
+2. Double-clique sur "Installer softlight.command". Une fenetre Terminal
+   s'ouvre et explique chaque etape. Il pose des questions avant
+   d'installer quoi que ce soit ; reponds "o" pour oui.
+   - Outils d'Apple : une fenetre d'Apple s'ouvre, clique "Installer",
+     attends la fin, puis double-clique de nouveau sur l'installateur.
+   - Rust : l'outil qui compile softlight (rust-lang.org).
+   - Compilation : 5 a 15 minutes la premiere fois.
+   - ffmpeg (videos H.264, ProRes) : seulement si Homebrew est deja la.
+3. A la fin, softlight est dans le dossier Applications de ton compte
+   (~/Applications) : ouvre-le par Spotlight (Cmd + Espace, "softlight")
+   ou le Launchpad.
+
+SI LE DOUBLE-CLIC NE MARCHE PAS
+- "Tu n'as pas l'autorisation" ou rien ne se passe : ouvre l'app
+  Terminal, tape   bash    suivi d'un espace, glisse le fichier
+  "Installer softlight.command" dans la fenetre, puis Entree.
+- "ne peut pas etre ouvert car le developpeur ne peut pas etre verifie" :
+  clic droit (ou Ctrl + clic) sur le fichier > Ouvrir > Ouvrir.
+
+PREMIER LANCEMENT
+- Accepte "Reseau local" (DMX Art-Net / sACN vers les nodes) et, si macOS
+  la demande, "Surveillance de l'entree" (manettes, boitiers DMX USB).
+- Une manette PS5 : en USB, ou en Bluetooth (associer : Create + PS).
+
+METTRE A JOUR
+- Remplace sources-softlight.zip par le nouveau et relance l'installateur :
+  plus rapide la deuxieme fois.
+
+OU SONT LES CHOSES
+- Programme : ~/Applications/softlight.app
+- Fiches GDTF, mode d'emploi, liste de verification Mac :
+  ~/Documents/softlight
+- Tes materiaux ISF : ~/Library/Application Support/softlight/materiaux
+- Si la compilation echoue : ~/softlight-compilation/compilation.log
+  (a envoyer avec le texte de la fenetre Terminal).
+- Pour tout enlever : supprime ~/Applications/softlight.app et le dossier
+  ~/softlight-compilation (le cache de compilation, plusieurs Go).
+
+A VERIFIER SUR LE MAC
+- La liste de ce qu'il faut regarder : ~/Documents/softlight/verification-mac.md
