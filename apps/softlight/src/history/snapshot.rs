@@ -77,7 +77,7 @@ pub struct Now<'a> {
 }
 
 impl<'a> Now<'a> {
-    /// `show` and `patch` (a copy without history, `History::clean_patch`)
+    /// `show` and `patch` (a shared copy, `History::shared_patch`)
     /// as they are, `monitors` naming the screens.
     pub fn of(show: &'a Show, patch: &'a Arc<sl_show::Show>, monitors: &[Monitor]) -> Self {
         Self {

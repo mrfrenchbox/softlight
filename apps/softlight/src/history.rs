@@ -15,8 +15,7 @@
 //! that changed, the items of a list that changed, added or taken out).
 //! Comparing costs a fraction of a millisecond on a large show, and only
 //! when something happened; nothing is compared while nothing happens.
-//! The patch (`sl_show::Show`) is kept as copies without their own
-//! history, shared between steps; its own undo is no longer used.
+//! The patch (`sl_show::Show`) is kept as copies shared between steps.
 //!
 //! What never is a step, and never changes when one is undone or redone:
 //! what plays. Launching a scene or a cue, Go, the master, the blackout,
@@ -99,17 +98,13 @@ impl History {
         self.steps.next_redo().map(|s| s.label.as_str())
     }
 
-    /// The patch as a copy without its own history, shared with the steps:
-    /// the one noted if it did not change, otherwise a new one, which the
-    /// patch itself becomes (its revision is then the copy's, so the
-    /// unsaved-changes mark and the patch's mirror follow it).
-    fn clean_patch(&self, patch: &mut sl_show::Show) -> Arc<sl_show::Show> {
+    /// A copy of the patch, shared with the steps: the one noted if it did
+    /// not change, otherwise a new one.
+    fn shared_patch(&self, patch: &sl_show::Show) -> Arc<sl_show::Show> {
         if patch.revision() == self.base.patch.revision() {
             return Arc::clone(&self.base.patch);
         }
-        let clean = sl_show::Show::from_data(patch.data());
-        *patch = clean.clone();
-        Arc::new(clean)
+        Arc::new(patch.clone())
     }
 
     /// Whether the patch changed since it was last noted: a patch change is
@@ -123,8 +118,8 @@ impl History {
     /// (nothing can be redone after it). Returns whether there was one.
     pub fn look(&mut self, show: &mut Show, patch: &mut sl_show::Show, monitors: &[Monitor]) -> bool {
         let launched = self.forget_played(show);
-        let clean = self.clean_patch(patch);
-        let now = Now::of(show, &clean, monitors);
+        let shared = self.shared_patch(patch);
+        let now = Now::of(show, &shared, monitors);
         let found = step::diff(&self.base, show.noted_live(), &now, launched);
         if let Some(step) = &found {
             self.base.take(step, &now);
@@ -143,8 +138,8 @@ impl History {
     /// field is typed in (`gesture::Start::KeepAside`).
     pub fn keep_aside(&mut self, show: &mut Show, patch: &mut sl_show::Show, monitors: &[Monitor]) {
         self.forget_played(show);
-        let clean = self.clean_patch(patch);
-        self.aside = Some(Snapshot::of(&Now::of(show, &clean, monitors)));
+        let shared = self.shared_patch(patch);
+        self.aside = Some(Snapshot::of(&Now::of(show, &shared, monitors)));
     }
 
     /// The press kept the field (a click inside it): what was kept aside

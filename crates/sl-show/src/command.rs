@@ -1,12 +1,10 @@
 //! The changes a show accepts. Each one is checked, applied, and returns
-//! its exact opposite, which is what undo applies.
+//! its exact opposite, which puts everything back when a later one of the
+//! same `Batch` is refused.
 //!
 //! The window builds commands on user actions (patch view, add dialog,
 //! GDTF import, Interfaces view's destinations) and gives them to
-//! `Show::apply`; `Show::undo` and `redo` run the stored opposites through
-//! the same `execute`. All on the window's thread.
-
-use std::collections::BTreeSet;
+//! `Show::apply`. All on the window's thread.
 
 use crate::fixture_type::{Attribute, FixtureType};
 use crate::outputs::OutputSettings;
@@ -46,36 +44,6 @@ pub enum Command {
     SetOutputs(OutputSettings),
     /// Several changes as one: all applied, or none.
     Batch(Vec<Command>),
-}
-
-/// What a command changes, to recognise repeated changes of the same
-/// thing during one gesture (a slider drag, a typed name).
-#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
-pub(crate) enum Target {
-    /// One attribute of one fixture.
-    Value(FixtureId, Attribute),
-    /// A fixture's name.
-    Name(FixtureId),
-    /// A fixture's place on the plan.
-    Place(FixtureId),
-    /// The master level.
-    Master,
-    /// Everything a `Batch` changes at once (a drag on several fixtures).
-    Many(BTreeSet<Target>),
-}
-
-impl Command {
-    /// The thing a repeatable command changes; `None` for the others.
-    pub(crate) fn target(&self) -> Option<Target> {
-        match self {
-            Self::SetValue { fixture, attribute, .. } => Some(Target::Value(*fixture, attribute.clone())),
-            Self::Rename(id, _) => Some(Target::Name(*id)),
-            Self::Move(id, _) => Some(Target::Place(*id)),
-            Self::SetMaster(_) => Some(Target::Master),
-            Self::Batch(commands) => commands.iter().map(Self::target).collect::<Option<BTreeSet<_>>>().map(Target::Many),
-            _ => None,
-        }
-    }
 }
 
 impl Show {

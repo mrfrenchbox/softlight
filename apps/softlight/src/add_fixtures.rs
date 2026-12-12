@@ -479,7 +479,7 @@ mod tests {
         assert_eq!((dialog.name.as_str(), dialog.footprint(&patch)), ("Barre LED RGB 16 pixels", 48));
         assert_eq!(dialog.kind, Kind::LedBar, "Fixes");
         assert_eq!(missing_built_ins(&patch).len(), missing.len() - 1, "not offered twice");
-        assert!(patch.undo(), "as a type read from a GDTF file");
+        patch.apply(Command::RemoveLastType).unwrap();
         assert_eq!(patch.patch().types.len(), 4);
     }
 

@@ -208,7 +208,6 @@ fn a_patch_fixture_no_plan_fixture_drives_leaves_the_patch() {
     let mut bench = Bench::new();
     let lone = Fixture { id: FixtureId(50), name: "Seule au patch".to_owned(), fixture_type: builtin::RGB, mode: 0, address: Some(Address { universe: 2, channel: 1 }), position: Position::default() };
     bench.patch.apply(sl_show::Command::AddFixture(lone)).unwrap();
-    bench.patch.end_gesture();
     bench.history.look(&mut bench.show, &mut bench.patch, &[]);
     let count = bench.show.elements.len();
     let before = bench.saved();

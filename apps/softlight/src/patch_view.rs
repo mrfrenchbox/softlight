@@ -293,7 +293,6 @@ fn warning_cell(ui: &mut Ui, state: &PatchViewState, row: &Row<'_>) {
 /// Applies a patch change, one command (the show's history makes it a step
 /// of its own: `History::patch_changed`); a refusal is shown.
 fn apply(patch: &mut sl_show::Show, command: Command, state: &mut PatchViewState) {
-    patch.end_gesture();
     match patch.apply(command) {
         Ok(()) => {
             state.refused = None;
@@ -301,7 +300,6 @@ fn apply(patch: &mut sl_show::Show, command: Command, state: &mut PatchViewState
         }
         Err(e) => state.message = Some((e.to_string(), true)),
     }
-    patch.end_gesture();
 }
 
 #[cfg(test)]

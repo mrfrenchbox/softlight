@@ -240,12 +240,13 @@ fn a_wash_type_gets_the_wash_look_and_a_fixture_out_of_the_patch_its_profile() {
 #[test]
 fn the_mirror_follows_a_removal_and_its_undo() {
     let (mut show, mut patch) = rig();
+    let before = patch.clone();
     patch.apply(Command::RemoveFixture(FixtureId(1))).unwrap();
     assert!(show.real_types.of(0).is_some(), "not before the next frame");
     sync(&mut show, &patch);
     assert!(show.real_types.of(0).is_none(), "hors patch: its profile again");
     assert_eq!(show.fixture_attributes(0), fixtures::SPOT.set());
-    patch.undo();
+    patch = before;
     sync(&mut show, &patch);
     assert_eq!(show.real_types.of(0).map(|t| t.model.as_str()), Some("Lyre basique"));
 }

@@ -1,7 +1,7 @@
 //! softlight's show model, with no interface and no I/O: fixture types,
 //! the patch, the values set on fixtures, where the universes are sent,
 //! and their rendering to DMX frames. The show changes only through
-//! checked commands, which can all be undone.
+//! checked commands.
 //!
 //! Everything runs on the window's thread and nothing blocks. The window
 //! keeps one `Show` (its `patch` field, `apps/softlight/src/main.rs`) and

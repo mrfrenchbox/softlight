@@ -319,7 +319,7 @@ Sur Mac, un écran « inaccessible » (en recopie, ou derrière certains docks) 
 
 Onglet **Médias** : un clic sur un média l'ouvre dans l'inspecteur (réglages par défaut des matériaux, variante, surfaces qui le jouent). Glisser un média sur une surface du canevas le joue dessus. Une image ou une vidéo se règle sur la surface qui la joue (cadrage, couleur, fusion, effets).
 
-Tes propres matériaux et effets (fichiers `.fs` du dossier `materiaux`) sont retrouvés par leur nom de fichier. Un show passe ainsi du PC au Mac, ou survit au déplacement du dossier du projet, tant que ce dossier contient les mêmes fichiers. Quand tu enregistres un fichier `.fs`, softlight le recharge, variantes comprises (« Dupliquer (variante) »).
+Tes propres matériaux et effets (fichiers `.fs` du dossier `materiaux`) sont retrouvés par leur nom de fichier. Un show passe ainsi du PC au Mac, ou survit au déplacement du dossier du projet, tant que ce dossier contient les mêmes fichiers. Quand tu enregistres un fichier `.fs`, softlight le recharge, variantes comprises (« Dupliquer (variante) »). Si le dossier ne répond plus (clé USB débranchée, réseau coupé), les matériaux déjà chargés continuent de jouer.
 
 ### Les vidéos
 

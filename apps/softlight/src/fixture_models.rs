@@ -221,10 +221,11 @@ mod tests {
         let (mut show, mut patch) = patched();
         let chosen = model_key(&show, 2);
         assert_eq!(active_filter(&models_in(&show, Kind::MovingHead), chosen), chosen);
+        let before = patch.clone();
         patch.apply(Command::RemoveFixture(FixtureId(103))).unwrap();
         crate::real_types::sync(&mut show, &patch);
         assert_eq!(active_filter(&models_in(&show, Kind::MovingHead), chosen), None, "back to « Tout »");
-        patch.undo();
+        patch = before;
         crate::real_types::sync(&mut show, &patch);
         assert_eq!(model_key(&show, 2), chosen, "the same model again after the undo");
     }

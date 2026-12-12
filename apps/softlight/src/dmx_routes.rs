@@ -366,16 +366,14 @@ fn edit_usb(patch: &mut sl_show::Show, edit: impl FnOnce(&mut Vec<UsbRoute>)) {
     }
 }
 
-/// Applies `command` as an undo step of its own (no merging with a gesture).
+/// Applies `command`, an undo step of its own (`History::patch_changed`).
 fn apply(patch: &mut sl_show::Show, command: Command) {
-    patch.end_gesture();
     // Destinations are built from valid parts, so the show's refusals
     // (`OutputSettings::check`) cannot be reached from these menus: more
     // routes than the engine sends would take thousands of clicks,
     // universes come from the patch (1 and up), and a box's outputs from
     // its own count (at most 2, below `MAX_PORTS`).
     let _ = patch.apply(command);
-    patch.end_gesture();
 }
 
 #[cfg(test)]

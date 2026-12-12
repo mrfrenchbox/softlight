@@ -206,6 +206,7 @@ pub fn to_text_with(show: &Show, monitors: &[Monitor], scenes: &mut SceneTexts) 
 }
 
 /// As `to_text_with`, every scene turned into text.
+#[cfg(test)]
 pub fn to_text(show: &Show, monitors: &[Monitor]) -> Result<String, String> {
     to_text_with(show, monitors, &mut SceneTexts::default())
 }
