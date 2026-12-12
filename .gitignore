@@ -13,5 +13,9 @@
 /materiaux/*
 !/materiaux/.gitkeep
 
-# Worktrees of the agents
-/.claude/
+# Claude: worktrees and local settings stay out, the shared settings (Ponytail plugin) are kept
+/.claude/*
+!/.claude/settings.json
+
+# Code graph, rebuilt by `graphify update .`
+/graphify-out/
