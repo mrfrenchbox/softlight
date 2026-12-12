@@ -1,6 +1,8 @@
 [workspace]
 resolver = "3"
-members = ["apps/*", "crates/*", "spikes/*"]
+members = ["apps/*", "crates/*"]
+# The first trials and the mock-up: a workspace of their own.
+exclude = ["spikes"]
 
 [workspace.package]
 version = "0.1.0"

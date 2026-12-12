@@ -1,0 +1,16 @@
+# The first trials and the mock-up, apart from softlight: neither built nor
+# checked with it. To run one:
+#   cargo run --release --manifest-path spikes/Cargo.toml -p spike-ui
+[workspace]
+resolver = "3"
+members = ["*"]
+exclude = ["target"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.100"
+publish = false
+
+[workspace.lints.rust]
+unsafe_code = "forbid"

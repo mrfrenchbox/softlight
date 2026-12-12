@@ -101,11 +101,11 @@ Programme : `spikes/midi-io`, avec la bibliothèque `midir`.
 ## Comment relancer les essais
 
 ```bash
-cargo run --release -p spike-dmx-timing -- universes=64 seconds=20 priority=high load=16
-cargo run --release -p spike-gdtf -- chemin/vers/dossier-ou-fichier.gdtf
-cargo run --release -p spike-midi
-cargo run --release -p spike-midi -- in=nom-du-controleur out=nom-du-controleur
-cargo run --release -p spike-ui -- spikes/ui-gpu/samples/test-1080p30.mp4
+cargo run --release --manifest-path spikes/Cargo.toml -p spike-dmx-timing -- universes=64 seconds=20 priority=high load=16
+cargo run --release --manifest-path spikes/Cargo.toml -p spike-gdtf -- chemin/vers/dossier-ou-fichier.gdtf
+cargo run --release --manifest-path spikes/Cargo.toml -p spike-midi
+cargo run --release --manifest-path spikes/Cargo.toml -p spike-midi -- in=nom-du-controleur out=nom-du-controleur
+cargo run --release --manifest-path spikes/Cargo.toml -p spike-ui -- spikes/ui-gpu/samples/test-1080p30.mp4
 ```
 
-Pour un node Art-Net réel : `cargo run --release -p spike-dmx-timing -- target=<adresse IP du node> priority=high`.
+Pour un node Art-Net réel : `cargo run --release --manifest-path spikes/Cargo.toml -p spike-dmx-timing -- target=<adresse IP du node> priority=high`.
