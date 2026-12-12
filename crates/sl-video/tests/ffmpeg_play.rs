@@ -105,6 +105,15 @@ impl Bench {
         }
     }
 
+    /// Has the whole clip decoded and kept, so that only what is shown is
+    /// checked next, not how long `ffmpeg` takes to start on a busy
+    /// computer: a stopped playhead only gets its own picture, so it plays
+    /// first, then waits for the last picture (`last`).
+    fn decode_all(&mut self, last: u32) {
+        self.play(at(0), 1.0, 1.0);
+        self.until(at(last), last);
+    }
+
     /// Plays in real time from `head` for `seconds` at `rate`, as the
     /// window does: 60 requests per second. Gives, for each, the picture
     /// the playhead was on and the one shown.
@@ -165,8 +174,7 @@ fn any_instant_shows_its_picture() {
 #[test]
 fn a_loop_plays_every_picture_in_order_round_after_round() {
     let Some(mut bench) = Bench::new((64, 48), 50, "clip.mp4", H264) else { return };
-    // All of it decoded, so only the order is checked here.
-    bench.until(at(49), 49);
+    bench.decode_all(49);
     bench.until(at(0), 0);
     let seen = bench.play(at(0), 1.0, 5.0);
     let on_time = seen.iter().filter(|(wanted, shown)| wanted == shown).count();
@@ -196,7 +204,7 @@ fn a_part_too_big_for_memory_loops_without_a_gap() {
 fn a_ping_pong_comes_back_through_the_same_pictures() {
     let Some(mut bench) = Bench::new((64, 48), 50, "clip.mp4", H264) else { return };
     bench.mode = Mode::PingPong;
-    bench.until(at(49), 49);
+    bench.decode_all(49);
     bench.until(at(40), 40);
     let seen = bench.play(at(40), 1.0, 2.0);
     let highest = seen.iter().map(|(_, shown)| *shown).max();
