@@ -149,7 +149,7 @@ fn palettes_are_read_back_entry_by_entry() {
 fn palettes_go_through_the_show_s_canvas() {
     let mut show = Show::empty(std::path::Path::new("pas-de-materiaux"));
     show.palettes.push(Palette { name: "Chant".to_owned(), pool: Pool::Position, color: None, values: vec![Stored { attribute: Attribute::Pan, value: 0.25, model: Some("Varytec · Hero Spot 90".to_owned()), function: None, range: None, physical: None }] });
-    let text = crate::document::to_saved_text(&show, &[]).unwrap();
+    let text = crate::document::to_saved_text_with(&show, &[], &mut crate::document::SceneTexts::default()).unwrap();
     let (back, warnings) = crate::document::from_text(&text, std::path::Path::new("pas-de-materiaux"), &[]).unwrap();
     assert!(warnings.is_empty(), "{warnings:?}");
     assert_eq!(back.palettes, show.palettes);

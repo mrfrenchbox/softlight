@@ -151,7 +151,7 @@ fn turning_the_projector_reshapes_the_zone() {
 fn through_a_file(output: Output) -> (Output, Vec<String>) {
     let mut show = crate::model::Show::empty(std::path::Path::new("pas-de-materiaux"));
     show.outputs = vec![output];
-    let text = crate::document::to_saved_text(&show, &[]).unwrap();
+    let text = crate::document::to_saved_text_with(&show, &[], &mut crate::document::SceneTexts::default()).unwrap();
     let (mut back, warnings) = crate::document::from_text(&text, std::path::Path::new("pas-de-materiaux"), &[]).unwrap();
     (back.outputs.remove(0), warnings)
 }

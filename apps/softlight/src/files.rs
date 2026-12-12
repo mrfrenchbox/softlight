@@ -20,8 +20,9 @@
 //! refused with a line in the status bar (`file_action_allowed`); saving a
 //! show to its own file, and the recovery copy, go on. Opening a show still reads the whole file
 //! under the lock (the DMX output is switched off first anyway), and so
-//! does the recovery copy written when softlight ends. Every two seconds `check_file_state` turns
-//! the canvas into text to compare it with the saved one.
+//! does the recovery copy written when softlight ends. Every two seconds
+//! `check_file_state` turns the canvas into text to compare it with the
+//! saved one, but for the scenes that did not change (`Files::scene_texts`).
 
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
@@ -62,6 +63,8 @@ pub struct Files {
     message: Option<(String, bool, Instant)>,
     /// The window title last sent, so it is sent again only when it changes.
     title: String,
+    /// The scenes as text, kept between two looks at the show.
+    scene_texts: document::SceneTexts,
 }
 
 impl Files {
@@ -70,12 +73,13 @@ impl Files {
     pub fn new(show: &Show, patch: &sl_show::Show, monitors: &[crate::output_window::Monitor]) -> Self {
         let folders = Folders::of_this_computer();
         let preferences = Preferences::load(&folders.settings);
-        let (canvas, message) = match document::to_text(show, monitors) {
+        let mut scene_texts = document::SceneTexts::default();
+        let (canvas, message) = match document::to_text_with(show, monitors, &mut scene_texts) {
             Ok(canvas) => (canvas, None),
             Err(e) => (String::new(), Some((e, true, Instant::now()))),
         };
         let session = Session::new(&folders.data, Current { canvas: &canvas, patch });
-        Self { session, folders, preferences, question: None, closing: false, modified: false, checked: None, message, title: String::new() }
+        Self { session, folders, preferences, question: None, closing: false, modified: false, checked: None, message, title: String::new(), scene_texts }
     }
 
     /// The window may close without asking anything: a review picture,
@@ -158,8 +162,8 @@ fn take_notice(ctx: &egui::Context) -> Option<(String, bool)> {
 }
 
 impl crate::DesignApp {
-    fn canvas(&self) -> Result<String, String> {
-        document::to_text(&self.show, &self.monitors)
+    fn canvas(&mut self) -> Result<String, String> {
+        document::to_text_with(&self.show, &self.monitors, &mut self.files.scene_texts)
     }
 
     /// At launch: the last show, and a recovery copy if one is waiting
@@ -264,7 +268,7 @@ impl crate::DesignApp {
             Intent::New | Intent::Demo => {
                 let show = if intent == Intent::Demo { Show::demo(samples(), materials()) } else { Show::empty(materials()) };
                 let patch = sl_show::Show::new();
-                let canvas = document::to_text(&show, &self.monitors).unwrap_or_default();
+                let canvas = document::to_text_with(&show, &self.monitors, &mut self.files.scene_texts).unwrap_or_default();
                 let closed = std::mem::replace(&mut self.files.session, Session::new(&self.files.folders.data, Current { canvas: &canvas, patch: &patch }));
                 self.discard(&closed);
                 self.replace_show(show, patch);
@@ -292,7 +296,7 @@ impl crate::DesignApp {
             Ok((mut session, (show, warnings), data)) => {
                 let patch = sl_show::Show::from_data(data);
                 // The file's own state: compared with later to spot changes.
-                if let Ok(canvas) = document::to_text(&show, &self.monitors) {
+                if let Ok(canvas) = document::to_text_with(&show, &self.monitors, &mut self.files.scene_texts) {
                     session.mark_saved(Current { canvas: &canvas, patch: &patch });
                 }
                 let old = std::mem::replace(&mut self.files.session, session);
@@ -350,7 +354,7 @@ impl crate::DesignApp {
         if path.is_none() && !self.file_action_allowed() {
             return;
         }
-        let canvas = match document::to_saved_text(&self.show, &self.monitors) {
+        let canvas = match document::to_saved_text_with(&self.show, &self.monitors, &mut self.files.scene_texts) {
             Ok(canvas) => canvas,
             Err(e) => return self.files.error(e),
         };
@@ -470,9 +474,9 @@ impl crate::DesignApp {
         if self.files.session.recovery_due(now, Instant::now()) {
             // Prepared here, written once the lock is released
             // (`deferred.rs`); `finish_recovery` then notes it.
-            match document::to_saved_text(&self.show, &self.monitors) {
-                Ok(checked) => {
-                    if let Some((path, snapshot)) = self.files.session.prepare_recovery(Current { canvas: &checked, patch: &self.patch }, Instant::now()) {
+            match document::check(&self.show, &self.monitors, &mut self.files.scene_texts) {
+                Ok(()) => {
+                    if let Some((path, snapshot)) = self.files.session.prepare_recovery(now, Instant::now()) {
                         self.defer(Deferred::Recovery { path, snapshot });
                     }
                 }
@@ -494,7 +498,7 @@ impl crate::DesignApp {
         if self.files.closing {
             return;
         }
-        let written = document::to_saved_text(&self.show, &self.monitors).and_then(|checked| self.files.session.write_recovery_now(Current { canvas: &checked, patch: &self.patch }).map_err(|e| e.to_string()));
+        let written = document::to_saved_text_with(&self.show, &self.monitors, &mut self.files.scene_texts).and_then(|checked| self.files.session.write_recovery_now(Current { canvas: &checked, patch: &self.patch }).map_err(|e| e.to_string()));
         if let Err(e) = written {
             // The window is going: the errors file is all that is left.
             crate::error_report::note(format!("copie de secours impossible à la fermeture : {e}"));

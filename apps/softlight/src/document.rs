@@ -14,15 +14,20 @@
 //!
 //! Called by `files.rs`, on the window's thread: `to_text` every two
 //! seconds (`check_file_state` compares it with the saved state) and for a
-//! new show, an open or a save; `to_saved_text` before each save and each
-//! recovery copy; `from_text` when a show file or a recovery copy opens.
-//! Each turns the whole canvas into JSON text or back, so the time grows
-//! with the show; `from_text` also reads the user's materials from disk.
+//! new show, an open or a save; `check` before each save and each recovery
+//! copy; `from_text` when a show file or a recovery copy opens. Each turns
+//! the whole canvas into JSON text or back, so the time grows with the
+//! show, but for the scenes, whose text is kept (`document/scene_texts.rs`); `from_text` also reads the user's materials from disk.
 //! The patch is saved apart, by `session.rs`.
+
+mod scene_texts;
 
 use std::path::{Component, Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
+use serde_json::value::RawValue;
+
+pub use scene_texts::SceneTexts;
 
 use crate::media::{self, Media, Origin, Params, ShaderSource, Source};
 use crate::midi::MidiMap;
@@ -134,7 +139,7 @@ struct DocumentRef<'a> {
     outputs: Vec<SavedOutputRef<'a>>,
     library: Vec<SavedMedia>,
     live: &'a State,
-    scenes: &'a [Scene],
+    scenes: Vec<&'a RawValue>,
     cues: &'a [Cue],
     bpm: f32,
     master: f32,
@@ -194,8 +199,19 @@ enum SavedOrigin {
     File(PathBuf),
 }
 
-/// The show's canvas as text: to compare with what was saved.
+/// The show's canvas as text: to compare with what was saved. `scenes`
+/// keeps the scenes' texts from one call to the next.
+pub fn to_text_with(show: &Show, monitors: &[Monitor], scenes: &mut SceneTexts) -> Result<String, String> {
+    scenes.of(&show.scenes).and_then(|texts| text_of(show, monitors, texts)).map_err(|e| format!("canevas non enregistrable : {e}"))
+}
+
+/// As `to_text_with`, every scene turned into text.
 pub fn to_text(show: &Show, monitors: &[Monitor]) -> Result<String, String> {
+    to_text_with(show, monitors, &mut SceneTexts::default())
+}
+
+/// The canvas as text, its scenes given as text.
+fn text_of(show: &Show, monitors: &[Monitor], scenes: Vec<&RawValue>) -> Result<String, serde_json::Error> {
     let document = DocumentRef {
         format: FORMAT,
         groups: &show.groups,
@@ -204,7 +220,7 @@ pub fn to_text(show: &Show, monitors: &[Monitor]) -> Result<String, String> {
         outputs: show.outputs.iter().map(|o| SavedOutputRef { output: o, screen: saved_screen(o, monitors) }).collect(),
         library: show.library.iter().map(|m| saved_media(m, &show.materials_dir)).collect(),
         live: &show.live,
-        scenes: &show.scenes,
+        scenes,
         cues: &show.cues,
         bpm: show.bpm,
         master: show.master,
@@ -216,16 +232,21 @@ pub fn to_text(show: &Show, monitors: &[Monitor]) -> Result<String, String> {
         palettes: &show.palettes,
         tiles: show.tile_choices,
     };
-    serde_json::to_string(&document).map_err(|e| format!("canevas non enregistrable : {e}"))
+    serde_json::to_string(&document)
 }
 
-/// The canvas as text, checked to read back: to write to a file. A value
-/// that is not a number would be written as nothing and refuse to reopen;
-/// it is caught here, before the file is touched.
-pub fn to_saved_text(show: &Show, monitors: &[Monitor]) -> Result<String, String> {
-    let text = to_text(show, monitors)?;
-    serde_json::from_str::<Document>(&text).map_err(|e| format!("le show contient une valeur impossible à enregistrer ({e}) : rien n'a été écrit"))?;
-    Ok(text)
+/// Checks that the canvas' text reads back. A value that is not a number
+/// would be written as nothing and refuse to reopen; it is caught here,
+/// before the file is touched. A scene is read back once, until it changes.
+pub fn check(show: &Show, monitors: &[Monitor], scenes: &mut SceneTexts) -> Result<(), String> {
+    let rest = text_of(show, monitors, Vec::new()).and_then(|text| serde_json::from_str::<Document>(&text).map(drop));
+    rest.and_then(|()| scenes.check(&show.scenes)).map_err(|e| format!("le show contient une valeur impossible à enregistrer ({e}) : rien n'a été écrit"))
+}
+
+/// The canvas as text, checked to read back (`check`): to write to a file.
+pub fn to_saved_text_with(show: &Show, monitors: &[Monitor], scenes: &mut SceneTexts) -> Result<String, String> {
+    check(show, monitors, scenes)?;
+    to_text_with(show, monitors, scenes)
 }
 
 /// A show from its saved canvas, with what the user should know (missing
@@ -584,9 +605,9 @@ mod tests {
     fn a_value_that_is_not_a_number_is_caught_before_writing() {
         let mut show = Show::empty(Path::new("pas-de-materiaux"));
         show.bpm = f32::NAN;
-        assert!(to_saved_text(&show, &[]).is_err());
+        assert!(to_saved_text_with(&show, &[], &mut SceneTexts::default()).is_err());
         show.bpm = 120.0;
-        assert!(to_saved_text(&show, &[]).is_ok());
+        assert!(to_saved_text_with(&show, &[], &mut SceneTexts::default()).is_ok());
     }
 
     #[test]
@@ -763,7 +784,7 @@ mod tests {
         assert_eq!(back.elements[2].pos, egui::Pos2::new(0.0, show.elements[2].pos.y), "the readable axis stays");
         assert_eq!(back.elements[5].pos, egui::Pos2::ZERO);
         assert_eq!(warnings.len(), 1, "{warnings:?}");
-        assert!(to_saved_text(&back, &[]).is_ok(), "the show can be saved again");
+        assert!(to_saved_text_with(&back, &[], &mut SceneTexts::default()).is_ok(), "the show can be saved again");
     }
 
     #[test]
