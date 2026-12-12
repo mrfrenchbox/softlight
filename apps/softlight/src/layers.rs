@@ -32,9 +32,10 @@
 //! only). The views drawn after it in the same frame
 //! (plan, inspector, sidebar, output windows) only read what it made. Most
 //! of the work is recorded and submitted without waiting for the graphics
-//! card, but two things block the thread: building a shader the first time
-//! it is drawn or after its file changed (`gpu_programs`), and decoding an
-//! image file the first time it is asked for (`assets`).
+//! card, but one thing blocks the thread: building a shader the first time
+//! it is drawn or after its file changed (`gpu_programs`). An image file is
+//! decoded in the background (`assets`): a surface shows what it had until
+//! then, as with a video that starts.
 //!
 //! The passes themselves are in `layers/passes.rs`, the fingerprints and
 //! the keep-or-draw rules in `layers/still.rs`.
@@ -231,7 +232,7 @@ struct Frame<'a> {
 impl Layers {
     /// Draws every surface's picture, the thumbnails and the preview.
     /// Called by `DesignApp::frame` once per frame, before anything is drawn;
-    /// blocks while a shader is built or an image file is first decoded.
+    /// blocks while a shader is built.
     pub fn update(&mut self, rs: &RenderState, show: &Show, assets: &mut Assets, now: f64) {
         self.frame += 1;
         #[allow(clippy::cast_possible_truncation)] // shader clocks are f32
@@ -476,8 +477,9 @@ impl Gpu {
             return Done::Nothing;
         }
         let shot = surface_shot(show, assets, index, frame.lead);
-        if had_picture && matches!(shot, Some(Shot::Waiting)) {
-            // A video that starts: the picture that was there stays.
+        if had_picture && (matches!(shot, Some(Shot::Waiting)) || surface_image(show, index).is_some_and(|path| assets.image_waits(path))) {
+            // A video that starts, an image being read: the picture that
+            // was there stays.
             chain.drawn = true;
             return Done::Kept;
         }
@@ -545,8 +547,13 @@ impl Gpu {
                 Thumb { target, id, kept: None, failed_at: None }
             });
             let params = show.media_params(index);
-            let wanted = thumbnail_fingerprint(media, &params, THUMB, &self.internal, &mut |path| image_state(assets, path));
+            let wanted = thumbnail_fingerprint(media, &params, THUMB, &self.internal, &mut |path| assets.image_thumbnail(path).map(image_state_of));
             if keeps(wanted, thumb.kept) {
+                continue;
+            }
+            if wanted.is_none() && image_file(media).is_some_and(|path| !assets.image_failed(path)) {
+                // Its file waits its turn or is being read. One that cannot
+                // be read turns the thumbnail black below.
                 continue;
             }
             let video = video_file(media);
@@ -685,10 +692,27 @@ fn read_colours(read_back: &ReadBack, samples: &mut Vec<[u8; 4]>, (sampled, samp
     read
 }
 
-/// The decoded picture of an image file, as the fingerprints need it. The
-/// first call for a file decodes it, which blocks, as drawing it would.
+/// The decoded picture of an image file, as the fingerprints need it;
+/// `None` until it is read.
 fn image_state(assets: &mut Assets, path: &Path) -> Option<ImageState> {
-    assets.image(path).map(|picture| ImageState { size: picture.size, version: picture.version })
+    assets.image(path).map(image_state_of)
+}
+
+const fn image_state_of(picture: crate::assets::Frame<'_>) -> ImageState {
+    ImageState { size: picture.size, version: picture.version }
+}
+
+/// The image file a surface plays, if it plays one.
+fn surface_image(show: &Show, index: usize) -> Option<&Path> {
+    show.library.get(show.output.media(Setting::SurfaceMedia(index))?).and_then(image_file)
+}
+
+/// The file of a library entry that is an image, `None` for anything else.
+fn image_file(media: &Media) -> Option<&Path> {
+    match &media.source {
+        Source::File(path) if media.category == Category::Image => Some(path),
+        _ => None,
+    }
 }
 
 /// What the video of a surface gives this frame; `None` when it plays no

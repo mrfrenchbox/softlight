@@ -79,6 +79,16 @@ impl Bench {
         self.layers.work()
     }
 
+    /// Waits until the image file at `path` is read.
+    pub(super) fn read_image(&mut self, path: &Path) {
+        let started = std::time::Instant::now();
+        while self.assets.image(path).is_none() {
+            assert!(started.elapsed().as_secs() < 20, "never read: {path:?}");
+            std::thread::sleep(std::time::Duration::from_millis(2));
+            self.assets.retire_idle(self.now);
+        }
+    }
+
     /// Runs frames until the colour read back under the surface's middle
     /// is `wanted` (a copy comes back a few frames late); every one of
     /// those frames must keep the picture.
@@ -332,8 +342,14 @@ fn an_image_file_is_drawn_once_and_its_thumbnail_and_preview_too() {
     let (solid, plasma, invert) = (built_in("Couleur unie")(&mut bench.show), built_in("Plasma")(&mut bench.show), built_in("Inverser")(&mut bench.show));
     bench.show.tab = Tab::Media;
     bench.show.focus = Focus::Media(image);
+    assert_eq!(bench.frame(), NOTHING, "its file is being read: nothing waits for it");
+    bench.read_image(&path);
     assert_eq!(bench.frame(), DRAWN);
     bench.kept_until_colour([20, 200, 60]);
+    // The next thumbnail pass takes the image read meanwhile.
+    for _ in 0..THUMB_EVERY {
+        assert_eq!(bench.frame(), KEPT);
+    }
     let gpu = bench.layers.gpu.as_ref().unwrap();
     assert!(gpu.thumbs[&image].kept.is_some(), "an image's thumbnail is drawn once");
     assert!(gpu.thumbs[&solid].kept.is_some(), "a clock-free material's too");
@@ -345,4 +361,29 @@ fn an_image_file_is_drawn_once_and_its_thumbnail_and_preview_too() {
     bench.show.focus = Focus::Media(plasma);
     bench.frame();
     assert!(bench.layers.gpu.as_ref().unwrap().preview.as_ref().unwrap().kept.is_none());
+}
+
+#[test]
+fn a_surface_keeps_its_picture_while_the_next_image_is_read() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("vert.png");
+    image::RgbaImage::from_pixel(8, 6, image::Rgba([20, 200, 60, 255])).save(&path).unwrap();
+    let Some(mut bench) = Bench::playing(built_in("Couleur unie")) else { return };
+    assert_eq!(bench.frame(), DRAWN);
+    bench.show.library.push(crate::media::from_file(&path).unwrap());
+    let image = bench.show.library.len() - 1;
+    bench.show.set_surface_media(0, image);
+    assert_eq!(bench.frame(), KEPT, "no black between the two");
+    assert!(bench.layers.surface_texture(0).is_some());
+    bench.read_image(&path);
+    assert_eq!(bench.frame(), DRAWN);
+    bench.kept_until_colour([20, 200, 60]);
+    // A file that cannot be read leaves no picture of another media.
+    bench.show.library.push(crate::media::from_file(&dir.path().join("absente.png")).unwrap());
+    bench.show.set_surface_media(0, image + 1);
+    let gone = (0..1000).any(|_| {
+        std::thread::sleep(std::time::Duration::from_millis(2));
+        bench.frame() == NOTHING
+    });
+    assert!(gone && bench.layers.surface_texture(0).is_none());
 }

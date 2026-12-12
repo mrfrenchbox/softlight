@@ -1,26 +1,23 @@
 //! Image files and video players of the show. An image is read and decoded
-//! once, as RGBA bytes ready for the graphics card. A video is played by
-//! `sl-video` (softlight itself for HAP, `ffmpeg` for the rest), one player
-//! per playhead (`video_play`): `videos.rs` keeps them, stops those nobody
+//! once, in the background (`images.rs`), as RGBA bytes ready for the
+//! graphics card. A video is played by `sl-video` (softlight itself for HAP,
+//! `ffmpeg` for the rest), one player per playhead (`video_play`): `videos.rs` keeps them, stops those nobody
 //! asked for lately, and learns what each file is.
 //!
 //! Asked by `layers` inside `Layers::update`, on the window's thread, for
-//! each picture it draws every frame. An image file is read and decoded on
-//! that thread the first time it is asked for, which blocks it, then kept
-//! for the show. A video never blocks it: its player works on threads of
-//! its own and gives the best picture it has. `DesignApp::replace_show`
-//! puts a fresh `Assets` in place when another show is opened, which stops
-//! every player.
+//! each picture it draws every frame. Neither blocks it: an image comes
+//! once its file is decoded, then is kept for the show; a video's player
+//! works on threads of its own and gives the best picture it has.
+//! `DesignApp::replace_show` puts a fresh `Assets` in place when another
+//! show is opened, which stops every player.
 
+mod images;
 mod videos;
 
-use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
+use images::Images;
 pub use videos::{Stream, Videos};
-
-/// Largest side images are kept at.
-const IMAGE_MAX_SIDE: u32 = 2048;
 
 /// One picture to upload: its pixels and a number that changes when they do.
 #[derive(Debug, Clone, Copy)]
@@ -33,43 +30,45 @@ pub struct Frame<'a> {
     pub version: u64,
 }
 
-/// A decoded picture, kept between frames.
-#[derive(Debug)]
-struct Picture {
-    rgba: Vec<u8>,
-    size: (u32, u32),
-    /// 1 for an image.
-    version: u64,
-}
-
 /// Image files and video players of the show, by path. Owned by
 /// `DesignApp`.
 #[derive(Debug, Default)]
 pub struct Assets {
-    /// Decoded images; `None` when the file could not be read (not tried
-    /// again until another show is opened).
-    images: HashMap<PathBuf, Option<Picture>>,
+    /// The image files.
+    images: Images,
     /// The video players.
     pub videos: Videos,
 }
 
 impl Assets {
-    /// The decoded picture of an image file, read and decoded the first
-    /// time (which blocks). Looked up by reference: `layers` asks for a
-    /// still image every frame (to know whether its picture changed),
-    /// which must not allocate.
+    /// The decoded picture of an image file: read in the background from
+    /// the first time it is asked for (`Images::picture`).
     pub fn image(&mut self, path: &Path) -> Option<Frame<'_>> {
-        if !self.images.contains_key(path) {
-            self.images.insert(path.to_path_buf(), load_image(path));
-        }
-        let picture = self.images.get(path)?.as_ref()?;
-        Some(Frame { rgba: &picture.rgba, size: picture.size, version: picture.version })
+        self.images.picture(path)
     }
 
-    /// Notes this frame's time and stops the video players nobody asked
-    /// for lately (`Videos::retire_idle`). Call once per frame, before
-    /// asking for any picture.
+    /// The decoded picture of an image file for its thumbnail, which waits
+    /// its turn (`Images::thumbnail`).
+    pub fn image_thumbnail(&mut self, path: &Path) -> Option<Frame<'_>> {
+        self.images.thumbnail(path)
+    }
+
+    /// Asks for an image file, and says whether it is still being read.
+    pub fn image_waits(&mut self, path: &Path) -> bool {
+        self.image(path).is_none() && self.images.is_reading(path)
+    }
+
+    /// Whether an image file, asked for, could not be read.
+    pub fn image_failed(&self, path: &Path) -> bool {
+        self.images.has_failed(path)
+    }
+
+    /// Notes this frame's time, takes the images read since the last call
+    /// and stops the video players nobody asked for lately
+    /// (`Videos::retire_idle`). Call once per frame, before asking for any
+    /// picture.
     pub fn retire_idle(&mut self, now: f64) {
+        self.images.collect(now);
         self.videos.retire_idle(now);
     }
 
@@ -93,20 +92,6 @@ impl Assets {
     }
 }
 
-/// Reads and decodes an image file, shrunk to `IMAGE_MAX_SIDE` at most.
-/// Blocks the calling thread while it works.
-fn load_image(path: &Path) -> Option<Picture> {
-    let img = image::open(path).ok()?;
-    let img = if img.width().max(img.height()) > IMAGE_MAX_SIDE {
-        img.resize(IMAGE_MAX_SIDE, IMAGE_MAX_SIDE, image::imageops::FilterType::Triangle)
-    } else {
-        img
-    };
-    let rgba = img.to_rgba8();
-    let size = rgba.dimensions();
-    Some(Picture { rgba: rgba.into_raw(), size, version: 1 })
-}
-
 /// Whether videos other than HAP cannot play because `ffmpeg` is nowhere
 /// to be found (the inspector says so instead of leaving a black surface).
 #[must_use]
@@ -125,30 +110,4 @@ pub fn ffmpeg() -> Option<&'static Path> {
         sl_video::find_ffmpeg(std::env::var_os("SOFTLIGHT_FFMPEG"), beside, std::env::var_os("PATH"))
     });
     FOUND.as_deref()
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn an_image_is_decoded_once_and_kept() {
-        let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("vert.png");
-        image::RgbaImage::from_pixel(8, 6, image::Rgba([20, 200, 60, 255])).save(&path).unwrap();
-        let mut assets = Assets::default();
-        let frame = assets.image(&path).unwrap();
-        assert_eq!((frame.size, frame.version, &frame.rgba[..4]), ((8, 6), 1, &[20, 200, 60, 255][..]));
-        std::fs::remove_file(&path).unwrap();
-        assert!(assets.image(&path).is_some(), "kept for the show");
-        assert!(assets.image(&dir.path().join("absente.png")).is_none());
-    }
-
-    #[test]
-    fn a_large_image_is_shrunk() {
-        let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("grande.png");
-        image::RgbaImage::new(4096, 1024).save(&path).unwrap();
-        assert_eq!(Assets::default().image(&path).map(|f| f.size), Some((2048, 512)));
-    }
 }

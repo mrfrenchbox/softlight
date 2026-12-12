@@ -132,6 +132,7 @@ fn a_detail_finer_than_the_copy_gives_its_average() {
     };
     let Some(mut bench) = Bench::playing(pick) else { return };
     bench.show.render_quality = crate::render::Quality::High;
+    bench.read_image(&path);
     settle(&mut bench);
     let red = |i: u8| pixel_map::color_at(&bench.show, bench.layers.sampled(), Pos2::new(0.05 + f32::from(i) * 3.9 / 64.0, 1.5)).unwrap().r();
     let reds: Vec<u8> = (0..64).map(red).collect();
