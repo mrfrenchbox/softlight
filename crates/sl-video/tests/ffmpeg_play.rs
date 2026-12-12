@@ -108,9 +108,12 @@ impl Bench {
     /// Has the whole clip decoded and kept, so that only what is shown is
     /// checked next, not how long `ffmpeg` takes to start on a busy
     /// computer: a stopped playhead only gets its own picture, so it plays
-    /// first, then waits for the last picture (`last`).
+    /// until pictures come, then waits for the last one (`last`).
     fn decode_all(&mut self, last: u32) {
-        self.play(at(0), 1.0, 1.0);
+        let give_up = Instant::now() + PATIENCE;
+        while self.play(at(0), 1.0, 0.2).is_empty() {
+            assert!(Instant::now() < give_up, "nothing to play: {:?}", self.player.status());
+        }
         self.until(at(last), last);
     }
 
