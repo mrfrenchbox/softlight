@@ -258,6 +258,7 @@ Avec la case **Pixel mapping** de l'inspecteur (section Couleur), un projecteur 
    - un **boîtier USB** reconnu (en haut du menu) ;
    - un **node Art-Net** trouvé sur le réseau (un clic) ;
    - Art-Net en diffusion, une IP tapée à la main, ou sACN.
+   Une sortie de node ou de boîtier ne porte qu'**un seul univers** : en choisir un autre pour elle remplace le premier. Un show enregistré avant le 12 décembre 2026 peut encore avoir deux univers sur la même sortie réseau (la lumière clignote) : retire celui en trop avec sa croix.
 2. Le réseau : choisir la carte reliée au node (« Par »). **Sur Mac, c'est indispensable pour la diffusion Art-Net** : sans carte choisie, macOS peut l'envoyer par le Wi-Fi.
 3. Barre du haut : **DMX arrêté** → **DMX envoyé**.
 

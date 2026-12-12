@@ -274,3 +274,17 @@ fn a_box_that_loses_its_destination_is_left_dark() {
     assert_eq!((last.get(1), last.get(2)), (Ok(0), Ok(100)));
     dmx.stop();
 }
+
+#[test]
+fn a_destination_another_universe_still_feeds_gets_no_dark_look() {
+    let target = |last| Target::ArtNet { node: Ipv4Addr::new(127, 0, 0, last), port: PortAddress::new(0).unwrap() };
+    let (shared, alone) = (Route { universe: 1, target: target(2) }, Route { universe: 1, target: target(3) });
+    let taking_over = Route { universe: 2, target: target(2) };
+    let mut fading = Vec::new();
+    // Universe 1 loses both: the node universe 2 now feeds is never dark.
+    fade_removed(&mut fading, &[shared, alone], &[taking_over], Instant::now());
+    assert_eq!(fading.iter().map(|(r, _)| *r).collect::<Vec<_>>(), [alone]);
+    // One already fading that gets a new universe stops fading at once.
+    fade_removed(&mut fading, &[taking_over], &[taking_over, Route { universe: 3, target: target(3) }], Instant::now());
+    assert!(fading.is_empty());
+}

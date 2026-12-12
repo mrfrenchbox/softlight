@@ -418,9 +418,7 @@ impl DmxOutput {
         }
         let routes = &settings.routes;
         if *routes != self.sent_routes {
-            let now = Instant::now();
-            self.fading.extend(self.sent_routes.iter().filter(|r| !routes.contains(r)).map(|r| (*r, now)));
-            self.fading.retain(|(r, _)| !routes.contains(r));
+            fade_removed(&mut self.fading, &self.sent_routes, routes, Instant::now());
             self.sent_routes.clone_from(routes);
         }
         self.fading.retain(|(_, since)| since.elapsed() < FADE_FOR);
@@ -654,6 +652,15 @@ fn port_maps(usb: &[UsbRoute]) -> BTreeMap<BoxId, (Family, PortMap)> {
         }
     }
     maps
+}
+
+/// The destinations to fade once the routes go from `before` to `after` at
+/// `now`: those no universe is sent to any more. One that another universe
+/// still feeds, or feeds from now on, is never sent a dark look: it would
+/// flicker with the lit one.
+fn fade_removed(fading: &mut Vec<(Route, Instant)>, before: &[Route], after: &[Route], now: Instant) {
+    fading.extend(before.iter().map(|r| (*r, now)));
+    fading.retain(|(gone, _)| !after.iter().any(|r| r.target == gone.target));
 }
 
 /// The frames and routes to send, with each removed destination still fed

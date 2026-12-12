@@ -293,12 +293,7 @@ fn add_menu(ui: &mut Ui, patch: &mut sl_show::Show, universe: u16, around: &Arou
         }
     });
     if let Some(target) = chosen {
-        edit_routes(patch, |routes| {
-            let route = Route { universe, target };
-            if !routes.contains(&route) {
-                routes.push(route);
-            }
-        });
+        edit_routes(patch, |routes| send_to(routes, Route { universe, target }));
     }
     if let Some(route) = chosen_usb {
         edit_usb(patch, |usb| {
@@ -307,6 +302,16 @@ fn add_menu(ui: &mut Ui, patch: &mut sl_show::Show, universe: u16, around: &Arou
             usb.retain(|r| r.device != route.device || (r.port != route.port && r.family == route.family));
             usb.push(route);
         });
+    }
+}
+
+/// Adds a network destination. An output of a node carries one universe, as
+/// one of a USB box: the new choice replaces the universe sent there before.
+/// With both, the node would flicker between the two looks.
+fn send_to(routes: &mut Vec<Route>, route: Route) {
+    if !routes.contains(&route) {
+        routes.retain(|r| r.target != route.target);
+        routes.push(route);
     }
 }
 
@@ -371,4 +376,25 @@ fn apply(patch: &mut sl_show::Show, command: Command) {
     // its own count (at most 2, below `MAX_PORTS`).
     let _ = patch.apply(command);
     patch.end_gesture();
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_network_output_carries_one_universe() {
+        let target = |port| Target::ArtNet { node: Ipv4Addr::new(2, 0, 0, 10), port: PortAddress::new(port).unwrap() };
+        let mut routes = vec![Route { universe: 1, target: target(0) }, Route { universe: 1, target: target(1) }];
+        // Universe 2 sent where universe 1 was: it takes its place.
+        send_to(&mut routes, Route { universe: 2, target: target(0) });
+        assert_eq!(routes, [Route { universe: 1, target: target(1) }, Route { universe: 2, target: target(0) }]);
+        // The same choice again changes nothing.
+        let before = routes.clone();
+        send_to(&mut routes, before[0]);
+        assert_eq!(routes, before);
+        // One universe still goes to several places.
+        send_to(&mut routes, Route { universe: 2, target: target(2) });
+        assert_eq!(routes.len(), 3);
+    }
 }
