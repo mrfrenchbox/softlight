@@ -12,15 +12,18 @@ INSTALLER
    - Compilation : 5 a 15 minutes la premiere fois.
    - ffmpeg (videos H.264, ProRes) : seulement si Homebrew est deja la.
 3. A la fin, softlight est dans le dossier Applications de ton compte
-   (~/Applications) : ouvre-le par Spotlight (Cmd + Espace, "softlight")
-   ou le Launchpad.
+   (~/Applications), avec tous les effets du logiciel et tes propres
+   materiaux : ouvre-le par Spotlight (Cmd + Espace, "softlight").
 
 SI LE DOUBLE-CLIC NE MARCHE PAS
 - "Tu n'as pas l'autorisation" ou rien ne se passe : ouvre l'app
   Terminal, tape   bash    suivi d'un espace, glisse le fichier
   "Installer softlight.command" dans la fenetre, puis Entree.
-- "ne peut pas etre ouvert car le developpeur ne peut pas etre verifie" :
-  clic droit (ou Ctrl + clic) sur le fichier > Ouvrir > Ouvrir.
+- macOS refuse d'ouvrir le fichier (developpeur inconnu, ou "Apple n'a pas
+  pu verifier...") : ferme le message, puis Reglages Systeme >
+  Confidentialite et securite > Securite > "Ouvrir quand meme". Ce bouton
+  reste la environ une heure apres l'essai. Avant macOS 15, clic droit sur
+  le fichier > Ouvrir suffit.
 
 PREMIER LANCEMENT
 - Accepte "Reseau local" (DMX Art-Net / sACN vers les nodes) et, si macOS
@@ -28,8 +31,8 @@ PREMIER LANCEMENT
 - Une manette PS5 : en USB, ou en Bluetooth (associer : Create + PS).
 
 METTRE A JOUR
-- Remplace sources-softlight.zip par le nouveau et relance l'installateur :
-  plus rapide la deuxieme fois.
+- Copie le nouveau dossier "Mac" et relance son installateur : plus rapide
+  la deuxieme fois. Un materiau deja sur ce Mac n'est jamais remplace.
 
 OU SONT LES CHOSES
 - Programme : ~/Applications/softlight.app
