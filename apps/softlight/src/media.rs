@@ -280,7 +280,7 @@ pub fn built_in_library(materials: &Path) -> Vec<Media> {
             .iter()
             .map(|(name, text)| Media::from_shader(name, ShaderSource::new(Origin::BuiltIn(name), (*text).to_owned(), 0, None))),
     );
-    list.extend(user_shaders(materials).into_iter().map(|path| load_user_shader(&path, 0)));
+    list.extend(shader_files(materials).unwrap_or_default().into_iter().map(|path| load_user_shader(&path, 0)));
     list
 }
 
@@ -288,8 +288,14 @@ pub fn built_in_library(materials: &Path) -> Vec<Media> {
 #[must_use]
 pub fn load_user_shader(path: &Path, version: u64) -> Media {
     let name = path.file_stem().map_or_else(|| "Matériau".to_owned(), |s| s.to_string_lossy().into_owned());
+    // The date first: a file written while it is read is read again.
     let modified = std::fs::metadata(path).and_then(|m| m.modified()).ok();
-    let text = std::fs::read_to_string(path).unwrap_or_else(|e| format!("// {e}"));
+    let (text, modified) = match std::fs::read_to_string(path) {
+        Ok(text) => (text, modified),
+        // Without a date it counts as changed: read again at the next look
+        // at the folder (another program may be holding it).
+        Err(e) => (format!("// {e}"), None),
+    };
     Media::from_shader(&name, ShaderSource::new(Origin::File(path.to_path_buf()), text, version, modified))
 }
 
@@ -336,8 +342,8 @@ impl LoadedShaders {
 pub struct ShaderScan {
     /// The folder that was read.
     dir: PathBuf,
-    /// The `.fs` files it holds now.
-    files: Vec<PathBuf>,
+    /// The `.fs` files it holds now; `None` when it could not be read.
+    files: Option<Vec<PathBuf>>,
     /// The files no library entry came from, loaded, in the files' order.
     added: Vec<Media>,
     /// The files that changed since they were loaded, loaded again as
@@ -362,14 +368,16 @@ pub fn loaded_user_shaders(library: &[Media], dir: &Path) -> LoadedShaders {
 /// Second step, which needs nothing of the show and is done without the
 /// application's lock: lists the folder, reads each file's date, then
 /// reads and parses the files that are new or changed. All the disk work
-/// of a reload is here.
+/// of a reload is here. A folder that cannot be read (a drive or a network
+/// that does not answer) changes nothing: its materials go on playing.
 #[must_use]
 pub fn scan_user_shaders(loaded: &LoadedShaders) -> ShaderScan {
-    let files = user_shaders(&loaded.dir);
+    let files = shader_files(&loaded.dir).ok();
     let (mut added, mut changed) = (Vec::new(), Vec::new());
-    for path in &files {
-        let modified = std::fs::metadata(path).and_then(|m| m.modified()).ok();
-        match loaded.state(path, modified) {
+    for path in files.iter().flatten() {
+        // Gone or out of reach since the folder was listed: next time.
+        let Ok(modified) = std::fs::metadata(path).and_then(|m| m.modified()) else { continue };
+        match loaded.state(path, Some(modified)) {
             None => added.push(load_user_shader(path, 0)),
             Some((true, last)) => changed.push(load_user_shader(path, last + 1)),
             Some((false, _)) => {}
@@ -404,7 +412,9 @@ pub fn apply_user_shaders(library: &mut Vec<Media>, dir: &Path, scan: ShaderScan
             entry.defaults = fresh.defaults;
         }
     }
-    mark_deleted(library, &scan.files);
+    if let Some(files) = scan.files {
+        mark_deleted(library, &files);
+    }
 }
 
 /// Entries whose file left the folder say so, and keep their place so
@@ -422,16 +432,11 @@ fn mark_deleted(library: &mut [Media], files: &[PathBuf]) {
 }
 
 /// The `.fs` files in the materials folder, sorted.
-#[must_use]
-pub fn user_shaders(dir: &Path) -> Vec<PathBuf> {
-    let Ok(entries) = std::fs::read_dir(dir) else { return Vec::new() };
-    let mut files: Vec<PathBuf> = entries
-        .filter_map(Result::ok)
-        .map(|e| e.path())
-        .filter(|p| !is_hidden(p) && p.extension().is_some_and(|e| e.eq_ignore_ascii_case("fs")))
-        .collect();
+fn shader_files(dir: &Path) -> std::io::Result<Vec<PathBuf>> {
+    let mut files = std::fs::read_dir(dir)?.map(|entry| entry.map(|e| e.path())).collect::<std::io::Result<Vec<PathBuf>>>()?;
+    files.retain(|p| !is_hidden(p) && p.extension().is_some_and(|e| e.eq_ignore_ascii_case("fs")));
     files.sort();
-    files
+    Ok(files)
 }
 
 /// A library entry with every setting at zero (images and videos have none).
@@ -480,7 +485,7 @@ mod tests {
         // What macOS leaves next to it on a FAT or exFAT stick.
         std::fs::write(dir.path().join("._vague.fs"), [0u8; 8]).unwrap();
         std::fs::write(dir.path().join("._clip.mp4"), [0u8; 8]).unwrap();
-        assert_eq!(user_shaders(dir.path()), vec![dir.path().join("vague.fs")]);
+        assert_eq!(shader_files(dir.path()).unwrap(), vec![dir.path().join("vague.fs")]);
         assert!(files_in(dir.path()).is_empty());
     }
 
@@ -618,6 +623,27 @@ mod tests {
         assert_eq!(other.library.len(), before);
         let kept = other.library.iter().find(|m| m.user_file() == Some(own.as_path())).unwrap();
         assert!(kept.error().is_none(), "its own material is not taken for a deleted one");
+    }
+
+    #[test]
+    fn materials_go_on_while_their_folder_cannot_be_read() {
+        let root = tempfile::tempdir().unwrap();
+        let (dir, away) = (root.path().join("materiaux"), root.path().join("debranche"));
+        std::fs::create_dir(&dir).unwrap();
+        let (mut show, path, original, _) = material_and_variant(&dir);
+        let playing = shader_of(&show, original);
+        // The drive is unplugged, then plugged in again.
+        std::fs::rename(&dir, &away).unwrap();
+        show.reload_user_materials();
+        assert!(Arc::ptr_eq(&shader_of(&show, original), &playing));
+        assert!(show.library[original].error().is_none());
+        std::fs::rename(&away, &dir).unwrap();
+        show.reload_user_materials();
+        assert!(show.library[original].error().is_none());
+        // A file really deleted is still said to be gone.
+        std::fs::remove_file(&path).unwrap();
+        show.reload_user_materials();
+        assert!(show.library[original].error().is_some());
     }
 
     #[test]
