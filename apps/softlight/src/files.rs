@@ -13,10 +13,12 @@
 //! the window while they are open, and the writing of the show or of its
 //! recovery copy (`open_picked`, `finish_save` and `finish_recovery` then
 //! go on). In Live mode no file dialog opens (it would freeze the output
-//! windows and the blackout key): « Ouvrir… », « Enregistrer sous… » and
-//! « Enregistrer » for a show without a file are refused with a line in
-//! the status bar (`dialog_allowed`); saving a show to its own file, and
-//! the recovery copy, go on. Opening a show still reads the whole file
+//! windows and the blackout key) and no other show takes the place of the
+//! one playing (it would cut the light and the video): « Nouveau show »,
+//! the demonstration, « Ouvrir… », a show file dropped on the window,
+//! « Enregistrer sous… » and « Enregistrer » for a show without a file are
+//! refused with a line in the status bar (`file_action_allowed`); saving a
+//! show to its own file, and the recovery copy, go on. Opening a show still reads the whole file
 //! under the lock (the DMX output is switched off first anyway), and so
 //! does the recovery copy written when softlight ends. Every two seconds `check_file_state` turns
 //! the canvas into text to compare it with the saved one.
@@ -205,27 +207,26 @@ impl crate::DesignApp {
         }
     }
 
-    /// Whether a file dialog may open now. In Live mode it may not (it
-    /// would freeze the output windows and the blackout key,
-    /// `Show::file_dialogs_allowed`): the status bar then says how to get
-    /// one.
-    fn dialog_allowed(&mut self) -> bool {
-        let allowed = self.show.file_dialogs_allowed();
+    /// Whether a file dialog may open, or another show be put in place, now:
+    /// not in Live mode (`Show::file_actions_allowed`). The status bar then
+    /// says how to get there.
+    fn file_action_allowed(&mut self) -> bool {
+        let allowed = self.show.file_actions_allowed();
         if !allowed {
-            self.files.tell(crate::edit_rules::FILE_DIALOG_LOCKED, false);
+            self.files.tell(crate::edit_rules::FILE_ACTION_LOCKED, false);
         }
         allowed
     }
 
     /// What the ☰ menu or a file shortcut asked. Ignored while a question
     /// is open; anything that closes the show asks about unsaved changes;
-    /// what would open a file dialog is refused in Live mode (saving a
-    /// show to its own file is not).
+    /// in Live mode only saving a show to its own file is carried out
+    /// (`refused_in_live`).
     pub fn file_action(&mut self, ctx: &egui::Context, action: FileAction) {
         if self.files.asking() {
             return;
         }
-        if opens_dialog(action, self.files.session.path().is_some()) && !self.dialog_allowed() {
+        if refused_in_live(action, self.files.session.path().is_some()) && !self.file_action_allowed() {
             return;
         }
         match action {
@@ -346,7 +347,7 @@ impl crate::DesignApp {
     /// is then not saved (nor is what waited for the save carried out),
     /// and the status bar says why.
     fn save_to(&mut self, path: Option<PathBuf>, then: Option<Intent>) {
-        if path.is_none() && !self.dialog_allowed() {
+        if path.is_none() && !self.file_action_allowed() {
             return;
         }
         let canvas = match document::to_saved_text(&self.show, &self.monitors) {
@@ -501,22 +502,23 @@ impl crate::DesignApp {
     }
 
     /// A show file picked in the « Ouvrir… » dialog or dropped on the
-    /// window: opened, after the unsaved-changes question if needed.
+    /// window: opened, after the unsaved-changes question if needed; refused
+    /// in Live mode.
     pub fn open_picked(&mut self, ctx: &egui::Context, path: PathBuf) {
-        if !self.files.asking() {
+        if !self.files.asking() && self.file_action_allowed() {
             self.unless_unsaved(ctx, Intent::Open(path));
         }
     }
 }
 
-/// Whether a file action opens a file dialog of the system: « Ouvrir… »,
-/// « Enregistrer sous… », and « Enregistrer » for a show that has no file
-/// yet (`has_file`). Live mode refuses those (`DesignApp::dialog_allowed`).
-const fn opens_dialog(action: FileAction, has_file: bool) -> bool {
+/// Whether Live mode refuses a file action: everything that puts another
+/// show in place, which cuts the light and the video (Ctrl+N is next to the
+/// blackout's Ctrl+B), or opens a file dialog of the system. Left: saving
+/// a show that has its file (`has_file`).
+const fn refused_in_live(action: FileAction, has_file: bool) -> bool {
     match action {
-        FileAction::Open | FileAction::SaveAs => true,
+        FileAction::New | FileAction::OpenDemo | FileAction::Open | FileAction::SaveAs => true,
         FileAction::Save => !has_file,
-        FileAction::New | FileAction::OpenDemo => false,
     }
 }
 
@@ -538,15 +540,14 @@ mod tests {
     use super::*;
 
     #[test]
-    fn only_some_file_actions_open_a_dialog() {
+    fn live_only_lets_a_show_be_saved_to_its_own_file() {
         for has_file in [false, true] {
-            assert!(opens_dialog(FileAction::Open, has_file));
-            assert!(opens_dialog(FileAction::SaveAs, has_file));
-            assert!(!opens_dialog(FileAction::New, has_file));
-            assert!(!opens_dialog(FileAction::OpenDemo, has_file));
+            for action in [FileAction::New, FileAction::OpenDemo, FileAction::Open, FileAction::SaveAs] {
+                assert!(refused_in_live(action, has_file), "{action:?}");
+            }
         }
-        assert!(opens_dialog(FileAction::Save, false), "a show never saved asks where");
-        assert!(!opens_dialog(FileAction::Save, true), "Ctrl+S on a show that has its file: no dialog, allowed in Live");
+        assert!(refused_in_live(FileAction::Save, false), "a show never saved asks where");
+        assert!(!refused_in_live(FileAction::Save, true), "Ctrl+S on a show that has its file");
     }
 
     /// Never asked: the work of these tests opens no dialog.

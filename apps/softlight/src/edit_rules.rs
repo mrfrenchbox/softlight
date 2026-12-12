@@ -8,8 +8,9 @@
 //!
 //! The patch follows the same Live lock (`patch_editable`): no fixture is
 //! added, removed or re-addressed during the show. Live also opens no file
-//! dialog of the system (`file_dialogs_allowed`): while one is open the
-//! output windows freeze and the blackout key is dead.
+//! dialog of the system and puts no other show in place
+//! (`file_actions_allowed`): while a dialog is open the output windows
+//! freeze and the blackout key is dead; another show cuts everything.
 //!
 //! Selecting and inspecting stay possible everywhere; the inspector's own
 //! fields remain usable (they are deliberate), but respect the locks.
@@ -75,13 +76,16 @@ impl Show {
     }
 
     /// Whether a file dialog of the system may open now (« Ouvrir… »,
-    /// « Enregistrer sous… », a GDTF file, SVG import and export). Not in
-    /// Live: while one is open the window's thread draws nothing, so the
+    /// « Enregistrer sous… », a GDTF file, SVG import and export), or
+    /// another show take the place of this one (« Nouveau show », the
+    /// demonstration, a show file dropped on the window). Not in Live:
+    /// while a dialog is open the window's thread draws nothing, so the
     /// output windows freeze on their last picture and the blackout key
-    /// (Ctrl+B) is dead, though the light keeps playing. Saving a show to
+    /// (Ctrl+B) is dead, though the light keeps playing; and another show
+    /// cuts the light and the video. Saving a show to
     /// its own file opens no dialog and stays possible.
     #[must_use]
-    pub fn file_dialogs_allowed(&self) -> bool {
+    pub fn file_actions_allowed(&self) -> bool {
         self.mode == crate::model::Mode::Edit
     }
 
@@ -107,8 +111,8 @@ pub const PATCH_LOCKED: &str = "Patch verrouillé en Live : repasse en Édition 
 pub const DELETE_LOCKED: &str = "Mode Live : repasse en Édition (touche E) pour supprimer des projecteurs.";
 
 /// What the status bar and the greyed menu entries say when Live refuses
-/// to open a file dialog (`Show::file_dialogs_allowed`).
-pub const FILE_DIALOG_LOCKED: &str = "Mode Live : repasse en Édition (touche E) pour ouvrir, enregistrer sous, importer ou exporter un fichier.";
+/// a file action (`Show::file_actions_allowed`).
+pub const FILE_ACTION_LOCKED: &str = "Mode Live : repasse en Édition (touche E) pour changer de show, enregistrer sous, importer ou exporter un fichier.";
 
 /// The item as a group member; outputs never belong to groups.
 const fn member_of(item: PlanItem) -> Option<Member> {

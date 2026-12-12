@@ -117,10 +117,10 @@ pub fn top_bar(ui: &mut Ui, show: &mut Show, palette_open: &mut bool, dmx: DmxSt
     let mut file = None;
     let mut toggle = false;
     ui.horizontal_centered(|ui| {
-        let dialogs = show.file_dialogs_allowed();
+        let allowed = show.file_actions_allowed();
         ui.menu_button(icon::LIST, |ui| {
             let step = history_entries(ui, steps);
-            file = step.or(file_menu(ui, dialogs).map(BarAction::File)).or(ask_entry(ui, steps.ask_before_deleting));
+            file = step.or(file_menu(ui, allowed).map(BarAction::File)).or(ask_entry(ui, steps.ask_before_deleting));
         });
         ui.label(
             RichText::new("softlight")
@@ -159,26 +159,31 @@ pub fn top_bar(ui: &mut Ui, show: &mut Show, palette_open: &mut bool, dmx: DmxSt
 }
 
 /// The entries of the ☰ menu; returns the one clicked. Live opens no file
-/// dialog (`dialogs` is then off, `Show::file_dialogs_allowed`): « Ouvrir… »
-/// and « Enregistrer sous… » are greyed, with the way out as a hint.
+/// dialog and changes no show (`allowed` is then off,
+/// `Show::file_actions_allowed`): all but « Enregistrer » are greyed, with
+/// the way out as a hint.
 /// « Enregistrer » stays: a show that has its file is saved without a
 /// dialog.
-fn file_menu(ui: &mut Ui, dialogs: bool) -> Option<FileAction> {
+fn file_menu(ui: &mut Ui, allowed: bool) -> Option<FileAction> {
     let mut file = None;
     for (label, shortcut, chosen, always) in [
-        ("Nouveau show", "Ctrl+N", FileAction::New, true),
+        ("Nouveau show", "Ctrl+N", FileAction::New, false),
         ("Ouvrir…", "Ctrl+O", FileAction::Open, false),
         ("Enregistrer", "Ctrl+S", FileAction::Save, true),
         ("Enregistrer sous…", "Ctrl+Maj+S", FileAction::SaveAs, false),
     ] {
         let entry = egui::Button::new(label).shortcut_text(shortcut);
-        if ui.add_enabled(always || dialogs, entry).on_disabled_hover_text(crate::edit_rules::FILE_DIALOG_LOCKED).clicked() {
+        if ui.add_enabled(always || allowed, entry).on_disabled_hover_text(crate::edit_rules::FILE_ACTION_LOCKED).clicked() {
             file = Some(chosen);
             ui.close();
         }
     }
     ui.separator();
-    if ui.button("Ouvrir le show de démo").on_hover_text("Un kit, des surfaces, des sorties, des médias, des scènes et des cues pour tout essayer").clicked() {
+    let demo = ui
+        .add_enabled(allowed, egui::Button::new("Ouvrir le show de démo"))
+        .on_hover_text("Un kit, des surfaces, des sorties, des médias, des scènes et des cues pour tout essayer")
+        .on_disabled_hover_text(crate::edit_rules::FILE_ACTION_LOCKED);
+    if demo.clicked() {
         file = Some(FileAction::OpenDemo);
         ui.close();
     }

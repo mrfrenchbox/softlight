@@ -18,7 +18,7 @@
 //! While a dialog is open the playback thread keeps the light going, but
 //! the window's thread draws nothing: the output windows stay on their
 //! last picture and the blackout key is not read. So Live mode opens no
-//! file dialog at all (`Show::file_dialogs_allowed`): what would open one
+//! file dialog at all (`Show::file_actions_allowed`): what would open one
 //! is refused with a line in the status bar (`collect_asked` here,
 //! `files.rs` for « Ouvrir… » and « Enregistrer sous… »). Saving a show
 //! that has its file, and the recovery copy, open none and go on in Live.
@@ -65,7 +65,7 @@ struct Rules {
     patch_editable: bool,
     /// The add dialog, which the GDTF button belongs to, is open.
     add_dialog_open: bool,
-    /// A file dialog may open (`Show::file_dialogs_allowed`: not in Live,
+    /// A file dialog may open (`Show::file_actions_allowed`: not in Live,
     /// where it would freeze the output windows and the blackout key).
     file_dialogs: bool,
 }
@@ -88,7 +88,7 @@ impl Rules {
     /// the user is to be told: that Live opens no file dialog. (A GDTF
     /// button that outlived its dialog is refused without a word.)
     const fn refusal(self) -> Option<&'static str> {
-        if self.file_dialogs { None } else { Some(crate::edit_rules::FILE_DIALOG_LOCKED) }
+        if self.file_dialogs { None } else { Some(crate::edit_rules::FILE_ACTION_LOCKED) }
     }
 }
 
@@ -302,7 +302,7 @@ impl crate::DesignApp {
                 layout_editable: self.show.layout_editable(),
                 patch_editable: self.show.patch_editable(),
                 add_dialog_open: self.patch_view.add.is_some(),
-                file_dialogs: self.show.file_dialogs_allowed(),
+                file_dialogs: self.show.file_actions_allowed(),
             };
             if !rules.allow(asked) {
                 if let Some(why) = rules.refusal() {
@@ -551,7 +551,7 @@ mod tests {
         assert!(!live.allow(Ask::Gdtf), "the patch is locked");
         assert!(!live.allow(Ask::ExportSvg), "exporting changes nothing, but its dialog would freeze the outputs");
         assert!(!live.allow(Ask::ImportMidi) && edit.allow(Ask::ImportMidi));
-        assert_eq!(live.refusal(), Some(crate::edit_rules::FILE_DIALOG_LOCKED), "said in the status bar");
+        assert_eq!(live.refusal(), Some(crate::edit_rules::FILE_ACTION_LOCKED), "said in the status bar");
         let closed = Rules { add_dialog_open: false, ..edit };
         assert!(!closed.allow(Ask::Gdtf), "the add dialog was closed meanwhile");
         assert_eq!(closed.refusal(), None, "nothing to say");
@@ -566,9 +566,9 @@ mod tests {
             assert!(!rules.allow(asked), "{asked:?}");
         }
         let mut show = crate::model::Show::empty(Path::new("pas-de-materiaux"));
-        assert!(show.file_dialogs_allowed());
+        assert!(show.file_actions_allowed());
         show.mode = crate::model::Mode::Live;
-        assert!(!show.file_dialogs_allowed());
+        assert!(!show.file_actions_allowed());
     }
 
     #[test]

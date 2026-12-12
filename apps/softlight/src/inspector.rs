@@ -330,8 +330,8 @@ pub fn surface_actions(ui: &mut Ui, show: &mut Show, index: usize) {
     }
     // Its file dialog would freeze the outputs: not in Live.
     if ui
-        .add_enabled(show.file_dialogs_allowed(), egui::Button::new(format!("{}  Exporter les surfaces en SVG…", icon::FILE_ARROW_UP)))
-        .on_disabled_hover_text(crate::edit_rules::FILE_DIALOG_LOCKED)
+        .add_enabled(show.file_actions_allowed(), egui::Button::new(format!("{}  Exporter les surfaces en SVG…", icon::FILE_ARROW_UP)))
+        .on_disabled_hover_text(crate::edit_rules::FILE_ACTION_LOCKED)
         .clicked()
     {
         crate::svg::export_with_dialog(ui.ctx());

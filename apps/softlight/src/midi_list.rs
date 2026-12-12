@@ -117,9 +117,9 @@ fn row(ui: &mut Ui, line: &Line) -> Option<Change> {
 fn import_button(ui: &mut Ui, show: &Show) {
     let button = egui::Button::new(format!("{}  Importer les assignations d'un autre show…", icon::DOWNLOAD_SIMPLE));
     let asked = ui
-        .add_enabled(show.file_dialogs_allowed(), button)
+        .add_enabled(show.file_actions_allowed(), button)
         .on_hover_text("Reprend les assignations MIDI d'un fichier de show : chacune remplace celle du même réglage ici")
-        .on_disabled_hover_text(crate::edit_rules::FILE_DIALOG_LOCKED)
+        .on_disabled_hover_text(crate::edit_rules::FILE_ACTION_LOCKED)
         .clicked();
     if asked {
         crate::deferred::ask(ui.ctx(), crate::deferred::Ask::ImportMidi);
