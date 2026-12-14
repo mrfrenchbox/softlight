@@ -844,6 +844,7 @@ Les deux dossiers sont trouvés au lancement (`data_paths.rs`, section 3.8 A). S
 
 | Fichier | Contenu |
 |---|---|
+| `docs/reprise.md` | Où on en est, ce qui attend un essai, branches pas fusionnées : à lire au début d'une session. |
 | `docs/cahier-des-charges.md` | Le cahier des charges ; règles de code en section 8. |
 | `docs/etape-1.md` | Avancement de l'étape 1 et de la fusion maquette → logiciel (étapes 1 à 8), audit et revues du 15 novembre, lecture et DMX sur leur propre fil et revue du 16 novembre (avec les mesures), ce qui reste à décider. Le plus à jour. |
 | `docs/softlight.md` | Mode d'emploi du logiciel : écran, onglets Lyres et Fixes, ajout de projecteurs, plan et plateau, inspecteur des projecteurs, sortie DMX (réseau et boîtiers USB), Vidéo, médias, noir, clavier, enregistrement, performances (lignes « Lecture » et « DMX »), démarrage impossible et fichier `softlight-erreur.txt`, emplacement des matériaux. |
