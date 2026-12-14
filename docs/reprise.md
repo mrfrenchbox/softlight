@@ -7,7 +7,33 @@
 - Tout est dans `main`, rien en attente. Pas de dépôt en ligne.
 - Dernier contrôle complet (12 décembre) : 1 532 tests réussis, 4 ignorés, `clippy` sans avertissement.
 - Programme compilé ce jour-là : `target/release/softlight.exe`. Pour le refaire : `cargo build --release -p softlight -p sl-test`.
-- L'utilisateur a **plein de choses à ajouter**, pas encore dites. Commencer par les lui demander, puis en parler une par une avant de coder.
+- Ce que l'utilisateur veut ajouter est dans la section suivante. Prochaine étape : les tubes sur le plan.
+
+## La suite, décidée avec l'utilisateur le 14 décembre 2026
+
+Première vraie soirée avec softlight le 12-13 décembre : 2 lyres Hero Spot 90, 3 tubes LED, 2 PAR, 9 scènes, boîtier Sunlite. Bilan de l'utilisateur : très content, les scènes automatiques et la manette surtout. Show et script : `Documents/softlight-show-2026-12-13/`. Le script `bpm-carte-son.ps1` faisait de l'extérieur ce que softlight ne sait pas faire : s'en servir comme référence de comportement.
+
+Rien n'est codé. Chaque point se discute avant (`CLAUDE.md`, façon de travailler). **On commence par les tubes** : choix de l'utilisateur. Le reste de l'ordre est proposé, pas validé.
+
+| Ordre | Sujet | Ce que l'utilisateur veut | Ce qu'on sait déjà |
+|---|---|---|---|
+| 1 | **Tubes et barres sur le plan** | Les tourner et les placer comme dans la vraie déco, pour que les effets vidéo suivent leur place | Une barre est toujours horizontale et longue de 1,10 m (`canvas_draw.rs` `BAR_LENGTH`, `patch_bridge/rows.rs` `BAR_BODY`, `pixel_map.rs`). Il faut l'angle et la longueur par projecteur, dans le dessin, la lecture des pixels, l'historique et le fichier de show (anciens shows inchangés). À demander : poignée sur le plan, chiffres, ou les deux ; sens du pixel 1 |
+| 2 | Show complet avec ses matériaux | (proposé) Ne plus rouvrir un show sans ses matériaux | Le 14 décembre, 25 matériaux manquaient et l'utilisateur a seulement vu « des trucs manquer » : l'alerte n'est qu'une ligne de la barre d'état (`files.rs`) |
+| 3 | BPM automatique et scènes qui s'enchaînent | Le show tourne seul quand il n'est pas devant | Le script : BPM depuis une entrée son, scène changée sur un temps tous les 16 temps |
+| 4 | Manette pour les invités | Ils jouent, ils lâchent, le show reprend tout seul. Scènes, effets, lyres, couleurs : tout doit être configurable, sans limite imposée | Reprise après 30 s dans le script. Manquent : « scène précédente », une cue tenue tant qu'on appuie (aujourd'hui elle se lance et s'arrête seulement), la reprise automatique |
+| 5 | IA branchée sur softlight | Claude fait tout en direct, comme à la soirée, mais sans captures d'écran ni clics, trop chers en tokens | Piste : une porte locale où l'IA lit le show en texte et envoie des ordres (créer une scène, régler, lancer), par exemple un serveur MCP. Pas d'IA dans le logiciel. Le noir d'urgence reste au-dessus ; les changements doivent pouvoir s'annuler |
+| 6 | Lien avec MadMapper et entre PC | BPM, scènes et couleurs partagés dans les deux sens | OSC, déjà prévu au cahier des charges (4.10), pas commencé |
+| 7 | Grande timeline | Chaque matériau et chaque effet réglé séparément dans le temps, placement et rotation compris | Cahier des charges, section 6, point 1. Aujourd'hui la géométrie n'est pas animable, par choix (4.9) : à rediscuter |
+
+Aussi demandé, sans ordre :
+
+- **Jouer en direct au contrôleur MIDI**, et laisser les scènes tourner quand il s'absente. Il n'en avait pas à la soirée : le MIDI n'est toujours pas essayé.
+- **Balayages de lyres qui se suivent** : à régler ensemble, lyres branchées. Essayer d'abord Vague pan et Vague tilt avec « Décalé » (panneau Palettes).
+- **Lyre à roue qui suit l'image** : oui, avec le bouton pour la couper par projecteur. Il craint pour le moteur de la roue : à prévoir coupé au départ pour ces lyres, avec un avertissement et des changements de filtre espacés (proposé).
+- **Laser** : voulu. Il n'en avait pas à la soirée.
+- **Calage par webcam** : à la soirée, Claude regardait la déco par une webcam et recalait MadMapper dessus. À refaire avec softlight, une fois les points 1 et 5 faits.
+- **Windows, Mac, Linux, Android.** Android : une télécommande d'abord (le PC fait le show), puis le logiciel complet plus tard (Galaxy S26 Ultra). Linux : jamais essayé.
+- **Mac** : installation abandonnée à la soirée, des dépendances manquaient et la connexion était lente. Il faut un paquet complet, sans rien à télécharger ; voir la branche `claude/zip-installers-windows-mac-d59532`. Windows : softlight a bien tourné sur un autre PC portable.
 
 ## Fait le 12 décembre 2026
 
@@ -27,7 +53,7 @@ Audit Ponytail de tout le projet : 9 points, tous corrigés.
 
 ## Pas encore essayé par l'utilisateur
 
-Le programme a été lancé sur son écran le 12 décembre et répondait bien, mais il n'a pas encore dit ce que ses essais ont donné. Lui demander :
+Le programme a été lancé sur son écran le 12 décembre et répondait bien, puis a servi toute une soirée. Ces quatre points précis n'ont pas été confirmés. Lui demander :
 
 1. En Live, Ctrl+N : rien ne se coupe.
 2. Deux univers vers la même sortie réseau : le deuxième remplace le premier, sans clignotement.
