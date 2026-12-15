@@ -1,0 +1,17 @@
+# softlight — boîtier Sunlite SIUDI-DMX OUT (USB 0962:1000)
+#
+# softlight pilote ce boîtier en USB brut (nusb / libusb, pas de port COM) :
+# il faut pouvoir ouvrir le nœud /dev/bus/usb/… en écriture. Sans cette
+# règle l'appareil appartient à root et le boîtier n'est pas visible.
+#
+# TAG+="uaccess" donne l'accès à la session locale active (KDE, GNOME…),
+# sans ouvrir l'appareil aux autres utilisateurs.
+#
+# Installer : copier ce fichier dans /etc/udev/rules.d/, puis recharger :
+#   sudo udevadm control --reload && sudo udevadm trigger
+# ou simplement rebrancher le boîtier.
+#
+# Pour un autre boîtier Sunlite (USBDMX2 : 0962:2000, 0962:2001), ajouter
+# une ligne avec son idProduct.
+
+SUBSYSTEM=="usb", ATTR{idVendor}=="0962", ATTR{idProduct}=="1000", TAG+="uaccess"
