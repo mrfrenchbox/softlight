@@ -219,7 +219,9 @@ mod tests {
     #[test]
     fn a_box_stored_without_serial_never_takes_the_port_of_a_box_with_one() {
         let taken = ["EN123456".to_owned()];
-        assert!(!serial_matches(Some("EN123456A"), &id(""), &taken), "the port of the box that has a serial number");
+        // Windows lists that box's port with an "A" added, so `taken` covers it too;
+        // elsewhere "EN123456A" is a box of its own and a serial-less box may take it.
+        assert_eq!(serial_matches(Some("EN123456A"), &id(""), &taken), !cfg!(windows));
         assert!(!serial_matches(Some("EN123456"), &id(""), &taken));
         assert!(serial_matches(Some("6"), &id(""), &taken), "Windows names a port without serial by a piece of its place");
         assert!(serial_matches(None, &id(""), &taken));
@@ -232,7 +234,9 @@ mod tests {
 
     #[test]
     fn the_port_with_the_box_serial_number_is_chosen() {
-        let ports = [usb_port("COM3", Some("EN999999A")), usb_port("COM5", Some("EN123456A"))];
+        // Windows' FTDI driver lists the first port's serial number with an "A" added.
+        let (other, ours) = if cfg!(windows) { ("EN999999A", "EN123456A") } else { ("EN999999", "EN123456") };
+        let ports = [usb_port("COM3", Some(other)), usb_port("COM5", Some(ours))];
         assert_eq!(port_of(&id("EN123456"), &ports, &[]), Some("COM5"));
         assert_eq!(port_of(&id("EN000000"), &ports, &[]), None);
     }
