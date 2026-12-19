@@ -98,7 +98,12 @@ impl Preferences {
             delete_without_asking: value.get(DELETE_WITHOUT_ASKING).and_then(Value::as_bool).unwrap_or(false),
             tempo: tempo_of(&value),
             guest_mode: value.get(GUEST_MODE).and_then(Value::as_bool).unwrap_or(false),
-            guest_auto_resume_seconds: value.get(GUEST_AUTO_RESUME).and_then(Value::as_u64).and_then(|v| u32::try_from(v).ok()).unwrap_or(30),
+            guest_auto_resume_seconds: value
+                .get(GUEST_AUTO_RESUME)
+                .and_then(Value::as_u64)
+                .and_then(|v| u32::try_from(v).ok())
+                .unwrap_or(30)
+                .clamp(5, 600),
         }
     }
 
@@ -182,5 +187,22 @@ mod tests {
         let old_file = Preferences::load(dir.path());
         assert!(!old_file.guest_mode, "ancien fichier: mode invité off");
         assert_eq!(old_file.guest_auto_resume_seconds, 30, "ancien fichier: 30 s par défaut");
+    }
+
+    #[test]
+    fn guest_delay_is_clamped_to_five_to_six_hundred() {
+        let dir = tempfile::tempdir().unwrap();
+        // Trop petit : 0 devient 5.
+        std::fs::write(dir.path().join(FILE), r#"{"reprise_auto_invite": 0}"#).unwrap();
+        assert_eq!(Preferences::load(dir.path()).guest_auto_resume_seconds, 5, "0 s : le minimum est 5");
+        // Trop grand : 1000 devient 600.
+        std::fs::write(dir.path().join(FILE), r#"{"reprise_auto_invite": 1000}"#).unwrap();
+        assert_eq!(Preferences::load(dir.path()).guest_auto_resume_seconds, 600, "1000 s : le maximum est 600");
+        // Dans les bornes : 45 reste 45.
+        std::fs::write(dir.path().join(FILE), r#"{"reprise_auto_invite": 45}"#).unwrap();
+        assert_eq!(Preferences::load(dir.path()).guest_auto_resume_seconds, 45, "45 s : entre les bornes");
+        // Valeur non nombre : 30 par défaut.
+        std::fs::write(dir.path().join(FILE), r#"{"reprise_auto_invite": "beaucoup"}"#).unwrap();
+        assert_eq!(Preferences::load(dir.path()).guest_auto_resume_seconds, 30, "valeur non nombre : 30 par défaut");
     }
 }

@@ -145,12 +145,50 @@ impl Files {
         &self.preferences.tempo
     }
 
+    /// Guest mode, as this computer remembers it.
+    #[must_use]
+    pub const fn guest_mode(&self) -> bool {
+        self.preferences.guest_mode
+    }
+
+    /// Guest auto-resume delay, as this computer remembers it, in seconds.
+    #[must_use]
+    pub const fn guest_delay(&self) -> u32 {
+        self.preferences.guest_auto_resume_seconds
+    }
+
     /// Keeps a new « Source du tempo » in the preferences (written at once).
     pub fn remember_tempo_source(&mut self, choice: &sl_beat::Choice) {
         if self.preferences.tempo == *choice {
             return;
         }
         self.preferences.tempo = choice.clone();
+        if let Err(e) = self.preferences.save(&self.folders.settings) {
+            self.error(format!("préférences non enregistrées : {e}"));
+        }
+    }
+
+    /// Turns guest mode on or off, and keeps it in the preferences
+    /// (a small file, written at once).
+    pub fn set_guest_mode(&mut self, mode: bool) {
+        if self.preferences.guest_mode == mode {
+            return;
+        }
+        self.preferences.guest_mode = mode;
+        if let Err(e) = self.preferences.save(&self.folders.settings) {
+            self.error(format!("préférences non enregistrées : {e}"));
+        }
+    }
+
+    /// Keeps the guest auto-resume delay, in seconds (bounded to 5..=600),
+    /// in the preferences (a small file, written at once).
+    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+    pub fn set_guest_delay(&mut self, delay: f64) {
+        let delay = delay.clamp(5.0, 600.0) as u32;
+        if self.preferences.guest_auto_resume_seconds == delay {
+            return;
+        }
+        self.preferences.guest_auto_resume_seconds = delay;
         if let Err(e) = self.preferences.save(&self.folders.settings) {
             self.error(format!("préférences non enregistrées : {e}"));
         }
