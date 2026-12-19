@@ -1,298 +1,314 @@
-//! Protocol for communication between the MCP server and softlight.
+//! What the AI bridge (`sl-mcp`, run by Claude Code or Claude Desktop) and
+//! softlight say to each other through the local door (`door.rs`): one
+//! JSON line per message. The bridge sends an `Envelope` (a number and a
+//! `Request`), softlight answers a `Reply` with the same number and an
+//! `Outcome`: done, with what to tell the AI, or refused, and why. Every
+//! text is French, for the AI to repeat to the user.
 //!
-//! The MCP server connects to softlight via a Unix domain socket (or named pipe on Windows)
-//! and sends commands / receives state updates using JSON-RPC over the socket.
+//! Fixtures, groups, scenes, cues, surfaces and media are named as the
+//! user sees them (a name, or the number shown in a list, from 1), never
+//! by an internal index. A field the AI forgot is never given a default:
+//! the request does not parse, and is refused (`parse_request`).
+//!
+//! What the AI may never do is not in this list: lifting the emergency
+//! blackout (`Blackout` only puts it on; only a human lifts it), touching
+//! the patch or the plan.
+//!
+//! Used by both ends: `sl-mcp`'s main loop, and softlight's bridge
+//! (`apps/softlight/src/ai_bridge`), on their connection threads.
 
 use serde::{Deserialize, Serialize};
-use std::collections::BTreeMap;
 
-/// The address of the softlight control socket.
-/// On Linux/macOS: Unix domain socket at $XDG_RUNTIME_DIR/softlight.sock or /tmp/softlight.sock
-/// On Windows: named pipe \\.\pipe\softlight
-pub fn socket_path() -> std::path::PathBuf {
-    if cfg!(windows) {
-        std::path::PathBuf::from(r"\\.\pipe\softlight")
-    } else {
-        std::env::var("XDG_RUNTIME_DIR")
-            .map(std::path::PathBuf::from)
-            .unwrap_or_else(|_| std::path::PathBuf::from("/tmp"))
-            .join("softlight.sock")
-    }
-}
+/// The longest line either end reads, in bytes: a longer one is refused
+/// and the connection closed (nothing legitimate comes near it).
+pub const MAX_LINE: usize = 1024 * 1024;
 
-/// A request from the MCP server to softlight.
-#[derive(Debug, Clone, Serialize, Deserialize)]
+/// One thing the AI asks of softlight.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum Request {
-    /// Get the current show state as text.
+    // ---------------------------------------------------------- reading
+    /// The show at a glance: mode, master, blackout, tempo, scene, cues.
     GetShowState,
-    /// Get the list of scenes.
-    GetScenes,
-    /// Get the list of cues.
-    GetCues,
-    /// Get the list of fixtures (canvas elements).
-    GetFixtures,
-    /// Get the list of surfaces.
-    GetSurfaces,
-    /// Get the list of groups.
-    GetGroups,
-    /// Get the current tempo (BPM).
-    GetTempo,
-    /// Get the master level.
-    GetMaster,
-    /// Get the blackout state.
-    GetBlackout,
-    /// Get the video_on state.
-    GetVideoOn,
-    /// Create a new scene from the current live state.
-    CreateScene { name: String, fade: Option<f32> },
-    /// Update an existing scene with the current live state.
-    UpdateScene { index: usize },
-    /// Launch a scene by index.
-    LaunchScene { index: usize, fade: Option<f32> },
-    /// Go to the next scene in the conductor.
-    GoNextScene,
-    /// Stop the current scene (fade to black).
-    StopScene { fade: Option<f32> },
-    /// Toggle a cue by index.
-    ToggleCue { index: usize },
-    /// Set the master level (0.0 to 1.0).
-    SetMaster { level: f32 },
-    /// Trigger or release the emergency blackout.
-    SetBlackout { enabled: bool },
-    /// Enable or disable video output.
-    SetVideoOn { enabled: bool },
-    /// Set the tempo (BPM).
-    SetTempo { bpm: f32 },
-    /// Tap tempo.
-    TapTempo,
-    /// Set a fixture attribute value.
-    SetFixtureValue {
-        fixture_index: usize,
-        attribute: String,
-        value: Option<f32>,
-    },
-    /// Set a surface media.
-    SetSurfaceMedia {
-        surface_index: usize,
-        media_index: Option<usize>,
-    },
-    /// Undo the last change.
-    Undo,
-    /// Redo the last undone change.
-    Redo,
-    /// Get the undo/redo history.
+    /// The fixtures, with their group and what they can do.
+    ListFixtures,
+    /// The groups and their members.
+    ListGroups,
+    /// The scenes, the current one marked.
+    ListScenes,
+    /// The cues, the running ones marked.
+    ListCues,
+    /// The surfaces, with what each plays.
+    ListSurfaces,
+    /// The media library (pictures, videos, materials, effects).
+    ListMedia,
+    /// The looks of the Palettes panel (colours, gobos, beam, positions,
+    /// movements, intensities, the user's palettes) these fixtures can take.
+    ListLooks { targets: Vec<String> },
+    /// What Ctrl+Z and Ctrl+Y would undo and redo.
     GetHistory,
-    /// Subscribe to show state changes (server-sent events).
-    Subscribe,
-    /// Unsubscribe from show state changes.
-    Unsubscribe,
+
+    // ------------------------------------- settings (one step to undo)
+    /// A colour, as `#RRGGBB` or the name of a standard colour.
+    SetColor { targets: Vec<String>, color: String },
+    /// The intensity, 0 to 1.
+    SetIntensity { targets: Vec<String>, level: f32 },
+    /// One attribute (pan, tilt, zoom, focus, iris, frost…), 0 to 1.
+    SetAttribute { targets: Vec<String>, attribute: String, value: f32 },
+    /// A look of the Palettes panel, by its family and name (and its line
+    /// when two have the same name): a colour, a gobo, a position, a
+    /// movement, a user's palette… A movement already running stops.
+    PlayLook {
+        targets: Vec<String>,
+        family: String,
+        label: String,
+        #[serde(default)]
+        row: Option<String>,
+    },
+    /// Stops the movements of these fixtures, smoothly.
+    StopMovements { targets: Vec<String> },
+    /// « Tout relâcher »: every fixture back to the current scene.
+    ReleaseAll,
+    /// What a surface plays (`None`: nothing). The field must be given,
+    /// as `null` for nothing.
+    SetSurfaceMedia {
+        surface: String,
+        #[serde(deserialize_with = "given")]
+        media: Option<String>,
+    },
+    /// The effects laid over a surface's media, in order (empty: none).
+    SetSurfaceEffects { surface: String, effects: Vec<EffectChoice> },
+    /// A surface's opacity, 0 to 1.
+    SetSurfaceOpacity { surface: String, level: f32 },
+    /// Records what plays as a new scene with this name.
+    StoreScene { name: String },
+    /// Writes what plays into the current scene.
+    UpdateScene,
+    /// A new cue holding the settings of these fixtures.
+    CreateCue { name: String, targets: Vec<String> },
+
+    // --------------------------------- playing (never a step, as by hand)
+    /// Launches a scene.
+    LaunchScene { scene: String },
+    /// Go: the next scene.
+    Go,
+    /// Starts a cue, or stops it if it runs.
+    ToggleCue { cue: String },
+    /// Stops every running cue.
+    StopAllCues,
+    /// The master, 0 to 1.
+    SetMaster { level: f32 },
+    /// The tempo, in beats per minute.
+    SetTempo { bpm: f32 },
+    /// Puts the emergency blackout on. There is no way to lift it from here.
+    Blackout,
+    /// Shows the video outputs on their screens, or takes them off.
+    SetVideo { on: bool },
+
+    // ----------------------------------------------------------- history
+    /// Ctrl+Z.
+    Undo,
+    /// Ctrl+Y.
+    Redo,
 }
 
-/// A response from softlight to the MCP server.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(tag = "type", rename_all = "snake_case")]
-pub enum Response {
-    /// Show state as human-readable text.
-    ShowState { text: String },
-    /// List of scenes.
-    Scenes { scenes: Vec<SceneInfo> },
-    /// List of cues.
-    Cues { cues: Vec<CueInfo> },
-    /// List of fixtures.
-    Fixtures { fixtures: Vec<FixtureInfo> },
-    /// List of surfaces.
-    Surfaces { surfaces: Vec<SurfaceInfo> },
-    /// List of groups.
-    Groups { groups: Vec<GroupInfo> },
-    /// Current tempo.
-    Tempo { bpm: f32 },
-    /// Master level.
-    Master { level: f32 },
-    /// Blackout state.
-    Blackout { enabled: bool },
-    /// Video output state.
-    VideoOn { enabled: bool },
-    /// Scene created/updated/launched.
-    SceneAction { success: bool, message: String },
-    /// Cue toggled.
-    CueAction { success: bool, message: String },
-    /// Value set.
-    ValueSet { success: bool, message: String },
-    /// Undo/redo performed.
-    HistoryAction { success: bool, message: String },
-    /// History list.
-    History { undo: Vec<String>, redo: Vec<String> },
-    /// Error response.
-    Error { message: String },
-    /// State change notification (for subscriptions).
-    StateChanged { changes: Vec<String> },
+/// An optional value that must still be given (`null` for none): serde
+/// would otherwise take a forgotten one for « none ».
+fn given<'de, D: serde::Deserializer<'de>>(deserializer: D) -> Result<Option<String>, D::Error> {
+    Option::deserialize(deserializer)
 }
 
-/// Information about a scene.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct SceneInfo {
-    pub index: usize,
-    pub name: String,
-    pub fade: f32,
-    pub has_timeline: bool,
-    pub is_current: bool,
+/// One effect of a surface, by the effect's name or number in the library.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct EffectChoice {
+    pub effect: String,
+    /// How strongly it mixes over the picture below, 0 to 1.
+    pub amount: f32,
 }
 
-/// Information about a cue.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct CueInfo {
-    pub index: usize,
-    pub name: String,
-    pub is_active: bool,
-    pub has_timeline: bool,
+/// softlight's answer to one request.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Outcome {
+    /// Done; what to tell the AI (a list, or what changed).
+    Done(String),
+    /// Not done, and why.
+    Refused(String),
 }
 
-/// Information about a fixture (canvas element).
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct FixtureInfo {
-    pub index: usize,
-    pub name: String,
-    pub kind: String, // "MovingHead" or "LedBar"
-    pub patch_number: Option<u32>,
-    pub address: String,
-    pub locked: bool,
-    pub position: (f32, f32),
-    pub attributes: BTreeMap<String, f32>,
+/// A request on the wire, with its number.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Envelope {
+    pub id: u64,
+    pub request: Request,
 }
 
-/// Information about a surface.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct SurfaceInfo {
-    pub index: usize,
-    pub name: String,
-    pub media_index: Option<usize>,
-    pub media_name: Option<String>,
-    pub opacity: f32,
-    pub locked: bool,
+/// An answer on the wire, with the number of its request (`0` when the
+/// line could not even be read).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Reply {
+    pub id: u64,
+    pub outcome: Outcome,
 }
 
-/// Information about a group.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct GroupInfo {
-    pub index: usize,
-    pub name: String,
-    pub kind: Option<String>,
-    pub member_count: usize,
-    pub locked: bool,
-}
-
-/// JSON-RPC 2.0 request.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct JsonRpcRequest {
-    pub jsonrpc: String,
-    pub id: Option<serde_json::Value>,
-    pub method: String,
-    pub params: Option<serde_json::Value>,
-}
-
-/// JSON-RPC 2.0 response.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct JsonRpcResponse {
-    pub jsonrpc: String,
-    pub id: Option<serde_json::Value>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub result: Option<serde_json::Value>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub error: Option<JsonRpcError>,
-}
-
-/// JSON-RPC 2.0 error.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct JsonRpcError {
-    pub code: i32,
-    pub message: String,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub data: Option<serde_json::Value>,
-}
-
-impl JsonRpcResponse {
-    pub fn success(id: Option<serde_json::Value>, result: serde_json::Value) -> Self {
-        Self {
-            jsonrpc: "2.0".to_string(),
-            id,
-            result: Some(result),
-            error: None,
-        }
+/// A request from a tool's name and its arguments (a JSON object), as the
+/// AI sends them. A missing or unknown field, or a value of the wrong
+/// kind, is refused in plain words: nothing is ever guessed.
+pub fn parse_request(tool: &str, arguments: serde_json::Value) -> Result<Request, String> {
+    let mut object = match arguments {
+        serde_json::Value::Object(map) => map,
+        serde_json::Value::Null => serde_json::Map::new(),
+        _ => return Err("les paramètres doivent être un objet JSON".to_owned()),
+    };
+    if object.contains_key("type") {
+        return Err(format!("paramètre inconnu : « type » ({tool}). Rien n'a été fait."));
     }
-
-    pub fn error(id: Option<serde_json::Value>, code: i32, message: String) -> Self {
-        Self {
-            jsonrpc: "2.0".to_string(),
-            id,
-            result: None,
-            error: Some(JsonRpcError { code, message, data: None }),
-        }
+    object.insert("type".to_owned(), serde_json::Value::String(tool.to_owned()));
+    let given: Vec<String> = object.keys().cloned().collect();
+    let request: Request = serde_json::from_value(serde_json::Value::Object(object)).map_err(|e| explain(tool, &e.to_string()))?;
+    // serde lets extra fields through a tagged enum: each one given must
+    // be one the request has (a stray « enabled: false » never passes).
+    let known = serde_json::to_value(&request).map_err(|e| e.to_string())?;
+    if let Some(stray) = given.iter().find(|k| known.get(k.as_str()).is_none()) {
+        return Err(format!("paramètre inconnu : « {stray} » ({tool}). Rien n'a été fait."));
     }
+    Ok(request)
 }
 
+/// serde's message, in French.
+fn explain(tool: &str, error: &str) -> String {
+    if let Some(field) = between(error, "missing field `", "`") {
+        return format!("paramètre manquant : « {field} » ({tool}). Rien n'a été fait.");
+    }
+    if let Some(field) = between(error, "unknown field `", "`") {
+        return format!("paramètre inconnu : « {field} » ({tool}). Rien n'a été fait.");
+    }
+    if error.contains("unknown variant") {
+        return format!("outil inconnu : « {tool} »");
+    }
+    format!("paramètres invalides pour {tool} : {error}. Rien n'a été fait.")
+}
+
+/// The text between `start` and the next `end` in `text`.
+fn between<'a>(text: &'a str, start: &str, end: &str) -> Option<&'a str> {
+    let from = text.find(start)? + start.len();
+    let length = text[from..].find(end)?;
+    Some(&text[from..from + length])
+}
+
+/// A message as one line of JSON, with its end of line.
+pub fn to_line<T: Serialize>(message: &T) -> Result<Vec<u8>, serde_json::Error> {
+    let mut line = serde_json::to_vec(message)?;
+    line.push(b'\n');
+    Ok(line)
+}
+
+/// Lines out of bytes received in pieces: whole lines come out, the rest
+/// waits for the next piece. Used by both ends to read the door.
+#[derive(Debug, Default)]
+pub struct Lines {
+    pending: Vec<u8>,
+}
+
+impl Lines {
+    /// Adds received bytes; returns the whole lines now complete (without
+    /// their end of line). `Err` when a line grows past `MAX_LINE`.
+    pub fn push(&mut self, bytes: &[u8]) -> Result<Vec<String>, String> {
+        self.pending.extend_from_slice(bytes);
+        let mut lines = Vec::new();
+        while let Some(end) = self.pending.iter().position(|b| *b == b'\n') {
+            let line: Vec<u8> = self.pending.drain(..=end).collect();
+            let text = String::from_utf8_lossy(&line[..end]).trim().to_owned();
+            if !text.is_empty() {
+                lines.push(text);
+            }
+        }
+        if self.pending.len() > MAX_LINE {
+            self.pending.clear();
+            return Err("message trop long".to_owned());
+        }
+        Ok(lines)
+    }
+}
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use serde_json::json;
 
     #[test]
-    fn request_serialization_roundtrip() {
-        let req = Request::GetShowState;
-        let json = serde_json::to_string(&req).unwrap();
-        let parsed: Request = serde_json::from_str(&json).unwrap();
-        assert!(matches!(parsed, Request::GetShowState));
+    fn a_tool_call_becomes_its_request() {
+        let request = parse_request("set_intensity", json!({ "targets": ["Lyres face"], "level": 0.5 })).unwrap();
+        assert_eq!(request, Request::SetIntensity { targets: vec!["Lyres face".to_owned()], level: 0.5 });
+        assert_eq!(parse_request("go", json!({})).unwrap(), Request::Go);
+        assert_eq!(parse_request("go", serde_json::Value::Null).unwrap(), Request::Go);
+        let look = parse_request("play_look", json!({ "targets": ["A"], "family": "Couleur", "label": "Rouge" })).unwrap();
+        assert!(matches!(look, Request::PlayLook { row: None, .. }), "the line is optional");
     }
 
     #[test]
-    fn request_with_params_serialization() {
-        let req = Request::CreateScene { name: "Test Scene".to_string(), fade: Some(2.5) };
-        let json = serde_json::to_string(&req).unwrap();
-        let parsed: Request = serde_json::from_str(&json).unwrap();
-        assert!(matches!(parsed, Request::CreateScene { name, fade } if name == "Test Scene" && fade == Some(2.5)));
+    fn a_forgotten_parameter_is_refused_never_guessed() {
+        let refused = parse_request("launch_scene", json!({})).unwrap_err();
+        assert!(refused.contains("paramètre manquant : « scene »"), "{refused}");
+        let refused = parse_request("set_master", json!({ "niveau": 0.3 })).unwrap_err();
+        assert!(refused.contains("paramètre"), "{refused}");
+        let refused = parse_request("set_video", json!({})).unwrap_err();
+        assert!(refused.contains("« on »"), "{refused}");
+        let refused = parse_request("set_surface_media", json!({ "surface": "Écran" })).unwrap_err();
+        assert!(refused.contains("« media »"), "nothing is taken off a surface by omission: {refused}");
     }
 
     #[test]
-    fn response_serialization_roundtrip() {
-        let resp = Response::ShowState { text: "test state".to_string() };
-        let json = serde_json::to_string(&resp).unwrap();
-        let parsed: Response = serde_json::from_str(&json).unwrap();
-        assert!(matches!(parsed, Response::ShowState { text } if text == "test state"));
+    fn the_blackout_cannot_be_lifted_through_the_protocol() {
+        // `blackout` has no parameter: whatever the AI adds, it never
+        // turns into « off ».
+        assert_eq!(parse_request("blackout", json!({})).unwrap(), Request::Blackout);
+        assert!(parse_request("blackout", json!({ "enabled": false })).is_err());
+        assert!(parse_request("set_blackout", json!({ "enabled": false })).is_err());
     }
 
     #[test]
-    fn json_rpc_response_success() {
-        let resp = JsonRpcResponse::success(Some(serde_json::json!(1)), serde_json::json!({"test": "value"}));
-        assert_eq!(resp.jsonrpc, "2.0");
-        assert_eq!(resp.id, Some(serde_json::json!(1)));
-        assert!(resp.result.is_some());
-        assert!(resp.error.is_none());
+    fn a_stray_parameter_is_refused() {
+        let refused = parse_request("set_tempo", json!({ "bpm": 120, "fade": 2 })).unwrap_err();
+        assert!(refused.contains("« fade »"), "{refused}");
+        assert!(parse_request("go", json!({ "type": "blackout" })).is_err());
     }
 
     #[test]
-    fn json_rpc_response_error() {
-        let resp = JsonRpcResponse::error(Some(serde_json::json!(1)), -32600, "Invalid request".to_string());
-        assert_eq!(resp.jsonrpc, "2.0");
-        assert_eq!(resp.id, Some(serde_json::json!(1)));
-        assert!(resp.result.is_none());
-        assert!(resp.error.is_some());
-        assert_eq!(resp.error.unwrap().code, -32600);
+    fn a_wrong_kind_of_value_is_refused() {
+        assert!(parse_request("set_intensity", json!({ "targets": ["A"], "level": "fort" })).is_err());
+        assert!(parse_request("set_tempo", json!([120])).is_err());
     }
 
     #[test]
-    fn socket_path_linux() {
-        if !cfg!(windows) {
-            let path = socket_path();
-            assert!(path.to_string_lossy().contains("softlight.sock"));
-        }
+    fn an_unknown_tool_is_refused() {
+        let refused = parse_request("set_patch", json!({})).unwrap_err();
+        assert!(refused.contains("outil inconnu"), "{refused}");
     }
 
     #[test]
-    fn scene_info_serialization() {
-        let info = SceneInfo { index: 0, name: "Scene 1".to_string(), fade: 1.5, has_timeline: true, is_current: false };
-        let json = serde_json::to_string(&info).unwrap();
-        let parsed: SceneInfo = serde_json::from_str(&json).unwrap();
-        assert_eq!(parsed.name, "Scene 1");
-        assert_eq!(parsed.fade, 1.5);
+    fn messages_go_both_ways_on_one_line() {
+        let envelope = Envelope { id: 7, request: Request::SetSurfaceMedia { surface: "Écran".to_owned(), media: None } };
+        let line = to_line(&envelope).unwrap();
+        assert_eq!(line.iter().filter(|b| **b == b'\n').count(), 1);
+        assert_eq!(serde_json::from_slice::<Envelope>(&line).unwrap(), envelope);
+        let reply = Reply { id: 7, outcome: Outcome::Refused("non".to_owned()) };
+        assert_eq!(serde_json::from_slice::<Reply>(&to_line(&reply).unwrap()).unwrap(), reply);
+    }
+
+    #[test]
+    fn lines_come_out_whole_whatever_the_pieces() {
+        let mut lines = Lines::default();
+        assert!(lines.push(b"{\"a\"").unwrap().is_empty());
+        assert_eq!(lines.push(b":1}\n\n{\"b\":2}\n{\"c\"").unwrap(), vec!["{\"a\":1}", "{\"b\":2}"]);
+        assert_eq!(lines.push(b":3}\n").unwrap(), vec!["{\"c\":3}"]);
+    }
+
+    #[test]
+    fn a_line_without_end_is_cut_off() {
+        let mut lines = Lines::default();
+        assert!(lines.push(&vec![b'x'; MAX_LINE + 1]).is_err());
+        assert_eq!(lines.push(b"{}\n").unwrap(), vec!["{}"], "the next line reads again");
     }
 }

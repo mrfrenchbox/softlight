@@ -14,13 +14,16 @@
 //!
 //! All on the window's thread. One lock only, never taken twice at once on
 //! this thread (each use below ends before the next), and never by the
-//! other threads (network and USB watchers, DMX sending, video readers):
-//! nothing can wait for itself. A lock left by a thread that panicked is
+//! other threads (network and USB watchers, DMX sending, video readers,
+//! the AI's door: its orders are carried out here, in `logic`,
+//! `ai_bridge.rs`): nothing can wait for itself. A lock left by a thread that panicked is
 //! used all the same (`threads::lock`).
 //!
 //! When softlight closes: the playback thread is stopped and waited for
-//! first, so no tick follows; then the light is cut (`DmxOutput::stop`);
-//! then the changes no file holds go to the recovery copy.
+//! first, so no tick follows; then the AI's door is shut (its threads
+//! waited for without the lock); then the light is cut
+//! (`DmxOutput::stop`); then the changes no file holds go to the recovery
+//! copy.
 
 use std::sync::{Arc, Mutex};
 use std::time::Instant;
@@ -29,7 +32,7 @@ use crate::DesignApp;
 use crate::frame_pace::Pacer;
 use crate::playback_thread::{self, PlaybackThread};
 use crate::threads::lock;
-use crate::{between_frames, deferred, gpu_choice, main_window, mcp_listener, output_window, theme};
+use crate::{between_frames, deferred, gpu_choice, main_window, output_window, theme};
 
 /// The window as eframe sees it.
 struct Shell {
@@ -60,10 +63,6 @@ impl Shell {
                 None
             }
         };
-        // Start MCP listener for AI integration
-        if let Err(e) = mcp_listener::start_mcp_listener(Arc::clone(&app), &mut lock(&app).mcp_listener) {
-            tracing::warn!("Failed to start MCP listener: {}", e);
-        }
         Self { playback, app, pacer: Pacer::default() }
     }
 
@@ -120,6 +119,9 @@ impl eframe::App for Shell {
     fn logic(&mut self, ctx: &egui::Context, frame: &mut eframe::Frame) {
         self.check_playback();
         lock(&self.app).hidden_work(ctx);
+        // The AI's orders (« Autoriser l'IA »), carried out here, inside the
+        // window's own turn: the playback thread never waits for the AI.
+        lock(&self.app).serve_ai();
         // The recovery copy of a show playing minimized is written here.
         self.serve_deferred(ctx, frame);
     }
@@ -138,8 +140,10 @@ impl eframe::App for Shell {
         if let Some(thread) = self.playback.take() {
             thread.stop();
         }
-        // Stop MCP listener
-        mcp_listener::stop_mcp_listener(&mut lock(&self.app).mcp_listener);
+        // The AI's door shut under the lock, its threads waited for after
+        // it (they hold no part of the state).
+        let ai = lock(&self.app).ai.close();
+        drop(ai);
         lock(&self.app).exit();
     }
 }

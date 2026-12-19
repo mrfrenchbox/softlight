@@ -6,7 +6,7 @@
 //! application's lock: `history_before` at the start of every frame,
 //! `history_after` once the panels and the actions of the frame are done,
 //! `undo_or_redo` for Ctrl+Z, Ctrl+Y and Ctrl+Maj+Z, the ☰ menu's entries
-//! and the palette's.
+//! and the palette's; `step_history` for those and the AI's (`ai_bridge`).
 
 use egui::{Event, Key};
 
@@ -74,6 +74,13 @@ impl crate::DesignApp {
         if Watch::busy(signs(ctx)) {
             return;
         }
+        self.step_history(way, "");
+    }
+
+    /// Undoes or redoes the last step now, with the status bar's line
+    /// (after `who`: « IA : » when the AI asked, `ai_bridge`). Returns what
+    /// was done.
+    pub(crate) fn step_history(&mut self, way: Way, who: &str) -> Answer {
         let revision = self.patch.revision();
         let answer = match way {
             Way::Undo => self.history.undo(&mut self.show, &mut self.patch, &self.monitors),
@@ -87,7 +94,8 @@ impl crate::DesignApp {
             self.forget_numbers();
         }
         let (text, error) = said(&answer, way);
-        self.files.tell(text, error);
+        self.files.tell(format!("{who}{text}"), error);
+        answer
     }
 
     /// Fixtures or surfaces may have changed numbers (a deletion, an undo,

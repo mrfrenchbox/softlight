@@ -4,11 +4,13 @@
 //! since it only reads and the program is ending anyway.
 //!
 //! Used by the network and USB watchers (`interfaces.rs`, `discovery.rs`)
-//! and the playback thread (`playback_thread.rs`), started at launch.
-//! Dropping a `Worker` happens on the window's thread when softlight
-//! closes, and waits up to `STOP_WITHIN` there. `lock` is how the
+//! and the playback thread (`playback_thread.rs`), started at launch, and
+//! by the AI's door (`ai_bridge/door.rs`), while « Autoriser l'IA » is
+//! ticked. Dropping a `Worker` happens on the window's thread when
+//! softlight closes, and waits up to `STOP_WITHIN` there (the AI's door
+//! is dropped without the lock, `shell.rs`). `lock` is how the
 //! application's lock is taken, by the window's shell and the playback
-//! thread.
+//! thread only: the AI's door never takes it.
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};

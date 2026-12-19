@@ -58,6 +58,9 @@ pub enum BarAction {
     /// « Demander avant de supprimer des projecteurs » ticked (`true`) or
     /// not in the ☰ menu (`Files::ask_before_deleting`).
     AskBeforeDeleting(bool),
+    /// « Autoriser l'IA » ticked (`true`) or not in the ☰ menu
+    /// (`ai_bridge::Bridge::allow`).
+    AllowAi(bool),
 }
 
 /// What the ☰ menu's « Annuler » and « Refaire » would undo and redo: the
@@ -71,6 +74,8 @@ pub struct Steps<'a> {
     /// Whether fixtures are deleted only after a question: the ☰ menu's
     /// tick, the way back from « Ne plus demander ».
     pub ask_before_deleting: bool,
+    /// Whether an AI may drive the show: the ☰ menu's « Autoriser l'IA ».
+    pub ai_allowed: bool,
 }
 
 /// The ☰ menu's text for undoing or redoing a step named `label`: the
@@ -120,7 +125,7 @@ pub fn top_bar(ui: &mut Ui, show: &mut Show, palette_open: &mut bool, dmx: DmxSt
         let allowed = show.file_actions_allowed();
         ui.menu_button(icon::LIST, |ui| {
             let step = history_entries(ui, steps);
-            file = step.or(file_menu(ui, allowed).map(BarAction::File)).or(ask_entry(ui, steps.ask_before_deleting));
+            file = step.or(file_menu(ui, allowed).map(BarAction::File)).or(ask_entry(ui, steps.ask_before_deleting)).or(ai_entry(ui, steps.ai_allowed));
         });
         ui.label(
             RichText::new("softlight")
@@ -198,6 +203,17 @@ fn ask_entry(ui: &mut Ui, ask: bool) -> Option<BarAction> {
     let entry = ui.checkbox(&mut ticked, "Demander avant de supprimer des projecteurs").on_hover_text("Décoché (« Ne plus demander »), Supprimer agit aussitôt ; Ctrl+Z remet toujours les projecteurs");
     entry.changed().then_some(BarAction::AskBeforeDeleting(ticked))
 }
+
+/// The ☰ menu's « Autoriser l'IA »: unticked at every launch; returns the
+/// new choice when clicked.
+fn ai_entry(ui: &mut Ui, allowed: bool) -> Option<BarAction> {
+    let mut ticked = allowed;
+    let entry = ui.checkbox(&mut ticked, "Autoriser l'IA (Claude)").on_hover_text(AI_HINT);
+    entry.changed().then_some(BarAction::AllowAi(ticked))
+}
+
+/// What « Autoriser l'IA » allows, on hover.
+const AI_HINT: &str = "Laisse une IA (Claude Code ou Claude Desktop, branchée par sl-mcp) jouer le show : couleurs, positions, effets, palettes, médias, scènes et cues. Jamais le patch ni le plan. Elle peut déclencher le noir d'urgence, jamais le lever. Chaque réglage s'annule par Ctrl+Z. Décoché à chaque lancement.";
 
 /// The DMX output's switch: off at launch, green while sending, red if a
 /// part is down. A click always switches it on or off.
@@ -449,11 +465,13 @@ pub struct Links {
     /// softlight is behind another program and shows clearly fewer frames
     /// than it should (`frame_pace::Standing::slowed`).
     pub slowed_behind: bool,
+    /// The AI bridge: off, waiting, or connected (`ai_bridge::Status`).
+    pub ai: crate::ai_bridge::Status,
 }
 
 /// The status bar along the bottom of the main window: the graphics
 /// card's warning if there is one, the DMX output, Art-Net nodes, USB
-/// boxes and MIDI learning on the left; the frame-rate cap (`limit`,
+/// boxes, MIDI learning and the AI on the left; the frame-rate cap (`limit`,
 /// changed by its menu), the frame rate measured (`fps`), the file and the
 /// selection count on the right.
 /// `file`: the save state or the last message, and its colour. Returns
@@ -485,6 +503,9 @@ pub fn status_bar(ui: &mut Ui, show: &Show, fps: f32, limit: &mut Option<u32>, f
         if show.midi_learn.is_some() {
             status(ui, theme::ACCENT, "MIDI · en apprentissage");
         }
+        if let Some((color, text, hint)) = ai_status(links.ai) {
+            status(ui, color, text).on_hover_text(hint);
+        }
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
             let text = |l: Option<u32>| l.map_or_else(|| "Max : écran".to_owned(), |n| format!("Max : {n} img/s"));
             egui::ComboBox::from_id_salt("fps-limit")
@@ -511,6 +532,17 @@ pub fn status_bar(ui: &mut Ui, show: &Show, fps: f32, limit: &mut Option<u32>, f
         });
     });
     performances
+}
+
+/// The AI's light in the status bar: nothing while « Autoriser l'IA » is
+/// unticked.
+const fn ai_status(ai: crate::ai_bridge::Status) -> Option<(Color32, &'static str, &'static str)> {
+    use crate::ai_bridge::Status;
+    match ai {
+        Status::Off => None,
+        Status::Waiting => Some((theme::TEXT_FAINT, "IA · en attente", "« Autoriser l'IA » est coché (menu ☰) : aucune IA n'est branchée pour l'instant.")),
+        Status::Connected(_) => Some((theme::ACCENT, "IA connectée", "Une IA peut jouer le show ; chacune de ses actions s'affiche ici. Décocher « Autoriser l'IA » (menu ☰) la coupe aussitôt.")),
+    }
 }
 
 /// The frame rate as the status bar writes it, and what hovering it says.
@@ -547,6 +579,14 @@ fn status(ui: &mut Ui, color: Color32, text: &str) -> egui::Response {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_ai_shows_in_the_status_bar_only_when_allowed() {
+        use crate::ai_bridge::Status;
+        assert!(ai_status(Status::Off).is_none());
+        assert_eq!(ai_status(Status::Waiting).map(|s| s.1), Some("IA · en attente"));
+        assert_eq!(ai_status(Status::Connected(2)).map(|s| s.1), Some("IA connectée"));
+    }
 
     #[test]
     fn the_frame_rate_says_when_softlight_is_held_back_behind() {

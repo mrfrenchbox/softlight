@@ -1,0 +1,377 @@
+//! What each request of the AI does to the show, through the functions
+//! the window's own buttons use, so the AI plays by the same rules as a
+//! hand: colours, intensities, attributes, looks, movements and palettes
+//! go through the Palettes panel's rules (`tiles::changes`, then
+//! `tiles::give`: set by hand, over the cues); a surface's media and
+//! effects as the inspector sets them (in the live state, not held, so a
+//! cue bringing another video still shows: `model/by_hand.rs`); its
+//! opacity by hand, as the group panel's slider; scenes and cues by
+//! `store_scene`, `update_scene`, `new_cue_from_selection`,
+//! `launch_scene`, `go` and `toggle_cue`. Never the patch nor the plan.
+//!
+//! Every value is checked before anything changes: a level outside 0..1,
+//! a tempo outside 20..300, a name that matches nothing is refused, and
+//! the show is left as it was. The blackout can only be put on.
+//!
+//! The kind of a request (`kind`) tells the bridge what to do around it:
+//! a setting becomes one step of the undo history; playing is never one
+//! (as by hand); undo and redo go to the history itself.
+//!
+//! Called by `ai_bridge.rs` on the window's thread, under the
+//! application's lock.
+
+use sl_mcp::protocol::{EffectChoice, Outcome, Request};
+
+use super::names::{self, fold};
+use super::reading;
+use crate::fixtures::Attribute;
+use crate::history::{History, Way};
+use crate::media::Category;
+use crate::model::{Focus, Show, attr_setting};
+use crate::state::{EffectSlot, Setting, Value};
+use crate::tiles::{self, Action, Family};
+
+/// The lowest and highest tempo, as the top bar allows.
+const BPM_RANGE: std::ops::RangeInclusive<f32> = 20.0..=300.0;
+
+/// What the bridge does around a request.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Kind {
+    /// Reads only.
+    Read,
+    /// Changes what the show keeps: one step of the history.
+    Setting,
+    /// Plays (a scene, a cue, the master…): never a step, as by hand.
+    Playing,
+    /// Ctrl+Z or Ctrl+Y.
+    History(Way),
+}
+
+/// The kind of `request`.
+#[must_use]
+pub const fn kind(request: &Request) -> Kind {
+    match request {
+        Request::GetShowState
+        | Request::ListFixtures
+        | Request::ListGroups
+        | Request::ListScenes
+        | Request::ListCues
+        | Request::ListSurfaces
+        | Request::ListMedia
+        | Request::ListLooks { .. }
+        | Request::GetHistory => Kind::Read,
+        Request::SetColor { .. }
+        | Request::SetIntensity { .. }
+        | Request::SetAttribute { .. }
+        | Request::PlayLook { .. }
+        | Request::StopMovements { .. }
+        | Request::ReleaseAll
+        | Request::SetSurfaceMedia { .. }
+        | Request::SetSurfaceEffects { .. }
+        | Request::SetSurfaceOpacity { .. }
+        | Request::StoreScene { .. }
+        | Request::UpdateScene
+        | Request::CreateCue { .. } => Kind::Setting,
+        Request::LaunchScene { .. } | Request::Go | Request::ToggleCue { .. } | Request::StopAllCues | Request::SetMaster { .. } | Request::SetTempo { .. } | Request::Blackout | Request::SetVideo { .. } => Kind::Playing,
+        Request::Undo => Kind::History(Way::Undo),
+        Request::Redo => Kind::History(Way::Redo),
+    }
+}
+
+/// Carries out a request that reads, sets or plays (undo and redo are the
+/// bridge's: `ai_bridge.rs`). `history` is only read.
+pub fn carry_out(show: &mut Show, history: &History, request: Request) -> Outcome {
+    match answer(show, history, request) {
+        Ok(text) => Outcome::Done(text),
+        Err(why) => Outcome::Refused(why),
+    }
+}
+
+fn answer(show: &mut Show, history: &History, request: Request) -> Result<String, String> {
+    match request {
+        Request::GetShowState => Ok(reading::show_state(show)),
+        Request::ListFixtures => Ok(reading::fixtures(show)),
+        Request::ListGroups => Ok(reading::groups(show)),
+        Request::ListScenes => Ok(reading::scenes(show)),
+        Request::ListCues => Ok(reading::cues(show)),
+        Request::ListSurfaces => Ok(reading::surfaces(show)),
+        Request::ListMedia => Ok(reading::media(show)),
+        Request::ListLooks { targets } => Ok(reading::looks(show, &names::fixtures(show, &targets)?.0)),
+        Request::GetHistory => Ok(reading::history(history)),
+        Request::SetColor { targets, color } => set_color(show, &targets, &color),
+        Request::SetIntensity { targets, level } => {
+            let level = unit(level, "level")?;
+            play_action(show, &targets, &Action::Intensity(level), &format!("intensité {:.0} %", level * 100.0))
+        }
+        Request::SetAttribute { targets, attribute, value } => set_attribute(show, &targets, &attribute, value),
+        Request::PlayLook { targets, family, label, row } => play_look(show, &targets, &family, &label, row.as_deref()),
+        Request::StopMovements { targets } => {
+            let (fixtures, _) = names::fixtures(show, &targets)?;
+            let stops = tiles::stop_moves(show, &fixtures);
+            if stops.is_empty() {
+                return Ok(format!("aucun mouvement à arrêter sur {}", names::said(&targets)));
+            }
+            tiles::give(show, stops);
+            Ok(format!("mouvements arrêtés sur {}", names::said(&targets)))
+        }
+        Request::ReleaseAll => {
+            show.revert_all_fixtures();
+            Ok("tout relâché : les projecteurs reviennent à la scène".to_owned())
+        }
+        Request::SetSurfaceMedia { surface, media } => set_surface_media(show, &surface, media.as_deref()),
+        Request::SetSurfaceEffects { surface, effects } => set_surface_effects(show, &surface, &effects),
+        Request::SetSurfaceOpacity { surface, level } => {
+            let level = unit(level, "level")?;
+            let i = surface_index(show, &surface)?;
+            show.set_by_hand(Setting::SurfaceOpacity(i), Value::Number(level));
+            Ok(format!("opacité {:.0} % sur « {} »", level * 100.0, show.surfaces[i].name))
+        }
+        Request::StoreScene { name } => store_scene(show, &name),
+        Request::UpdateScene => {
+            let Some(scene) = show.current_scene.and_then(|i| show.scenes.get(i)).map(|s| s.name.clone()) else {
+                return Err("aucune scène en cours : lance-en une, ou enregistre une nouvelle scène. Rien n'a été fait.".to_owned());
+            };
+            show.update_scene();
+            Ok(format!("scène « {scene} » mise à jour avec ce qui joue"))
+        }
+        Request::CreateCue { name, targets } => create_cue(show, &name, &targets),
+        Request::LaunchScene { scene } => {
+            let i = names::find(show.scenes.iter().map(|s| s.name.as_str()), &scene, "La scène", "list_scenes")?;
+            show.launch_scene(i);
+            Ok(format!("scène « {} » lancée (fondu {:.1} s)", show.scenes[i].name, show.scenes[i].fade))
+        }
+        Request::Go => {
+            if show.scenes.is_empty() {
+                return Err("aucune scène dans ce show : rien à lancer.".to_owned());
+            }
+            show.go();
+            let name = show.current_scene.and_then(|i| show.scenes.get(i)).map_or("?", |s| s.name.as_str());
+            Ok(format!("Go : scène « {name} »"))
+        }
+        Request::ToggleCue { cue } => {
+            let i = names::find(show.cues.iter().map(|c| c.name.as_str()), &cue, "La cue", "list_cues")?;
+            show.toggle_cue(i);
+            Ok(format!("cue « {} » {}", show.cues[i].name, if show.cue_running(i) { "lancée" } else { "arrêtée" }))
+        }
+        Request::StopAllCues => {
+            let running: Vec<usize> = show.active_cues.iter().map(|(i, _)| *i).collect();
+            for i in &running {
+                show.toggle_cue(*i);
+            }
+            Ok(format!("{} cue(s) arrêtée(s)", running.len()))
+        }
+        Request::SetMaster { level } => {
+            show.master = unit(level, "level")?;
+            Ok(format!("master à {:.0} %", show.master * 100.0))
+        }
+        Request::SetTempo { bpm } => {
+            if !bpm.is_finite() || !BPM_RANGE.contains(&bpm) {
+                return Err(format!("le tempo doit être entre 20 et 300 BPM (reçu {bpm}). Rien n'a été fait."));
+            }
+            show.set_bpm(bpm);
+            Ok(format!("tempo à {bpm:.1} BPM"))
+        }
+        Request::Blackout => {
+            show.blackout = true;
+            Ok("NOIR D'URGENCE déclenché : toute la lumière est coupée. Seul un humain peut le lever.".to_owned())
+        }
+        Request::SetVideo { on } => {
+            show.video_on = on;
+            Ok(if on { "sorties vidéo envoyées sur leurs écrans" } else { "sorties vidéo retirées des écrans" }.to_owned())
+        }
+        Request::Undo | Request::Redo => Err("annuler et refaire passent par l'historique de la fenêtre".to_owned()),
+    }
+}
+
+/// A level checked: 0 to 1, a number.
+fn unit(value: f32, field: &str) -> Result<f32, String> {
+    if value.is_finite() && (0.0..=1.0).contains(&value) {
+        Ok(value)
+    } else {
+        Err(format!("« {field} » doit être entre 0 et 1 (reçu {value}). Rien n'a été fait."))
+    }
+}
+
+/// Plays a tile's action on `targets`, as a click on the Palettes panel:
+/// each fixture its own way, set by hand. Refused when none can, and for
+/// the looks the panel asks about before playing on every fixture
+/// (`tiles::needs_confirmation`) when « tous » was named: the AI must name
+/// the groups.
+fn play_action(show: &mut Show, targets: &[String], action: &Action, what: &str) -> Result<String, String> {
+    let (fixtures, every) = names::fixtures(show, targets)?;
+    if every && tiles::needs_confirmation(action, true) {
+        return Err(format!("« {what} » sur tous les projecteurs demande une confirmation à l'écran : désigne les groupes un par un. Rien n'a été fait."));
+    }
+    let changes = tiles::changes(show, &fixtures, action, show.tile_choices);
+    if changes.is_empty() {
+        return Err(format!("aucun de ces projecteurs ({}) ne sait faire « {what} ». Rien n'a été fait.", names::said(targets)));
+    }
+    let reached = changes.iter().filter_map(|(s, _)| crate::model::fixture_of(*s)).collect::<std::collections::BTreeSet<_>>().len();
+    tiles::give(show, changes);
+    Ok(format!("{what} sur {} ({reached} projecteur(s))", names::said(targets)))
+}
+
+fn set_color(show: &mut Show, targets: &[String], color: &str) -> Result<String, String> {
+    let rgb = match color.trim().strip_prefix('#') {
+        Some(hex) => parse_hex(hex).ok_or_else(|| format!("couleur « {color} » illisible : écris #RRGGBB (par exemple #FF8000). Rien n'a été fait."))?,
+        None => tiles::colors::STANDARD.iter().find(|(name, _)| fold(name) == fold(color)).map(|(_, rgb)| *rgb).ok_or_else(|| {
+            let known: Vec<&str> = tiles::colors::STANDARD.iter().map(|(name, _)| *name).collect();
+            format!("couleur « {color} » inconnue : écris #RRGGBB, ou l'une de : {}. Rien n'a été fait.", known.join(", "))
+        })?,
+    };
+    let what = format!("couleur {color} (#{:02X}{:02X}{:02X})", rgb[0], rgb[1], rgb[2]);
+    play_action(show, targets, &Action::Mix(rgb), &what)
+}
+
+fn parse_hex(hex: &str) -> Option<[u8; 3]> {
+    if hex.len() != 6 || !hex.is_ascii() {
+        return None;
+    }
+    let byte = |at: usize| u8::from_str_radix(&hex[at..at + 2], 16).ok();
+    Some([byte(0)?, byte(2)?, byte(4)?])
+}
+
+/// The attribute the AI names: its name in the inspector, or the usual
+/// English word.
+fn attribute_named(name: &str) -> Option<Attribute> {
+    let folded = fold(name).replace(['_', '-'], " ");
+    let english = match folded.as_str() {
+        "dimmer" | "intensity" | "intensite" => Some(Attribute::Dimmer),
+        "strobe" | "shutter" => Some(Attribute::Strobe),
+        "pan tilt speed" | "speed" => Some(Attribute::PanTiltSpeed),
+        "color wheel" | "colour wheel" => Some(Attribute::ColorWheel),
+        "gobo" | "gobo1" => Some(Attribute::Gobo1),
+        "gobo rotation" | "gobo1 rotation" => Some(Attribute::Gobo1Rotation),
+        "gobo2" => Some(Attribute::Gobo2),
+        "prism" => Some(Attribute::Prism),
+        "prism rotation" => Some(Attribute::PrismRotation),
+        _ => None,
+    };
+    english.or_else(|| Attribute::ALL.into_iter().find(|a| fold(a.label()) == folded))
+}
+
+fn set_attribute(show: &mut Show, targets: &[String], attribute: &str, value: f32) -> Result<String, String> {
+    let value = unit(value, "value")?;
+    let Some(attribute) = attribute_named(attribute) else {
+        let known: Vec<&str> = Attribute::ALL.iter().map(|a| a.label()).collect();
+        return Err(format!("attribut « {attribute} » inconnu : l'un de {}. Rien n'a été fait.", known.join(", ")));
+    };
+    let (fixtures, _) = names::fixtures(show, targets)?;
+    let having: Vec<usize> = fixtures.into_iter().filter(|i| show.has_attribute(*i, attribute)).collect();
+    if having.is_empty() {
+        return Err(format!("aucun de ces projecteurs ({}) n'a « {} ». Rien n'a été fait.", names::said(targets), attribute.label()));
+    }
+    let changes = having.iter().map(|i| (attr_setting(*i, attribute), Some(Value::Number(value)))).collect();
+    tiles::give(show, changes);
+    Ok(format!("{} à {:.0} % sur {} ({} projecteur(s))", attribute.label(), value * 100.0, names::said(targets), having.len()))
+}
+
+fn play_look(show: &mut Show, targets: &[String], family: &str, label: &str, row: Option<&str>) -> Result<String, String> {
+    let Some(family) = Family::ALL.into_iter().find(|f| fold(f.label()) == fold(family) || fold(f.label()).trim_end_matches('s') == fold(family).trim_end_matches('s')) else {
+        let known: Vec<&str> = Family::ALL.iter().map(|f| f.label()).collect();
+        return Err(format!("famille « {family} » inconnue : l'une de {}. Rien n'a été fait.", known.join(", ")));
+    };
+    let all = tiles::tiles(show);
+    let found: Vec<&tiles::Tile> = all.iter().filter(|t| t.family == family && fold(&t.label) == fold(label) && row.is_none_or(|r| fold(&t.row) == fold(r))).collect();
+    let tile = match found.as_slice() {
+        [] => return Err(format!("pas de tuile « {label} » dans {} (voir list_looks). Rien n'a été fait.", family.label())),
+        [tile] => *tile,
+        [first, rest @ ..] if rest.iter().all(|t| t.action == first.action) => *first,
+        several => {
+            let rows: Vec<&str> = several.iter().map(|t| t.row.as_str()).collect();
+            return Err(format!("plusieurs tuiles « {label} » : précise « row » parmi {}. Rien n'a été fait.", rows.join(", ")));
+        }
+    };
+    let action = tile.action.clone();
+    let what = format!("{} « {} »", family.label(), tile.label);
+    // As the panel: a movement clicked again while it runs stops.
+    if matches!(action, Action::Move(_)) {
+        let (fixtures, _) = names::fixtures(show, targets)?;
+        let changes = tiles::changes(show, &fixtures, &action, show.tile_choices);
+        if tiles::is_active(show, &changes) {
+            let stops = tiles::stop_moves(show, &fixtures);
+            tiles::give(show, stops);
+            return Ok(format!("{what} arrêté sur {}", names::said(targets)));
+        }
+    }
+    play_action(show, targets, &action, &what)
+}
+
+fn surface_index(show: &Show, surface: &str) -> Result<usize, String> {
+    names::find(show.surfaces.iter().map(|s| s.name.as_str()), surface, "La surface", "list_surfaces")
+}
+
+fn set_surface_media(show: &mut Show, surface: &str, media: Option<&str>) -> Result<String, String> {
+    let i = surface_index(show, surface)?;
+    let chosen = match media {
+        None => None,
+        Some(media) => {
+            let m = names::find(show.library.iter().map(|m| m.name.as_str()), media, "Le média", "list_media")?;
+            if show.library[m].category == Category::Effect {
+                return Err(format!("« {} » est un effet : pose-le avec set_surface_effects. Rien n'a été fait.", show.library[m].name));
+            }
+            Some(m)
+        }
+    };
+    // As the inspector's list: in the live state, not held by hand (a cue
+    // bringing another media must still show over it).
+    show.live.set(Setting::SurfaceMedia(i), Value::Media(chosen));
+    let name = chosen.map_or_else(|| "rien".to_owned(), |m| format!("« {} »", show.library[m].name));
+    Ok(format!("{name} sur la surface « {} »", show.surfaces[i].name))
+}
+
+fn set_surface_effects(show: &mut Show, surface: &str, effects: &[EffectChoice]) -> Result<String, String> {
+    let i = surface_index(show, surface)?;
+    let mut slots = Vec::with_capacity(effects.len());
+    for choice in effects {
+        let m = names::find(show.library.iter().map(|m| m.name.as_str()), &choice.effect, "L'effet", "list_media")?;
+        if show.library[m].category != Category::Effect {
+            return Err(format!("« {} » n'est pas un effet (voir list_media, section Effets). Rien n'a été fait.", show.library[m].name));
+        }
+        slots.push(EffectSlot { media: m, amount: unit(choice.amount, "amount")? });
+    }
+    let said: Vec<String> = slots.iter().map(|s| format!("{} {:.0} %", show.library[s.media].name, s.amount * 100.0)).collect();
+    // As the inspector: in the live state, not held by hand.
+    show.live.set(Setting::SurfaceEffects(i), Value::Effects(slots));
+    Ok(format!("effets de « {} » : {}", show.surfaces[i].name, if said.is_empty() { "aucun".to_owned() } else { said.join(", ") }))
+}
+
+/// A name the AI gives, checked: not empty.
+fn given_name(name: &str) -> Result<String, String> {
+    let name = name.trim();
+    if name.is_empty() {
+        return Err("le nom est vide. Rien n'a été fait.".to_owned());
+    }
+    Ok(name.to_owned())
+}
+
+fn store_scene(show: &mut Show, name: &str) -> Result<String, String> {
+    let name = given_name(name)?;
+    show.store_scene();
+    if let Some(scene) = show.scenes.last_mut() {
+        scene.name.clone_from(&name);
+    }
+    Ok(format!("scène « {name} » enregistrée (n° {}), elle devient la scène en cours", show.scenes.len()))
+}
+
+/// A cue from the settings of `targets`, as « Nouvelle cue avec ces
+/// réglages » on them; what the window shows (selection, focus, the
+/// timeline's clip) is put back as it was.
+fn create_cue(show: &mut Show, name: &str, targets: &[String]) -> Result<String, String> {
+    let name = given_name(name)?;
+    let (fixtures, _) = names::fixtures(show, targets)?;
+    let kept = (std::mem::take(&mut show.selection), show.focus, show.clip);
+    show.focus = Focus::Fixtures;
+    show.selection = fixtures.into_iter().collect();
+    show.new_cue_from_selection();
+    (show.selection, show.focus, show.clip) = kept;
+    let empty = show.cues.last().is_some_and(|c| c.state.iter().next().is_none());
+    if empty {
+        show.cues.pop();
+        return Err(format!("ces projecteurs ({}) n'ont aucun réglage à mettre dans une cue. Rien n'a été fait.", names::said(targets)));
+    }
+    if let Some(cue) = show.cues.last_mut() {
+        cue.name.clone_from(&name);
+    }
+    Ok(format!("cue « {name} » créée (n° {}) avec les réglages de {}", show.cues.len(), names::said(targets)))
+}
