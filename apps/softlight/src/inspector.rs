@@ -18,7 +18,7 @@ use egui_phosphor::regular as icon;
 
 use crate::layers::Layers;
 use crate::media::Category;
-use crate::model::{Clip, Focus, Show};
+use crate::model::{Clip, Focus, Show, TriggerMode};
 use crate::output_window::Monitor;
 use crate::sidebar::category_icon;
 use crate::state::{EffectSlot, Setting, Value};
@@ -423,6 +423,11 @@ fn cue_panel(ui: &mut Ui, show: &mut Show, index: usize) {
     };
     ui.label(RichText::new(format!("{}  Cue", icon::LIGHTNING)).heading());
     ui.add(egui::TextEdit::singleline(&mut cue.name).desired_width(f32::INFINITY));
+    ui.horizontal(|ui| {
+        ui.label("Déclenchement :");
+        ui.radio_value(&mut cue.trigger, TriggerMode::Toggle, "Bascule");
+        ui.radio_value(&mut cue.trigger, TriggerMode::Held, "Tenue (tant qu'on appuie)");
+    });
     hint(
         ui,
         "Une cue ne contient que quelques réglages (et éventuellement une animation). Elle se lance par-dessus la scène sans l'effacer.",

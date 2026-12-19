@@ -25,7 +25,7 @@
 //! file dialog (`tick.rs`), and the panels change the show in place on
 //! user actions.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashSet};
 use std::path::Path;
 
 use egui::{Color32, Pos2, Vec2};
@@ -374,6 +374,9 @@ pub struct Show {
     pub scenes: Vec<Scene>,
     /// Cues, started and stopped by hand: `active_cues` lists those running.
     pub cues: Vec<Cue>,
+    /// Quelles cartes de cue sont pressees par la souris cette frame (etat UI,
+    /// pas sauvegarde) : une carte tenue lance au clic-enfonce et arrete au relache.
+    pub mouse_pressed_cues: HashSet<usize>,
     /// The running scene, by index into `scenes`: its timeline plays.
     pub current_scene: Option<usize>,
     /// When the current scene was launched or stored, on `beat_clock`: its
@@ -508,6 +511,7 @@ impl Show {
             base_output: State::default(),
             scenes: Vec::new(),
             cues: Vec::new(),
+            mouse_pressed_cues: HashSet::new(),
             current_scene: None,
             scene_started: 0.0,
             fade: None,
