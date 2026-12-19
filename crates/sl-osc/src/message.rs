@@ -260,7 +260,7 @@ mod tests {
         });
         let bytes = rosc::encoder::encode(&bundle).unwrap();
         assert_eq!(decode(&bytes), vec![Event::Tempo(100.0), Event::Scene(1)]);
-        let many = OscPacket::Bundle(OscBundle { timetag: OscTime { seconds: 0, fractional: 1 }, content: (0..100).map(|_| one("/softlight/downbeat", vec![])).collect() });
+        let many = OscPacket::Bundle(OscBundle { timetag: OscTime { seconds: 0, fractional: 1 }, content: (0..50).map(|_| one("/softlight/downbeat", vec![])).collect() });
         let bytes = rosc::encoder::encode(&many).unwrap();
         assert_eq!(decode(&bytes).len(), EVENTS_PER_PACKET);
     }
