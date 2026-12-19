@@ -28,8 +28,8 @@ const MIN_ROW_STEP: f32 = 0.8;
 const CLEARANCE: f32 = 0.15;
 /// The largest body of a moving head (the wash look), in metres.
 const HEAD_BODY: Vec2 = Vec2::splat(0.8);
-/// A LED bar's body, in metres.
-const BAR_BODY: Vec2 = Vec2::new(1.1, 0.22);
+/// A new LED bar's body, in metres: the default bar, horizontal.
+const BAR_BODY: Vec2 = crate::model::Bar::DEFAULT.size();
 /// Rows tried before giving up on finding free ones (only a plan crowded
 /// by a damaged file gets there): the rest go on without checking.
 const MAX_ROWS: usize = 10_000;

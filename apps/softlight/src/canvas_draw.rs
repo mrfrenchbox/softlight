@@ -37,8 +37,6 @@ const MIN_PIXEL_POINTS: f32 = 1.0;
 /// The smallest side of a fixture on screen, in points: far out, every
 /// fixture stays a dot that can be seen, clicked and lassoed.
 const MIN_FIXTURE_POINTS: f32 = 4.0;
-/// Length of a LED bar, in metres.
-const BAR_LENGTH: f32 = 1.1;
 /// Radius of fixture bodies, in metres.
 const SPOT_RADIUS: f32 = 0.32;
 const WASH_RADIUS: f32 = 0.4;
@@ -170,12 +168,13 @@ fn draw_grid_lines(painter: &Painter, t: Transform, shown: Rect, grid: view::Gri
     }
 }
 
-/// The body of a fixture on the plan, in stage metres. A moving head's
+/// The room a fixture takes on the plan, in stage metres: for a bar, the
+/// upright rectangle around it once turned (`model::Bar`). A moving head's
 /// size follows its look (`Show::fixture_look`): the wash body is wider.
 #[must_use]
 pub fn element_body(element: &Element, look: Look) -> Rect {
     let size = match (element.kind, look) {
-        (Kind::LedBar, _) => Vec2::new(BAR_LENGTH, 0.22),
+        (Kind::LedBar, _) => return element.bar.bounds(element.pos),
         (Kind::MovingHead, Look::Spot) => Vec2::splat(SPOT_RADIUS * 2.0),
         (Kind::MovingHead, Look::Wash) => Vec2::splat(WASH_RADIUS * 2.0),
     };
@@ -269,7 +268,7 @@ fn draw_bar(painter: &Painter, scene: &Scene<'_>, map: &PixelMap<'_>, (index, el
     );
     let pixels = bar_pixels(scene.show, index);
     let (cells, gap) = bar_cells(rect.width(), pixels);
-    let body = element_body(element, scene.show.fixture_look(index));
+    let line = element.pixel_line();
     let width = rect.width() / f32::from(cells);
     // Without pixel mapping, one colour for all of them.
     let one_color = (!pixel_map::mapped(scene.show, index)).then(|| scene.show.fixture_color(index));
@@ -279,7 +278,7 @@ fn draw_bar(painter: &Painter, scene: &Scene<'_>, map: &PixelMap<'_>, (index, el
     for cell in 1..=cells {
         let x = rect.left() + width * f32::from(cell - 1);
         // In a single stroke, the whole bar's colour: cell 0.
-        let point = || pixel_map::cell_point(body, true, cells, if cells == 1 { 0 } else { cell });
+        let point = || pixel_map::cell_point(line, cells, if cells == 1 { 0 } else { cell });
         let color = theme::dim(one_color.unwrap_or_else(|| map.fixture_color(index, point())), level);
         let drawn = Rect::from_min_size(Pos2::new(x, rect.top()), Vec2::new(width, rect.height()));
         if gap {

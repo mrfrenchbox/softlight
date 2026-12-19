@@ -29,7 +29,6 @@ use sl_show::dimmers::Dimmers;
 use sl_show::{Attribute as Real, CellLight, CellLights, FixtureId, Mode, Values};
 
 use super::Emitters;
-use crate::canvas_draw::element_body;
 use crate::model::{Element, Kind};
 use crate::pixel_map::{self, PixelMap};
 use crate::real_types::channels::{self, Mixing};
@@ -146,9 +145,9 @@ pub(super) fn light_values(map: &PixelMap<'_>, (index, element): (usize, &Elemen
     let follows = layout.follows != Follows::Nothing && pixel_map::mapped(show, index);
     let luminance = follows && layout.follows == Follows::Luminance;
     let own = show.fixture_color(index);
-    let body = element_body(element, show.fixture_look(index));
+    let line = element.pixel_line();
     let color = |cell: u16| {
-        let point = || pixel_map::cell_point(body, element.kind == Kind::LedBar, layout.pixels(), cell);
+        let point = || pixel_map::cell_point(line, layout.pixels(), cell);
         if follows { map.color_at(point()).unwrap_or(Color32::BLACK) } else { own }
     };
     // The brightness of the picture goes to the cells when they light up;
@@ -262,10 +261,9 @@ mod tests {
         // way across the 4 m picture.
         assert!(reds[0].abs_diff(97) <= 1, "{reds:?}");
         // Each as drawn on the plan, at the same points.
-        let element = &show.elements[0];
-        let body = element_body(element, show.fixture_look(0));
+        let line = show.elements[0].pixel_line();
         for (cell, red) in (1u16..).zip(&reds) {
-            let drawn = pixel_map::fixture_color(&show, &sampled, 0, pixel_map::cell_point(body, true, 8, cell));
+            let drawn = pixel_map::fixture_color(&show, &sampled, 0, pixel_map::cell_point(line, 8, cell));
             assert_eq!(drawn.r(), *red, "pixel {cell}: what is drawn is what is sent");
         }
         // Its intensity is its master: half of it, half the colour.
@@ -274,6 +272,29 @@ mod tests {
         for (half, full) in halved.iter().zip(&reds) {
             assert!((f32::from(*full) / 2.0 - f32::from(*half)).abs() <= 1.0, "{half} for {full}");
         }
+    }
+
+    #[test]
+    fn a_reversed_or_turned_bar_takes_the_picture_where_its_pixels_lie() {
+        let (mut show, patch, sampled) = rig(builtin::LED_BAR_RGB_8, 0, Kind::LedBar);
+        map(&mut show, true);
+        let reds = |show: &Show| -> Vec<u8> { sent(show, &patch, &sampled, (1, 24)).into_iter().step_by(3).collect() };
+        let straight = reds(&show);
+        // Pixel 1 at the right end: the same gradient, the other way.
+        show.elements[0].bar.reversed = true;
+        let reversed = reds(&show);
+        assert_eq!(reversed.iter().rev().copied().collect::<Vec<u8>>(), straight, "{reversed:?}");
+        // Upright over a gradient that only changes across: every pixel
+        // sees the column of the bar's centre.
+        show.elements[0].bar = crate::model::Bar::DEFAULT.turned_to(90.0);
+        let upright = reds(&show);
+        assert!(upright.iter().all(|r| r.abs_diff(upright[0]) <= 1), "{upright:?}");
+        assert!(upright[0].abs_diff(128) <= 2, "the middle of the picture: {upright:?}");
+        // Half turned: half the spread of the straight bar.
+        show.elements[0].bar = crate::model::Bar::DEFAULT.turned_to(60.0);
+        let slanted = reds(&show);
+        let spread = |r: &[u8]| f32::from(r[7]) - f32::from(r[0]);
+        assert!((spread(&slanted) - spread(&straight) / 2.0).abs() <= 2.0, "{slanted:?} against {straight:?}");
     }
 
     #[test]
