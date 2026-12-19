@@ -110,10 +110,8 @@ fn number(arg: &OscType) -> Option<f64> {
 /// `/softlight/tempo`: one number within the range.
 fn tempo(args: &[OscType]) -> Option<Event> {
     let bpm = number(args.first()?)?;
-    (f64::from(BPM_MIN)..=f64::from(BPM_MAX)).contains(&bpm).then(|| {
-        #[allow(clippy::cast_possible_truncation)] // within 20 to 300
-        Event::Tempo(bpm as f32)
-    })
+    #[allow(clippy::cast_possible_truncation)] // within 20 to 300
+    (f64::from(BPM_MIN)..=f64::from(BPM_MAX)).contains(&bpm).then_some(Event::Tempo(bpm as f32))
 }
 
 /// `/softlight/scene`: a whole number, from 1.
