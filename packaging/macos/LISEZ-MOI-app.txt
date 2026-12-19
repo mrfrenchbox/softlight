@@ -1,0 +1,31 @@
+softlight pour Mac Apple Silicon ({{DATE}}, version {{COMMIT}})
+==============================================================
+
+Programme deja compile : rien a installer pour le faire marcher.
+Mac avec puce Apple (M1 et suivants), macOS 11 ou plus recent.
+
+INSTALLER
+1. Glisse "softlight.app" dans le dossier Applications.
+2. Premier lancement : macOS dit que l'app ne vient pas d'un developpeur
+   identifie (elle n'est pas verifiee par Apple). Ferme le message, puis
+   Reglages Systeme > Confidentialite et securite > en bas, "Ouvrir quand
+   meme". A faire une seule fois.
+   (Avec le Terminal, la meme chose :
+    xattr -dr com.apple.quarantine /Applications/softlight.app )
+3. Accepte "Reseau local" (DMX Art-Net / sACN) et, si macOS la demande,
+   "Surveillance de l'entree" (manettes, boitiers DMX USB) et le micro
+   (tempo au son).
+
+VIDEOS
+- Les videos HAP marchent tout de suite.
+- Les autres (H.264, ProRes...) demandent ffmpeg : installe Homebrew
+  (brew.sh), puis dans le Terminal : brew install ffmpeg
+
+OU SONT LES CHOSES
+- Tes materiaux ISF : ~/Library/Application Support/softlight/materiaux
+  (un show enregistre garde aussi une copie de ses materiaux).
+- Mode d'emploi : mode-d-emploi.md, a cote de ce fichier.
+- Ce qu'il faut verifier sur un Mac : verification-mac.md.
+
+METTRE A JOUR
+- Remplace softlight.app par la nouvelle. Tes materiaux restent.
