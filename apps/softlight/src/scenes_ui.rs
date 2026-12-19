@@ -9,7 +9,7 @@ use egui::{Align2, Color32, CornerRadius, Rect, RichText, Sense, Stroke, StrokeK
 use egui_phosphor::regular as icon;
 
 use crate::midi_list::assign_menu;
-use crate::model::{Clip, Focus, MidiTarget, Show};
+use crate::model::{Clip, Focus, MidiTarget, Show, TriggerMode};
 use crate::theme;
 use crate::timeline_ui;
 
@@ -138,19 +138,50 @@ fn cues(ui: &mut Ui, show: &mut Show) {
     });
     for index in 0..show.cues.len() {
         let running = show.cue_running(index);
-        let cue = &show.cues[index];
-        let mut detail = format!("{} réglage(s)", cue.state.len());
-        if !cue.timeline.lanes.is_empty() {
+        // Lis tout ce qu'il faut de la cue avant toute modification mutable de show.
+        let (trigger, state_len, has_animation, cue_name, is_clip_cue) = {
+            let cue = &show.cues[index];
+            (
+                cue.trigger,
+                cue.state.len(),
+                !cue.timeline.lanes.is_empty(),
+                cue.name.clone(),
+                show.clip == Some(Clip::Cue(index)),
+            )
+        };
+        let mut detail = if trigger == TriggerMode::Held {
+            format!("{} réglage(s) · tenue", state_len)
+        } else {
+            format!("{} réglage(s)", state_len)
+        };
+        if has_animation {
             detail.push_str(&format!(" · {} animation", icon::WAVE_SINE));
         }
         let response = card(
             ui,
-            &format!("{}  {}", icon::LIGHTNING, cue.name),
+            &format!("{}  {}", icon::LIGHTNING, cue_name),
             &detail,
-            (running, show.clip == Some(Clip::Cue(index))),
+            (running, is_clip_cue),
             false,
         );
-        if response.clicked() {
+        // Une cue tenue se lance quand le clic commence sur sa carte et
+        // s'arrête au relâché, même si la souris a quitté la carte entre-
+        // temps (`DesignApp::frame` arrête aussi tout relâché vu
+        // quand ce panneau n'est pas affiché : `Show::release_mouse_cues`).
+        let pointer_down = response.is_pointer_button_down_on();
+        let was_pressed = show.mouse_pressed_cues.contains(&index);
+        if pointer_down && !was_pressed && trigger == TriggerMode::Held {
+            show.start_cue(index);
+            show.mouse_pressed_cues.insert(index);
+        }
+        if !pointer_down && was_pressed && trigger == TriggerMode::Held {
+            show.stop_cue(index);
+            show.mouse_pressed_cues.remove(&index);
+        }
+        if trigger != TriggerMode::Held {
+            show.mouse_pressed_cues.remove(&index);
+        }
+        if response.clicked() && trigger != TriggerMode::Held {
             show.toggle_cue(index);
             if let Some(note) = show.covered_cue_note(index) {
                 crate::files::notify(ui.ctx(), note, false);

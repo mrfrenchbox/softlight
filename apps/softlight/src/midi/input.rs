@@ -24,7 +24,7 @@ use super::feedback::code_of;
 use super::give_back;
 use super::targets::Drives;
 use super::{ControlMemory, Midi, MidiTarget};
-use crate::model::Show;
+use crate::model::{Show, TriggerMode};
 
 /// Inputs applied in one tick at most; the rest waits for the next one
 /// (20 ms later), so a flood never holds the light back.
@@ -74,9 +74,14 @@ impl Midi {
     /// released: a Flash gives back what it lent, soft takeover starts
     /// again.
     fn release_buttons(&mut self, show: &mut Show, which: impl Fn(&str) -> bool) {
-        for memory in self.memory.values_mut() {
+        for (target, memory) in &mut self.memory {
             if memory.held.as_ref().is_none_or(|(device, _)| !which(device)) {
                 continue;
+            }
+            // Une cue tenue dont le contrôleur part s'arrête, comme au
+            // relâché du bouton (et comme avec une manette débranchée).
+            if let Some(index) = held_cue_of(show, target) {
+                show.stop_cue(index);
             }
             let flash = memory.flash.take();
             *memory = ControlMemory { toggled: memory.toggled.take(), ..ControlMemory::default() };
@@ -300,6 +305,13 @@ fn act(show: &mut Show, memory: &mut ControlMemory, drives: &Drives, behaviour: 
     if drives.fires() {
         if edge == Some(Edge::Press) {
             drives.fire(show, moment.show);
+        } else if edge == Some(Edge::Release) {
+            // Une cue tenue s'arrete au relache du bouton MIDI.
+            if let Drives::Cue(index) = drives
+                && show.cues.get(*index).is_some_and(|cue| cue.trigger == TriggerMode::Held)
+            {
+                show.stop_cue(*index);
+            }
         }
         return;
     }
@@ -350,4 +362,11 @@ fn step(show: &mut Show, memory: &mut ControlMemory, drives: &Drives, encoding: 
     if let Some(current) = drives.base(show) {
         drives.set_unit(show, current + relative_change(steps(encoding, raw.value), since));
     }
+}
+
+/// The cue a learnt target key names (`cue:<n>`, `MidiTarget::cue`), when
+/// that cue exists and is held (`TriggerMode::Held`).
+fn held_cue_of(show: &Show, target: &str) -> Option<usize> {
+    let index = target.strip_prefix("cue:")?.parse::<usize>().ok()?;
+    show.cues.get(index).filter(|cue| cue.trigger == TriggerMode::Held).map(|_| index)
 }

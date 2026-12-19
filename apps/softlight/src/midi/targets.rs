@@ -13,7 +13,7 @@
 use sl_midi::feedback::Led;
 
 use crate::fixtures::Attribute;
-use crate::model::{Show, attr_setting};
+use crate::model::{Show, TriggerMode, attr_setting};
 use crate::state::{Setting, Value};
 
 /// The longest fade a scene can have (the inspector's slider), in seconds.
@@ -250,7 +250,14 @@ impl Drives {
     pub fn fire(&self, show: &mut Show, at: f64) {
         match self {
             Self::Scene(index) => show.launch_scene(*index),
-            Self::Cue(index) => show.toggle_cue(*index),
+            Self::Cue(index) => {
+                // Une cue tenue se lance a l'appui ; elle ne bascule pas.
+                if show.cues.get(*index).is_some_and(|cue| cue.trigger == TriggerMode::Held) {
+                    show.start_cue(*index);
+                } else {
+                    show.toggle_cue(*index);
+                }
+            }
             Self::Go if !show.scenes.is_empty() => show.go(),
             Self::Tap => show.tap(at),
             _ => {}
