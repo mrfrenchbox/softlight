@@ -391,11 +391,17 @@ impl DesignApp {
     /// previous one (freed on the graphics card at the next frame; the
     /// compiled shaders are kept) and stopping its video players. The DMX
     /// output is switched off first, which waits for the light cut.
+    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
     fn replace_show(&mut self, show: Show, patch: sl_show::Show) {
         // The output stops (light cut, heads in place): the new show is
         // sent only once the user switches it on again.
         self.dmx.stop();
         self.show = show;
+        // Le mode invité et son délai sont des réglages de cet ordinateur,
+        // pas du show : on les recopie des préférences à chaque lancement,
+        // ouverture ou changement de show.
+        self.show.guest_mode = self.files.guest_mode();
+        self.show.guest_auto_resume_seconds = self.files.guest_delay() as f64;
         // No show file holds the picture quality: each starts with what
         // suits the card (« Légère » when the processor draws alone).
         self.show.render_quality = self.start.quality;
@@ -513,6 +519,7 @@ impl DesignApp {
     }
 
     /// Every panel of the main window, then what their buttons asked.
+    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
     fn draw_panels(&mut self, ui: &mut egui::Ui) {
         let file_action = self.top_panel(ui);
         let (watched, nodes, discovery_error) = (self.interfaces.watched(), self.interfaces.nodes(), self.interfaces.discovery_error());
@@ -568,6 +575,10 @@ impl DesignApp {
         if let Some((text, error)) = served.message {
             self.files.tell(text, error);
         }
+        // Les réglages invité sont des préférences de cet ordinateur :
+        // les sauver dès qu'ils changent dans le menu du tempo.
+        self.files.set_guest_mode(self.show.guest_mode);
+        self.files.set_guest_delay(self.show.guest_auto_resume_seconds);
     }
 
     /// The top bar: file menu, tabs, Vidéo, DMX, blackout. Returns what it
