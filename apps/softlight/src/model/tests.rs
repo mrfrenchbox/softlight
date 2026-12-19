@@ -197,8 +197,8 @@ fn an_effect_fades_out_with_its_scene() {
     let fx = crate::fixtures::AttributeEffect { wave: crate::fixtures::Wave::Square, ..value_effect(&value) };
     let mut moving = State::default();
     moving.set(setting, Value::Effect(fx));
-    show.scenes.push(Scene { name: "Balayage".to_owned(), state: moving, timeline: Timeline::default(), fade: 0.0 });
-    show.scenes.push(Scene { name: "Calme".to_owned(), state: State::default(), timeline: Timeline::default(), fade: 2.0 });
+    show.scenes.push(Scene { name: "Balayage".to_owned(), state: moving, timeline: Timeline::default(), fade: 0.0, skip_auto: false });
+    show.scenes.push(Scene { name: "Calme".to_owned(), state: State::default(), timeline: Timeline::default(), fade: 2.0, skip_auto: false });
     show.update(0.0);
     show.launch_scene(0);
     show.update(0.1);

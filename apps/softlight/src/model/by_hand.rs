@@ -28,6 +28,8 @@ impl Show {
     pub fn set_by_hand(&mut self, setting: Setting, value: Value) {
         self.live.set(setting, value);
         self.by_hand.insert(setting);
+        // A hand at work: the « Enchaînement auto » waits.
+        self.auto_taken_over();
     }
 
     /// Takes a setting out of the live state by hand (a tempo effect

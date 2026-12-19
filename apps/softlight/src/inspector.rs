@@ -363,6 +363,14 @@ fn scene_panel(ui: &mut Ui, show: &mut Show, index: usize) {
         "Une scène mémorise tous les réglages : médias et effets des surfaces, couleurs, intensités, mouvements, pixel mapping. Les formes et positions restent communes à toutes les scènes.",
     );
     let fade = ui.add(egui::Slider::new(&mut scene.fade, 0.0..=crate::midi::targets::MAX_FADE).text("Fondu (s)")).on_hover_text("Clic droit : l'assigner au MIDI");
+    let mut in_auto = !scene.skip_auto;
+    if ui
+        .checkbox(&mut in_auto, "Dans l'enchaînement auto")
+        .on_hover_text("Décoché : l'enchaînement auto (bouton Auto en haut) saute cette scène ; elle se lance toujours à la main.")
+        .changed()
+    {
+        scene.skip_auto = !in_auto;
+    }
     hint(
         ui,
         &format!(

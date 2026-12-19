@@ -175,8 +175,8 @@ fn a_fade_to_nothing_ends_at_the_resting_value_without_a_jump() {
     let zoom = Setting::Attr(0, Attribute::Zoom);
     let mut wide = crate::state::State::default();
     wide.set(zoom, Value::Number(1.0));
-    show.scenes.push(crate::model::Scene { name: "Large".to_owned(), state: wide, timeline: crate::timeline::Timeline::default(), fade: 0.0 });
-    show.scenes.push(crate::model::Scene { name: "Rien".to_owned(), state: crate::state::State::default(), timeline: crate::timeline::Timeline::default(), fade: 2.0 });
+    show.scenes.push(crate::model::Scene { name: "Large".to_owned(), state: wide, timeline: crate::timeline::Timeline::default(), fade: 0.0, skip_auto: false });
+    show.scenes.push(crate::model::Scene { name: "Rien".to_owned(), state: crate::state::State::default(), timeline: crate::timeline::Timeline::default(), fade: 2.0, skip_auto: false });
     show.update(0.0);
     show.launch_scene(0);
     show.update(0.1);
