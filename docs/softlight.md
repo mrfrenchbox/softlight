@@ -575,3 +575,47 @@ Le dossier `materiaux` (tes fichiers `.fs`) et le dossier `demo` (médias du sho
 ## Revoir l'écran sans personne devant
 
 `SOFTLIGHT_APERCU=apercu.png` (et `SOFTLIGHT_APERCU_VUE=vide`, `surface`, `look`, `output`, `interfaces`, `patch`, `lyres`, `plateau`, `inspecteur`, `performances`…) : softlight joue un petit scénario sur le show de démo, enregistre une image de la fenêtre et se ferme tout seul, sans question et sans rien enregistrer d'autre.
+
+## Contrôle par IA (serveur MCP)
+
+softlight peut être piloté par une intelligence artificielle (Claude Code, Claude Desktop, ou tout client compatible MCP) via le programme `sl-mcp`, un serveur Model Context Protocol qui tourne en local sur ton ordinateur.
+
+### Brancher une IA
+
+1. Lance softlight.
+2. Dans le menu ☰, coche **« Autoriser l'IA »**. Cela ouvre la porte locale : un fichier socket dans ton dossier utilisateur (`$XDG_RUNTIME_DIR/softlight` sur Linux, équivalent sur Mac), ou un pipe nommé sur Windows. La porte est fermée aux autres utilisateurs et aux autres ordinateurs du réseau.
+3. Connecte ton client IA sur `sl-mcp` :
+   - **ligne de commande** : `cargo run -p sl-mcp` (ou le binaire `target/release/sl-mcp`) ;
+   - **Claude Code / Claude Desktop** : ajoute `sl-mcp` comme serveur MCP local, commande `sl-mcp`, transport stdio.
+
+Quand « Autoriser l'IA » est décoché, ou que softlight se ferme, la porte se referme et l'IA ne peut plus rien faire.
+
+### Ce que l'IA peut faire (et ce qu'elle ne peut pas)
+
+L'IA lit l'état du show et envoie des ordres, exactement comme le ferait une main à l'écran. Elle joue par les mêmes règles que toi.
+
+**Elle peut :**
+- Lire l'état du show (scènes, cues, projecteurs, surfaces, groupes, médias, tempo, master, noir, vidéo).
+- Créer, mettre à jour et lancer des scènes.
+- Créer, lancer et arrêter des cues.
+- Régler la couleur, l'intensité et les attributs des projecteurs (pan, tilt, couleur, gobo, prisme, etc.).
+- Jouer un look du panneau Palettes sur des projecteurs ou des groupes.
+- Arrêter les mouvements en cours, relâcher tout (les projecteurs reviennent à la scène).
+- Changer le média et les effets d'une surface, son opacité.
+- Lancer le Go, passer à la scène suivante, arrêter toutes les cues.
+- Régler le master, le tempo (20 à 300 BPM), activer/désactiver la vidéo.
+- Déclencher le noir d'urgence.
+- Annuler ou refaire (Ctrl+Z / Ctrl+Y), depuis l'historique.
+
+**Elle ne peut pas :**
+- Toucher au patch (adresses, univers, ajout ou retrait de projecteurs).
+- Toucher au plan (déplacer, étirer, tourner des surfaces ou des barres).
+- Lever le noir d'urgence : seul un humain le relève.
+- Ouvrir une fenêtre de fichier, changer de show, ou quitter softlight.
+
+### Sécurité
+
+- Chaque changement de l'IA devient une étape de l'historique, annulable avec Ctrl+Z.
+- Une commande non prise à temps (boîte de dialogue ouverte, geste à l'écran) reçoit une réponse « occupé » : rien n'est fait en retard.
+- Le fil de lecture de la lumière n'attend jamais l'IA : la lumière continue, même si la fenêtre est occupée.
+- Toutes les valeurs sont vérifiées avant d'être appliquées (niveau 0 à 1, tempo 20 à 300, noms qui existent).
