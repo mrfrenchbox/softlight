@@ -91,6 +91,7 @@ Ordre de lecture conseillé : la section 0 (repères), la 1 (qui tourne où), la
 | `materiaux/` | Les matériaux ISF de l'utilisateur, relus chaque seconde. |
 | `spikes/` | Les essais faits avant le logiciel (section 3.10). Ce n'est pas le produit : ils ont leur propre workspace (`spikes/Cargo.toml`) et ne sont ni compilés ni contrôlés avec lui. |
 | `docs/` | Cahier des charges, avancement, modes d'emploi, vérification sur Mac (section 3.11). |
+| `packaging/` | Le zip à donner à un autre ordinateur et ses deux installateurs, Windows et Mac (section 3.12). |
 
 Règles fixées par la configuration :
 
@@ -849,13 +850,22 @@ Les deux dossiers sont trouvés au lancement (`data_paths.rs`, section 3.8 A). S
 | `docs/etape-1.md` | Avancement de l'étape 1 et de la fusion maquette → logiciel (étapes 1 à 8), audit et revues du 15 novembre, lecture et DMX sur leur propre fil et revue du 16 novembre (avec les mesures), ce qui reste à décider. Le plus à jour. |
 | `docs/softlight.md` | Mode d'emploi du logiciel : écran, onglets Lyres et Fixes, ajout de projecteurs, plan et plateau, inspecteur des projecteurs, sortie DMX (réseau et boîtiers USB), Vidéo, médias, noir, clavier, enregistrement, performances (lignes « Lecture » et « DMX »), démarrage impossible et fichier `softlight-erreur.txt`, emplacement des matériaux. |
 | `docs/verification-mac.md` | Liste de vérification à suivre sur le Mac Apple Silicon (étape 7). |
-| `packaging/macos/installer-softlight.command` | Installateur Mac (double-clic) : compile les sources du zip posé à côté (outils d'Apple, rustup, ffmpeg seulement après accord), puis range `softlight.app` dans `~/Applications`, avec `demo` dans le paquet et `materiaux` relié à `~/Library/Application Support/softlight/materiaux`. |
 | `docs/fiche-lyres-et-plateau.md` | Fiche de l'étape 8, faite le 15 novembre 2026 : un seul onglet Lyres, l'inspecteur d'après le vrai type, l'onglet « Fixes », le plateau à la taille du lieu et « Tout voir », les corrections vidéo ; plus tard, les réglages par type de sortie et les modes de lecture vidéo. Garde les décisions prises. |
 | `docs/outil-de-test.md` | Mode d'emploi de `sl-test`, boîtiers USB compris. |
 | `docs/interface.md` | Principes d'ergonomie, décrits sur la maquette figée ; une note dit en quoi le logiciel en diffère. |
 | `docs/creer-des-effets.md` | Guide : surfaces, médias, projecteurs, scènes, cues (écrit pour la maquette, tenu à jour pour le logiciel). |
 | `docs/materiaux-isf.md` | Écrire ses matériaux ISF. Il renvoie aux exemples de `spikes/ui-design/materials/` ; ceux du logiciel sont dans `apps/softlight/materials/`. |
 | `docs/essais-techniques.md` | Résultats des essais et décisions prises. |
+
+### 3.12 `packaging/`
+
+| Fichier | Contenu |
+|---|---|
+| `packaging/New-ReleaseZip.ps1` | Fabrique le zip : `-Kind UsbKey` (Windows et Mac, le choix par défaut) ou `-Kind Windows`. Compile les programmes Windows dans `target-portable/`, prend les matériaux de l'utilisateur dans le dossier principal (même lancé depuis une worktree) et écrit dans `release/`. Refuse si tout n'est pas enregistré dans git. |
+| `packaging/windows/installer-softlight.cmd` | Installateur Windows (double-clic), sans droits d'administrateur : copie le dossier `softlight` posé à côté dans `%LOCALAPPDATA%\Programs\softlight`, met un raccourci sur le bureau et dans le menu Démarrer, propose ffmpeg (winget) s'il manque. Attend que softlight soit fermé, n'efface rien, ne remplace jamais un matériau déjà là. |
+| `packaging/windows/Test-Installer.ps1` | Essaie cet installateur pour de vrai dans un faux profil Windows (rien sur le vrai bureau, aucune fenêtre). À lancer après tout changement. |
+| `packaging/macos/installer-softlight.command` | Installateur Mac (double-clic) : compile les sources du zip posé à côté (outils d'Apple, rustup, ffmpeg seulement après accord), puis range et signe `softlight.app` dans `~/Applications`, avec `demo` dans le paquet et `materiaux` relié à `~/Library/Application Support/softlight/materiaux`, où il ajoute les matériaux posés à côté de lui sans remplacer ceux qui y sont. |
+| `packaging/LISEZ-MOI-cle.txt`, `windows/LISEZ-MOI.txt`, `macos/LISEZ-MOI-Mac.txt` | Les notices du zip ; `{{DATE}}` et `{{COMMIT}}` sont remplis par le script. |
 
 ---
 

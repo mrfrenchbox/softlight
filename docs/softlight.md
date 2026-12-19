@@ -1,6 +1,6 @@
 # softlight — mode d'emploi (étape 1)
 
-Lancer depuis le dossier du projet :
+Installé avec « Installer softlight » : le raccourci « softlight » du bureau ou du menu Démarrer (Windows), Spotlight ou `~/Applications` (Mac). Sans installer, sur Windows : un double-clic sur `softlight.exe`. Depuis le dossier du projet :
 
 ```
 cargo run -p softlight --release
@@ -584,7 +584,7 @@ Quand softlight ne peut pas démarrer (aucune carte graphique trouvée, fenêtre
 
 ## Où sont tes matériaux
 
-Le dossier `materiaux` (tes fichiers `.fs`) et le dossier `demo` (médias du show de démo) sont cherchés **à côté du programme**. Si softlight est posé dans un dossier où il n'a pas le droit d'écrire et qu'il n'y a pas de dossier `materiaux` à côté de lui, tes matériaux vont dans ton dossier personnel de softlight (sur Windows `%APPDATA%\softlight\data\materiaux`, sur Mac `~/Library/Application Support/softlight/materiaux`) ; le bouton « Dossier » de l'onglet Médias l'ouvre. Sans dossier `demo` à côté du programme, le show de démo s'ouvre sans ses images et vidéos. Un softlight lancé depuis le projet (`cargo run`, avec ou sans `--release`) utilise les dossiers du projet : il les trouve autour de lui, dans le dossier où il a été compilé. Le programme ne garde plus en mémoire le chemin de l'ordinateur où il a été compilé.
+Le dossier `materiaux` (tes fichiers `.fs`) et le dossier `demo` (médias du show de démo) sont cherchés **à côté du programme**. Si softlight est posé dans un dossier où il n'a pas le droit d'écrire et qu'il n'y a pas de dossier `materiaux` à côté de lui, tes matériaux vont dans ton dossier personnel de softlight (sur Windows `%APPDATA%\softlight\data\materiaux`, sur Mac `~/Library/Application Support/softlight/materiaux`) ; le bouton « Dossier » de l'onglet Médias l'ouvre. Installé sur Windows, le programme et ses matériaux sont dans `%LOCALAPPDATA%\Programs\softlight` ; une mise à jour n'y remplace et n'y efface aucun matériau. Sans dossier `demo` à côté du programme, le show de démo s'ouvre sans ses images et vidéos. Un softlight lancé depuis le projet (`cargo run`, avec ou sans `--release`) utilise les dossiers du projet : il les trouve autour de lui, dans le dossier où il a été compilé. Le programme ne garde plus en mémoire le chemin de l'ordinateur où il a été compilé.
 
 ## Revoir l'écran sans personne devant
 

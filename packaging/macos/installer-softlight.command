@@ -114,6 +114,9 @@ unpack_sources() {
     rm -rf "$BUILD/sources"
     mkdir -p "$BUILD/sources"
     ditto -x -k "$SOURCES_ZIP" "$BUILD/sources"
+    # cargo compare les dates : des sources plus vieilles que la dernière
+    # compilation sur ce Mac passeraient pour déjà compilées.
+    find "$BUILD/sources" -type f -exec touch {} +
     echo "Sources prêtes dans $BUILD/sources"
 }
 
@@ -178,6 +181,28 @@ copy_gdtf_files() {
     done
 }
 
+# Tes matériaux, posés à côté de ce fichier. Un matériau déjà là n'est pas
+# remplacé : tu as pu le modifier.
+copy_materials() {
+    local file
+    for file in "$HERE/materiaux/"*.fs; do
+        if [ -f "$file" ] && [ ! -e "$MATERIALS/$(basename "$file")" ]; then
+            cp "$file" "$MATERIALS/"
+        fi
+    done
+}
+
+# Signe l'app entière, sans compte Apple. Signé par le seul compilateur, un
+# programme peut se voir refuser le réseau local (Art-Net, sACN) par macOS,
+# sans aucune question.
+sign_app() {
+    if ! codesign --force --sign - "$APP/Contents/MacOS/sl-test" \
+        || ! codesign --force --sign - "$APP"; then
+        echo "La signature de l'app a échoué : softlight s'ouvre, mais macOS peut"
+        echo "bloquer le DMX par le réseau. Envoie ce texte pour qu'on corrige."
+    fi
+}
+
 make_app() {
     step "5/6 Rangement dans ~/Applications"
     local built="$BUILD/target/release"
@@ -192,8 +217,13 @@ make_app() {
     write_info_plist
     # softlight cherche « demo » et « materiaux » à côté du programme. Les
     # matériaux restent dans ton dossier, pour survivre aux mises à jour.
-    cp -R "$BUILD/sources/apps/softlight/demo" "$APP/Contents/MacOS/demo"
+    # La démo est dans Resources, avec un lien : codesign n'accepte que des
+    # programmes et des liens dans MacOS.
+    cp -R "$BUILD/sources/apps/softlight/demo" "$APP/Contents/Resources/demo"
+    ln -s ../Resources/demo "$APP/Contents/MacOS/demo"
     ln -s "$MATERIALS" "$APP/Contents/MacOS/materiaux"
+    sign_app
+    copy_materials
     copy_gdtf_files
     cp "$BUILD/sources/docs/softlight.md" "$DOCUMENTS/mode-d-emploi.md"
     cp "$BUILD/sources/docs/verification-mac.md" "$DOCUMENTS/verification-mac.md"

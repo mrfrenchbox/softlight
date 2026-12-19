@@ -5,12 +5,17 @@ Builds a softlight release zip from the current commit.
 .DESCRIPTION
 Kind Windows: release\softlight-portable-windows-<date>.zip, the portable
 folder (softlight.exe, sl-test.exe, demo, materiaux, gdtf, mode-d-emploi.md,
-LISEZ-MOI.txt).
+LISEZ-MOI.txt) and beside it the installer that copies it on a PC
+(packaging\windows\installer-softlight.cmd).
 
 Kind UsbKey: release\softlight-cle-usb-<date>.zip, a top folder holding the
-same Windows folder, a Mac folder (the installer packaging\macos\
+same two in Windows, a Mac folder (the installer packaging\macos\
 installer-softlight.command, the sources of HEAD from git archive and
 LISEZ-MOI-Mac.txt) and a top LISEZ-MOI.txt.
+
+softlight's own materials and effects are inside the program. The user's
+(materiaux\*.fs, not in git) go in both folders, read from the main checkout
+even when this script runs in a worktree.
 
 The Windows programs are built with a static C runtime (no Visual C++
 redistributable needed on the target PC) into target-portable\, kept apart
@@ -46,6 +51,9 @@ $Packaging = $PSScriptRoot
 $TargetDir = Join-Path $Project 'target-portable'
 $Built = Join-Path $TargetDir 'release'
 $Release = Join-Path $Project 'release'
+# The .git folder all worktrees share sits in the main checkout, where the
+# user runs softlight and so keeps their materials.
+$UserMaterials = Join-Path (Split-Path (& git -C $Project rev-parse --path-format=absolute --git-common-dir)) 'materiaux'
 $Utf8 = New-Object System.Text.UTF8Encoding($false)
 # Unix "regular file, rwxr-xr-x" in the high 16 bits of a zip entry's
 # external attributes (0x81ED0000; written in decimal because PowerShell
@@ -68,21 +76,23 @@ function Get-ShortCommit {
     return $id.Trim()
 }
 
-# Builds softlight.exe and sl-test.exe with a static C runtime, then gives
-# back RUSTFLAGS and CARGO_TARGET_DIR as they were.
+# Builds softlight.exe and sl-test.exe with a static C runtime and without
+# the user's account name in the source paths they carry, then gives back
+# CARGO_ENCODED_RUSTFLAGS (its separator allows spaces in paths) and
+# CARGO_TARGET_DIR as they were.
 function Invoke-PortableBuild {
     if (-not (Get-Command cargo -ErrorAction SilentlyContinue)) {
         $env:Path = "$env:USERPROFILE\.cargo\bin;$env:Path"
     }
-    $savedFlags = $env:RUSTFLAGS
+    $savedFlags = $env:CARGO_ENCODED_RUSTFLAGS
     $savedTarget = $env:CARGO_TARGET_DIR
     try {
-        $env:RUSTFLAGS = '-C target-feature=+crt-static'
+        $env:CARGO_ENCODED_RUSTFLAGS = "-Ctarget-feature=+crt-static", "--remap-path-prefix=$env:USERPROFILE=~" -join [char]0x1f
         $env:CARGO_TARGET_DIR = $TargetDir
         & cargo build --release --manifest-path (Join-Path $Project 'Cargo.toml') -p softlight -p sl-test
         if ($LASTEXITCODE -ne 0) { throw "cargo build a echoue (code $LASTEXITCODE)" }
     } finally {
-        $env:RUSTFLAGS = $savedFlags
+        $env:CARGO_ENCODED_RUSTFLAGS = $savedFlags
         $env:CARGO_TARGET_DIR = $savedTarget
     }
 }
@@ -126,9 +136,16 @@ function Copy-GdtfFiles([string]$Into) {
     }
 }
 
-# The portable Windows folder, ready to zip.
+# The user's own materials and effects: the files softlight reads there.
+function Copy-Materials([string]$Into) {
+    New-Item -ItemType Directory -Force $Into | Out-Null
+    Get-ChildItem $UserMaterials -Filter '*.fs' -File | Copy-Item -Destination $Into
+}
+
+# The portable Windows folder, ready to zip, and its installer beside it.
 function Copy-WindowsFolder([string]$Into, [string]$Commit) {
-    New-Item -ItemType Directory -Force $Into, (Join-Path $Into 'materiaux'), (Join-Path $Into 'gdtf') | Out-Null
+    New-Item -ItemType Directory -Force $Into, (Join-Path $Into 'gdtf') | Out-Null
+    Copy-Materials (Join-Path $Into 'materiaux')
     foreach ($exe in 'softlight.exe', 'sl-test.exe') {
         $path = Join-Path $Built $exe
         if (-not (Test-Path $path)) { throw "programme introuvable : $path (relance sans -NoBuild)" }
@@ -138,11 +155,13 @@ function Copy-WindowsFolder([string]$Into, [string]$Commit) {
     Copy-Item (Join-Path $Project 'docs\softlight.md') (Join-Path $Into 'mode-d-emploi.md')
     Copy-GdtfFiles (Join-Path $Into 'gdtf')
     Copy-Item -Recurse (Join-Path $Project 'apps\softlight\demo') (Join-Path $Into 'demo')
+    Copy-Item (Join-Path $Packaging 'windows\installer-softlight.cmd') (Join-Path (Split-Path $Into) 'Installer softlight.cmd')
 }
 
-# The Mac folder: installer, sources of HEAD, LISEZ-MOI.
+# The Mac folder: installer, sources of HEAD, the user's materials, LISEZ-MOI.
 function Copy-MacFolder([string]$Into, [string]$Commit) {
     New-Item -ItemType Directory -Force $Into | Out-Null
+    Copy-Materials (Join-Path $Into 'materiaux')
     Copy-Item (Join-Path $Packaging 'macos\installer-softlight.command') (Join-Path $Into 'Installer softlight.command')
     Write-FilledTemplate (Join-Path $Packaging 'macos\LISEZ-MOI-Mac.txt') (Join-Path $Into 'LISEZ-MOI-Mac.txt') $Commit
     & git -C $Project archive --format=zip -o (Join-Path $Into 'sources-softlight.zip') HEAD

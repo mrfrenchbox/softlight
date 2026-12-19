@@ -1,12 +1,29 @@
-softlight - version portable pour Windows ({{DATE}}, version {{COMMIT}})
-=========================================================================
+softlight pour Windows ({{DATE}}, version {{COMMIT}})
+======================================================
 
-LANCER
+INSTALLER
+- Double-clique sur "Installer softlight", pose a cote de ce dossier.
+  softlight est copie sur le PC, avec un raccourci sur le bureau et dans
+  le menu Demarrer. Pas besoin d'etre administrateur.
+- Windows previent que l'editeur est inconnu (softlight n'est pas signe) :
+  clique "Executer", ou "Informations complementaires" puis "Executer
+  quand meme".
+- Mettre a jour : relance l'installateur d'un zip plus recent. Tes shows
+  et tes materiaux restent comme tu les as laisses.
+- Tout enlever : supprime le dossier %LOCALAPPDATA%\Programs\softlight
+  (garde d'abord son dossier "materiaux") et les deux raccourcis.
+
+SANS INSTALLER
 - Copie ce dossier ou tu veux (bureau, cle USB...), puis double-clique
-  sur softlight.exe. Rien a installer.
-- Garde ensemble softlight.exe et les dossiers "demo" et "materiaux" :
-  le show de demo (menu ☰ > Ouvrir le show de demo) y prend ses images et
-  ses videos, et tes propres materiaux ISF vont dans "materiaux".
+  sur softlight.exe.
+- Garde ensemble softlight.exe et les dossiers "demo" et "materiaux".
+
+CE QU'IL Y A DEDANS
+- Tous les materiaux et effets du logiciel sont dans le programme.
+- Les tiens (fichiers .fs, format ISF) sont dans "materiaux". Dans
+  softlight, onglet Medias, le bouton "Dossier" l'ouvre.
+- Le show de demo (menu ☰ > Ouvrir le show de demo) prend ses images et
+  ses videos dans "demo".
 - Tout ce que sait faire softlight est explique dans mode-d-emploi.md.
 
 BOITIERS DMX USB
@@ -27,8 +44,9 @@ PROJECTEURS SANS FICHIER GDTF
 VIDEOS
 - Le HAP (HAP, HAP Alpha, HAP Q) est lu par softlight sans rien d'autre :
   c'est le format conseille pour le live.
-- Les autres formats (H.264, ProRes...) ont besoin du programme ffmpeg,
-  version 4.3 ou plus recente : pose ffmpeg.exe a cote de softlight.exe
+- Les autres formats (H.264, ProRes..., et les videos de la demo) ont
+  besoin du programme ffmpeg, version 4.3 ou plus recente. L'installateur
+  propose de l'ajouter. Sinon : pose ffmpeg.exe a cote de softlight.exe
   (sur ffmpeg.org, une version Windows "essentials"), ou installe-le
   ("winget install ffmpeg").
 

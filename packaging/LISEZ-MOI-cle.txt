@@ -1,11 +1,15 @@
 softlight - cle USB du {{DATE}} (version {{COMMIT}})
 ======================================================
 
-Deux versions du meme softlight (meme code) :
+Deux versions du meme softlight (meme code), chacune avec son installateur,
+tous les effets du logiciel et tes propres materiaux. Si tu as recu un zip,
+extrais-le en entier d'abord (sur Windows : clic droit > Extraire tout).
 
-- Windows : dossier "Windows\softlight". Copie ce dossier sur le PC (bureau,
-  ou laisse-le sur la cle) et double-clique sur softlight.exe. Rien a
-  installer. Lis Windows\softlight\LISEZ-MOI.txt.
+- Windows : dans le dossier "Windows", double-clique sur "Installer
+  softlight". Un raccourci arrive sur le bureau.
+  Sans rien installer : copie le dossier "Windows\softlight" ou tu veux
+  (ou laisse-le sur la cle) et double-clique sur softlight.exe.
+  Lis Windows\softlight\LISEZ-MOI.txt.
 
 - Mac : dossier "Mac". Copie tout le dossier Mac sur le Mac (bureau par
   exemple), puis double-clique sur "Installer softlight.command".
