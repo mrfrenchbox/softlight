@@ -61,10 +61,6 @@ pub struct AddDialog {
 }
 
 impl AddDialog {
-    /// A dialog opened from the `kind` tab: one built-in « Lyre basique »
-    /// for Lyres, one « LED RGB » for Fixes, numbered after the highest
-    /// number in use (101 in an empty patch), at the first free address of
-    /// universe 1. Its tab then follows the type chosen.
     /// A dialog pre-filled for a quick add: `count` fixtures of `kind`,
     /// ready to be added with one click. The user can still change
     /// anything before confirming.
@@ -75,6 +71,10 @@ impl AddDialog {
         dialog
     }
 
+    /// A dialog opened from the `kind` tab: one built-in « Lyre basique »
+    /// for Lyres, one « LED RGB » for Fixes, numbered after the highest
+    /// number in use (101 in an empty patch), at the first free address of
+    /// universe 1. Its tab then follows the type chosen.
     #[must_use]
     pub fn new(patch: &sl_show::Show, kind: Kind) -> Self {
         let next_id = patch.patch().fixtures.iter().map(|f| f.id.0).max().map_or(101, |m| m.saturating_add(1));

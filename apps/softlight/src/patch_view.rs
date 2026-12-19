@@ -141,13 +141,13 @@ fn toolbar(ui: &mut Ui, patch: &sl_show::Show, state: &mut PatchViewState, edita
         }
         ui.separator();
         ui.label(RichText::new("Rapide").small().color(theme::TEXT_MUTED));
-        if ui.add_enabled(editable, egui::Button::new("4 Lyres")).on_hover_text("Ajoute 4 lyres basiques d'un clic").clicked() {
+        if ui.add_enabled(editable, egui::Button::new("4 Lyres")).on_hover_text("Ouvre l'ajout avec 4 lyres basiques déjà choisies").clicked() {
             state.add = Some(AddDialog::quick(patch, Kind::MovingHead, 4));
         }
-        if ui.add_enabled(editable, egui::Button::new("2 Barres")).on_hover_text("Ajoute 2 barres LED RGB d'un clic").clicked() {
+        if ui.add_enabled(editable, egui::Button::new("2 Barres")).on_hover_text("Ouvre l'ajout avec 2 barres LED RGB déjà choisies").clicked() {
             state.add = Some(AddDialog::quick(patch, Kind::LedBar, 2));
         }
-        if ui.add_enabled(editable, egui::Button::new("4 Pars")).on_hover_text("Ajoute 4 PAR LED d'un clic").clicked() {
+        if ui.add_enabled(editable, egui::Button::new("4 Pars")).on_hover_text("Ouvre l'ajout avec 4 projecteurs LED RGB déjà choisis").clicked() {
             state.add = Some(AddDialog::quick(patch, Kind::LedBar, 4));
         }
         let remove = egui::Button::new(format!("{} Supprimer", icon::TRASH)).shortcut_text("Suppr");

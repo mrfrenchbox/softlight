@@ -234,11 +234,6 @@ impl Pads {
             self.learn(show, input);
             return;
         }
-        // En mode invité, chaque prise en main met l'enchaînement auto en
-        // attente pour le délai invité ; il reprend seul ensuite.
-        if show.guest_mode {
-            show.guest_taken_over(show.guest_auto_resume_seconds);
-        }
         let action = show.midi_map.pads.action(input).clone();
         let line = match action {
             PadAction::Go if !show.scenes.is_empty() => {
@@ -276,12 +271,22 @@ impl Pads {
                 actions::revert(show);
                 Some("Revenir à la scène (manette)".to_owned())
             }
+            // A guest never lifts the blackout, not even through a learnt
+            // button.
+            PadAction::Target(target) if show.guest_mode && target.drives == crate::midi::Drives::Blackout => Some("Noir interdit en mode invité".to_owned()),
             PadAction::Target(target) => {
                 self.press_target(show, &target, now);
                 None
             }
             _ => None,
         };
+        // En mode invité, chaque prise en main met l'enchaînement auto en
+        // attente pour le délai invité ; il reprend seul ensuite. Après
+        // l'action : lancer une scène pose la pause normale de l'auto, que
+        // le délai invité doit remplacer.
+        if show.guest_mode {
+            show.guest_taken_over(show.guest_auto_resume_seconds);
+        }
         if let Some(line) = line {
             self.say(line, false);
         }

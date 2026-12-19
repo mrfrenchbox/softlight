@@ -54,6 +54,9 @@ impl Show {
 
     /// Scène précédente dans le conducteur.
     pub fn previous_scene(&mut self) {
+        if self.scenes.is_empty() {
+            return;
+        }
         let prev = self.current_scene.map_or(0, |s| (s + self.scenes.len() - 1) % self.scenes.len().max(1));
         self.launch_scene(prev);
     }

@@ -214,3 +214,26 @@ fn the_pads_map_is_saved_with_the_show_only_when_changed() {
     assert!(warnings.is_empty(), "{warnings:?}");
     assert_eq!(back.midi_map.pads, show.midi_map.pads);
 }
+
+#[test]
+fn in_guest_mode_go_keeps_the_guest_delay_not_the_auto_pause() {
+    let (mut pads, mut show) = bench();
+    show.set_auto(true);
+    show.auto.settings.pause = 10.0;
+    show.guest_mode = true;
+    show.guest_auto_resume_seconds = 90.0;
+    press(&mut pads, &mut show, Button::South);
+    let waits = show.auto_waits_for().expect("the rotation waits for the guest");
+    assert!((waits - 90.0).abs() < 1e-6, "the guest's delay, not the auto's pause: {waits}");
+}
+
+#[test]
+fn in_guest_mode_a_learnt_blackout_button_does_nothing() {
+    let (mut pads, mut show) = bench();
+    let target = crate::midi::MidiTarget::blackout();
+    show.midi_map.pads.set(PadInput::Button(Button::North), PadAction::Target(target));
+    show.guest_mode = true;
+    show.blackout = true;
+    press(&mut pads, &mut show, Button::North);
+    assert!(show.blackout, "a guest never lifts the blackout, even through a learnt button");
+}

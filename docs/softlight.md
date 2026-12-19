@@ -449,16 +449,18 @@ Une manette de jeu pilote les lyres : PlayStation 5 (DualSense) et PlayStation 4
 | Flèches haut / bas | Gobo précédent / suivant |
 | Croix (A) | Go : scène suivante |
 | Rond (B) | Flash : la sélection à fond tant que tu appuies ; relâché, tout revient comme avant |
-| Carré (X) | Noir, marche / arrêt |
+| Carré (X) | Scène précédente |
 | Triangle (Y) | Tap tempo |
 | L1 / R1 (LB / RB) | Groupe précédent / suivant (la barre d'état dit lequel) |
 | Create tenu + L1 / R1 | Projecteur précédent / suivant dans le groupe |
 | Options (Menu) | Revenir à la scène, pour la sélection |
-| PS, L3, R3, pavé tactile, micro | Rien (à toi de les donner) |
+| PS (Xbox) | Noir, marche / arrêt. Attention : Steam ou la Game Bar de Windows peuvent aussi réagir à ce bouton ; les fermer pendant un show |
+| L3, R3, pavé tactile, micro | Rien (à toi de les donner) |
 
 - **Vitesse des sticks** : stick gauche à fond, la moitié de la vitesse du moteur le plus lent de la sélection (section « Vitesse des moteurs ») ; la course du stick est progressive (à mi-course, le quart de la vitesse). Les lyres ne vont donc jamais plus vite que leur moteur, et gardent leur écart comme avec le joystick. Les petits mouvements du stick au repos (zone morte) sont ignorés.
 - **Couleurs** : une lyre à roue de couleurs passe d'un filtre à l'autre, avec les noms de son fichier GDTF (« Rouge », « Vert »…, dits dans la barre d'état) ; une roue sans noms avance par huitièmes. Une lyre à LED (rouge, vert, bleu, blanc) passe d'une pastille de l'inspecteur à la suivante. Après la dernière, la première revient.
 - **Gobos** : les gobos nommés de la roue (« Ouvert », « Gobo 1 »…), dans la fonction où elle est (les gobos fixes, ou les gobos qui tremblent si elle y est).
+- **Mode invité** (menu du tempo, section Préférences) : à cocher avant de prêter la manette. L'invité joue librement, mais ne peut ni mettre ni lever le noir (bouton PS, ou un bouton assigné au noir). Après chaque appui, l'enchaînement auto attend le délai choisi (30 s par défaut), puis reprend seul. Le mode invité n'est pas gardé : il est décoché à chaque lancement de softlight.
 - Tout ce que fait la manette compte comme réglé à la main : il passe devant les cues, jusqu'à la prochaine scène ou « Revenir à la scène ». Comme un contrôleur MIDI, ce n'est pas une étape de Ctrl+Z.
 
 ### Changer les assignations
