@@ -152,6 +152,18 @@ fn gestures() -> Vec<(&'static str, Gesture)> {
             s.resize_stage(Stage::new(30.0, 20.0), Anchor::default()).unwrap();
         }),
         ("projecteur déplacé", |s, _| s.elements[3].pos += Vec2::new(0.5, 0.0)),
+        ("tube tourné", |s, _| {
+            let bar = first_bar(s);
+            s.elements[bar].bar.angle = 30.0;
+        }),
+        ("tube étiré", |s, _| {
+            let bar = first_bar(s);
+            s.elements[bar].bar.length = 2.0;
+        }),
+        ("tube inversé", |s, _| {
+            let bar = first_bar(s);
+            s.elements[bar].bar.reversed = true;
+        }),
         ("tuile de position", |s, _| tile(s, &crate::tiles::Action::Position(crate::tiles::aim::Look::FanWide))),
         ("tuile de mouvement", |s, _| tile(s, &crate::tiles::Action::Move(crate::tiles::moves::Pattern::Circle))),
         ("revenir à la scène", |s, _| {
@@ -331,6 +343,39 @@ fn patch_and_canvas_steps_come_back_in_their_order() {
     assert!(done(&bench.redo()));
     assert_eq!(bench.saved(), added);
     assert_eq!(bench.show.elements.len(), last + 1);
+}
+
+/// The demo's first LED bar.
+fn first_bar(show: &Show) -> usize {
+    show.elements.iter().position(|e| e.kind == Kind::LedBar).unwrap()
+}
+
+#[test]
+fn a_tube_turned_stretched_or_reversed_is_a_named_step_kept_in_live() {
+    let mut bench = Bench::demo();
+    let bar = first_bar(&bench.show);
+    let start = bench.saved();
+    bench.show.elements[bar].bar.angle = 45.0;
+    bench.look();
+    // A corner: the centre moves with the size.
+    let (pos, stretched) = bench.show.elements[bar].bar.with_corner_at(bench.show.elements[bar].pos, 2, Pos2::new(30.0, 30.0));
+    (bench.show.elements[bar].pos, bench.show.elements[bar].bar) = (pos, stretched);
+    bench.look();
+    bench.show.elements[bar].bar.reversed = true;
+    bench.look();
+    bench.show.mode = Mode::Live;
+    assert_eq!(bench.history.next_undo(), Some("Inverser le sens des pixels"));
+    assert!(matches!(bench.undo(), Answer::Refused(_)), "Live keeps the plan as it is");
+    bench.show.mode = Mode::Edit;
+    let labels: Vec<String> = (0..3)
+        .map(|_| {
+            let label = bench.history.next_undo().unwrap_or_default().to_owned();
+            assert!(done(&bench.undo()));
+            label
+        })
+        .collect();
+    assert_eq!(labels, ["Inverser le sens des pixels", "Étirer le projecteur", "Tourner le projecteur"]);
+    assert_eq!(bench.saved(), start);
 }
 
 #[test]

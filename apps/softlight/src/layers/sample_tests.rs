@@ -13,7 +13,6 @@ use sl_show::{Address, Fixture, FixtureId, Position, builtin};
 use super::gpu_tests::{Bench, PATIENCE, built_in, off_screen};
 use super::*;
 use crate::gpu_programs::Clock;
-use crate::canvas_draw::element_body;
 use crate::model::Kind;
 use crate::patch_bridge::{self, GroupChoice};
 use crate::state::ParamKey;
@@ -56,8 +55,8 @@ fn bar_over(bench: &mut Bench) -> Vec<(Pos2, u8)> {
     settle(bench);
     let frames = patch_bridge::frames(&bench.show, &patch, bench.layers.sampled(), &mut patch_bridge::Buffers::default());
     let universe = frames.universe(1).unwrap();
-    let body = element_body(&bench.show.elements[0], bench.show.fixture_look(0));
-    (1u16..=32).map(|pixel| (pixel_map::cell_point(body, true, 32, pixel), universe.levels.get(1 + (pixel - 1) * 3).unwrap())).collect()
+    let line = bench.show.elements[0].pixel_line();
+    (1u16..=32).map(|pixel| (pixel_map::cell_point(line, 32, pixel), universe.levels.get(1 + (pixel - 1) * 3).unwrap())).collect()
 }
 
 /// Width, in metres, of the surface `bar_over` lays its bar on: the bar

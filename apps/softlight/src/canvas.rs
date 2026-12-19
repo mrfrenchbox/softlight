@@ -7,7 +7,9 @@
 //! double-click a fixture selects its group; right-click opens actions
 //! (`canvas/menus.rs`). In Edit mode, drag to move, drag the round handles
 //! of a surface to warp it, drag the square corners of an output to resize
-//! its zone, arrow keys nudge (`canvas_grab`). Only what the open tab is
+//! its zone, drag the corners of the one bar selected to stretch it or its
+//! round handle to turn it (`canvas/bar_handles.rs`), arrow keys nudge
+//! (`canvas_grab`). Only what the open tab is
 //! about moves, never what is locked (`edit_rules`).
 //! Drop a media on a surface to play it there. The stage is the show's
 //! (`Show::stage`); while its « Plateau » section is open, a size typed
@@ -36,7 +38,9 @@ use crate::sidebar::MediaDrag;
 use crate::surface_draw;
 use crate::theme;
 use crate::widgets::icon_button;
+use bar_handles::BarHandle;
 
+mod bar_handles;
 mod hover_tip;
 mod menus;
 pub mod view;
@@ -73,6 +77,9 @@ enum Drag {
     OutputCorner(usize, usize),
     /// An output's whole zone: index in `show.outputs`.
     Output(usize),
+    /// A handle of the one bar selected: fixture (index in
+    /// `show.elements`), handle.
+    Bar(usize, BarHandle),
 }
 
 /// What is under the pointer, by priority.
@@ -91,6 +98,9 @@ enum Hit {
     /// A corner of the selected output's zone: output (index in
     /// `show.outputs`), corner (0..4, clockwise from top-left).
     OutputCorner(usize, usize),
+    /// A handle of the one bar selected (`bar_handles`): fixture (index in
+    /// `show.elements`), handle.
+    BarHandle(usize, BarHandle),
     /// A fixture: index in `show.elements`.
     Fixture(usize),
     /// The frame edge of an output's zone: index in `show.outputs`.
@@ -284,16 +294,30 @@ fn draw_plan(painter: &egui::Painter, rect: Rect, (show, map): (&Show, &PixelMap
         };
         canvas_draw::draw_element(painter, &scene, map, index, hl);
     }
+    if show.aids.pen.is_none() {
+        let hovered = match hit {
+            Hit::BarHandle(_, handle) if state.drag.is_none() => Some(handle),
+            _ => None,
+        };
+        bar_handles::draw(painter, show, t, hovered);
+    }
+    if let Some(Drag::Bar(index, handle)) = state.drag {
+        bar_handles::draw_drag(painter, show, t, (index, handle));
+    }
     if let Some(Drag::Lasso(from, to)) = state.drag {
         canvas_draw::draw_lasso(painter, from, to);
     }
     crate::pen::draw(painter, show, t, rect);
 }
 
-/// What is under the pointer: the selected surface's own points first,
-/// then the corners of any surface that may move, the selected output's
-/// corners, fixtures, output frames, and last the surfaces themselves.
+/// What is under the pointer: the handles of the one bar selected, the
+/// selected surface's own points, then the corners of any surface that may
+/// move, the selected output's corners, fixtures, output frames, and last
+/// the surfaces themselves.
 fn hit_test(show: &Show, t: Transform, pointer: Pos2) -> Hit {
+    if let Some((index, handle)) = bar_handles::handle_at(show, t, pointer) {
+        return Hit::BarHandle(index, handle);
+    }
     if let Focus::Surface(index) = show.focus
         && show.can_edit_on_plan(PlanItem::Surface(index))
         && crate::layers::surface_visible(show, index)
@@ -322,7 +346,7 @@ fn hit_test(show: &Show, t: Transform, pointer: Pos2) -> Hit {
         return Hit::OutputCorner(index, corner);
     }
     // Topmost fixture first: elements later in the list are drawn on top.
-    let fixture = (0..show.elements.len()).rev().find(|i| hit_area(canvas_draw::fixture_rect(show, *i, t)).contains(pointer));
+    let fixture = (0..show.elements.len()).rev().find(|i| canvas_draw::fixture_box(show, *i, t).is_some_and(|b| hits(b, pointer)));
     if let Some(index) = fixture {
         return Hit::Fixture(index);
     }
@@ -332,13 +356,13 @@ fn hit_test(show: &Show, t: Transform, pointer: Pos2) -> Hit {
     surface_draw::surface_at(show, t.to_stage(pointer)).map_or(Hit::Nothing, Hit::Surface)
 }
 
-/// The area that picks a fixture drawn at `rect` (on screen): a margin
-/// around it, and never less than `MIN_HIT_POINTS` across or high, so a
-/// thin bar or a dot far out is as easy to hit as a fingertip.
+/// Whether `pointer` picks a fixture whose body is `body` (on screen): a
+/// margin around it, and never less than `MIN_HIT_POINTS` along or across,
+/// so a thin bar or a dot far out is as easy to hit as a fingertip. A
+/// turned bar is hit along itself, not in the empty corners around it.
 #[must_use]
-fn hit_area(rect: Rect) -> Rect {
-    let around = rect.expand(HIT_MARGIN);
-    Rect::from_center_size(around.center(), around.size().max(Vec2::splat(MIN_HIT_POINTS)))
+fn hits(body: canvas_draw::OnScreen, pointer: Pos2) -> bool {
+    body.reaches(pointer, HIT_MARGIN, MIN_HIT_POINTS)
 }
 
 /// Clicks and primary-button drags. While Space is held a drag pans the
@@ -432,7 +456,8 @@ fn click(show: &mut Show, hit: Hit, additive: bool) {
             show.selection.clear();
             show.focus = Focus::Fixtures;
         }
-        Hit::Nothing => {}
+        // The bar stays selected alone.
+        Hit::BarHandle(..) | Hit::Nothing => {}
     }
 }
 
@@ -450,6 +475,8 @@ fn start_drag(
             Drag::Point(grab)
         }),
         Hit::OutputCorner(output, corner) => Some(Drag::OutputCorner(output, corner)),
+        // Only shown while the bar may be reshaped.
+        Hit::BarHandle(index, handle) => Some(Drag::Bar(index, handle)),
         Hit::Fixture(index) if show.can_edit_on_plan(PlanItem::Fixture(index)) => {
             if !show.selection.contains(&index) || show.focus != Focus::Fixtures {
                 show.selection = std::iter::once(index).collect();
@@ -501,6 +528,12 @@ fn continue_drag(
             }
         }
         Some(Drag::Point(grab)) => drag_point(response, show, state, grab, t),
+        Some(Drag::Bar(index, handle)) => {
+            let free = response.ctx.input(|i| i.modifiers.alt);
+            if let Some(p) = response.interact_pointer_pos() {
+                bar_handles::drag(show, (index, handle), p, t, free);
+            }
+        }
         Some(Drag::OutputCorner(index, corner)) => {
             if let (Some(o), Some(p)) = (show.outputs.get_mut(index), pointer) {
                 outputs::drag_corner(o, corner, p);
@@ -527,7 +560,7 @@ fn lasso_select(show: &mut Show, t: Transform, area: Rect, additive: bool) {
         show.selection.clear();
     }
     for index in 0..show.elements.len() {
-        if area.intersects(canvas_draw::fixture_rect(show, index, t)) {
+        if canvas_draw::fixture_box(show, index, t).is_some_and(|b| b.touches(area)) {
             show.selection.insert(index);
         }
     }
@@ -635,14 +668,16 @@ mod tests {
     #[test]
     fn a_thin_or_tiny_fixture_is_still_easy_to_hit() {
         // A 16-pixel LED bar far out: a 12 × 2 point stroke.
-        let bar = Rect::from_center_size(Pos2::new(100.0, 100.0), Vec2::new(12.0, 2.0));
-        let area = hit_area(bar);
-        assert!(area.width() >= MIN_HIT_POINTS && area.height() >= MIN_HIT_POINTS, "{area:?}");
-        assert!(area.contains(Pos2::new(100.0, 107.0)), "7 points above or below still hits");
-        assert_eq!(area.center(), bar.center());
+        let bar = canvas_draw::OnScreen { center: Pos2::new(100.0, 100.0), half: Vec2::new(6.0, 1.0), axis: Vec2::X };
+        assert!(hits(bar, Pos2::new(100.0, 107.0)), "7 points above or below still hits");
+        assert!(hits(bar, Pos2::new(92.0, 100.0)), "8 points left too");
+        assert!(!hits(bar, Pos2::new(100.0, 109.0)));
+        // Turned upright, the same along its new direction.
+        let upright = canvas_draw::OnScreen { axis: Vec2::Y, ..bar };
+        assert!(hits(upright, Pos2::new(107.0, 100.0)) && hits(upright, Pos2::new(100.0, 109.0)));
         // A large one keeps its own size plus the margin.
-        let spot = Rect::from_center_size(Pos2::ZERO, Vec2::splat(40.0));
-        assert_eq!(hit_area(spot), spot.expand(HIT_MARGIN));
+        let spot = canvas_draw::OnScreen { center: Pos2::ZERO, half: Vec2::splat(20.0), axis: Vec2::X };
+        assert!(hits(spot, Pos2::new(23.9, 23.9)) && !hits(spot, Pos2::new(24.1, 0.0)));
     }
 
     #[test]

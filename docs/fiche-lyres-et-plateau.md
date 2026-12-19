@@ -87,7 +87,17 @@ Avec des lyres de modèles différents, le cas courant dans un seul onglet :
 - Les familles (Dimmer, Position, Couleur, Gobo, Faisceau, Focus) deviennent des sections repliables qui gardent leur état, comme les réglages de MadMapper.
 - « Animer un réglage » (timeline) ne propose que les 8 premiers projecteurs de la sélection ; le menu le dira. Une piste pour tout un groupe viendra plus tard.
 
-L'onglet Fixes profite du même inspecteur et du même filtre. Sur le plan, un PAR y reste dessiné comme une barre : softlight ne lit pas encore la forme des appareils dans le fichier GDTF.
+L'onglet Fixes profite du même inspecteur et du même filtre. Sur le plan, un PAR y reste dessiné comme une barre : softlight ne lit pas encore la forme des appareils dans le fichier GDTF. Depuis le 19 décembre 2026 (branche `vague1/tubes`), on peut le rendre petit et carré par ses coins (voir « Tubes et barres sur le plan »).
+
+### Tubes et barres sur le plan (19 décembre 2026)
+
+Décidé le 14 décembre (à la souris) et le 19 décembre (détails), codé dans la branche `vague1/tubes` :
+
+- Un projecteur fixe (barre, tube, PAR) a un **angle**, une **longueur**, une **épaisseur** et un **sens des pixels**. Par défaut : horizontal, 1,10 × 0,22 m, pixel 1 à gauche. Les anciens shows s'ouvrent ainsi, sans changement.
+- À la souris, sur **un seul** projecteur fixe sélectionné, en Édition, onglet Fixes : on le **déplace**, on l'**étire par ses coins** (le coin opposé reste en place), un **rond** au-dessus le **tourne** de 15° en 15° (Alt : librement). Plusieurs projecteurs sélectionnés se déplacent seulement, ensemble.
+- Inspecteur, section **Sur le plan** : angle et longueur en chiffres, case **Inverser le sens des pixels**. Un petit « 1 » sur le plan montre le pixel 1 du projecteur sélectionné.
+- Les pixels prennent l'image là où ils sont vraiment (le plan et le DMX lisent les mêmes points). L'historique annule chaque geste. En Live, rien ne bouge.
+- Fichier de show : un champ facultatif `bar` par projecteur, écrit seulement s'il n'est pas celui par défaut. Le numéro de format reste 6 dans la branche ; la fusion le passe à 7 (un softlight plus ancien effacerait les angles à son enregistrement). Un angle ou une taille impossibles sont réparés à l'ouverture, avec un message.
 
 ### Ce qui ne change pas
 

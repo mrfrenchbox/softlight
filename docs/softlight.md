@@ -73,6 +73,15 @@ En Live, le patch est verrouillé comme le plan : ni ajout, ni retrait, ni chang
 - Le zoom : **100 % = le plateau remplit la vue**. La molette dézoome jusqu'à ce que tout le plan ne fasse plus qu'un quart de la vue, en largeur comme en hauteur. Elle zoome aussi près que « Zoomer sur la surface ». Pas de saut après « Tout voir ».
 - La grille s'adapte au zoom, de 10 cm à 100 m et plus. Son pas est écrit dans la barre du plan, à côté du pourcentage (« 100 % · grille 1 m »), et dans la légende sous le plan : « Plateau 20 × 12 m · grille 1 m · public en bas · cadres bleus pointillés : zones diffusées par les sorties ». Quand des éléments dépassent du plateau, la légende ajoute « · 3 éléments hors plateau ».
 - Une barre LED pixel par pixel est dessinée avec ses pixels, chacun de sa couleur. De plus loin, ils se touchent ; de très loin, la barre devient un trait d'une seule couleur, et chaque projecteur reste un point visible et cliquable. Autour d'un projecteur, la zone qui le prend fait toujours au moins 16 points de côté : une barre vue de loin, même fine comme un trait, se clique et se clique-droit facilement.
+- **Tubes et barres comme dans la vraie déco** (onglet Fixes, en Édition) : sélectionne **un seul** projecteur fixe (barre LED, tube, PAR). Quatre petits carrés apparaissent à ses coins et un rond au-dessus de lui.
+  - Glisser le tube le **déplace**, comme avant.
+  - Glisser un **coin** l'**étire** : longueur et épaisseur, le coin opposé reste en place. Pendant le geste, sa taille s'affiche (« 2.00 × 0.22 m »). Un PAR peut ainsi devenir petit et carré.
+  - Glisser le **rond** le **fait tourner**, de 15° en 15° ; avec **Alt**, librement. L'angle s'affiche pendant le geste.
+  - Un petit **« 1 »** orange montre le bout où est le pixel 1. Par défaut, c'est le bout gauche du tube avant de le tourner.
+  - Dans l'inspecteur, la section **Sur le plan** donne l'**angle** (en degrés, dans le sens des aiguilles d'une montre) et la **longueur** en chiffres, et la case **Inverser le sens des pixels** (le pixel 1 passe à l'autre bout).
+  - Le pixel mapping suit : chaque pixel prend l'image là où il est vraiment, tube tourné ou retourné. Ce que montre le plan est toujours ce qui part en DMX.
+  - Plusieurs projecteurs sélectionnés se déplacent ensemble, sans poignées. En **Live**, avec un cadenas, ou depuis un autre onglet que Fixes, ni poignées ni réglages : le plan ne bouge pas pendant le show. Chaque geste s'annule avec Ctrl+Z (« Tourner le projecteur », « Étirer le projecteur », « Inverser le sens des pixels »).
+  - Un show enregistré avant s'ouvre avec ses barres comme avant : horizontales, 1,10 m, pixel 1 à gauche. Un angle ou une taille impossibles dans un fichier abîmé sont remis d'aplomb à l'ouverture, avec un message.
 - Laisse le pointeur immobile une demi-seconde sur un projecteur : une petite étiquette dit son nom, son groupe, son adresse et sa sortie. Elle se pose à côté du pointeur, jamais dessous, disparaît dès qu'un bouton est enfoncé ou qu'un menu est ouvert, et ne prend jamais le clic : tu peux toujours cliquer ou faire un clic droit sur le projecteur.
 - **Clic droit** sur le plan : sur un projecteur (voir « Lyres et Fixes »), sur une surface (ajustements, zoom, actions de la surface), sur le cadre d'une sortie (dupliquer, changer de type, supprimer), sur le vide (ajouter une surface, Tout voir, taille du plateau, tout sélectionner). Ce qui est sous le pointeur quand le bouton descend décide du menu ; il s'ouvre au relâcher. La molette enfoncée et Espace + glisser déplacent toujours la vue.
 - **Sur Windows** : la molette zoome (souris comme pavé tactile) ; Espace + glisser ou la molette enfoncée déplacent la vue.
@@ -236,6 +245,7 @@ Avec la case **Pixel mapping** de l'inspecteur (section Couleur), un projecteur 
 
 - Son intensité reste un master pour lui : couleur de l'image × intensité. Là où aucune surface ne joue, il est éteint.
 - Le master et l'intensité ne comptent qu'une fois : sur une barre qui a un gradateur pour toute la barre, c'est lui qui baisse, pas les couleurs en plus (master à 50 % = moitié de la lumière, pas un quart).
+- Les pixels d'une barre se suivent le long de la barre, depuis le bout de son pixel 1, quels que soient son angle et sa longueur sur le plan (voir « Le plan », tubes et barres).
 - Chaque pixel prend la moyenne de la petite zone d'image qu'il couvre : le grain fin d'une vidéo ou une étoile ne fait pas scintiller les pixels.
 - Ce que prend chaque type :
 

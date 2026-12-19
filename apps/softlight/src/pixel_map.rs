@@ -15,7 +15,7 @@
 //! the window is not drawn (minimised), nothing new comes: the colours stay
 //! those of the last picture, and the light goes on with them.
 
-use egui::{Color32, Pos2, Rect};
+use egui::{Color32, Pos2};
 
 use crate::model::Show;
 use crate::render;
@@ -96,17 +96,18 @@ pub fn fixture_color(show: &Show, sampled: &Sampled, index: usize, pos: Pos2) ->
     PixelMap::new(show, sampled, &mut Placements::default()).fixture_color(index, pos)
 }
 
-/// The point where cell `cell` of a fixture of `cells` takes its colour:
-/// for an LED bar (`along`), its pixels one after the other from the left
-/// end of its body; otherwise, and for the whole fixture (cell 0), the
-/// body's centre.
+/// The point where cell `cell` of a fixture of `cells` takes its colour,
+/// on the line its pixels are spread along (`Element::pixel_line`, pixel
+/// 1's end first): for a LED bar, its pixels one after the other from
+/// pixel 1's end, wherever the bar is turned; for the whole fixture (cell
+/// 0), the line's middle. A moving head's line is its centre twice.
 #[must_use]
-pub fn cell_point(body: Rect, along: bool, cells: u16, cell: u16) -> Pos2 {
-    if !along || cell == 0 || cells == 0 {
-        return body.center();
+pub fn cell_point([first, last]: [Pos2; 2], cells: u16, cell: u16) -> Pos2 {
+    if cell == 0 || cells == 0 {
+        return first.lerp(last, 0.5);
     }
     let part = (f32::from(cell) - 0.5) / f32::from(cells);
-    Pos2::new(body.left() + body.width() * part, body.center().y)
+    first.lerp(last, part)
 }
 
 /// How bright a colour looks, 0..=1: the Rec. 709 weights of its red,
@@ -169,7 +170,7 @@ mod tests {
     fn only_a_picture_shown_now_colours_a_fixture() {
         let (mut show, mut sampled) = show_and_picture((1, 1), &[red(200)]);
         let pos = Pos2::new(2.0, 1.0);
-        show.elements.push(crate::model::Element { name: "Barre".to_owned(), kind: crate::model::Kind::LedBar, profile: crate::fixtures::BAR, group: None, pos, address: "—".to_owned(), locked: false, fixture: None });
+        show.elements.push(crate::model::Element { name: "Barre".to_owned(), kind: crate::model::Kind::LedBar, profile: crate::fixtures::BAR, group: None, pos, address: "—".to_owned(), locked: false, fixture: None, bar: crate::model::Bar::DEFAULT });
         show.output.set(Setting::FixtureColor(0), Value::Color(Color32::from_rgb(10, 20, 30)));
         assert_eq!(fixture_color(&show, &sampled, 0, pos), Color32::from_rgb(10, 20, 30), "pixel mapping off: its own colour");
         show.output.set(Setting::FixturePixelMap(0), Value::Flag(true));
@@ -185,13 +186,18 @@ mod tests {
     }
 
     #[test]
-    fn a_bar_s_cells_go_along_it_from_the_left() {
-        let body = Rect::from_min_size(Pos2::new(2.0, 1.0), egui::Vec2::new(1.0, 0.2));
-        assert_eq!(cell_point(body, true, 4, 1), Pos2::new(2.125, 1.1));
-        assert_eq!(cell_point(body, true, 4, 4), Pos2::new(2.875, 1.1));
-        assert_eq!(cell_point(body, true, 4, 0), body.center(), "the whole bar: its centre");
-        assert_eq!(cell_point(body, true, 0, 1), body.center());
-        assert_eq!(cell_point(body, false, 4, 2), body.center(), "not a bar: one point");
+    fn a_bar_s_cells_go_along_it_from_pixel_1() {
+        let line = [Pos2::new(2.0, 1.1), Pos2::new(3.0, 1.1)];
+        assert_eq!(cell_point(line, 4, 1), Pos2::new(2.125, 1.1));
+        assert_eq!(cell_point(line, 4, 4), Pos2::new(2.875, 1.1));
+        assert_eq!(cell_point(line, 4, 0), Pos2::new(2.5, 1.1), "the whole bar: its middle");
+        assert_eq!(cell_point(line, 0, 1), Pos2::new(2.5, 1.1));
+        // Reversed: pixel 1 at the right end.
+        assert_eq!(cell_point([line[1], line[0]], 4, 1), Pos2::new(2.875, 1.1));
+        // Upright: down the bar.
+        assert_eq!(cell_point([Pos2::new(1.0, 0.0), Pos2::new(1.0, 2.0)], 2, 2), Pos2::new(1.0, 1.5));
+        let head = Pos2::new(4.0, 4.0);
+        assert_eq!(cell_point([head; 2], 4, 2), head, "a moving head: one point");
     }
 
     #[test]

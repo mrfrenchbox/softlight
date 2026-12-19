@@ -32,7 +32,7 @@ fn demo() -> Show {
 }
 
 fn spot_at(x: f32, y: f32) -> Element {
-    Element { name: "Lyre".to_owned(), kind: Kind::MovingHead, profile: crate::fixtures::SPOT, group: None, pos: Pos2::new(x, y), address: "—".to_owned(), locked: false, fixture: None }
+    Element { name: "Lyre".to_owned(), kind: Kind::MovingHead, profile: crate::fixtures::SPOT, group: None, pos: Pos2::new(x, y), address: "—".to_owned(), locked: false, fixture: None, bar: crate::model::Bar::DEFAULT }
 }
 
 /// The view before this change: the 20 × 12 m stage fitted with 48 points

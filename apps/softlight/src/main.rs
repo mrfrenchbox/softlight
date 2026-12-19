@@ -54,6 +54,7 @@ mod bars;
 mod between_frames;
 mod builtin_shaders;
 mod canvas;
+mod canvas_bar;
 mod canvas_draw;
 mod canvas_grab;
 mod capture;
