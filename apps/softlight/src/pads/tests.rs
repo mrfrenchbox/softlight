@@ -162,6 +162,34 @@ fn a_pad_switched_off_does_nothing() {
 }
 
 #[test]
+fn une_cue_tenue_de_la_manette_se_lance_a_lappui_et_sarrete_au_relache() {
+    let (mut pads, mut show) = bench();
+    let target = crate::midi::MidiTarget::cue(2);
+    show.cues[2].trigger = TriggerMode::Held;
+    show.midi_map.pads.set(PadInput::Button(Button::East), PadAction::Target(target));
+    send(&mut pads, &mut show, 0.1, vec![Change::Button(Button::East, true)]);
+    assert!(show.cue_running(2), "l'appui lance la cue tenue");
+    send(&mut pads, &mut show, 0.2, vec![Change::Button(Button::East, false)]);
+    assert!(!show.cue_running(2), "le relache arrete la cue tenue");
+}
+
+#[test]
+fn une_manette_debranchee_arrete_les_cues_qu_elle_tenait() {
+    let (mut pads, mut show) = bench();
+    let target = crate::midi::MidiTarget::cue(2);
+    show.cues[2].trigger = TriggerMode::Held;
+    show.midi_map.pads.set(PadInput::Button(Button::East), PadAction::Target(target));
+    send(&mut pads, &mut show, 0.1, vec![Change::Button(Button::East, true)]);
+    assert!(show.cue_running(2));
+    send(&mut pads, &mut show, 0.2, vec![Change::Disconnected]);
+    assert!(!show.cue_running(2), "la manette debranchee relache ses cues tenues");
+    assert!(
+        pads.take_messages().iter().any(|(text, error)| text.starts_with("Manette débranchée") && *error),
+        "le debranchement est signale"
+    );
+}
+
+#[test]
 fn a_setting_waiting_to_be_learnt_takes_the_first_button_pressed() {
     let (mut pads, mut show) = bench();
     show.midi_learn = Some(MidiTarget::scene(2));

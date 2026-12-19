@@ -30,9 +30,9 @@ use std::time::{Duration, Instant};
 
 use sl_gamepad::{Button, Edge, Hub, Incoming, PadId, PadState, Source, Stick, Tracker, Trigger};
 
-use crate::midi::give_back::{self, Lent};
+use crate::midi::{Drives, give_back::{self, Lent}};
 use crate::midi::MidiTarget;
-use crate::model::Show;
+use crate::model::{Show, TriggerMode};
 use mapping::{PadAction, PadInput};
 use slots::Wheel;
 
@@ -81,6 +81,9 @@ pub struct Pads {
     toggles: HashMap<String, Lent>,
     /// Each pad's triggers as last seen (pressed past half, depth).
     triggers: HashMap<(PadId, PadInput), (bool, f32)>,
+    /// Les cues tenues par un bouton de manette, a arreter au relache :
+    /// le pad, son bouton et la cue. Une manette debranchee les lacher toutes.
+    held_cues: Vec<(PadId, PadInput, usize)>,
     /// When each pad last sent something.
     activity: HashMap<PadId, Instant>,
     /// Each pad's name, to say it when it goes.
@@ -106,7 +109,7 @@ impl Pads {
     }
 
     fn with(hub: Option<Hub>, hub_error: Option<String>) -> Self {
-        Self { hub, hub_error, tracker: Tracker::default(), last: None, flashes: Vec::new(), toggles: HashMap::new(), triggers: HashMap::new(), activity: HashMap::new(), names: HashMap::new(), messages: Vec::new() }
+        Self { hub, hub_error, tracker: Tracker::default(), last: None, flashes: Vec::new(), toggles: HashMap::new(), triggers: HashMap::new(), held_cues: Vec::new(), activity: HashMap::new(), names: HashMap::new(), messages: Vec::new() }
     }
 
     /// Applies what the pads sent since the last tick. `now` is the
@@ -144,6 +147,7 @@ impl Pads {
         self.flashes.clear();
         self.toggles.clear();
         self.triggers.clear();
+        self.held_cues.clear();
     }
 
     /// Lines for the status bar since the last call.
@@ -206,6 +210,7 @@ impl Pads {
             }
             Edge::Disconnected(pad) => {
                 self.let_go(show, |p, _| p == pad);
+                self.release_held_cues_for_pad(show, pad);
                 self.triggers.retain(|(p, _), _| *p != pad);
                 let name = self.names.remove(&pad).unwrap_or_else(|| "manette".to_owned());
                 self.say(format!("Manette débranchée : {name}"), true);
@@ -214,7 +219,10 @@ impl Pads {
             Edge::Pressed(_, Button::L2 | Button::R2) | Edge::Released(_, Button::L2 | Button::R2) => {}
             Edge::Pressed(pad, button) if self.is_on(show, pad) => self.press(show, pad, PadInput::Button(button), now),
             Edge::Pressed(..) => {}
-            Edge::Released(pad, button) => self.let_go(show, |p, input| p == pad && input == PadInput::Button(button)),
+            Edge::Released(pad, button) => {
+                self.let_go(show, |p, input| p == pad && input == PadInput::Button(button));
+                self.release_held_cue(show, pad, PadInput::Button(button));
+            }
         }
     }
 
@@ -224,6 +232,29 @@ impl Pads {
         self.flashes = staying;
         for (_, _, lent) in going {
             lent.give_back(show);
+        }
+    }
+
+    /// Arrete les cues que `pad` tenait (debranchement : rien ne doit
+    /// rester allume quand la manette part).
+    fn release_held_cues_for_pad(&mut self, show: &mut Show, pad: PadId) {
+        let (going, staying): (Vec<_>, Vec<_>) = std::mem::take(&mut self.held_cues)
+            .into_iter()
+            .partition(|(p, _, _)| *p == pad);
+        self.held_cues = staying;
+        for (_, _, index) in going {
+            show.stop_cue(index);
+        }
+    }
+
+    /// Arrete la cue tenue par ce bouton de ce pad (relache du bouton).
+    fn release_held_cue(&mut self, show: &mut Show, pad: PadId, input: PadInput) {
+        let (going, staying): (Vec<_>, Vec<_>) = std::mem::take(&mut self.held_cues)
+            .into_iter()
+            .partition(|(p, i, _)| *p == pad && *i == input);
+        self.held_cues = staying;
+        for (_, _, index) in going {
+            show.stop_cue(index);
         }
     }
 
@@ -275,7 +306,7 @@ impl Pads {
             // button.
             PadAction::Target(target) if show.guest_mode && target.drives == crate::midi::Drives::Blackout => Some("Noir interdit en mode invité".to_owned()),
             PadAction::Target(target) => {
-                self.press_target(show, &target, now);
+                self.press_target(show, pad, input, &target, now);
                 None
             }
             _ => None,
@@ -294,12 +325,20 @@ impl Pads {
 
     /// A learnt setting's button: a moment fires, anything else switches
     /// (as a MIDI button does: the next press gives back what was there).
-    fn press_target(&mut self, show: &mut Show, target: &MidiTarget, now: f64) {
+    fn press_target(&mut self, show: &mut Show, pad: PadId, input: PadInput, target: &MidiTarget, now: f64) {
         if !target.drives.exists(show) {
             return;
         }
         if target.drives.fires() {
             target.drives.fire(show, now);
+            if let Drives::Cue(index) = target.drives {
+                // Une cue tenue se lance a l'appui ; son bouton doit la relacher.
+                if matches!(input, PadInput::Button(_))
+                    && show.cues.get(index).is_some_and(|cue| cue.trigger == TriggerMode::Held)
+                {
+                    self.held_cues.push((pad, input, index));
+                }
+            }
             return;
         }
         let lent = self.toggles.remove(&target.key);
@@ -380,7 +419,7 @@ impl Pads {
         let PadAction::Target(target) = show.midi_map.pads.action(key.1).clone() else { return };
         if target.drives.fires() || target.drives.is_switch() {
             if crossed {
-                self.press_target(show, &target, now);
+                self.press_target(show, key.0, key.1, &target, now);
             }
         } else if before.is_some_and(|(_, was)| (was - depth).abs() > f32::EPSILON) && target.drives.exists(show) {
             target.drives.set_unit(show, depth);
