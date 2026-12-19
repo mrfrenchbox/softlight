@@ -1,5 +1,7 @@
 # Plan de travail en deux vagues
 
+> **19 décembre 2026, soir** : les vagues 1 et 2 (sauf `ia-suite`) sont fusionnées. La suite est dans `docs/plan-vague3.md`, qui remplace la section 3.2 (timeline) ci-dessous.
+
 Décidé avec l'utilisateur le 19 décembre 2026. Une discussion Claude Code et une branche git par point, en parallèle. Chaque vague se termine par une fusion, une vérification, puis un envoi vers la partition Commun pour l'essai Windows.
 
 Ce fichier fait foi pour les décisions ci-dessous. Chaque discussion lit **seulement sa section** ici, puis `CLAUDE.md`. Elle ne relit pas tout `docs/`.

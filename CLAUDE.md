@@ -5,6 +5,7 @@ Logiciel de régie en Rust : lumière DMX, pixel mapping, vidéo projetée (plus
 ## Où trouver quoi
 
 - `docs/reprise.md` : où on en est, ce qui attend. À lire en premier, à tenir à jour en fin de session.
+- `docs/plan-vague3.md` : le travail en cours (codé par Némotron, relu par Claude), avec les règles et le procédé à suivre pour chaque branche.
 - `docs/cahier-des-charges.md` : ce que le logiciel doit faire. Fait foi ; section 8 = règles de code.
 - `docs/carte-du-code.md` : fils d'exécution, flux d'une image, rôle de chaque fichier, « où regarder pour… » (section 5).
 - `docs/softlight.md` : mode d'emploi. `docs/fiche-*.md` : décisions par fonction.

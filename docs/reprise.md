@@ -1,14 +1,15 @@
 # Reprendre le projet
 
-État au 14 décembre 2026. À lire au début d'une nouvelle discussion, après `CLAUDE.md`. À mettre à jour (ou à effacer) quand ce n'est plus vrai.
+État au 19 décembre 2026. À lire au début d'une nouvelle discussion, après `CLAUDE.md`. À mettre à jour (ou à effacer) quand ce n'est plus vrai.
 
-## Où on en est (19 décembre 2026)
+## Où on en est (19 décembre 2026, soir)
 
-- Tout est dans `main`, rien en attente. Pas de dépôt en ligne.
-- Dernier contrôle complet : 1 532+ tests réussis, `clippy` sans avertissement (seuls 2 warnings Ponytail).
-- **IA branchée sur softlight (MCP) : IMPLÉMENTÉE** — serveur MCP dans `crates/sl-mcp`, listener dans `apps/softlight/src/mcp_listener.rs`. 18 outils exposés (lecture état, scènes/cues, master/blackout/tempo, undo/redo, projecteurs/médias). Socket Unix `/tmp/softlight.sock`. Noir d'urgence prioritaire, tout annulable.
+- Vague 1 (pont IA, tubes, matériaux, BPM au son et enchaînement auto, OSC, installateurs) et mode invité de la vague 2 : dans `main`. Relus par Claude le 19 décembre, deux défauts du mode invité corrigés.
+- **Prochain travail : `docs/plan-vague3.md`**, codé par Némotron branche par branche, relu et fusionné par Claude. Il fait foi pour la timeline, la cue tenue, la télécommande, le son des vidéos, les entrées vidéo, le laser et le visualiseur 3D.
+- Dépôt en ligne privé : `github` (https://github.com/mrfrenchbox-debug/softlight). Copie Windows : `commun` (`/mnt/commun/softlight.git`).
+- Dernier contrôle complet (19 décembre) : 1 677 tests réussis, 0 échec, `clippy` sans avertissement, version Windows qui compile (`cargo check --target x86_64-pc-windows-gnu -p softlight`).
+- Rien de la vague 1 ni du mode invité n'a encore tourné à l'écran : tout est vérifié par les tests seulement.
 - Programme compilé : `cargo build --release -p softlight -p sl-test`.
-- Prochaine étape : les tubes sur le plan.
 
 ## La suite, décidée avec l'utilisateur le 14 décembre 2026
 
@@ -30,7 +31,7 @@ Aussi demandé, sans ordre :
 
 - **Jouer en direct au contrôleur MIDI**, et laisser les scènes tourner quand il s'absente. Il n'en avait pas à la soirée : le MIDI n'est toujours pas essayé.
 - **Balayages de lyres qui se suivent** : à régler ensemble, lyres branchées. Essayer d'abord Vague pan et Vague tilt avec « Décalé » (panneau Palettes).
-- **Lyre à roue qui suit l'image** : oui, avec le bouton pour la couper par projecteur. Il craint pour le moteur de la roue : à prévoir coupé au départ pour ces lyres, avec un avertissement et des changements de filtre espacés (proposé).
+- ~~**Lyre à roue qui suit l'image**~~ : **annulé le 19 décembre** par l'utilisateur : changer de filtre au rythme de l'image userait les moteurs. D'autres façons de relier lumière et image seront discutées plus tard.
 - **Laser** : voulu. Il n'en avait pas à la soirée.
 - **Calage par webcam** : à la soirée, Claude regardait la déco par une webcam et recalait MadMapper dessus. À refaire avec softlight, une fois les points 1 et 5 faits.
 - **Windows, Mac, Linux, Android.** Android : une télécommande d'abord (le PC fait le show), puis le logiciel complet plus tard (Galaxy S26 Ultra). Linux : jamais essayé.
