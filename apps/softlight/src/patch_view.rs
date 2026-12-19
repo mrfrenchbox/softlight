@@ -139,6 +139,17 @@ fn toolbar(ui: &mut Ui, patch: &sl_show::Show, state: &mut PatchViewState, edita
         if ui.add_enabled(editable, egui::Button::new(format!("{} Ajouter", icon::PLUS))).on_disabled_hover_text(PATCH_LOCKED).clicked() {
             state.add = Some(AddDialog::new(patch, Kind::MovingHead));
         }
+        ui.separator();
+        ui.label(RichText::new("Rapide").small().color(theme::TEXT_MUTED));
+        if ui.add_enabled(editable, egui::Button::new("4 Lyres")).on_hover_text("Ajoute 4 lyres basiques d'un clic").clicked() {
+            state.add = Some(AddDialog::quick(patch, Kind::MovingHead, 4));
+        }
+        if ui.add_enabled(editable, egui::Button::new("2 Barres")).on_hover_text("Ajoute 2 barres LED RGB d'un clic").clicked() {
+            state.add = Some(AddDialog::quick(patch, Kind::LedBar, 2));
+        }
+        if ui.add_enabled(editable, egui::Button::new("4 Pars")).on_hover_text("Ajoute 4 PAR LED d'un clic").clicked() {
+            state.add = Some(AddDialog::quick(patch, Kind::LedBar, 4));
+        }
         let remove = egui::Button::new(format!("{} Supprimer", icon::TRASH)).shortcut_text("Suppr");
         let clicked = ui
             .add_enabled(editable && !state.selection.is_empty(), remove)
