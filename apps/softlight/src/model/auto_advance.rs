@@ -122,6 +122,15 @@ impl Show {
         }
     }
 
+    /// The guest let go: the rotation waits `delay` seconds from now, then
+    /// goes on from the scene the guest left.
+    pub fn guest_taken_over(&mut self, delay: f64) {
+        if self.auto.on {
+            self.auto.paused_until = Some(self.now + delay.max(0.0));
+            self.auto.next = None;
+        }
+    }
+
     /// Launches the next scene when its beat has come. Called by `update`.
     pub(super) fn advance_auto(&mut self) {
         if !self.auto.on {

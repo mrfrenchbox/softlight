@@ -395,6 +395,14 @@ pub struct Show {
     /// Off at launch and for every show opened, like the DMX output, so a
     /// show never takes over the projectors before the user asks.
     pub video_on: bool,
+    /// Mode invité activé (préférences, onglet Manettes/Interfaces) : en
+    /// mode invité, la manette ne peut pas lever le noir, changer de show,
+    /// toucher au patch ni quitter. Quand l'invité lâche, le show reprend
+    /// seul après le délai de reprise.
+    pub guest_mode: bool,
+    /// Délai avant que le show ne reprenne seul après que l'invité a lâché,
+    /// en secondes (préférences, 30 par défaut).
+    pub guest_auto_resume_seconds: f64,
     /// Edit or Live: Live locks the layout during a show.
     pub mode: Mode,
     /// What the central area shows: the plan, the patch or Interfaces.
@@ -496,6 +504,8 @@ impl Show {
             master: 1.0,
             blackout: false,
             video_on: false,
+            guest_mode: false,
+            guest_auto_resume_seconds: 30.0,
             mode: Mode::Edit,
             view: View::Canvas,
             midi_learn: None,

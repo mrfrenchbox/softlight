@@ -94,6 +94,8 @@ pub enum PadAction {
     GoboNext,
     /// Go: the next scene.
     Go,
+    /// The previous scene.
+    ScenePrevious,
     /// The selection at full while held.
     Flash,
     /// The blackout, on and off.
@@ -122,7 +124,7 @@ impl PadAction {
         if input.is_trigger() {
             return vec![A::Nothing, A::IntensityDown, A::IntensityUp];
         }
-        let buttons = [A::Go, A::Flash, A::Blackout, A::Tap, A::ColorPrevious, A::ColorNext, A::GoboPrevious, A::GoboNext, A::SelectPrevious, A::SelectNext, A::Revert, A::Modifier];
+        let buttons = [A::Go, A::ScenePrevious, A::Flash, A::Blackout, A::Tap, A::ColorPrevious, A::ColorNext, A::GoboPrevious, A::GoboNext, A::SelectPrevious, A::SelectNext, A::Revert, A::Modifier];
         std::iter::once(A::Nothing).chain(buttons).collect()
     }
 
@@ -140,6 +142,7 @@ impl PadAction {
             Self::GoboPrevious => "Gobo précédent".to_owned(),
             Self::GoboNext => "Gobo suivant".to_owned(),
             Self::Go => "Go (scène suivante)".to_owned(),
+            Self::ScenePrevious => "Scène précédente".to_owned(),
             Self::Flash => "Flash de la sélection".to_owned(),
             Self::Blackout => "Noir (marche / arrêt)".to_owned(),
             Self::Tap => "Tap tempo".to_owned(),
@@ -196,11 +199,12 @@ impl PadMap {
                 Button::DpadDown => A::GoboNext,
                 Button::South => A::Go,
                 Button::East => A::Flash,
-                Button::West => A::Blackout,
+                Button::West => A::ScenePrevious,
                 Button::North => A::Tap,
                 Button::L1 => A::SelectPrevious,
                 Button::R1 => A::SelectNext,
                 Button::Start => A::Revert,
+                Button::Home => A::Blackout,
                 Button::Select => A::Modifier,
                 _ => A::Nothing,
             },
@@ -309,10 +313,10 @@ mod tests {
         let button = |b| map.action(PadInput::Button(b)).clone();
         assert_eq!([button(Button::DpadLeft), button(Button::DpadRight)], [PadAction::ColorPrevious, PadAction::ColorNext]);
         assert_eq!([button(Button::DpadUp), button(Button::DpadDown)], [PadAction::GoboPrevious, PadAction::GoboNext]);
-        assert_eq!([button(Button::South), button(Button::East), button(Button::West), button(Button::North)], [PadAction::Go, PadAction::Flash, PadAction::Blackout, PadAction::Tap]);
+        assert_eq!([button(Button::South), button(Button::East), button(Button::West), button(Button::North)], [PadAction::Go, PadAction::Flash, PadAction::ScenePrevious, PadAction::Tap]);
         assert_eq!([button(Button::L1), button(Button::R1), button(Button::Start)], [PadAction::SelectPrevious, PadAction::SelectNext, PadAction::Revert]);
         assert_eq!(button(Button::Select), PadAction::Modifier);
-        assert_eq!(button(Button::Home), PadAction::Nothing);
+        assert_eq!(button(Button::Home), PadAction::Blackout);
         assert!(map.is_preset());
         assert_eq!(map.name(), "Lyres");
     }
@@ -320,7 +324,7 @@ mod tests {
     #[test]
     fn only_a_changed_map_is_written_and_it_reads_back() {
         let mut map = PadMap::preset();
-        map.set(PadInput::Button(Button::Home), PadAction::Blackout);
+        map.set(PadInput::Button(Button::Home), PadAction::Nothing);
         map.set_on("Xbox Controller", false);
         assert!(!map.is_preset() && !map.is_on("Xbox Controller") && map.is_on("DualSense"));
         assert_eq!(map.name(), "Lyres (modifié)");

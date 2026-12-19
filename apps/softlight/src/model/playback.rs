@@ -52,6 +52,12 @@ impl Show {
         self.launch_scene(next);
     }
 
+    /// Scène précédente dans le conducteur.
+    pub fn previous_scene(&mut self) {
+        let prev = self.current_scene.map_or(0, |s| (s + self.scenes.len() - 1) % self.scenes.len().max(1));
+        self.launch_scene(prev);
+    }
+
     /// Saves what is live as a new scene and makes it current.
     pub fn store_scene(&mut self) {
         let name = format!("Scène {}", self.scenes.len() + 1);

@@ -234,10 +234,19 @@ impl Pads {
             self.learn(show, input);
             return;
         }
+        // En mode invité, chaque prise en main met l'enchaînement auto en
+        // attente pour le délai invité ; il reprend seul ensuite.
+        if show.guest_mode {
+            show.guest_taken_over(show.guest_auto_resume_seconds);
+        }
         let action = show.midi_map.pads.action(input).clone();
         let line = match action {
             PadAction::Go if !show.scenes.is_empty() => {
                 show.go();
+                None
+            }
+            PadAction::ScenePrevious if !show.scenes.is_empty() => {
+                show.previous_scene();
                 None
             }
             PadAction::Flash => {
@@ -246,8 +255,12 @@ impl Pads {
                 None
             }
             PadAction::Blackout => {
-                show.blackout = !show.blackout;
-                Some(if show.blackout { "Noir (manette)" } else { "Noir retiré (manette)" }.to_owned())
+                if show.guest_mode {
+                    Some("Noir interdit en mode invité".to_owned())
+                } else {
+                    show.blackout = !show.blackout;
+                    Some(if show.blackout { "Noir (manette)" } else { "Noir retiré (manette)" }.to_owned())
+                }
             }
             PadAction::Tap => {
                 show.tap(now);
