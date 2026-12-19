@@ -322,7 +322,7 @@ fn hit_test(show: &Show, t: Transform, pointer: Pos2) -> Hit {
         return Hit::OutputCorner(index, corner);
     }
     // Topmost fixture first: elements later in the list are drawn on top.
-    let fixture = (0..show.elements.len()).rev().find(|i| hit_area(canvas_draw::fixture_rect(show, *i, t)).contains(pointer));
+    let fixture = (0..show.elements.len()).rev().find(|i| canvas_draw::fixture_box(show, *i, t).is_some_and(|b| hits(b, pointer)));
     if let Some(index) = fixture {
         return Hit::Fixture(index);
     }
@@ -332,13 +332,13 @@ fn hit_test(show: &Show, t: Transform, pointer: Pos2) -> Hit {
     surface_draw::surface_at(show, t.to_stage(pointer)).map_or(Hit::Nothing, Hit::Surface)
 }
 
-/// The area that picks a fixture drawn at `rect` (on screen): a margin
-/// around it, and never less than `MIN_HIT_POINTS` across or high, so a
-/// thin bar or a dot far out is as easy to hit as a fingertip.
+/// Whether `pointer` picks a fixture whose body is `body` (on screen): a
+/// margin around it, and never less than `MIN_HIT_POINTS` along or across,
+/// so a thin bar or a dot far out is as easy to hit as a fingertip. A
+/// turned bar is hit along itself, not in the empty corners around it.
 #[must_use]
-fn hit_area(rect: Rect) -> Rect {
-    let around = rect.expand(HIT_MARGIN);
-    Rect::from_center_size(around.center(), around.size().max(Vec2::splat(MIN_HIT_POINTS)))
+fn hits(body: canvas_draw::OnScreen, pointer: Pos2) -> bool {
+    body.reaches(pointer, HIT_MARGIN, MIN_HIT_POINTS)
 }
 
 /// Clicks and primary-button drags. While Space is held a drag pans the
@@ -527,7 +527,7 @@ fn lasso_select(show: &mut Show, t: Transform, area: Rect, additive: bool) {
         show.selection.clear();
     }
     for index in 0..show.elements.len() {
-        if area.intersects(canvas_draw::fixture_rect(show, index, t)) {
+        if canvas_draw::fixture_box(show, index, t).is_some_and(|b| b.touches(area)) {
             show.selection.insert(index);
         }
     }
@@ -635,14 +635,16 @@ mod tests {
     #[test]
     fn a_thin_or_tiny_fixture_is_still_easy_to_hit() {
         // A 16-pixel LED bar far out: a 12 × 2 point stroke.
-        let bar = Rect::from_center_size(Pos2::new(100.0, 100.0), Vec2::new(12.0, 2.0));
-        let area = hit_area(bar);
-        assert!(area.width() >= MIN_HIT_POINTS && area.height() >= MIN_HIT_POINTS, "{area:?}");
-        assert!(area.contains(Pos2::new(100.0, 107.0)), "7 points above or below still hits");
-        assert_eq!(area.center(), bar.center());
+        let bar = canvas_draw::OnScreen { center: Pos2::new(100.0, 100.0), half: Vec2::new(6.0, 1.0), axis: Vec2::X };
+        assert!(hits(bar, Pos2::new(100.0, 107.0)), "7 points above or below still hits");
+        assert!(hits(bar, Pos2::new(92.0, 100.0)), "8 points left too");
+        assert!(!hits(bar, Pos2::new(100.0, 109.0)));
+        // Turned upright, the same along its new direction.
+        let upright = canvas_draw::OnScreen { axis: Vec2::Y, ..bar };
+        assert!(hits(upright, Pos2::new(107.0, 100.0)) && hits(upright, Pos2::new(100.0, 109.0)));
         // A large one keeps its own size plus the margin.
-        let spot = Rect::from_center_size(Pos2::ZERO, Vec2::splat(40.0));
-        assert_eq!(hit_area(spot), spot.expand(HIT_MARGIN));
+        let spot = canvas_draw::OnScreen { center: Pos2::ZERO, half: Vec2::splat(20.0), axis: Vec2::X };
+        assert!(hits(spot, Pos2::new(23.9, 23.9)) && !hits(spot, Pos2::new(24.1, 0.0)));
     }
 
     #[test]

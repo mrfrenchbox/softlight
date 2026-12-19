@@ -2,9 +2,12 @@
 //! zoom, `canvas/view.rs`), LED bars, moving heads with their beams (the
 //! spot or the wash look, from the real type: `Show::fixture_look`),
 //! selection and hover outlines, the lasso. Surfaces and output
-//! frames are drawn by their own modules. The canvas doubles as a live
-//! view: every fixture shows its real output. Zoomed far out, a LED bar
-//! becomes one stroke and every fixture stays at least a dot.
+//! frames are drawn by their own modules, bars too (`canvas_bar`, turned
+//! as they lie: `model::Bar`). The canvas doubles as a live view: every
+//! fixture shows its real output. Zoomed far out, a LED bar becomes one
+//! stroke and every fixture stays at least a dot. `OnScreen` is a
+//! fixture's body on the screen, turned for a bar: drawing, hit testing
+//! and the lasso all use it.
 //!
 //! The drawing functions are called by `canvas::canvas` every frame while
 //! the Canvas view is shown, on the window's thread; every fixture is
@@ -12,28 +15,18 @@
 //! windows (`output_window`, `output_view`) and the output preview of the
 //! inspector (`inspector_output`).
 
-use egui::{Align2, Color32, CornerRadius, Mesh, Painter, Pos2, Rect, Shape, Stroke, StrokeKind, Vec2};
+use egui::{Align2, Color32, CornerRadius, Painter, Pos2, Rect, Shape, Stroke, StrokeKind, Vec2};
 
 use crate::canvas::view;
+use crate::canvas_bar;
 use crate::fixtures::Attribute;
 use crate::layers::Layers;
 use crate::model::{Element, Kind, Show};
-use crate::pixel_map::{self, PixelMap};
+use crate::pixel_map::PixelMap;
 use crate::real_types::Look;
 use crate::state::Setting;
 use crate::theme;
 
-/// Pixels drawn for a LED bar « hors patch » (the demo's): a patched bar
-/// is drawn with its type's pixels.
-const UNPATCHED_BAR_PIXELS: u16 = 10;
-/// Half the dark gap between two pixels of a bar, in screen points.
-const BAR_GAP: f32 = 0.5;
-/// Below this width of one bar pixel, in screen points, the pixels are
-/// drawn touching each other, without the gap between them.
-const MIN_GAP_POINTS: f32 = 3.0;
-/// Below this width of one bar pixel, in screen points, a bar is drawn as
-/// one stroke of a single colour.
-const MIN_PIXEL_POINTS: f32 = 1.0;
 /// The smallest side of a fixture on screen, in points: far out, every
 /// fixture stays a dot that can be seen, clicked and lassoed.
 const MIN_FIXTURE_POINTS: f32 = 4.0;
@@ -51,6 +44,8 @@ const BEAM_REACH: f32 = BEAM_LENGTH * 1.25 * 1.3;
 const LABEL_ROOM: Vec2 = Vec2::new(200.0, 32.0);
 /// Zoom (pixels per metre) above which fixture names are shown.
 const LABEL_ZOOM: f32 = 38.0;
+/// Room between a fixture and its outline, in screen points.
+const OUTLINE_GAP: f32 = 3.0;
 /// Body colour of fixtures.
 const BODY: Color32 = Color32::from_rgb(0x2A, 0x2C, 0x31);
 
@@ -181,38 +176,101 @@ pub fn element_body(element: &Element, look: Look) -> Rect {
     Rect::from_center_size(element.pos, size)
 }
 
-/// Screen-space rectangle an element occupies, for drawing, hit testing,
-/// the lasso and outlines: its real size, but never under
-/// `MIN_FIXTURE_POINTS` on a side, so a fixture far out stays a dot that
-/// can be seen and clicked.
+/// A fixture's body on the screen: its centre, half its length and
+/// thickness, and the direction of its length (a turned bar; to the right
+/// for a moving head). Drawing, hit testing, the lasso and outlines all
+/// use it.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct OnScreen {
+    /// Its centre, in screen points.
+    pub center: Pos2,
+    /// Half its length (along `axis`) and half its thickness, in points.
+    pub half: Vec2,
+    /// The direction of its length: a unit vector.
+    pub axis: Vec2,
+}
+
+impl OnScreen {
+    /// The direction across it, a quarter turn clockwise from `axis`.
+    #[must_use]
+    pub fn across(self) -> Vec2 {
+        Vec2::new(-self.axis.y, self.axis.x)
+    }
+
+    /// Its four corners, clockwise from the one that is top left before
+    /// turning (as `model::Bar::corners`).
+    #[must_use]
+    pub fn corners(self) -> [Pos2; 4] {
+        [0, 1, 2, 3].map(|k| {
+            let (along, across) = crate::model::side_signs(k);
+            self.center + self.axis * (along * self.half.x) + self.across() * (across * self.half.y)
+        })
+    }
+
+    /// The upright rectangle around it.
+    #[must_use]
+    pub fn bounds(self) -> Rect {
+        Rect::from_points(&self.corners())
+    }
+
+    /// A screen point in its own frame: how far along its length and
+    /// across it from its centre.
+    #[must_use]
+    pub fn local(self, p: Pos2) -> Vec2 {
+        let d = p - self.center;
+        Vec2::new(d.dot(self.axis), d.dot(self.across()))
+    }
+
+    /// Whether `p` is on it, `margin` points around it included, and at
+    /// least `least` points across on each side, however thin it is.
+    #[must_use]
+    pub fn reaches(self, p: Pos2, margin: f32, least: f32) -> bool {
+        let local = self.local(p);
+        let reach = (self.half + Vec2::splat(margin)).max(Vec2::splat(least / 2.0));
+        local.x.abs() <= reach.x && local.y.abs() <= reach.y
+    }
+
+    /// Whether it touches the upright rectangle `area` (separating axes:
+    /// they touch unless one of the four sides' directions sets them apart).
+    #[must_use]
+    pub fn touches(self, area: Rect) -> bool {
+        let mine = self.corners();
+        let theirs = [area.left_top(), area.right_top(), area.right_bottom(), area.left_bottom()];
+        let span = |points: &[Pos2; 4], n: Vec2| {
+            points.iter().map(|p| p.to_vec2().dot(n)).fold((f32::INFINITY, f32::NEG_INFINITY), |(lo, hi), v| (lo.min(v), hi.max(v)))
+        };
+        [Vec2::X, Vec2::Y, self.axis, self.across()].into_iter().all(|n| {
+            let (a, b) = (span(&mine, n), span(&theirs, n));
+            a.0 <= b.1 && b.0 <= a.1
+        })
+    }
+}
+
+/// An element's body on the screen: its real size, turned for a bar, but
+/// never under `MIN_FIXTURE_POINTS` on a side, so a fixture far out stays
+/// a dot that can be seen and clicked.
+#[must_use]
+pub fn element_box(element: &Element, look: Look, t: Transform) -> OnScreen {
+    let (size, axis) = match element.kind {
+        Kind::LedBar => (element.bar.size(), element.bar.axis()),
+        Kind::MovingHead => (element_body(element, look).size(), Vec2::X),
+    };
+    let size = (size * t.zoom).max(Vec2::splat(MIN_FIXTURE_POINTS));
+    OnScreen { center: t.to_screen(element.pos), half: size / 2.0, axis }
+}
+
+/// Screen-space rectangle an element occupies, upright around its body
+/// (`element_box`): for knowing whether it is in view and where its name
+/// goes.
 #[must_use]
 pub fn element_rect(element: &Element, look: Look, t: Transform) -> Rect {
-    let size = (element_body(element, look).size() * t.zoom).max(Vec2::splat(MIN_FIXTURE_POINTS));
-    Rect::from_center_size(t.to_screen(element.pos), size)
+    element_box(element, look, t).bounds()
 }
 
-/// `element_rect` of the show's fixture `index` (nothing if there is none).
+/// `element_box` of the show's fixture `index` (nothing if there is none).
 #[must_use]
-pub fn fixture_rect(show: &Show, index: usize, t: Transform) -> Rect {
-    show.elements.get(index).map_or(Rect::NOTHING, |e| element_rect(e, show.fixture_look(index), t))
-}
-
-/// The pixels of the fixture `index` drawn as a bar: its type's, 0 for a
-/// patched bar of one colour (an RGB par, a bar in « une couleur », cells
-/// that only dim the one colour of the whole), the demo's ten « hors patch ».
-#[must_use]
-fn bar_pixels(show: &Show, index: usize) -> u16 {
-    show.real_types.of(index).map_or(UNPATCHED_BAR_PIXELS, |real| real.light.distinct())
-}
-
-/// How a bar `width` points long with `pixels` pixels is drawn: in how
-/// many cells, and whether a thin gap separates them. One stroke for a bar
-/// of one colour, and, zoomed far out, when a pixel would be thinner than
-/// `MIN_PIXEL_POINTS`.
-#[must_use]
-fn bar_cells(width: f32, pixels: u16) -> (u16, bool) {
-    let cell = width / f32::from(pixels.max(1));
-    if pixels <= 1 || cell < MIN_PIXEL_POINTS { (1, false) } else { (pixels, cell >= MIN_GAP_POINTS) }
+pub fn fixture_box(show: &Show, index: usize, t: Transform) -> Option<OnScreen> {
+    show.elements.get(index).map(|e| element_box(e, show.fixture_look(index), t))
 }
 
 /// Whether a fixture whose body is at `rect` (on screen, at `zoom` points
@@ -238,12 +296,16 @@ pub fn draw_element(painter: &Painter, scene: &Scene<'_>, pixels: &PixelMap<'_>,
         return;
     }
     let level = scene.show.fixture_level(index);
+    let body = element_box(element, look, scene.t);
     match (element.kind, look) {
-        (Kind::LedBar, _) => draw_bar(painter, scene, pixels, (index, element), rect, level * strobe_gate(scene, index)),
+        (Kind::LedBar, _) => canvas_bar::draw_bar(painter, scene, pixels, (index, element), body, level * strobe_gate(scene, index)),
         (Kind::MovingHead, Look::Spot) => draw_spot(painter, scene, pixels, (index, element), rect, level),
         (Kind::MovingHead, Look::Wash) => draw_wash(painter, scene, pixels, (index, element), rect, level),
     }
-    draw_outline(painter, element.kind == Kind::MovingHead, rect, hl, scene.time);
+    draw_outline(painter, element.kind == Kind::MovingHead, body, hl, scene.time);
+    if hl.selected && element.kind == Kind::LedBar {
+        canvas_bar::draw_first_pixel(painter, scene, (index, element), body);
+    }
     if scene.t.zoom > LABEL_ZOOM {
         let below = rect.center_bottom() + Vec2::new(0.0, 3.0);
         painter.text(
@@ -253,42 +315,6 @@ pub fn draw_element(painter: &Painter, scene: &Scene<'_>, pixels: &PixelMap<'_>,
             theme::small_font(),
             theme::TEXT_FAINT,
         );
-    }
-}
-
-/// A LED bar in its pixels (`bar_pixels`), each in its own colour; with
-/// pixel mapping on, each takes the picture under it, where its DMX looks
-/// too (`pixel_map::cell_point`). Zoomed far out, one stroke of the colour
-/// at its centre (`bar_cells`).
-fn draw_bar(painter: &Painter, scene: &Scene<'_>, map: &PixelMap<'_>, (index, element): (usize, &Element), rect: Rect, level: f32) {
-    painter.rect_filled(
-        rect.expand(1.5),
-        CornerRadius::same(2),
-        Color32::from_rgb(0x0B, 0x0B, 0x0D),
-    );
-    let pixels = bar_pixels(scene.show, index);
-    let (cells, gap) = bar_cells(rect.width(), pixels);
-    let line = element.pixel_line();
-    let width = rect.width() / f32::from(cells);
-    // Without pixel mapping, one colour for all of them.
-    let one_color = (!pixel_map::mapped(scene.show, index)).then(|| scene.show.fixture_color(index));
-    // Touching pixels go in one mesh: drawn as rectangles side by side,
-    // each would blend its own edges, leaving dark stripes between them.
-    let mut touching = Mesh::default();
-    for cell in 1..=cells {
-        let x = rect.left() + width * f32::from(cell - 1);
-        // In a single stroke, the whole bar's colour: cell 0.
-        let point = || pixel_map::cell_point(line, cells, if cells == 1 { 0 } else { cell });
-        let color = theme::dim(one_color.unwrap_or_else(|| map.fixture_color(index, point())), level);
-        let drawn = Rect::from_min_size(Pos2::new(x, rect.top()), Vec2::new(width, rect.height()));
-        if gap {
-            painter.rect_filled(drawn.shrink2(Vec2::new(BAR_GAP, 0.0)), CornerRadius::same(1), color);
-        } else {
-            touching.add_colored_rect(drawn, color);
-        }
-    }
-    if !gap {
-        painter.add(Shape::mesh(touching));
     }
 }
 
@@ -413,10 +439,10 @@ fn draw_wash(painter: &Painter, scene: &Scene<'_>, map: &PixelMap<'_>, (index, e
     painter.circle_filled(center, radius * 0.7, theme::dim(color, level.max(0.08)));
 }
 
-/// The outline `hl` asks for around a fixture's `rect` (`element_rect`):
-/// round for a moving head, square for a bar.
-fn draw_outline(painter: &Painter, round: bool, rect: Rect, hl: Highlight, time: f64) {
-    let rect = rect.expand(3.0);
+/// The outline `hl` asks for around a fixture's `body` (`element_box`):
+/// round for a moving head, along the bar for a bar.
+fn draw_outline(painter: &Painter, round: bool, body: OnScreen, hl: Highlight, time: f64) {
+    let body = OnScreen { half: body.half + Vec2::splat(OUTLINE_GAP), ..body };
     let stroke = if hl.locating {
         let pulse = (time * 8.0).sin().abs();
         #[allow(clippy::cast_possible_truncation)] // a 0..1 animation factor
@@ -429,9 +455,9 @@ fn draw_outline(painter: &Painter, round: bool, rect: Rect, hl: Highlight, time:
         return;
     };
     if round {
-        painter.circle_stroke(rect.center(), rect.width() / 2.0, stroke);
+        painter.circle_stroke(body.center, body.half.x, stroke);
     } else {
-        painter.rect_stroke(rect, CornerRadius::same(3), stroke, StrokeKind::Outside);
+        painter.add(Shape::closed_line(body.corners().to_vec(), stroke));
     }
 }
 
@@ -461,21 +487,21 @@ mod tests {
     }
 
     #[test]
-    fn a_bar_is_drawn_in_its_pixels_and_far_out_in_one_stroke() {
-        // 1.1 m: its pixels are drawn with a gap while they are wide
-        // enough, touching each other once thin, as one stroke once a
-        // pixel would be under a point.
-        let bar = fixture(Kind::LedBar, BAR);
-        let at = |zoom: f32, pixels: u16| bar_cells(element_rect(&bar, Look::Wash, Transform { origin: Pos2::ZERO, zoom }).width(), pixels);
-        assert_eq!(at(42.0, 10), (10, true), "today's view");
-        assert_eq!(at(28.0, 10), (10, true));
-        assert_eq!(at(12.7, 10), (10, false));
-        assert_eq!(at(0.5, 10), (1, false), "a thin line");
-        assert_eq!(at(42.0, 32), (32, false), "a 32-pixel bar shows its gradient at the usual view");
-        assert_eq!(at(100.0, 32), (32, true));
-        assert_eq!(at(25.0, 32), (1, false), "far out, a thin line");
-        assert_eq!(at(42.0, 0), (1, false), "one colour: one stroke");
-        assert_eq!(at(42.0, 1), (1, false));
+    fn a_turned_bar_is_hit_and_lassoed_along_itself() {
+        // A 1.1 m bar at 45°, 100 points per metre, centred at (1000, 600).
+        let mut bar = fixture(Kind::LedBar, BAR);
+        bar.bar = crate::model::Bar::DEFAULT.turned_to(45.0);
+        let t = Transform { origin: Pos2::ZERO, zoom: 100.0 };
+        let body = element_box(&bar, Look::Wash, t);
+        let along = Vec2::new(1.0, 1.0).normalized();
+        assert!(body.reaches(body.center + along * 50.0, 0.0, 0.0), "on the bar, towards its end");
+        assert!(!body.reaches(body.center + Vec2::new(50.0, -50.0) * 0.5, 4.0, 16.0), "beside it, in its upright rectangle");
+        assert!(body.reaches(body.center + body.across() * 14.0, 4.0, 16.0), "11 + 4 points across");
+        // The lasso: an empty corner of the upright rectangle does not catch it.
+        let corner = Rect::from_min_size(body.bounds().min, Vec2::splat(6.0));
+        assert!(body.bounds().intersects(corner) && !body.touches(corner));
+        assert!(body.touches(Rect::from_center_size(body.center, Vec2::splat(4.0))));
+        assert!(body.touches(Rect::from_min_size(body.center + along * 50.0, Vec2::splat(30.0))), "its end");
     }
 
     #[test]
@@ -578,8 +604,9 @@ mod tests {
         // The demo's washes are drawn as washes, its spots as spots.
         let demo = Show::demo(std::path::Path::new("x"), std::path::Path::new("x"));
         let t = Transform { origin: Pos2::ZERO, zoom: 100.0 };
-        assert!((fixture_rect(&demo, 8, t).width() - 80.0).abs() < 1e-3, "the first wash");
-        assert!((fixture_rect(&demo, 0, t).width() - 64.0).abs() < 1e-3, "the first spot");
-        assert_eq!(fixture_rect(&demo, 999, t), Rect::NOTHING);
+        let width = |i: usize| fixture_box(&demo, i, t).map(|b| b.half.x * 2.0);
+        assert!((width(8).unwrap() - 80.0).abs() < 1e-3, "the first wash");
+        assert!((width(0).unwrap() - 64.0).abs() < 1e-3, "the first spot");
+        assert_eq!(fixture_box(&demo, 999, t), None);
     }
 }

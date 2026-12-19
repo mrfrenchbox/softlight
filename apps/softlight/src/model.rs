@@ -63,7 +63,7 @@ mod surface_ops;
 mod tempo;
 mod video;
 
-pub use bar::{Bar, repair_bars};
+pub use bar::{Bar, repair_bars, side_signs};
 pub use crate::midi::MidiTarget;
 pub use noted::Played;
 pub use renumber::{Renumber, Renumbering};

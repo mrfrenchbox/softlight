@@ -29,7 +29,7 @@ use sl_show::dimmers::Dimmers;
 use sl_show::{Attribute as Real, CellLight, CellLights, FixtureId, Mode, Values};
 
 use super::Emitters;
-use crate::model::{Element, Kind};
+use crate::model::Element;
 use crate::pixel_map::{self, PixelMap};
 use crate::real_types::channels::{self, Mixing};
 use crate::state::Setting;
@@ -163,7 +163,7 @@ pub(super) fn light_values(map: &PixelMap<'_>, (index, element): (usize, &Elemen
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::model::Show;
+    use crate::model::{Kind, Show};
     use crate::patch_bridge::{Buffers, GroupChoice, add, frames};
     use crate::pixel_map::{ReadBack, Sampled};
     use crate::state::Value;
