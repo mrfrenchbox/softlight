@@ -31,10 +31,6 @@ pub struct Values {
     /// found without copying its attribute; never an empty list but after
     /// `reset`.
     map: BTreeMap<FixtureId, Vec<Entry>>,
-    /// Keyframes per (fixture, attribute), sorted by time. Empty for a
-    /// fixture/attribute with no animation: an old show without keyframes
-    /// opens and behaves as before.
-    keyframes: BTreeMap<(FixtureId, Attribute), Keyframes>,
 }
 
 /// One value: its cell, its attribute.
@@ -114,39 +110,6 @@ impl Values {
             entries.clear();
         }
     }
-
-    /// Sets or removes a keyframe for `attribute` of `fixture` at `time`.
-    /// `None` removes any keyframe at that time (within a small epsilon).
-    pub fn set_keyframe(&mut self, fixture: FixtureId, attribute: Attribute, time: f32, value: Option<f32>) {
-        if !time.is_finite() || value.is_some_and(|v| !v.is_finite()) {
-            return;
-        }
-        let entry = self.keyframes.entry((fixture, attribute.clone())).or_default();
-        let value = value.map(unit);
-        let eps = 1e-4;
-        match value {
-            Some(v) => {
-                if let Some(pos) = entry.iter().position(|k| (k.time - time).abs() < eps) {
-                    entry[pos].value = v;
-                } else {
-                    entry.push(Keyframe { time, value: v });
-                    entry.sort_by(|a, b| a.time.partial_cmp(&b.time).unwrap_or(std::cmp::Ordering::Equal));
-                }
-            }
-            None => {
-                entry.retain(|k| (k.time - time).abs() >= eps);
-                if entry.is_empty() {
-                    self.keyframes.remove(&(fixture, attribute));
-                }
-            }
-        }
-    }
-
-    /// The keyframes of one attribute of one fixture.
-    #[must_use]
-    pub fn keyframes_of(&self, fixture: FixtureId, attribute: &Attribute) -> &[Keyframe] {
-        self.keyframes.get(&(fixture, attribute.clone())).map_or(&[], Vec::as_slice)
-    }
 }
 
 /// The value of one cell's attribute in a fixture's list.
@@ -159,48 +122,6 @@ fn value_of(entries: &[Entry], cell: u16, attribute: &Attribute) -> Option<f32> 
 #[must_use]
 pub fn unit(value: f32) -> f32 {
     if value.is_finite() { value.clamp(0.0, 1.0) } else { 0.0 }
-}
-
-/// One keyframe: the value an attribute has at a time (seconds from the
-/// timeline's start). Between two keyframes the value glides linearly;
-/// before the first and after the last it holds.
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub struct Keyframe {
-    /// Seconds from the timeline's start.
-    pub time: f32,
-    /// The value at that time (0..=1).
-    pub value: f32,
-}
-
-/// The keyframes of one attribute of one fixture, kept sorted by time.
-type Keyframes = Vec<Keyframe>;
-
-/// Value at `time` for one attribute of one fixture: interpolated between
-/// the surrounding keyframes, or the resting value when none apply.
-#[must_use]
-pub fn value_at(keyframes: &[Keyframe], time: f32) -> Option<f32> {
-    let keyframes: Vec<Keyframe> = keyframes.iter().filter(|k| k.time.is_finite() && k.value.is_finite()).cloned().collect();
-    if keyframes.is_empty() {
-        return None;
-    }
-    let time = if time.is_finite() { time } else { 0.0 };
-    if time <= keyframes[0].time {
-        return Some(keyframes[0].value);
-    }
-    if time >= keyframes[keyframes.len() - 1].time {
-        return Some(keyframes[keyframes.len() - 1].value);
-    }
-    for i in 0..keyframes.len() - 1 {
-        let (a, b) = (keyframes[i], keyframes[i + 1]);
-        if time >= a.time && time <= b.time {
-            if (b.time - a.time).abs() < f32::EPSILON {
-                return Some(b.value);
-            }
-            let t = (time - a.time) / (b.time - a.time);
-            return Some(a.value + (b.value - a.value) * t);
-        }
-    }
-    None
 }
 
 /// The DMX frames of the whole show. Fixtures whose type or mode is
@@ -234,52 +155,6 @@ pub fn render_cells(patch: &Patch, values: &Values, cells: &CellLights, master: 
             let whole = || if channel.cell == 0 { None } else { value_of(set, 0, &channel.attribute) };
             let given = light.and_then(|l| l.level(&channel.attribute)).or_else(own).or_else(whole);
             let mut value = given.unwrap_or_else(|| channel.home.unit());
-            if dimmers.dims(channel) {
-                value *= master;
-            }
-            write_value(universe, first, channel.resolution, value);
-            if channel.attribute.is_intensity() {
-                for c in first..end {
-                    universe.intensities.insert(c);
-                }
-            }
-        }
-    }
-    Frames { universes: universes.into_values().collect() }
-}
-
-/// Like `render_cells`, but each attribute's value at `time` (seconds) is
-/// taken from its keyframes when present, else from `values`. `None`: as
-/// `render_cells`, the current values.
-#[must_use]
-pub fn render_cells_at(patch: &Patch, values: &Values, cells: &CellLights, master: f32, time: Option<f32>) -> Frames {
-    let master = unit(master);
-    let mut universes: BTreeMap<u16, UniverseFrame> = BTreeMap::new();
-    for fixture in &patch.fixtures {
-        let (Some(address), Ok(mode)) = (fixture.address, patch.mode_of(fixture)) else { continue };
-        let universe = universes.entry(address.universe).or_insert_with(|| UniverseFrame::new(address.universe));
-        let dimmers = Dimmers::of(mode);
-        let (set, lights) = (values.entries(fixture.id), cells.of(fixture.id));
-        for channel in &mode.channels {
-            let Some(first) = address.channel.checked_add(channel.offset) else { continue };
-            let Some(end) = first.checked_add(channel.resolution.width()) else { continue };
-            let light = channel.cell.checked_sub(1).and_then(|cell| lights.get(usize::from(cell)));
-            let own = || value_of(set, channel.cell, &channel.attribute);
-            let whole = || if channel.cell == 0 { None } else { value_of(set, 0, &channel.attribute) };
-            let given = light.and_then(|l| l.level(&channel.attribute)).or_else(own).or_else(whole);
-            let mut value = match time {
-                Some(t) => {
-                    let kfs = values.keyframes_of(fixture.id, &channel.attribute);
-                    if kfs.is_empty() {
-                        None
-                    } else {
-                        value_at(kfs, t)
-                    }
-                }
-                .or_else(|| Some(given.unwrap_or_else(|| channel.home.unit()))),
-                None => Some(given.unwrap_or_else(|| channel.home.unit())),
-            }
-            .unwrap_or(channel.home.unit());
             if dimmers.dims(channel) {
                 value *= master;
             }
@@ -528,56 +403,5 @@ mod tests {
             f.address = None;
         }
         assert!(render(&p, &Values::default(), 1.0).universes.is_empty());
-    }
-
-    #[test]
-    fn a_keyframe_holds_its_value_at_its_time() {
-        let mut values = Values::default();
-        values.set_keyframe(FixtureId(1), Attribute::Red, 2.0, Some(0.75));
-        assert_eq!(value_at(values.keyframes_of(FixtureId(1), &Attribute::Red), 2.0), Some(0.75));
-    }
-
-    #[test]
-    fn keyframes_interpolate_linearly_between_two_keys() {
-        let mut values = Values::default();
-        values.set_keyframe(FixtureId(1), Attribute::Red, 0.0, Some(0.0));
-        values.set_keyframe(FixtureId(1), Attribute::Red, 2.0, Some(1.0));
-        let k = values.keyframes_of(FixtureId(1), &Attribute::Red);
-        assert_eq!(value_at(k, 0.0), Some(0.0));
-        assert_eq!(value_at(k, 1.0), Some(0.5));
-        assert_eq!(value_at(k, 2.0), Some(1.0));
-    }
-
-    #[test]
-    fn before_the_first_keyframe_holds_the_first_value() {
-        let mut values = Values::default();
-        values.set_keyframe(FixtureId(1), Attribute::Red, 5.0, Some(0.3));
-        let k = values.keyframes_of(FixtureId(1), &Attribute::Red);
-        assert_eq!(value_at(k, 0.0), Some(0.3));
-        assert_eq!(value_at(k, 2.5), Some(0.3));
-    }
-
-    #[test]
-    fn after_the_last_keyframe_holds_the_last_value() {
-        let mut values = Values::default();
-        values.set_keyframe(FixtureId(1), Attribute::Red, 1.0, Some(0.8));
-        let k = values.keyframes_of(FixtureId(1), &Attribute::Red);
-        assert_eq!(value_at(k, 10.0), Some(0.8));
-    }
-
-    #[test]
-    fn removing_a_keyframe_leaves_none() {
-        let mut values = Values::default();
-        values.set_keyframe(FixtureId(1), Attribute::Red, 3.0, Some(0.5));
-        values.set_keyframe(FixtureId(1), Attribute::Red, 3.0, None);
-        assert!(values.keyframes_of(FixtureId(1), &Attribute::Red).is_empty());
-    }
-
-    #[test]
-    fn a_show_without_keyframes_renders_as_before() {
-        let values = Values::default();
-        let frames = render_cells_at(&patch(), &values, &CellLights::default(), 1.0, Some(42.0));
-        let plain = render_cells(&patch(), &values, &CellLights::default(), 1.0);
-        assert_eq!(frames, plain, "no keyframes: render_cells_at equals render_cells");
     }
 }

@@ -259,17 +259,10 @@ fn shutter_value(show: &Show, index: usize, real: &crate::real_types::RealType) 
 /// blackout is applied by the output itself, so it acts at once). The
 /// mirror of the patch must be up to date (`real_types::sync`); pixel-mapped
 /// fixtures take the canvas pictures of `sampled`.
-#[allow(dead_code)]
 pub fn frames(show: &Show, patch: &sl_show::Show, sampled: &Sampled, buffers: &mut Buffers) -> Frames {
-    frames_at(show, patch, sampled, buffers, None)
-}
-
-pub fn frames_at(show: &Show, patch: &sl_show::Show, sampled: &Sampled, buffers: &mut Buffers, time: Option<f64>) -> Frames {
     let Buffers { placed, values, cells } = buffers;
     live_values(&PixelMap::new(show, sampled, placed), values, cells);
-    #[allow(clippy::cast_possible_truncation)] // seconds: f64->f32 loses nothing relevant
-    let time = time.map(|t| t as f32);
-    sl_show::render::render_cells_at(patch.patch(), values, cells, show.master, time)
+    sl_show::render::render_cells(patch.patch(), values, cells, show.master)
 }
 
 /// Whether softlight can set how much light a mode gives: through a

@@ -34,9 +34,6 @@ pub enum Command {
     /// Sets one attribute of one fixture to `value` (kept within 0..=1);
     /// `None` returns the attribute to its resting value.
     SetValue { fixture: FixtureId, attribute: Attribute, value: Option<f32> },
-    /// Sets or removes a keyframe for `attribute` of `fixture` at `time`
-    /// (seconds). `None` removes the keyframe at that time.
-    SetKeyframe { fixture: FixtureId, attribute: Attribute, time: f32, value: Option<f32> },
     /// Sets the master level (kept within 0..=1).
     SetMaster(f32),
     /// Adds a fixture type (from a GDTF file) at the end of the list.
@@ -97,11 +94,6 @@ impl Show {
                 self.fixture(fixture)?;
                 let previous = self.values.set(fixture, attribute.clone(), value);
                 Ok(Command::SetValue { fixture, attribute, value: previous })
-            }
-            Command::SetKeyframe { fixture, attribute, time, value } => {
-                self.fixture(fixture)?;
-                self.values.set_keyframe(fixture, attribute.clone(), time, value);
-                Ok(Command::SetKeyframe { fixture, attribute, time, value: None })
             }
             Command::SetMaster(level) => Ok(Command::SetMaster(std::mem::replace(&mut self.master, unit(level)))),
             Command::AddType(fixture_type) => {
