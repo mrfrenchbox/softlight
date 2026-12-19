@@ -323,6 +323,11 @@ impl DesignApp {
         let show = first_show(&capture, start.quality);
         let review = capture.active();
         let mut app = Self::around(show, capture, start);
+        // Before the first frame: `draw_panels` saves the show's guest
+        // settings as the preferences, so the show of the launch must hold
+        // them already, even when no last show opens (none, unreadable, or
+        // waiting for the recovery question).
+        app.show.take_guest_preferences(app.files.guest_mode(), app.files.guest_delay());
         // A review picture never touches the user's shows, and closes by
         // itself without the unsaved-changes question.
         if review {
@@ -396,6 +401,10 @@ impl DesignApp {
         // sent only once the user switches it on again.
         self.dmx.stop();
         self.show = show;
+        // Le mode invité et son délai sont des réglages de cet ordinateur,
+        // pas du show : on les recopie des préférences à chaque ouverture
+        // ou changement de show (au lancement : `new`).
+        self.show.take_guest_preferences(self.files.guest_mode(), self.files.guest_delay());
         // No show file holds the picture quality: each starts with what
         // suits the card (« Légère » when the processor draws alone).
         self.show.render_quality = self.start.quality;
@@ -568,6 +577,10 @@ impl DesignApp {
         if let Some((text, error)) = served.message {
             self.files.tell(text, error);
         }
+        // Les réglages invité sont des préférences de cet ordinateur :
+        // les sauver dès qu'ils changent dans le menu du tempo.
+        self.files.set_guest_mode(self.show.guest_mode);
+        self.files.set_guest_delay(self.show.guest_auto_resume_seconds);
     }
 
     /// The top bar: file menu, tabs, Vidéo, DMX, blackout. Returns what it

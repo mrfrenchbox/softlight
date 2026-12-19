@@ -164,7 +164,7 @@ fn auto_section(ui: &mut Ui, show: &mut Show) {
 }
 
 /// Préférences de cet ordinateur : mode invité et délai de reprise.
-fn preferences_section(ui: &mut Ui, show: &mut Show) {
+pub(crate) fn preferences_section(ui: &mut Ui, show: &mut Show) {
     ui.label(RichText::new("PRÉFÉRENCES").small().strong().color(theme::TEXT_MUTED));
     ui.separator();
     let mut guest = show.guest_mode;

@@ -149,6 +149,17 @@ pub fn top_bar(ui: &mut Ui, show: &mut Show, listen: &mut crate::listen::Listen,
             ui.add_space(theme::UNIT * 2.0);
             tempo(ui, show, listen);
             ui.add_space(theme::UNIT * 2.0);
+            if show.guest_mode {
+                ui.menu_button(
+                    RichText::new("Mode invité").color(theme::WARN).strong(),
+                    |ui| {
+                        crate::tempo_menu::preferences_section(ui, show);
+                    },
+                )
+                .response
+                .on_hover_text("Mode invité actif : la manette est restreinte. Cliquer pour régler ou désactiver.");
+            }
+            ui.add_space(theme::UNIT * 2.0);
             if icon_button(
                 ui,
                 icon::MAGNIFYING_GLASS,

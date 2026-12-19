@@ -275,3 +275,14 @@ fn time_never_goes_backwards_for_the_show() {
     show.update(11.0);
     assert!((show.beat_clock - beats - 1.0).abs() < 1e-9, "half a second at 120 BPM: one beat more");
 }
+
+#[test]
+fn the_guest_preferences_are_taken_by_the_show() {
+    let mut show = demo();
+    show.take_guest_preferences(true, 45);
+    assert!(show.guest_mode);
+    assert!((show.guest_auto_resume_seconds - 45.0).abs() < f64::EPSILON);
+    show.take_guest_preferences(false, 30);
+    assert!(!show.guest_mode);
+    assert!((show.guest_auto_resume_seconds - 30.0).abs() < f64::EPSILON);
+}

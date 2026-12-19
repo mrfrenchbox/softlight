@@ -125,6 +125,13 @@ impl Show {
         }
     }
 
+    /// Takes this computer's guest settings (preferences, not the show
+    /// file): called at launch and whenever another show is put in place.
+    pub fn take_guest_preferences(&mut self, on: bool, delay_seconds: u32) {
+        self.guest_mode = on;
+        self.guest_auto_resume_seconds = f64::from(delay_seconds);
+    }
+
     /// The guest let go: the rotation waits `delay` seconds from now, then
     /// goes on from the scene the guest left.
     pub fn guest_taken_over(&mut self, delay: f64) {
