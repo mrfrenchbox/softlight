@@ -8,8 +8,8 @@ Chaque cue reçoit un réglage « Déclenchement » : **Bascule** (défaut, comm
 - `Show::start_cue(index)` / `Show::stop_cue(index)` remplacent le basculement direct dans `toggle_cue` ; `toggle_cue` reste le comportement bascule.
 - **Manette** : bouton appuyé lance, bouton relâché arrête (`pads.rs` ; les cues tenues d'un bouton sont rappelées avec `let_go` quand la manette est débranchée, comme le Flash).
 - **MIDI** : appui lance, note off ou valeur 0 arrête — seulement pour une cible `Drives::Cue` dont la cue est en Tenue (`midi/input.rs`). Les autres commandes (scènes, Go, Toggle) ne changent pas.
-- **Clavier / palette** : l'appui lance une cue tenue ; softlight ne lit pas le relâché clavier aujourd'hui, elle s'arrête depuis sa carte, une manette ou le MIDI (hypothèse, voir plus bas).
-- **Souris sur la carte de la cue** : bouton enfoncé lance, bouton relâché arrête (état de pression mémorisé par carte via les données d'egui entre les frames). Clic rapide = flash.
+- **Clavier / palette** : une cue tenue y bascule (un appui lance, le suivant arrête) : softlight ne lit pas le relâché d'une touche (rectifié par Claude à la relecture).
+- **Souris sur la carte de la cue** : bouton enfoncé lance, bouton relâché arrête (`Response::is_pointer_button_down_on` ; tout relâché arrête aussi ces cues dans `DesignApp::frame`, `Show::release_mouse_cues`). Clic rapide = flash.
 - **Inspecteur de la cue** : boutons « Bascule / Tenue (tant qu'on appuie) ». Carte : la mention « tenue » s'ajoute au détail quand la cue est en Tenue.
 - En mode invité, les cues tenues sont permises (aucun changement : les règles de l'invité s'appliquent déjà aux boutons lancements de cues).
 - Priorité inchangée : une cue tenue reste une cue (niveau 3, après la main et le noir/master).
@@ -23,12 +23,12 @@ Chaque cue reçoit un réglage « Déclenchement » : **Bascule** (défaut, comm
 - `apps/softlight/src/midi/input.rs` : arrêt au relâché (note off / 0) d'une cible cue en Tenue
 - `apps/softlight/src/scenes_ui.rs` : carte de la cue (appui / relâché, détail « tenue »)
 - `apps/softlight/src/inspector.rs` : choix du déclenchement dans le panneau de la cue
-- `apps/softlight/src/main.rs` : `Action::ToggleCue` lance au lieu de basculer quand la cue est en Tenue
+- `apps/softlight/src/main.rs` : relâché de la souris (`release_mouse_cues`), ajouté à la relecture. `Action::ToggleCue` n'a pas changé : il bascule.
 - `apps/softlight/src/model/tests.rs`, `apps/softlight/src/pads/tests.rs`, `apps/softlight/src/midi/targets.rs` : tests
 
 ## Choix pris sans François (hypothèses)
 
-1. **Clavier** : les raccourcis clavier ne lisent que l'appui (`keys.rs`, `pressed_once`/`key_pressed`), il n'y a pas de relâché à exploiter aujourd'hui. Une cue tenue lancée au clavier ou depuis la palette se lance à l'appui et s'arrête depuis un autre déclencheur (carte, manette, MIDI). À confirmer avec François.
+1. **Clavier** : les raccourcis clavier ne lisent que l'appui (`keys.rs`). Une cue tenue y bascule : un appui la lance, le suivant l'arrête (validé par François le 20 décembre).
 2. **Souris** : appui sur la carte lance, relâché arrête même si la souris a quitté la carte entre-temps ; un clic rapide produit un flash (lancement puis arrêt immédiats).
 3. **Gâchette L2/R2** : une cue tenue sur une gâchette se lance quand elle passe au-delà de la moitié, mais ne s'arrête pas à son relâché (le dépassement est le seul événement, comme le basculement d'aujourd'hui). Marginal : une gâchette pilote plutôt une intensité.
 4. **Pont IA (`ai_bridge`)** : `ToggleCue` garde le comportement bascule (start si Tenue et arrêtée, stop si lancée) — la télécommande véritable (4.3) gérera posé/levé.
@@ -53,3 +53,13 @@ Chaque cue reçoit un réglage « Déclenchement » : **Bascule** (défaut, comm
   - `apps/softlight/src/scenes_ui.rs` : carte de la cue, suivi du clic-enfoncé / relâché
   - `apps/softlight/src/inspector.rs` : choix Bascule / Tenue dans le panneau de la cue
   - `apps/softlight/src/model/tests.rs`, `apps/softlight/src/pads/tests.rs`, `apps/softlight/src/midi/tests/buttons.rs` : tests
+
+## Relecture de Claude (20 décembre 2026)
+
+Corrigé, chaque point validé par François :
+1. `start_cue` appelait `videos.cue_ended()` au lancement de **toute** cue : les vidéos d'une cue revenaient au mauvais moment. Retiré.
+2. Carte de cue tenue : une pression commencée ailleurs puis glissée sur la carte lançait la cue ; un onglet changé pendant l'appui la laissait allumée. `is_pointer_button_down_on` et `Show::release_mouse_cues` à chaque image.
+3. Contrôleur MIDI débranché pendant l'appui : la cue tenue restait allumée. Arrêtée dans `release_buttons` (test).
+4. Compte rendu rectifié (clavier, `main.rs`).
+
+**Cas rare noté, pas corrigé** : supprimer une cue pendant qu'on tient son bouton (manette ou souris) peut arrêter une autre cue au relâché, car les cues tenues sont retenues par leur numéro (`Pads::held_cues`, `Show::mouse_pressed_cues`) et ne sont pas renumérotées. À corriger en les rangeant dans le show et en les renumérotant dans `delete_cue`.

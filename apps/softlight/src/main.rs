@@ -726,6 +726,11 @@ impl DesignApp {
         actions.extend(palette::palette(&ctx, &self.show, &mut self.palette));
         palette::help(&ctx, &self.show, &mut self.palette);
         self.draw_panels(ui);
+        // Une cue tenue à la souris s'arrête au relâché, même quand sa carte
+        // n'est plus affichée (onglet changé pendant l'appui).
+        if !ctx.input(|i| i.pointer.primary_down()) {
+            self.show.release_mouse_cues();
+        }
         self.performances(&ctx, frame);
         self.timings.lap(perf::Part::Panels);
         if !asking {

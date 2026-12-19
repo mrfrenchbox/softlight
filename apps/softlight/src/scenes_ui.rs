@@ -164,9 +164,11 @@ fn cues(ui: &mut Ui, show: &mut Show) {
             (running, is_clip_cue),
             false,
         );
-        // Une cue tenue se lance au clic-enfoncé et s'arrête au relâché.
-        let pointer_down = response.hovered()
-            && ui.input(|i| i.pointer.button_down(egui::PointerButton::Primary));
+        // Une cue tenue se lance quand le clic commence sur sa carte et
+        // s'arrête au relâché, même si la souris a quitté la carte entre-
+        // temps (`DesignApp::frame` arrête aussi tout relâché vu
+        // quand ce panneau n'est pas affiché : `Show::release_mouse_cues`).
+        let pointer_down = response.is_pointer_button_down_on();
         let was_pressed = show.mouse_pressed_cues.contains(&index);
         if pointer_down && !was_pressed && trigger == TriggerMode::Held {
             show.start_cue(index);

@@ -176,9 +176,17 @@ impl Show {
             return;
         }
         let Some(cue) = self.cues.get(index) else { return };
-        self.videos.cue_ended();
         self.videos.cue_started(self.videos_in(&cue.state));
         self.active_cues.push((index, self.beat_clock));
+    }
+
+    /// Arrête les cues tenues à la souris sur leur carte (`scenes_ui.rs`) :
+    /// appelé à chaque image quand le bouton de la souris n'est plus
+    /// enfoncé, même si le panneau des cues n'est plus affiché.
+    pub fn release_mouse_cues(&mut self) {
+        for index in std::mem::take(&mut self.mouse_pressed_cues) {
+            self.stop_cue(index);
+        }
     }
 
     /// Arrête la cue `index` si elle est lancée. Rien sinon.

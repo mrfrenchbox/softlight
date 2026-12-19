@@ -74,9 +74,14 @@ impl Midi {
     /// released: a Flash gives back what it lent, soft takeover starts
     /// again.
     fn release_buttons(&mut self, show: &mut Show, which: impl Fn(&str) -> bool) {
-        for memory in self.memory.values_mut() {
+        for (target, memory) in &mut self.memory {
             if memory.held.as_ref().is_none_or(|(device, _)| !which(device)) {
                 continue;
+            }
+            // Une cue tenue dont le contrôleur part s'arrête, comme au
+            // relâché du bouton (et comme avec une manette débranchée).
+            if let Some(index) = held_cue_of(show, target) {
+                show.stop_cue(index);
             }
             let flash = memory.flash.take();
             *memory = ControlMemory { toggled: memory.toggled.take(), ..ControlMemory::default() };
@@ -357,4 +362,11 @@ fn step(show: &mut Show, memory: &mut ControlMemory, drives: &Drives, encoding: 
     if let Some(current) = drives.base(show) {
         drives.set_unit(show, current + relative_change(steps(encoding, raw.value), since));
     }
+}
+
+/// The cue a learnt target key names (`cue:<n>`, `MidiTarget::cue`), when
+/// that cue exists and is held (`TriggerMode::Held`).
+fn held_cue_of(show: &Show, target: &str) -> Option<usize> {
+    let index = target.strip_prefix("cue:")?.parse::<usize>().ok()?;
+    show.cues.get(index).filter(|cue| cue.trigger == TriggerMode::Held).map(|_| index)
 }

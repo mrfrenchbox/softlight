@@ -344,3 +344,13 @@ fn the_guest_preferences_are_taken_by_the_show() {
     assert!(!show.guest_mode);
     assert!((show.guest_auto_resume_seconds - 30.0).abs() < f64::EPSILON);
 }
+
+#[test]
+fn the_cues_held_by_the_mouse_stop_when_it_lets_go() {
+    let mut show = demo();
+    show.start_cue(1);
+    show.mouse_pressed_cues.insert(1);
+    show.release_mouse_cues();
+    assert!(!show.cue_running(1));
+    assert!(show.mouse_pressed_cues.is_empty());
+}

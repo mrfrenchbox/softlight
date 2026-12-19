@@ -188,3 +188,21 @@ fn une_cue_bascule_midi_ne_sarrete_pas_au_relache() {
     bench.tick();
     assert!(!bench.show.cue_running(cue), "le second appui arrete");
 }
+
+#[test]
+fn a_held_cue_stops_when_its_controller_goes() {
+    let mut bench = Bench::new(&[NANO]);
+    let mut state = State::default();
+    state.set(Setting::FixtureIntensity(0), Value::Number(1.0));
+    bench.show.cues.push(crate::model::Cue { name: "Sous".to_owned(), state, timeline: crate::timeline::Timeline::default(), trigger: TriggerMode::Held });
+    let cue = bench.show.cues.len() - 1;
+    bench.assign(MidiTarget::cue(cue), NANO, cc(32), Behaviour::Toggle);
+    bench.tick();
+    bench.fake.moves(NANO, cc(32), Raw::seven(127));
+    bench.tick();
+    assert!(bench.show.cue_running(cue), "held down");
+    bench.fake.desk().devices.clear();
+    bench.tick();
+    bench.tick();
+    assert!(!bench.show.cue_running(cue), "the controller went: the held cue stops");
+}

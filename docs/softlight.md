@@ -474,7 +474,8 @@ Une manette de jeu pilote les lyres : PlayStation 5 (DualSense) et PlayStation 4
 - Une cue peut se déclencher de deux façons : **Bascule** (par défaut : un appui lance ou arrête) ou **Tenue** (joue tant qu'on appuie, s'arrête au relâché).
 - Dans l'inspecteur de la cue, choisis le déclenchement. Sur la carte de la cue, la mention « tenue » s'affiche quand c'est le cas.
 - Une cue tenue se lance au clic-enfoncé sur sa carte, au bouton de manette, ou au bouton MIDI (appui = 127). Elle s'arrête au relâché du clic, au relâché du bouton, ou à la note MIDI 0.
-- Une cue tenue lancée au clavier ou depuis la palette reste jouée jusqu'à ce qu'un autre déclencheur l'arrête (carte, manette ou MIDI) : le clavier n'a pas d'événement de relâché.
+- Au clavier et depuis la palette, une cue tenue se comporte comme une bascule : un appui la lance, l'appui suivant l'arrête (softlight ne lit pas le relâché d'une touche).
+- Si la manette ou le contrôleur MIDI est débranché pendant qu'on tient une cue, elle s'arrête. À la souris, elle s'arrête au relâché du clic, même si la souris a quitté la carte.
 - En mode invité, les cues tenues sont permises comme n'importe quel autre lancement de cue.
 - Une cue tenue reste une cue au niveau de priorité 3 : elle passe après ce que tu règles à la main et après le noir d'urgence.
 
