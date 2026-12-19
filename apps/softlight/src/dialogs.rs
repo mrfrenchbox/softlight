@@ -1,6 +1,6 @@
 //! Questions that must be answered before going on: unsaved changes
-//! before closing a show, and a recovery copy found at launch or when its
-//! show is opened.
+//! before closing a show, a recovery copy found at launch or when its
+//! show is opened, and the files an opened show cannot find.
 //!
 //! `files.rs` holds the question and draws it every frame while it waits
 //! (`DesignApp::follow_files`), on the window's thread. Meanwhile the
@@ -11,6 +11,7 @@ use std::path::PathBuf;
 
 use egui::{Context, RichText};
 
+use crate::missing_files::Missing;
 use crate::theme;
 
 /// What the user wanted to do when asked about unsaved changes.
@@ -35,6 +36,9 @@ pub enum Question {
     /// that show was opened. `copy` is its path; `show` is the show it
     /// belongs to (`None`: a show never saved).
     Recovery { copy: PathBuf, show: Option<PathBuf> },
+    /// The show just opened needs files neither the disk nor its own
+    /// copies could give (`missing_files.rs`).
+    Missing(Missing),
 }
 
 /// The answer, when given.
@@ -50,11 +54,19 @@ pub enum Answer {
     Recover,
     /// Recovery copy: keep the show as it is; the copy stays on disk.
     Ignore,
+    /// Missing files: pick a folder to look for them in.
+    SearchFolder,
+    /// Missing files: go on without them.
+    Continue,
 }
 
+/// How many missing files the alert names before « et N autres ».
+const LISTED: usize = 8;
+
 /// Shows the question in the middle of the window, above everything.
-/// Returns the answer on the frame it is given.
-pub fn ask(ctx: &Context, question: &Question, show_title: &str) -> Option<Answer> {
+/// Returns the answer on the frame it is given. `may_search`: a folder
+/// dialog may open (not in Live mode).
+pub fn ask(ctx: &Context, question: &Question, show_title: &str, may_search: bool) -> Option<Answer> {
     let mut answer = None;
     egui::Modal::new(egui::Id::new("question")).show(ctx, |ui| {
         ui.set_width(420.0);
@@ -90,7 +102,53 @@ pub fn ask(ctx: &Context, question: &Question, show_title: &str) -> Option<Answe
                     }
                 });
             }
+            Question::Missing(missing) => answer = missing_alert(ui, missing, show_title, may_search),
         }
     });
     answer
+}
+
+/// The alert for the files a show cannot find: what is missing, and the
+/// choice to look for it in a folder or to go on without.
+fn missing_alert(ui: &mut egui::Ui, missing: &Missing, show_title: &str, may_search: bool) -> Option<Answer> {
+    let mut answer = None;
+    ui.heading("Il manque des fichiers à ce show");
+    ui.label(RichText::new(format!("« {show_title} » en a besoin, et softlight ne les trouve ni dans ce dossier ni dans le show lui-même.")).color(theme::DANGER));
+    ui.add_space(theme::UNIT);
+    egui::ScrollArea::vertical().max_height(220.0).show(ui, |ui| {
+        listing(ui, "Matériaux", &missing.materials);
+        let media: Vec<String> = missing.media.iter().map(|p| p.display().to_string()).collect();
+        listing(ui, "Images et vidéos", &media);
+    });
+    ui.add_space(theme::UNIT);
+    ui.label(RichText::new("Les matériaux retrouvés sont copiés dans ton dossier de matériaux, sans écraser un fichier qui y est. Les images et vidéos retrouvées restent où elles sont.").color(theme::TEXT_MUTED));
+    ui.add_space(theme::UNIT);
+    ui.horizontal(|ui| {
+        let search = ui.add_enabled(may_search, egui::Button::new("Choisir le dossier où les chercher…"));
+        if search.clicked() {
+            answer = Some(Answer::SearchFolder);
+        }
+        if !may_search {
+            search.on_disabled_hover_text(crate::edit_rules::FILE_ACTION_LOCKED);
+        }
+        if ui.button("Continuer sans").on_hover_text("Les éléments qui manquent restent à leur place dans le show, vides, en attendant leur fichier").clicked() {
+            answer = Some(Answer::Continue);
+        }
+    });
+    answer
+}
+
+/// One titled list of names, cut after `LISTED`.
+fn listing(ui: &mut egui::Ui, title: &str, names: &[String]) {
+    let total = names.len();
+    if total == 0 {
+        return;
+    }
+    ui.label(RichText::new(format!("{title} ({total})")).strong());
+    for name in names.iter().take(LISTED) {
+        ui.label(format!("  {name}"));
+    }
+    if total > LISTED {
+        ui.label(RichText::new(format!("  … et {} autres", total - LISTED)).color(theme::TEXT_MUTED));
+    }
 }
