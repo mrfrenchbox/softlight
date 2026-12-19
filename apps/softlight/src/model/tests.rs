@@ -127,6 +127,21 @@ fn deleting_another_scene_keeps_the_running_one() {
 }
 
 #[test]
+fn go_and_previous_scene_wrap_around() {
+    let mut show = demo();
+    assert!(show.scenes.len() >= 2, "la démo a au moins 2 scènes");
+    let first = show.current_scene;
+    show.go();
+    assert_ne!(show.current_scene, first, "Go avance vers la scène suivante");
+    show.previous_scene();
+    assert_eq!(show.current_scene, first, "Scène précédente revient au point de départ");
+    // Enroulage : depuis la scène 0, previous_scene va à la dernière
+    show.launch_scene(0);
+    show.previous_scene();
+    assert_eq!(show.current_scene, Some(show.scenes.len() - 1), "enroulement vers la dernière scène");
+}
+
+#[test]
 fn an_intensity_missing_from_the_next_scene_fades_out() {
     let mut show = demo();
     show.now = 10.0;

@@ -25,6 +25,10 @@ const TEMPO_SOURCE: &str = "source_du_tempo";
 const TEMPO_DEVICE: &str = "peripherique_du_tempo";
 /// The source's values in that file.
 const SOURCES: [(sl_beat::Source, &str); 3] = [(sl_beat::Source::Manual, "manuel"), (sl_beat::Source::Computer, "son_du_pc"), (sl_beat::Source::Input, "entree_son")];
+/// The key of « Mode invité » in the preferences file.
+const GUEST_MODE: &str = "mode_invite";
+/// The key of the guest auto-resume delay, in seconds (default 30).
+const GUEST_AUTO_RESUME: &str = "reprise_auto_invite";
 
 /// The folders softlight uses on this computer.
 #[derive(Debug, Clone)]
@@ -53,7 +57,7 @@ impl Folders {
 }
 
 /// What is remembered between launches.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Preferences {
     /// The show opened at the next launch.
     pub last_show: Option<PathBuf>,
@@ -63,6 +67,24 @@ pub struct Preferences {
     /// Where the tempo comes from (`crate::listen`). « Manuel » unless the
     /// file says otherwise.
     pub tempo: sl_beat::Choice,
+    /// Mode invité : la manette est restreinte quand elle est prêtée à un
+    /// invité. Off unless the file says so.
+    pub guest_mode: bool,
+    /// Delay before the show resumes on its own after the guest lets go,
+    /// in seconds (default 30).
+    pub guest_auto_resume_seconds: u32,
+}
+
+impl Default for Preferences {
+    fn default() -> Self {
+        Self {
+            last_show: None,
+            delete_without_asking: false,
+            tempo: sl_beat::Choice::default(),
+            guest_mode: false,
+            guest_auto_resume_seconds: 30,
+        }
+    }
 }
 
 impl Preferences {
@@ -75,6 +97,8 @@ impl Preferences {
             last_show: value.get(LAST_SHOW).and_then(Value::as_str).map(PathBuf::from),
             delete_without_asking: value.get(DELETE_WITHOUT_ASKING).and_then(Value::as_bool).unwrap_or(false),
             tempo: tempo_of(&value),
+            guest_mode: value.get(GUEST_MODE).and_then(Value::as_bool).unwrap_or(false),
+            guest_auto_resume_seconds: value.get(GUEST_AUTO_RESUME).and_then(Value::as_u64).and_then(|v| u32::try_from(v).ok()).unwrap_or(30),
         }
     }
 
@@ -86,6 +110,8 @@ impl Preferences {
             DELETE_WITHOUT_ASKING: self.delete_without_asking,
             TEMPO_SOURCE: SOURCES.iter().find(|(source, _)| *source == self.tempo.source).map(|(_, key)| *key),
             TEMPO_DEVICE: self.tempo.device,
+            GUEST_MODE: self.guest_mode,
+            GUEST_AUTO_RESUME: self.guest_auto_resume_seconds,
         });
         std::fs::write(folder.join(FILE), value.to_string())
     }
@@ -108,7 +134,7 @@ mod tests {
     fn preferences_read_back_and_bad_files_mean_nothing_remembered() {
         let dir = tempfile::tempdir().unwrap();
         assert_eq!(Preferences::load(dir.path()), Preferences::default());
-        let prefs = Preferences { last_show: Some(PathBuf::from("C:/shows/concert.softlight")), delete_without_asking: false, tempo: sl_beat::Choice::default() };
+        let prefs = Preferences { last_show: Some(PathBuf::from("C:/shows/concert.softlight")), delete_without_asking: false, tempo: sl_beat::Choice::default(), guest_mode: false, guest_auto_resume_seconds: 30 };
         prefs.save(dir.path()).unwrap();
         assert_eq!(Preferences::load(dir.path()), prefs);
         let quiet = Preferences { delete_without_asking: true, ..prefs };
@@ -133,5 +159,28 @@ mod tests {
         assert_eq!(Preferences::load(dir.path()).tempo.device, None, "the system's default device");
         std::fs::write(dir.path().join(FILE), r#"{"source_du_tempo": "laser"}"#).unwrap();
         assert_eq!(Preferences::load(dir.path()).tempo, sl_beat::Choice::default(), "unknown: Manuel");
+    }
+
+    #[test]
+    fn guest_mode_and_resume_delay_are_remembered() {
+        let dir = tempfile::tempdir().unwrap();
+        let prefs = Preferences {
+            guest_mode: true,
+            guest_auto_resume_seconds: 45,
+            ..Preferences::default()
+        };
+        prefs.save(dir.path()).unwrap();
+        let loaded = Preferences::load(dir.path());
+        assert!(loaded.guest_mode, "mode invité mémorisé");
+        assert_eq!(loaded.guest_auto_resume_seconds, 45, "délai de reprise mémorisé");
+        // Valeurs par défaut quand le fichier les manque
+        let empty = Preferences::default();
+        assert!(!empty.guest_mode, "mode invité off par défaut");
+        assert_eq!(empty.guest_auto_resume_seconds, 30, "30 s par défaut");
+        // Fichier ancien sans les clés : valeurs par défaut
+        std::fs::write(dir.path().join(FILE), r#"{"dernier_show": null}"#).unwrap();
+        let old_file = Preferences::load(dir.path());
+        assert!(!old_file.guest_mode, "ancien fichier: mode invité off");
+        assert_eq!(old_file.guest_auto_resume_seconds, 30, "ancien fichier: 30 s par défaut");
     }
 }

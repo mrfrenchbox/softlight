@@ -47,9 +47,9 @@ fn cross_is_go_square_the_blackout() {
     let (mut pads, mut show) = bench();
     press(&mut pads, &mut show, Button::South);
     assert_eq!(show.current_scene, Some(1), "Go: the next scene");
-    press(&mut pads, &mut show, Button::West);
+    press(&mut pads, &mut show, Button::Home);
     assert!(show.blackout);
-    press(&mut pads, &mut show, Button::West);
+    press(&mut pads, &mut show, Button::Home);
     assert!(!show.blackout);
 }
 
