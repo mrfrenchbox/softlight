@@ -298,3 +298,60 @@ Relance tests, clippy et la vérification Windows et compare aux chiffres annonc
 Corrige les petits défauts toi-même (un commit chacun) ; pour les gros, liste-les pour Némotron. Si tout est bon : fusionne dans main (git merge --no-ff), relance les tests,
 coche la branche dans la section 4, mets à jour docs/reprise.md, docs/carte-du-code.md et la fiche du coffre, puis dis-moi ce que je dois essayer.
 ```
+
+## 7. Mode « tout d'une traite » (décidé le 19 décembre 2026)
+
+François peut demander à Némotron d'enchaîner toutes les branches sans attendre entre elles. Dans ce mode :
+
+- **Une seule copie de travail** : `~/softlight-wt/vague3`, un seul dossier de compilation `~/softlight-wt/target-vague3`.
+- **Branches empilées** : chaque branche part de la précédente (pas de `main`), pour que les suivantes s'appuient sur les premières (la timeline sur le son des vidéos, la télécommande sur la cue tenue). Claude les relit et les fusionne dans l'ordre.
+- **Pas d'attente de l'accord de François** : la proposition est écrite dans `docs/vagues/<nom>.md` avant de coder. Quand le plan donne une « Proposition », elle est appliquée. Chaque choix fait sans François est noté comme **hypothèse** dans le journal.
+- **Journal** : `docs/vagues/journal.md`, complété après **chaque** commit (voir le prompt). C'est lui qui permet de reprendre après une coupure.
+- **Arrêt** : une branche suivante ne commence que si la précédente est verte (tests, clippy, Windows). Bloqué sur la même erreur après 3 essais : écrire le blocage dans le journal et **s'arrêter**.
+- **Ce qui n'est pas codé dans ce mode** : NDI (licence à valider par François), appli Android si les outils Android ne sont pas déjà installés sur le PC, laser ILDA et visualiseur 3D (à discuter d'abord). Pour ceux-là : seulement une proposition écrite avec les questions pour François.
+
+### Prompt
+
+```text
+Projet softlight (~/softlight) : logiciel de lumière qui tourne pendant de vrais spectacles. Un plantage ou un noir non voulu sur scène est la pire panne.
+Tu codes TOUTE la vague 3 d'une traite, branche après branche, sans attendre mon accord entre les branches.
+
+PRÉPARATION
+1. Lis CLAUDE.md, puis docs/plan-vague3.md EN ENTIER (sections 1 à 7). La section 1 (règles) est obligatoire à chaque ligne de code.
+2. Si docs/vagues/journal.md existe déjà dans ~/softlight-wt/vague3 : tu reprends après une coupure. Lis le journal, va dans ce dossier, et continue là où il s'arrête.
+3. Sinon, crée ta copie de travail, à partir de main :
+   git -C ~/softlight worktree add ~/softlight-wt/vague3 -b vague3/cue-tenue main
+   Travaille uniquement dans ~/softlight-wt/vague3 (jamais sur /mnt/commun).
+   Préfixe CHAQUE commande cargo par : CARGO_TARGET_DIR=~/softlight-wt/target-vague3 CARGO_BUILD_JOBS=8
+4. graphify update . (à refaire au début de chaque branche).
+
+ORDRE DES BRANCHES (chacune part de la précédente : git switch -c vague3/<suivante>)
+  cue-tenue (4.2) → telecommande-web (4.3) → son-video (4.4)
+  → timeline-t1 → timeline-t2 → timeline-t3 → timeline-t4 → timeline-t5 → timeline-t6 → timeline-t7 (4.5)
+  → entrees-video (4.6, webcam seulement : pas de NDI) → laser-dmx (4.7)
+  → telecommande-android (4.8) : seulement si les outils Android sont déjà installés sur le PC, sinon proposition écrite seulement
+  → laser-ilda (4.9) et visualiseur-3d (4.10) : AUCUN code, seulement une proposition écrite avec les questions pour François.
+
+POUR CHAQUE BRANCHE
+a. Écris d'abord docs/vagues/<nom>.md : ce que tu vas faire, les fichiers touchés, les choix d'usage que tu prends toi-même (en appliquant les « Propositions » du plan quand il y en a).
+b. Code par petites étapes : test d'abord, puis le code, puis cargo test et cargo clippy. Un commit par étape vérifiée, un seul sujet par commit.
+c. APRÈS CHAQUE COMMIT, ajoute une entrée à docs/vagues/journal.md et inclus-la dans le commit suivant (ou fais un commit « docs: journal ») :
+     ### <date et heure> — vague3/<nom> — <commit court>
+     - Fait : ce que tu viens de faire, en français simple
+     - Fichiers : la liste
+     - Tests : le chiffre exact (commande de la section 1.3), clippy : nombre d'avertissements
+     - Hypothèses : chaque choix fait sans François
+     - Reste à faire dans cette branche
+d. Fin de branche : cargo test --workspace passe, cargo clippy --workspace --all-targets sans AUCUN avertissement, cargo check --target x86_64-pc-windows-gnu -p softlight passe.
+   Complète docs/vagues/<nom>.md (fait, données ajoutées au show, bibliothèques et licences, essais à faire par François, lignes pour la carte du code) et docs/softlight.md (mode d'emploi).
+   Ajoute au journal : « Branche vague3/<nom> terminée, prête pour la relecture de Claude », puis passe à la suivante.
+e. Si une erreur résiste après 3 essais, ou si une règle de la section 1 t'empêcherait d'avancer : écris le blocage dans le journal et ARRÊTE-TOI. Ne commence jamais une branche sur une branche cassée.
+
+INTERDITS
+Jamais de fenêtre softlight (pas de cargo run). Jamais de git push, jamais de merge dans main, jamais de modification de main. Jamais d'écriture dans ~/coffre.
+Ne modifie pas docs/reprise.md, docs/carte-du-code.md, docs/plan-vague3.md. Pas de nouvelle bibliothèque à licence propriétaire. Pas de numéro de format de show modifié.
+N'écris jamais qu'une chose est faite si elle n'est pas branchée jusqu'au bout (réglage visible, chargé, enregistré, documenté). Pense au démarrage de softlight, pas seulement à l'ouverture d'un show.
+
+FIN
+Ton dernier message, et la fin du journal : un tableau des branches (terminée / partielle / pas commencée / proposition seulement), le chiffre exact des tests sur la dernière branche, toutes les hypothèses prises sans François, et la liste des essais que François devra faire à l'écran et avec le matériel.
+```
