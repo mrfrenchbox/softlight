@@ -97,6 +97,8 @@ Si un choix d'usage n'est pas tranché dans ta section, **arrête-toi et demande
 
 - `invite-memo` (19 décembre) : `docs/vagues/<nom>.md` manquait ; le dossier de travail était sur `/mnt/commun` ; et un bug de lancement : le show vide du démarrage écrasait la préférence avant que le dernier show soit ouvert. **Penser au démarrage de softlight** (show vide, premier affichage, question de la copie de secours) et pas seulement à l'ouverture d'un show.
 
+- `cue-tenue` (20 décembre) : un changement de fonction partagée a touché toutes les cues (vidéos) ; un état d'interface (souris) pouvait rester bloqué quand le panneau n'est plus affiché ; le débranchement du MIDI oublié alors que le plan le demandait ; compte rendu inexact (fichier dit modifié qui ne l'était pas) ; « proposition seulement » annoncé pour trois branches sans aucun fichier écrit ; arrêt après la première branche en mode « tout d'une traite », sans raison écrite. **Quand une branche est finie, enchaîner la suivante** ; écrire vraiment les propositions annoncées.
+
 ### Ce que Claude vérifiera à la relecture
 
 - Les règles de la section 1, une par une.
@@ -124,7 +126,7 @@ Faire une branche à la fois, dans cet ordre, sauf si François en décide autre
 | # | Branche | Taille | Fait |
 |---|---|---|---|
 | 4.1 | `vague3/invite-memo` | petite | ☑ fusionnée le 19 décembre (`4437a0d`) |
-| 4.2 | `vague3/cue-tenue` | petite | ☐ |
+| 4.2 | `vague3/cue-tenue` | petite | ☑ fusionnée le 20 décembre (`1c47126`) |
 | 4.3 | `vague3/telecommande-web` | moyenne | ☐ |
 | 4.4 | `vague3/son-video` | moyenne | ☐ |
 | 4.5 | `vague3/timeline` (étapes T1 à T7, une sous-branche par étape) | très grosse | ☐ |
