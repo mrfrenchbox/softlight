@@ -29,7 +29,7 @@ use crate::DesignApp;
 use crate::frame_pace::Pacer;
 use crate::playback_thread::{self, PlaybackThread};
 use crate::threads::lock;
-use crate::{between_frames, deferred, gpu_choice, main_window, output_window, theme};
+use crate::{between_frames, deferred, gpu_choice, main_window, mcp_listener, output_window, theme};
 
 /// The window as eframe sees it.
 struct Shell {
@@ -60,6 +60,10 @@ impl Shell {
                 None
             }
         };
+        // Start MCP listener for AI integration
+        if let Err(e) = mcp_listener::start_mcp_listener(Arc::clone(&app), &mut lock(&app).mcp_listener) {
+            tracing::warn!("Failed to start MCP listener: {}", e);
+        }
         Self { playback, app, pacer: Pacer::default() }
     }
 
@@ -134,6 +138,8 @@ impl eframe::App for Shell {
         if let Some(thread) = self.playback.take() {
             thread.stop();
         }
+        // Stop MCP listener
+        mcp_listener::stop_mcp_listener(&mut lock(&self.app).mcp_listener);
         lock(&self.app).exit();
     }
 }

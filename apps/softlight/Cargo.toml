@@ -32,6 +32,7 @@ sl-gamepad = { path = "../../crates/sl-gamepad" }
 sl-gdtf = { path = "../../crates/sl-gdtf" }
 sl-hap = { path = "../../crates/sl-hap" }
 sl-midi = { path = "../../crates/sl-midi" }
+sl-mcp = { path = "../../crates/sl-mcp" }
 sl-show = { path = "../../crates/sl-show" }
 sl-store = { path = "../../crates/sl-store" }
 sl-usbdmx = { path = "../../crates/sl-usbdmx" }
@@ -41,6 +42,8 @@ sl-video = { path = "../../crates/sl-video" }
 thread-priority = "3.1.1"
 usvg = "0.50.0"
 wgpu = { version = "30.0.2", default-features = false, features = ["naga-ir", "wgsl", "std"] }
+anyhow = "1.0"
+tracing = "0.1"
 
 [dev-dependencies]
 tempfile = "3.27.0"

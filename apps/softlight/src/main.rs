@@ -113,6 +113,7 @@ mod patch_view;
 mod panels;
 mod pen;
 mod perf;
+mod mcp_listener;
 mod perf_window;
 mod picture_fit;
 mod pixel_map;
@@ -271,6 +272,8 @@ struct DesignApp {
     /// Whether softlight is the program in front, and held back when not
     /// (`frame_pace::Standing`).
     standing: frame_pace::Standing,
+    /// MCP listener for AI integration.
+    mcp_listener: mcp_listener::McpListenerState,
 }
 
 /// Pace of the work done while nothing is drawn (the window minimized or
@@ -369,6 +372,7 @@ impl DesignApp {
             fitted: false,
             start,
             standing: frame_pace::Standing::default(),
+            mcp_listener: mcp_listener::McpListenerState::new(),
         }
     }
 
