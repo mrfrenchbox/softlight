@@ -9,7 +9,7 @@ use super::*;
 fn running_cue(bench: &mut Bench, level: f32) {
     let mut state = State::default();
     state.set(Setting::FixtureIntensity(0), Value::Number(level));
-    bench.show.cues.push(crate::model::Cue { name: "Sous".to_owned(), state, timeline: crate::timeline::Timeline::default() });
+    bench.show.cues.push(crate::model::Cue { name: "Sous".to_owned(), state, timeline: crate::timeline::Timeline::default(), trigger: Default::default() });
     let cue = bench.show.cues.len() - 1;
     bench.show.toggle_cue(cue);
     bench.tick();

@@ -99,7 +99,7 @@ fn starting_a_movement_a_cue_already_plays_does_not_dip() {
     let fx = AttributeEffect { wave: Wave::Sine, bars: 2.0, size: 0.1, phase: 0.0, adapt: true };
     state.set(Setting::AttrFx(0, Attribute::Pan), Value::Effect(fx));
     state.set(Setting::AttrFx(1, Attribute::Pan), Value::Effect(fx));
-    show.cues.push(Cue { name: "Balayage".to_owned(), state, timeline: Timeline::default() });
+    show.cues.push(Cue { name: "Balayage".to_owned(), state, timeline: Timeline::default(), trigger: Default::default() });
     show.toggle_cue(0);
     biggest_step(&mut show, 2.0);
     play(&mut show, &HEROES, Family::Movement, "Vague pan");

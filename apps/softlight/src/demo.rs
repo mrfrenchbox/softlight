@@ -308,21 +308,25 @@ fn cues(show: &Show) -> Vec<Cue> {
             name: "Flash écran".to_owned(),
             state: flash,
             timeline: flash_t,
+            trigger: Default::default(),
         },
         Cue {
             name: "Wash rouges".to_owned(),
             state: red,
             timeline: hold(),
+            trigger: Default::default(),
         },
         Cue {
             name: "Lyres face blanc".to_owned(),
             state: white_spots,
             timeline: hold(),
+            trigger: Default::default(),
         },
         Cue {
             name: "Barres éteintes".to_owned(),
             state: bars_off,
             timeline: hold(),
+            trigger: Default::default(),
         },
     ]
 }

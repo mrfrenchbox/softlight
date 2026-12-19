@@ -157,6 +157,7 @@ impl Show {
         self.cues.push(Cue {
             name,
             state,
+            trigger: Default::default(),
             timeline: Timeline {
                 looped: false,
                 length_beats: 4.0,
@@ -168,14 +169,34 @@ impl Show {
         self.focus = Focus::Cue(index);
     }
 
-    /// Starts a cue, or stops it if it is running.
-    pub fn toggle_cue(&mut self, index: usize) {
+    /// Lance la cue `index` si elle n'est pas déjà lancée (cue tenue).
+    /// Rien si l'index n'existe pas.
+    pub fn start_cue(&mut self, index: usize) {
+        if self.cue_running(index) {
+            return;
+        }
+        let Some(cue) = self.cues.get(index) else { return };
+        self.videos.cue_ended();
+        self.videos.cue_started(self.videos_in(&cue.state));
+        self.active_cues.push((index, self.beat_clock));
+    }
+
+    /// Arrête la cue `index` si elle est lancée. Rien sinon.
+    pub fn stop_cue(&mut self, index: usize) {
         if let Some(pos) = self.active_cues.iter().position(|(i, _)| *i == index) {
             self.active_cues.remove(pos);
             self.videos.cue_ended();
-        } else if let Some(cue) = self.cues.get(index) {
-            self.videos.cue_started(self.videos_in(&cue.state));
-            self.active_cues.push((index, self.beat_clock));
+        }
+    }
+
+    /// Lance ou arrête la cue (bascule, le comportement d'aujourd'hui).
+    /// Une cue tenue se lance à l'appui (`start_cue`) et s'arrête au
+    /// relâché (`stop_cue`) : ce basculement ne lui s'applique donc pas.
+    pub fn toggle_cue(&mut self, index: usize) {
+        if self.cue_running(index) {
+            self.stop_cue(index);
+        } else {
+            self.start_cue(index);
         }
     }
 

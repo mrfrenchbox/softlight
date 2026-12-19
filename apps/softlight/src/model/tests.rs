@@ -277,6 +277,64 @@ fn time_never_goes_backwards_for_the_show() {
 }
 
 #[test]
+fn une_cue_neuve_est_en_bascule() {
+    let show = demo();
+    assert_eq!(show.cues[0].trigger, TriggerMode::Toggle, "une cue neuve est en bascule");
+}
+
+#[test]
+fn une_cue_tenue_se_lance_a_lappui_et_sarrete_au_relache() {
+    let mut show = demo();
+    let index = 2;
+    show.cues[index].trigger = TriggerMode::Held;
+    assert!(!show.cue_running(index), "rien ne joue au depart");
+    show.start_cue(index);
+    assert!(show.cue_running(index), "l'appui lance la cue tenue");
+    show.start_cue(index);
+    assert!(show.cue_running(index), "relancer une cue deja lancee ne fait rien");
+    show.stop_cue(index);
+    assert!(!show.cue_running(index), "le relache arrete la cue tenue");
+    show.stop_cue(index);
+    assert!(!show.cue_running(index), "arreter une cue deja arretee ne fait rien");
+}
+
+#[test]
+fn toggle_cue_bascule_garde_sa_semantique() {
+    let mut show = demo();
+    let index = 0;
+    assert_eq!(show.cues[index].trigger, TriggerMode::Toggle);
+    show.toggle_cue(index);
+    assert!(show.cue_running(index), "un premier appui lance");
+    show.toggle_cue(index);
+    assert!(!show.cue_running(index), "un second appui arrete");
+}
+
+#[test]
+fn un_show_sans_champ_trigger_lit_la_cue_en_bascule() {
+    let mut show = demo();
+    show.cues[0].trigger = TriggerMode::Held;
+    let text = crate::document::to_text(&show, &[]).unwrap();
+    assert!(text.contains(r#""trigger":"tenue""#), "le nouveau format ecrit le champ");
+    let mut value: serde_json::Value = serde_json::from_str(&text).unwrap();
+    value
+        .get_mut("cues")
+        .and_then(|cues| cues.as_array_mut())
+        .and_then(|cues| cues.first_mut())
+        .and_then(|cue| cue.as_object_mut())
+        .map(|cue| {
+            cue.remove("trigger");
+        });
+    let (back, warnings) =
+        crate::document::from_text(&value.to_string(), Path::new("pas-de-materiaux"), &[]).unwrap();
+    assert!(warnings.is_empty(), "{warnings:?}");
+    assert_eq!(
+        back.cues[0].trigger,
+        TriggerMode::Toggle,
+        "un ancien show lit la cue en bascule"
+    );
+}
+
+#[test]
 fn the_guest_preferences_are_taken_by_the_show() {
     let mut show = demo();
     show.take_guest_preferences(true, 45);

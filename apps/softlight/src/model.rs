@@ -259,8 +259,22 @@ pub struct Scene {
     pub skip_auto: bool,
 }
 
+/// Comment une cue se lance et s'arrête : « bascule » (défaut) — un appui
+/// lance ou arrête — ou « tenue » — jouée tant qu'on appuie, arrêtée au
+/// relâché (manette, MIDI, carte de la cue).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
+pub enum TriggerMode {
+    #[default]
+    #[serde(rename = "bascule")]
+    Toggle,
+    #[serde(rename = "tenue")]
+    Held,
+}
+
 /// A few settings, and maybe an animation, played over the scene while it
-/// runs (started and stopped by hand, `Show::toggle_cue`).
+/// runs (started and stopped by hand, `Show::toggle_cue`). En tenue, la cue
+/// se lance à l'appui et s'arrête au relâché (`Show::start_cue`,
+/// `Show::stop_cue`) ; `Show::toggle_cue` garde le basculement d'aujourd'hui.
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Cue {
     /// As shown in the cue list and on the inspector's chips.
@@ -270,6 +284,10 @@ pub struct Cue {
     /// Its animation. A one-shot timeline with lanes ends the cue when it
     /// ends; otherwise the cue runs until stopped.
     pub timeline: Timeline,
+    /// Bascule par défaut : les shows enregistrés avant ce champ lisent
+    /// `bascule` (`#[serde(default)]`) et se comportent comme avant.
+    #[serde(default)]
+    pub trigger: TriggerMode,
 }
 
 /// Drawing aids shared with the outputs: where the pointer is on the plan
