@@ -45,9 +45,11 @@ use crate::timeline::Timeline;
 // `by_hand.rs` (what a controller holds over the cues), `tempo.rs` (tap
 // tempo, typed BPM, downbeat), `noted.rs` and `renumber.rs` (what the
 // undo history needs: what playing wrote, what plays following the
-// lists).
+// lists), `bar.rs` (how a fixed fixture lies on the plan: angle, size,
+// pixel order).
 // This file keeps the types, building a show, groups and the selection,
 // surface geometry, and the helpers that read a `Setting`.
+mod bar;
 mod by_hand;
 mod fixture_ops;
 mod forget;
@@ -61,6 +63,7 @@ mod surface_ops;
 mod tempo;
 mod video;
 
+pub use bar::{Bar, repair_bars};
 pub use crate::midi::MidiTarget;
 pub use noted::Played;
 pub use renumber::{Renumber, Renumbering};
@@ -228,6 +231,12 @@ pub struct Element {
     /// what it is given on the canvas is sent to that fixture in DMX.
     #[serde(default)]
     pub fixture: Option<u32>,
+    /// How a fixed fixture lies on the plan (`model/bar.rs`): angle, size,
+    /// the end of its pixel 1. Absent from older canvases, and not written
+    /// while it is the default (horizontal, 1.10 m, pixel 1 on the left).
+    /// A moving head keeps the default.
+    #[serde(default, skip_serializing_if = "Bar::is_default")]
+    pub bar: Bar,
 }
 
 /// A stored look: every setting, an animation played while it runs, and
@@ -780,6 +789,7 @@ fn row(
                 address: format!("U{universe}.{:03}", 1 + i * 16),
                 locked: false,
                 fixture: None,
+                bar: Bar::DEFAULT,
             }
         })
         .collect()

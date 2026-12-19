@@ -425,6 +425,7 @@ pub fn add(show: &mut Show, patch: &mut sl_show::Show, fixtures: Vec<Fixture>, k
             address: address_text(fixture.address),
             locked: false,
             fixture: Some(fixture.id.0),
+            bar: crate::model::Bar::DEFAULT,
         });
     }
     // What their GDTF file said of the movement, now that the type is used.

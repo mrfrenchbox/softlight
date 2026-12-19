@@ -271,6 +271,7 @@ pub struct Opened {
 
 /// A show from its saved canvas, with what the user should know (missing
 /// screens, missing media files…). Indices that point at nothing,
+<<<<<<< HEAD
 /// impossible timelines, fixtures at no position and an impossible stage
 /// size are put right first, each with a warning. A user material whose
 /// file is missing is read from the copy in `copies` (the show file's
@@ -289,6 +290,7 @@ pub fn from_text_with(text: &str, materials: &Path, monitors: &[Monitor], copies
     warnings.extend(repair_indices(&mut document));
     warnings.extend(repair_timelines(&mut document));
     warnings.extend(repair_positions(&mut document.elements));
+    warnings.extend(crate::model::repair_bars(&mut document.elements));
     let (stage, stage_warning) = Stage::repaired(document.stage.width, document.stage.depth);
     warnings.extend(stage_warning);
     let copies = Copies::read(copies, &mut warnings);
