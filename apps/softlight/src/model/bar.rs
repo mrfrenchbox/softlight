@@ -120,9 +120,8 @@ impl Bar {
     #[must_use]
     pub fn with_corner_at(self, center: Pos2, corner: usize, to: Pos2) -> (Pos2, Self) {
         let (along, across) = side_signs(corner);
-        let half = self.size() / 2.0;
         let (axis, side) = (self.axis(), self.across());
-        let fixed = center - axis * (along * half.x) - side * (across * half.y);
+        let fixed = self.corners(center)[(corner + 2) % 4];
         let reach = to - fixed;
         let bounded = |v: f32| if v.is_finite() { v.clamp(Self::MIN_SIDE, Self::MAX_SIDE) } else { Self::MIN_SIDE };
         let length = bounded(reach.dot(axis) * along);
