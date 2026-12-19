@@ -78,7 +78,15 @@ fn locate(folder: &str, built_at: Option<&str>, in_project: &str, user: Option<P
     let around = || program.as_deref().and_then(|dir| sources_root(dir, is_project)).map(|root| root.join(in_project));
     let project = built_at.map(PathBuf::from).or_else(around);
     let places = Places { beside: program.as_deref().map(|dir| dir.join(folder)), project, user };
-    choose(places, Path::is_dir, can_be_made).unwrap_or_else(|| PathBuf::from(folder))
+    choose(places, Path::is_dir, |path| !inside_mac_app(path) && can_be_made(path)).unwrap_or_else(|| PathBuf::from(folder))
+}
+
+/// Whether `path` lies inside a Mac application (`….app/Contents/…`). No
+/// folder is made there: a file added inside the app breaks its signature
+/// and is lost at the next update, so the user's materials go to the
+/// user's own softlight folder instead.
+fn inside_mac_app(path: &Path) -> bool {
+    path.ancestors().any(|dir| dir.file_name().is_some_and(|name| name == "Contents") && dir.parent().and_then(Path::extension).is_some_and(|ext| ext.eq_ignore_ascii_case("app")))
 }
 
 /// The project's top folder when the program sits in its build folder
@@ -141,6 +149,13 @@ mod tests {
 
     fn places(beside: Option<&str>, project: Option<&str>, user: Option<&str>) -> Places {
         Places { beside: beside.map(PathBuf::from), project: project.map(PathBuf::from), user: user.map(PathBuf::from) }
+    }
+
+    #[test]
+    fn nothing_is_made_inside_a_mac_app() {
+        assert!(inside_mac_app(Path::new("/Users/a/Applications/softlight.app/Contents/MacOS/materiaux")));
+        assert!(!inside_mac_app(Path::new("/Users/a/softlight/materiaux")));
+        assert!(!inside_mac_app(Path::new("/Users/a/Contents/MacOS/materiaux")), "a folder named Contents outside an app");
     }
 
     #[test]
