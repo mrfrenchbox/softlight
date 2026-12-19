@@ -360,6 +360,16 @@ fn tempo(ui: &mut Ui, show: &mut Show, listen: &mut crate::listen::Listen) {
             show.set_bpm(bpm);
         }
     }
+    // Indicateur de la source de tempo actuelle (visible sans ouvrir le menu)
+    let source_label = match listen.choice.source {
+        sl_beat::Source::Manual => "Manuel",
+        sl_beat::Source::Computer => "Son du PC",
+        sl_beat::Source::Input => "Entrée son",
+    };
+    let device_part = listen.choice.device.as_ref()
+        .map_or_else(|| "".to_owned(), |d| format!(" · {}", d));
+    ui.label(RichText::new(format!("Tempo : {}{}", source_label, device_part)).small().color(theme::TEXT_MUTED));
+    ui.separator();
     crate::tempo_menu::menu_button(ui, show, listen);
     crate::tempo_menu::auto_button(ui, show);
 }

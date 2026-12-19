@@ -53,6 +53,8 @@ pub fn menu_button(ui: &mut Ui, show: &mut Show, listen: &mut Listen) {
         source_section(ui, listen);
         ui.separator();
         auto_section(ui, show);
+        ui.separator();
+        preferences_section(ui, show);
     });
     // Opened: the devices of this computer are listed afresh.
     if opened.response.clicked() {
@@ -116,9 +118,30 @@ fn device_list(ui: &mut Ui, listen: &mut Listen) {
 /// « Enchaînement auto »: on or off, beats per scene, the pause.
 fn auto_section(ui: &mut Ui, show: &mut Show) {
     ui.label(RichText::new("ENCHAÎNEMENT AUTO").small().strong().color(theme::TEXT_MUTED));
-    let mut on = show.auto.on;
-    if ui.checkbox(&mut on, "Enchaîner les scènes sur le tempo").changed() {
-        show.set_auto(on);
+    let on = show.auto.on;
+    let hint = if on {
+        "Désactiver l'enchaînement auto : les scènes ne se suivent plus toutes seules."
+    } else {
+        "Activer l'enchaînement auto : les scènes se suivent sur le tempo, tous les N beats. Une confirmation s'affiche avant."
+    };
+    if ui.add(egui::Button::selectable(show.auto.on, RichText::new(if on { "⏹ Arrêter l'auto" } else { "▶ Lancer l'auto" }))).on_hover_text(hint).clicked() {
+        if !on {
+            show.auto.confirm_pending = true;
+        } else {
+            show.set_auto(false);
+        }
+    }
+    if show.auto.confirm_pending {
+        ui.colored_label(theme::WARN, "L'auto va changer les scènes toute seule. Confirmer ?");
+        ui.horizontal(|ui| {
+            if ui.button("Oui, lancer").clicked() {
+                show.set_auto(true);
+                show.auto.confirm_pending = false;
+            }
+            if ui.button("Non").clicked() {
+                show.auto.confirm_pending = false;
+            }
+        });
     }
     ui.horizontal(|ui| {
         ui.label("Tous les");
@@ -135,6 +158,28 @@ fn auto_section(ui: &mut Ui, show: &mut Show) {
     });
     ui.label(
         RichText::new("Ordre : celui de la liste des scènes. Pour en laisser une de côté : double-clic sur la scène, puis décocher « Dans l'enchaînement auto ». Toujours arrêté à l'ouverture d'un show.")
+            .small()
+            .color(theme::TEXT_FAINT),
+    );
+}
+
+/// Préférences de cet ordinateur : mode invité et délai de reprise.
+fn preferences_section(ui: &mut Ui, show: &mut Show) {
+    ui.label(RichText::new("PRÉFÉRENCES").small().strong().color(theme::TEXT_MUTED));
+    ui.separator();
+    let mut guest = show.guest_mode;
+    if ui.checkbox(&mut guest, "Mode invité (la manette est restreinte)").changed() {
+        show.guest_mode = guest;
+    }
+    if guest {
+        ui.horizontal(|ui| {
+            ui.label("Reprise après :");
+            ui.add(egui::DragValue::new(&mut show.guest_auto_resume_seconds).range(5..=600).speed(1.0).fixed_decimals(0).suffix(" s"));
+            ui.label("5 s minimum pour avoir le temps de reprendre la manette.");
+        });
+    }
+    ui.label(
+        RichText::new("En mode invité, la manette ne peut pas lever le noir, changer de show, toucher au patch ni quitter. Quand l'invité lâche, le show reprend seul après le délai choisi.")
             .small()
             .color(theme::TEXT_FAINT),
     );

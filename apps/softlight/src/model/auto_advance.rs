@@ -88,6 +88,8 @@ impl AutoSettings {
 pub struct AutoAdvance {
     /// Switched on (top bar, « Auto »).
     pub on: bool,
+    /// Waiting for user confirmation before switching on.
+    pub confirm_pending: bool,
     pub settings: AutoSettings,
     /// The beat of the next change, on `Show::beat_clock`; `None`: the
     /// next whole beat.
@@ -102,6 +104,7 @@ impl Show {
     /// next beat.
     pub fn set_auto(&mut self, on: bool) {
         self.auto.on = on;
+        self.auto.confirm_pending = false;
         self.auto.next = None;
         self.auto.paused_until = None;
     }
