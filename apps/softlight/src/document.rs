@@ -278,7 +278,6 @@ pub struct Opened {
 
 /// A show from its saved canvas, with what the user should know (missing
 /// screens, missing media files…). Indices that point at nothing,
-<<<<<<< HEAD
 /// impossible timelines, fixtures at no position and an impossible stage
 /// size are put right first, each with a warning. A user material whose
 /// file is missing is read from the copy in `copies` (the show file's
