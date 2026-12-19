@@ -73,6 +73,8 @@ Si un choix d'usage n'est pas tranché dans ta section, **arrête-toi et demande
        git -C ~/softlight worktree add ~/softlight-wt/<nom> -b vague3/<nom> main
        cd ~/softlight-wt/<nom>
 
+   Le dossier est **toujours** `~/softlight-wt/<nom>` (disque Linux), jamais sur `/mnt/commun` : cette partition Windows (NTFS) est lente et partagée avec Windows.
+
    Préfixer **chaque** commande cargo par :
 
        CARGO_TARGET_DIR=~/softlight-wt/target-<nom> CARGO_BUILD_JOBS=4
@@ -90,6 +92,10 @@ Si un choix d'usage n'est pas tranché dans ta section, **arrête-toi et demande
    - la liste des essais à faire par François ;
    - la phrase : « Branche vague3/<nom> prête pour la relecture de Claude. »
 8. **Relecture** : Claude relit la branche et la fusionne, ou liste ce qu'il faut corriger. Corriger sur la même branche, puis refaire les points 6 et 7.
+
+### Leçons des relectures précédentes
+
+- `invite-memo` (19 décembre) : `docs/vagues/<nom>.md` manquait ; le dossier de travail était sur `/mnt/commun` ; et un bug de lancement : le show vide du démarrage écrasait la préférence avant que le dernier show soit ouvert. **Penser au démarrage de softlight** (show vide, premier affichage, question de la copie de secours) et pas seulement à l'ouverture d'un show.
 
 ### Ce que Claude vérifiera à la relecture
 
@@ -117,7 +123,7 @@ Faire une branche à la fois, dans cet ordre, sauf si François en décide autre
 
 | # | Branche | Taille | Fait |
 |---|---|---|---|
-| 4.1 | `vague3/invite-memo` | petite | ☐ |
+| 4.1 | `vague3/invite-memo` | petite | ☑ fusionnée le 19 décembre (`4437a0d`) |
 | 4.2 | `vague3/cue-tenue` | petite | ☐ |
 | 4.3 | `vague3/telecommande-web` | moyenne | ☐ |
 | 4.4 | `vague3/son-video` | moyenne | ☐ |

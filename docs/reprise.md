@@ -5,9 +5,10 @@
 ## Où on en est (19 décembre 2026, soir)
 
 - Vague 1 (pont IA, tubes, matériaux, BPM au son et enchaînement auto, OSC, installateurs) et mode invité de la vague 2 : dans `main`. Relus par Claude le 19 décembre, deux défauts du mode invité corrigés.
+- Vague 3 : `invite-memo` fusionnée (mode invité mémorisé, indicateur dans la barre du haut). Suivante : `cue-tenue`.
 - **Prochain travail : `docs/plan-vague3.md`**, codé par Némotron branche par branche, relu et fusionné par Claude. Il fait foi pour la timeline, la cue tenue, la télécommande, le son des vidéos, les entrées vidéo, le laser et le visualiseur 3D.
 - Dépôt en ligne privé : `github` (https://github.com/mrfrenchbox-debug/softlight). Copie Windows : `commun` (`/mnt/commun/softlight.git`).
-- Dernier contrôle complet (19 décembre) : 1 677 tests réussis, 0 échec, `clippy` sans avertissement, version Windows qui compile (`cargo check --target x86_64-pc-windows-gnu -p softlight`).
+- Dernier contrôle complet (19 décembre) : 1 679 tests réussis, 0 échec, `clippy` sans avertissement, version Windows qui compile (`cargo check --target x86_64-pc-windows-gnu -p softlight`).
 - Rien de la vague 1 ni du mode invité n'a encore tourné à l'écran : tout est vérifié par les tests seulement.
 - Programme compilé : `cargo build --release -p softlight -p sl-test`.
 
