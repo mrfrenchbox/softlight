@@ -1,4 +1,5 @@
-//! Top bar (file menu, mode, views, search, tempo, the Vidéo and DMX
+//! Top bar (file menu, mode, views, search, tempo with its source and the
+//! « Auto » rotation (`tempo_menu.rs`), the Vidéo and DMX
 //! switches, master, blackout) and status bar (the graphics card's warning
 //! when the processor draws alone, DMX output, Art-Net nodes, USB boxes,
 //! MIDI learning, frame rate and its cap, save state, selection).
@@ -118,7 +119,7 @@ pub enum DmxState {
 /// switch asked; the other controls change `show` directly, and the search
 /// button opens the command palette (`palette_open`). `steps`: what the
 /// menu's « Annuler » and « Refaire » would do.
-pub fn top_bar(ui: &mut Ui, show: &mut Show, palette_open: &mut bool, dmx: DmxState, steps: Steps<'_>) -> Option<BarAction> {
+pub fn top_bar(ui: &mut Ui, show: &mut Show, listen: &mut crate::listen::Listen, palette_open: &mut bool, dmx: DmxState, steps: Steps<'_>) -> Option<BarAction> {
     let mut file = None;
     let mut toggle = false;
     ui.horizontal_centered(|ui| {
@@ -146,7 +147,7 @@ pub fn top_bar(ui: &mut Ui, show: &mut Show, palette_open: &mut bool, dmx: DmxSt
             ui.add_space(theme::UNIT * 0.5);
             video_button(ui, show);
             ui.add_space(theme::UNIT * 2.0);
-            tempo(ui, show);
+            tempo(ui, show, listen);
             ui.add_space(theme::UNIT * 2.0);
             if icon_button(
                 ui,
@@ -324,8 +325,9 @@ fn segmented<T: Copy + PartialEq>(ui: &mut Ui, current: &mut T, options: &[(T, &
 }
 
 /// The tempo: Tap (also the T key, or a MIDI pad), four beat dots, the
-/// BPM, typed or dragged (20 to 300); read-only while a MIDI clock sets it.
-fn tempo(ui: &mut Ui, show: &mut Show) {
+/// BPM, typed or dragged (20 to 300), read-only while a MIDI clock or the
+/// sound sets it; then the source's menu and the « Auto » button.
+fn tempo(ui: &mut Ui, show: &mut Show, listen: &mut crate::listen::Listen) {
     let tap = ui
         .button("Tap")
         .on_hover_text("Tape en rythme (touche T) : le tempo suit tes 8 derniers appuis, le dernier est le premier temps de la mesure. Clic droit : l'assigner à un pad MIDI.");
@@ -346,15 +348,20 @@ fn tempo(ui: &mut Ui, show: &mut Show) {
     if show.tempo.clock_followed {
         ui.label(RichText::new(format!("{:.1} BPM · horloge", show.bpm)).monospace().color(theme::OK))
             .on_hover_text("Le tempo suit l'horloge MIDI (vue Interfaces). Le Tap reprend la main dès qu'elle s'arrête.");
-        return;
+    } else if show.tempo.sound_followed {
+        ui.label(RichText::new(format!("{:.1} BPM · son", show.bpm)).monospace().color(theme::OK))
+            .on_hover_text("Le tempo suit le son (menu à côté). Le Tap place le premier temps de la mesure ; pour saisir le tempo, choisir « Manuel ».");
+    } else {
+        let mut bpm = show.bpm;
+        let typed = ui
+            .add(egui::DragValue::new(&mut bpm).range(BPM_RANGE).speed(0.1).fixed_decimals(1).suffix(" BPM"))
+            .on_hover_text("Tempo de référence des effets et des lancements calés : clique pour le taper (20 à 300), glisse pour l'ajuster");
+        if typed.changed() {
+            show.set_bpm(bpm);
+        }
     }
-    let mut bpm = show.bpm;
-    let typed = ui
-        .add(egui::DragValue::new(&mut bpm).range(BPM_RANGE).speed(0.1).fixed_decimals(1).suffix(" BPM"))
-        .on_hover_text("Tempo de référence des effets et des lancements calés : clique pour le taper (20 à 300), glisse pour l'ajuster");
-    if typed.changed() {
-        show.set_bpm(bpm);
-    }
+    crate::tempo_menu::menu_button(ui, show, listen);
+    crate::tempo_menu::auto_button(ui, show);
 }
 
 /// Which of the four beats of the bar is current, on the show's beat clock

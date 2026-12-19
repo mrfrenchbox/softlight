@@ -98,6 +98,7 @@ mod isf;
 mod joystick;
 mod keys;
 mod layers;
+mod listen;
 mod main_window;
 mod material_copies;
 mod media;
@@ -131,6 +132,7 @@ mod shell;
 mod sidebar;
 mod state;
 mod surface_draw;
+mod tempo_menu;
 mod surface_fit_ui;
 mod surface_id;
 mod surfaces;
@@ -222,6 +224,9 @@ struct DesignApp {
     midi: midi::Midi,
     /// The gamepads, read in the background.
     pads: pads::Pads,
+    /// « Source du tempo »: the tempo heard in the sound, listened to in
+    /// the background.
+    listen: listen::Listen,
     /// The real patch: fixture types, fixtures, addresses, destinations.
     patch: sl_show::Show,
     /// The DMX output: off at launch and whenever another show is put in
@@ -340,6 +345,7 @@ impl DesignApp {
         // A review picture never takes the controllers from other programs.
         let midi = if capture.active() { midi::Midi::without_devices() } else { midi::Midi::start() };
         let pads = if capture.active() { pads::Pads::without_devices() } else { pads::Pads::start() };
+        let listen = if capture.active() { listen::Listen::without_devices() } else { listen::Listen::start(files.tempo_source().clone()) };
         Self {
             show,
             canvas: CanvasState::default(),
@@ -356,6 +362,7 @@ impl DesignApp {
             interfaces: interfaces::Interfaces::start(),
             midi,
             pads,
+            listen,
             patch,
             dmx: dmx_output::DmxOutput::default(),
             frames: sl_engine::Frames::default(),
@@ -575,7 +582,7 @@ impl DesignApp {
         egui::Panel::top("top")
             .exact_size(48.0)
             .frame(panel_frame())
-            .show(ui, |ui| bars::top_bar(ui, &mut self.show, &mut self.palette.open, dmx, steps))
+            .show(ui, |ui| bars::top_bar(ui, &mut self.show, &mut self.listen, &mut self.palette.open, dmx, steps))
             .inner
     }
 
@@ -673,6 +680,7 @@ impl DesignApp {
         real_types::sync(&mut self.show, &self.patch);
         self.midi.input(&mut self.show, now);
         self.pads.input(&mut self.show, now);
+        self.listen.input(&mut self.show, now, std::time::Instant::now());
         self.show.update(now);
         self.timings.lap(perf::Part::Prepare);
         if let Some(render_state) = frame.wgpu_render_state() {
@@ -718,6 +726,8 @@ impl DesignApp {
         // A gesture over is a step of the undo history.
         self.history_after(&ctx);
         self.follow_files(&ctx);
+        // A new « Source du tempo » is a preference of this computer.
+        self.files.remember_tempo_source(&self.listen.choice);
         self.collect_asked(&ctx);
         self.send_dmx();
         self.timings.lap(perf::Part::FilesDmx);

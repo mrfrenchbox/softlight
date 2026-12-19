@@ -102,21 +102,22 @@ impl Listener {
         Ok(Self { commands, messages, stop })
     }
 
-    /// Listens to `choice` from now on (a device left is closed).
-    pub fn choose(&self, choice: Choice) {
-        self.send(Command::Choose(choice));
+    /// Listens to `choice` from now on (a device left is closed);
+    /// `false` when it could not be asked now (ask again later).
+    #[must_use]
+    pub fn choose(&self, choice: Choice) -> bool {
+        self.send(Command::Choose(choice))
     }
 
     /// Asks for the devices of this computer (answered with
-    /// `Message::Devices`).
-    pub fn ask_devices(&self) {
-        self.send(Command::ListDevices);
+    /// `Message::Devices`); `false` when it could not be asked now.
+    #[must_use]
+    pub fn ask_devices(&self) -> bool {
+        self.send(Command::ListDevices)
     }
 
-    fn send(&self, command: Command) {
-        // Full: the application asks far faster than anyone clicks; the
-        // next choice or listing asks again.
-        let _ = self.commands.try_send(command);
+    fn send(&self, command: Command) -> bool {
+        self.commands.try_send(command).is_ok()
     }
 
     /// What the thread said since the last drain (bounded, never waits),
@@ -462,7 +463,7 @@ mod tests {
     #[test]
     fn the_thread_stays_off_in_manual_and_ends_when_dropped() {
         let listener = Listener::start().unwrap_or_else(|e| unreachable!("{e}"));
-        listener.choose(Choice::default());
+        assert!(listener.choose(Choice::default()));
         let deadline = Instant::now() + Duration::from_secs(2);
         let mut said = Vec::new();
         while said.is_empty() && Instant::now() < deadline {

@@ -86,11 +86,14 @@ fn scenes(ui: &mut Ui, show: &mut Show) {
         let current = show.current_scene == Some(index);
         let scene = &show.scenes[index];
         let lanes = scene.timeline.lanes.len();
-        let detail = if lanes > 0 {
+        let mut detail = if lanes > 0 {
             format!("{} timeline · {lanes} réglage(s)", icon::WAVE_SINE)
         } else {
             "fixe".to_owned()
         };
+        if scene.skip_auto {
+            detail.push_str(" · hors auto");
+        }
         let modified = current && show.scene_modified();
         let response = card(
             ui,

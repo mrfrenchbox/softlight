@@ -4391,6 +4391,7 @@ dependencies = [
  "rfd",
  "serde",
  "serde_json",
+ "sl-beat",
  "sl-dmx",
  "sl-engine",
  "sl-gamepad",

@@ -139,6 +139,23 @@ impl Files {
         !self.preferences.delete_without_asking
     }
 
+    /// Where the tempo comes from, as this computer remembers it.
+    #[must_use]
+    pub const fn tempo_source(&self) -> &sl_beat::Choice {
+        &self.preferences.tempo
+    }
+
+    /// Keeps a new « Source du tempo » in the preferences (written at once).
+    pub fn remember_tempo_source(&mut self, choice: &sl_beat::Choice) {
+        if self.preferences.tempo == *choice {
+            return;
+        }
+        self.preferences.tempo = choice.clone();
+        if let Err(e) = self.preferences.save(&self.folders.settings) {
+            self.error(format!("préférences non enregistrées : {e}"));
+        }
+    }
+
     /// Turns the question before deleting fixtures on or off, and keeps it
     /// in the preferences (a small file, written at once).
     pub fn ask_before_deleting(&mut self, ask: bool) {

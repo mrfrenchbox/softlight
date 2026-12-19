@@ -71,7 +71,7 @@ pub use renumber::{Renumber, Renumbering};
 pub use settings::ANIMATABLE_FIXTURES;
 pub use stage::{Anchor, Stage, StageEdit};
 pub use hand_state::HandState;
-pub use auto_advance::{AutoAdvance, AutoSettings};
+pub use auto_advance::{AutoAdvance, AutoSettings, BEATS_RANGE as AUTO_BEATS_RANGE, PAUSE_RANGE as AUTO_PAUSE_RANGE};
 pub use tempo::{BPM_RANGE, Tempo};
 
 /// Default fade time when a scene is launched, in seconds.
