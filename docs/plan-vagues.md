@@ -7,7 +7,7 @@ Ce fichier fait foi pour les décisions ci-dessous. Chaque discussion lit **seul
 ## 1. Règles communes à toutes les discussions
 
 - **Base** : `main` au commit qui contient ce fichier. **Dossier séparé** (worktree) : `~/softlight-wt/<nom>` sur la branche `vague1/<nom>` ou `vague2/<nom>`.
-- **Compilation séparée** : `export CARGO_TARGET_DIR=~/softlight-wt/target-<nom>` et `export CARGO_BUILD_JOBS=4`. Le PC a 16 cœurs et 30 Go de mémoire : 4 cœurs par discussion évitent de le saturer.
+- **Compilation séparée** : préfixer **chaque** commande cargo par `CARGO_TARGET_DIR=~/softlight-wt/target-<nom> CARGO_BUILD_JOBS=4` (un `export` ne reste pas d'une commande à l'autre dans Claude Code). Le PC a 16 cœurs et 30 Go de mémoire : 4 cœurs par discussion évitent de le saturer.
 - **Graphify** : `graphify update .` au début dans le worktree, puis `def` / `outline` / `callers` avant de lire un fichier entier ou d'en modifier une fonction.
 - **Ponytail** : faire le plus petit changement complet, avec ses tests, et respecter les garde-fous de `CLAUDE.md` (noir d'urgence, priorités, anciens shows, copie de secours).
 - **Tests d'abord** pour le moteur, les protocoles et les fichiers. Une branche est **prête** quand `cargo test --workspace` passe et que `cargo clippy --workspace --all-targets` ne donne **aucun avertissement** (pas « presque »).
@@ -156,7 +156,7 @@ Projet softlight (~/softlight). Tu travailles sur UN seul point : la branche vag
 
 1. Crée le worktree : git -C ~/softlight worktree add ~/softlight-wt/pont-ia -b vague1/pont-ia main
    Travaille uniquement dans ~/softlight-wt/pont-ia, avec :
-   export CARGO_TARGET_DIR=~/softlight-wt/target-pont-ia CARGO_BUILD_JOBS=4
+   préfixe chaque commande cargo par CARGO_TARGET_DIR=~/softlight-wt/target-pont-ia CARGO_BUILD_JOBS=4
 2. Lis CLAUDE.md, puis dans docs/plan-vagues.md la section 1 (règles communes) et la section 2.1 (ton point). Rien d'autre dans docs/ sauf si c'est nécessaire.
 3. Lance graphify update . dans le worktree. Cherche avec Graphify avant d'ouvrir des fichiers entiers. Applique Ponytail avec les garde-fous du projet.
 4. Avant de coder, résume-moi en 5 lignes ce que tu vas faire, et pose-moi les questions d'usage qui restent. Attends mon accord.
