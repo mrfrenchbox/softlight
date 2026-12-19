@@ -47,6 +47,7 @@
 //! output's sending threads (`dmx_output.rs`), and one per playing video
 //! (`assets.rs`).
 
+mod ai_bridge;
 mod add_fixtures;
 mod assets;
 mod bars;
@@ -113,7 +114,6 @@ mod patch_view;
 mod panels;
 mod pen;
 mod perf;
-mod mcp_listener;
 mod perf_window;
 mod picture_fit;
 mod pixel_map;
@@ -272,8 +272,9 @@ struct DesignApp {
     /// Whether softlight is the program in front, and held back when not
     /// (`frame_pace::Standing`).
     standing: frame_pace::Standing,
-    /// MCP listener for AI integration.
-    mcp_listener: mcp_listener::McpListenerState,
+    /// The AI bridge (« Autoriser l'IA » in the ☰ menu, off at launch):
+    /// its orders are carried out by `serve_ai` (`ai_bridge.rs`).
+    ai: ai_bridge::Bridge,
 }
 
 /// Pace of the work done while nothing is drawn (the window minimized or
@@ -372,7 +373,7 @@ impl DesignApp {
             fitted: false,
             start,
             standing: frame_pace::Standing::default(),
-            mcp_listener: mcp_listener::McpListenerState::new(),
+            ai: ai_bridge::Bridge::default(),
         }
     }
 
@@ -527,6 +528,11 @@ impl DesignApp {
             Some(bars::BarAction::Undo) => self.undo_or_redo(ui.ctx(), history::Way::Undo),
             Some(bars::BarAction::Redo) => self.undo_or_redo(ui.ctx(), history::Way::Redo),
             Some(bars::BarAction::AskBeforeDeleting(ask)) => self.files.ask_before_deleting(ask),
+            Some(bars::BarAction::AllowAi(allowed)) => {
+                if let Err(why) = self.ai.allow(allowed) {
+                    self.files.tell(why, true);
+                }
+            }
             None => {}
         }
         match dmx_action {
@@ -562,7 +568,7 @@ impl DesignApp {
             (true, true) => bars::DmxState::Sending,
             (true, false) => bars::DmxState::Failed,
         };
-        let steps = bars::Steps { undo: self.history.next_undo(), redo: self.history.next_redo(), ask_before_deleting: self.files.asks_before_deleting() };
+        let steps = bars::Steps { undo: self.history.next_undo(), redo: self.history.next_redo(), ask_before_deleting: self.files.asks_before_deleting(), ai_allowed: self.ai.allowed() };
         egui::Panel::top("top")
             .exact_size(48.0)
             .frame(panel_frame())
@@ -633,6 +639,7 @@ impl DesignApp {
             usb_waiting: self.dmx.usb_waiting(),
             card_warning: self.start.warning,
             slowed_behind: self.standing.slowed,
+            ai: self.ai.status(),
         }
     }
 

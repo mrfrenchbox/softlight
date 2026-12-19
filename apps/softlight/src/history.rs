@@ -29,7 +29,8 @@
 //!
 //! Owned by `DesignApp` (`history`); everything here runs on the window's
 //! thread, under the application's lock: `look` when a gesture ends,
-//! `undo` and `redo` on the user's request, `forget_played` before each.
+//! `undo` and `redo` on the user's request, `forget_played` before each;
+//! `look_named` after each setting of the AI (`ai_bridge`), one step each.
 
 mod edit;
 mod gesture;
@@ -132,6 +133,16 @@ impl History {
             return true;
         }
         false
+    }
+
+    /// `look`, its step (if any) named `label` instead of what it changed:
+    /// a request of the AI's, in its words (`ai_bridge`).
+    pub fn look_named(&mut self, show: &mut Show, patch: &mut sl_show::Show, monitors: &[Monitor], label: &str) -> bool {
+        let found = self.look(show, patch, monitors);
+        if found && let Some(step) = self.steps.undo_mut().next_back() {
+            label.clone_into(&mut step.label);
+        }
+        found
     }
 
     /// Keeps the show as it is aside: a press begins a gesture while a
@@ -362,4 +373,4 @@ impl Snapshot {
 }
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;

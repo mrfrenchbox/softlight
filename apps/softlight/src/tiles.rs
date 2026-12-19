@@ -263,6 +263,13 @@ pub fn targets(show: &Show) -> Vec<usize> {
     if !selected.is_empty() {
         return selected;
     }
+    every_fixture(show)
+}
+
+/// Every fixture of the show, in group order (those in no group last).
+/// Also what the AI's « tous » reaches (`ai_bridge`).
+#[must_use]
+pub fn every_fixture(show: &Show) -> Vec<usize> {
     let mut seen: HashSet<usize> = HashSet::with_capacity(show.elements.len());
     let in_groups = (0..show.groups.len()).flat_map(|g| show.group_members(g).collect::<Vec<_>>());
     in_groups.chain(0..show.elements.len()).filter(|i| *i < show.elements.len() && seen.insert(*i)).collect()

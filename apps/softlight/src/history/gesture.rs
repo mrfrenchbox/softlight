@@ -65,6 +65,9 @@ pub struct Watch {
     typing: Option<egui::Id>,
     /// Nothing was held at the end of the last frame.
     settled: bool,
+    /// A button or an arrow was held at the end of the last frame: a drag
+    /// or a nudge is going on (the AI's settings wait, `ai_bridge`).
+    held: bool,
     /// When the history last looked, in seconds.
     looked: f64,
 }
@@ -86,10 +89,17 @@ impl Watch {
         let look = settled && (signs.active || !self.settled || now - self.looked >= LOOK_EVERY);
         self.typing = signs.typing;
         self.settled = settled;
+        self.held = Self::busy(signs);
         if look || left_field {
             self.looked = now;
         }
         End { left_field, look }
+    }
+
+    /// Whether a drag or a nudge was going on at the end of the last frame.
+    #[must_use]
+    pub const fn held(&self) -> bool {
+        self.held
     }
 
     /// Whether a drag or a nudge is in progress: a button or an arrow
@@ -122,6 +132,18 @@ mod tests {
         assert_eq!(watch.end(released, 0.2), End { left_field: false, look: true });
         assert!(!watch.end(Signs::default(), 0.3).look, "nothing new");
         assert!(watch.end(Signs::default(), 0.8).look, "now and then, for what came from elsewhere");
+    }
+
+    #[test]
+    fn a_drag_is_seen_held_until_released() {
+        let mut watch = Watch::default();
+        assert!(!watch.held());
+        watch.end(Signs { pressed: true, down: true, active: true, ..Signs::default() }, 0.0);
+        assert!(watch.held(), "the AI's settings wait");
+        watch.end(Signs { arrows: true, ..Signs::default() }, 0.1);
+        assert!(watch.held(), "a nudge too");
+        watch.end(Signs { typing: field(), ..Signs::default() }, 0.2);
+        assert!(!watch.held(), "a field typed in holds nothing");
     }
 
     #[test]
