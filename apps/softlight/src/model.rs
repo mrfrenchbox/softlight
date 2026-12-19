@@ -49,6 +49,7 @@ use crate::timeline::Timeline;
 // pixel order).
 // This file keeps the types, building a show, groups and the selection,
 // surface geometry, and the helpers that read a `Setting`.
+mod auto_advance;
 mod bar;
 mod by_hand;
 mod fixture_ops;
@@ -70,6 +71,7 @@ pub use renumber::{Renumber, Renumbering};
 pub use settings::ANIMATABLE_FIXTURES;
 pub use stage::{Anchor, Stage, StageEdit};
 pub use hand_state::HandState;
+pub use auto_advance::{AutoAdvance, AutoSettings};
 pub use tempo::{BPM_RANGE, Tempo};
 
 /// Default fade time when a scene is launched, in seconds.
@@ -251,6 +253,10 @@ pub struct Scene {
     pub timeline: Timeline,
     /// Fade time from what is out to this scene, in seconds.
     pub fade: f32,
+    /// Left out of the « Enchaînement auto » (`model/auto_advance.rs`).
+    /// Absent from shows saved before, and when false.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub skip_auto: bool,
 }
 
 /// A few settings, and maybe an animation, played over the scene while it
@@ -403,8 +409,10 @@ pub struct Show {
     /// What the undo history last noted of the live state, and what
     /// playing wrote since (`noted.rs`).
     noted: noted::Noted,
-    /// Tap tempo, and whether a MIDI clock sets the tempo.
+    /// Tap tempo, and whether a MIDI clock or the sound sets the tempo.
     pub tempo: Tempo,
+    /// « Enchaînement auto »: the scenes on the beat, every N beats.
+    pub auto: AutoAdvance,
     /// The playheads of the videos, moved at every tick (never saved).
     pub videos: crate::video_play::VideoPlay,
     /// Current time, kept so scene and cue actions can be called anywhere.
@@ -495,6 +503,7 @@ impl Show {
             by_hand: BTreeSet::new(),
             noted: noted::Noted::default(),
             tempo: Tempo::default(),
+            auto: AutoAdvance::default(),
             videos: crate::video_play::VideoPlay::default(),
             now: 0.0,
             aids: EditAids::default(),

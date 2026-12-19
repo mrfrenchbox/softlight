@@ -15,10 +15,19 @@ use super::*;
 impl Show {
     // ------------------------------------------------------------ scenes
 
-    /// Launches a scene: fades from what is out now to the scene's state.
+    /// Launches a scene by hand: fades from what is out now to the
+    /// scene's state; the « Enchaînement auto » waits (`auto_advance.rs`).
     pub fn launch_scene(&mut self, index: usize) {
+        if self.launch(index) {
+            self.auto_taken_over();
+        }
+    }
+
+    /// Launches a scene, by hand or by the rotation; `false` when there is
+    /// no such scene.
+    pub(super) fn launch(&mut self, index: usize) -> bool {
         let Some(scene) = self.scenes.get(index) else {
-            return;
+            return false;
         };
         self.videos.scene_launched(self.videos_in(&scene.state));
         // From what is out before tempo effects: they keep running on top
@@ -32,6 +41,7 @@ impl Show {
         self.clip = Some(Clip::Scene(index));
         // Playing, not a step of the undo history (`noted.rs`).
         self.note_launch();
+        true
     }
 
     /// Go: the next scene in the conductor.
@@ -50,6 +60,7 @@ impl Show {
             state: self.live.clone(),
             timeline: Timeline::default(),
             fade: DEFAULT_FADE,
+            skip_auto: false,
         });
         self.current_scene = Some(self.scenes.len() - 1);
         self.scene_started = self.beat_clock;
@@ -267,6 +278,7 @@ impl Show {
         let now = now.max(self.now);
         self.advance_beat_clock(now);
         self.now = now;
+        self.advance_auto();
         let mut out = self.live.clone();
         if let Some(scene) = self.current_scene.and_then(|i| self.scenes.get(i)) {
             let (beat, _) = scene

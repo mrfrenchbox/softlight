@@ -641,7 +641,7 @@ mod tests {
 
     #[test]
     fn a_scene_keeps_a_fade_time_its_change_did_not_touch() {
-        let before = Scene { name: "Intro".to_owned(), state: State::default(), timeline: Timeline::default(), fade: 1.5 };
+        let before = Scene { name: "Intro".to_owned(), state: State::default(), timeline: Timeline::default(), fade: 1.5, skip_auto: false };
         let mut after = before.clone();
         after.name = "Ouverture".to_owned();
         let edit = Scene::edit(&before, &after).unwrap();

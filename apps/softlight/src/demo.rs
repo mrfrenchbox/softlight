@@ -148,6 +148,7 @@ fn scene(name: &str, state: State, timeline: Timeline) -> Scene {
         state,
         timeline,
         fade: DEFAULT_FADE,
+        skip_auto: false,
     }
 }
 

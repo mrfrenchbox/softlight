@@ -115,6 +115,10 @@ struct Document {
     /// The Palettes panel's choices; absent before: the defaults.
     #[serde(default)]
     tiles: Option<serde_json::Value>,
+    /// The « Enchaînement auto »'s beats and pause; absent before, and
+    /// when they are the defaults (`AutoSettings::read`).
+    #[serde(default)]
+    auto: Option<serde_json::Value>,
 }
 
 /// The stage size as read back, before it is checked (`Stage::repaired`):
@@ -156,6 +160,8 @@ struct DocumentRef<'a> {
     motion: &'a crate::motion::MotionTable,
     palettes: &'a [crate::fixture_palettes::Palette],
     tiles: crate::tiles::Choices,
+    #[serde(skip_serializing_if = "crate::model::AutoSettings::is_default")]
+    auto: crate::model::AutoSettings,
 }
 
 /// An output as read back. Where it goes is not part of `Output` (the
@@ -237,6 +243,7 @@ fn text_of(show: &Show, monitors: &[Monitor], scenes: Vec<&RawValue>) -> Result<
         motion: &show.motion,
         palettes: &show.palettes,
         tiles: show.tile_choices,
+        auto: show.auto.settings,
     };
     serde_json::to_string(&document)
 }
@@ -309,6 +316,7 @@ pub fn from_text_with(text: &str, materials: &Path, monitors: &[Monitor], copies
     show.motion = crate::motion::MotionTable::read(document.motion, &mut warnings);
     show.palettes = crate::fixture_palettes::read(document.palettes, &mut warnings);
     show.tile_choices = crate::tiles::Choices::read(document.tiles, &mut warnings);
+    show.auto.settings = crate::model::AutoSettings::read(document.auto, &mut warnings);
     add_missing_built_ins(&mut show.library);
     // New user materials since the save join the library (at the end).
     show.reload_user_materials();
@@ -703,6 +711,28 @@ mod tests {
         // Whatever the old list holds, the show opens.
         older["midi_map"] = serde_json::json!({ "pas": "une liste" });
         assert!(from_text(&older.to_string(), Path::new("pas-de-materiaux"), &[]).is_ok());
+    }
+
+    #[test]
+    fn the_rotation_s_settings_and_scenes_left_out_are_saved_but_not_its_switch() {
+        let mut show = Show::demo(Path::new("pas-de-medias"), Path::new("pas-de-materiaux"));
+        let before = to_text(&show, &[]).unwrap();
+        assert!(!before.contains(r#""auto""#) && !before.contains("skip_auto"), "nothing written while untouched");
+        show.auto.settings = crate::model::AutoSettings { beats: 16, pause: 12.0 };
+        show.scenes[1].skip_auto = true;
+        show.set_auto(true);
+        let text = to_text(&show, &[]).unwrap();
+        assert!(text != before, "the unsaved-changes check compares this text: it must see them");
+        let (back, warnings) = from_text(&text, Path::new("pas-de-materiaux"), &[]).unwrap();
+        assert!(warnings.is_empty(), "{warnings:?}");
+        assert_eq!(back.auto.settings, show.auto.settings);
+        assert!(back.scenes[1].skip_auto && !back.scenes[0].skip_auto);
+        assert!(!back.auto.on, "a show opens with the rotation off");
+        // An older show has neither: the defaults.
+        let (back, warnings) = from_text(&before, Path::new("pas-de-materiaux"), &[]).unwrap();
+        assert!(warnings.is_empty(), "{warnings:?}");
+        assert_eq!(back.auto.settings, crate::model::AutoSettings::default());
+        assert!(back.scenes.iter().all(|s| !s.skip_auto));
     }
 
     #[test]

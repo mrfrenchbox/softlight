@@ -113,7 +113,7 @@ fn stop_holds_still_a_movement_the_scenes_timeline_plays() {
     let fx = AttributeEffect { wave: Wave::Sine, bars: 2.0, size: 0.1, phase: 0.0, adapt: true };
     let mut timeline = Timeline { looped: true, length_beats: 8.0, ..Timeline::default() };
     timeline.set_key(Setting::AttrFx(0, Attribute::Pan), 0.0, Value::Effect(fx));
-    show.scenes.push(crate::model::Scene { name: "Avec timeline".to_owned(), state: State::default(), timeline, fade: 0.0 });
+    show.scenes.push(crate::model::Scene { name: "Avec timeline".to_owned(), state: State::default(), timeline, fade: 0.0, skip_auto: false });
     show.launch_scene(show.scenes.len() - 1);
     biggest_step(&mut show, 1.0);
     assert!(show.output.effect(Setting::AttrFx(0, Attribute::Pan)).is_some_and(|fx| fx.size > 0.0), "the timeline plays it");

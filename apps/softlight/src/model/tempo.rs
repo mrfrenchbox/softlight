@@ -1,5 +1,6 @@
-//! The tempo: tapped (the Tap button, the T key, a MIDI pad), typed, or
-//! followed from a MIDI clock (`crate::midi`).
+//! The tempo: tapped (the Tap button, the T key, a MIDI pad), typed,
+//! followed from a MIDI clock (`crate::midi`), or heard in the sound
+//! (`crate::listen`, « Source du tempo »).
 //!
 //! Tap tempo (`TapTempo`, pure): the tempo is the average over the last
 //! eight taps; a pause of more than two seconds starts again; a tap far
@@ -10,6 +11,13 @@
 //! sets the downbeat: the first beat of the bar is the tap's moment
 //! (`Show::tap` moves the beat clock to the nearest bar line there, and
 //! the running timelines with it, so nothing jumps).
+//!
+//! A tempo heard in the sound (`Show::follow_heard`) comes with a moment
+//! one of its beats fell: the beat clock is put on the nearest whole beat
+//! there (never more than half a beat away), the running timelines with
+//! it. The sound does not know where the bar starts: a tap does, and while
+//! the sound sets the tempo a tap only puts the bar line, as with a MIDI
+//! clock.
 //!
 //! `Show::tap` is called on the window's thread (the Tap button, T) and
 //! by the tick that applies MIDI input, which knows the moment the pad
@@ -149,6 +157,9 @@ pub struct Tempo {
     /// The tempo follows a running MIDI clock (`MidiMap::follow_clock`):
     /// a tap then only sets the downbeat.
     pub clock_followed: bool,
+    /// The tempo follows the sound (`crate::listen`): a tap then only sets
+    /// the downbeat, and the BPM is not typed.
+    pub sound_followed: bool,
 }
 
 impl Show {
@@ -157,21 +168,33 @@ impl Show {
     /// where the tap was.
     pub fn tap(&mut self, at: f64) {
         let Tap::Counted(bpm) = self.tempo.taps.tap(at) else { return };
-        if let Some(bpm) = bpm.filter(|_| !self.tempo.clock_followed) {
+        if let Some(bpm) = bpm.filter(|_| !self.tempo.clock_followed && !self.tempo.sound_followed) {
             self.bpm = bpm;
         }
-        self.align_downbeat(at);
+        self.align_beat(at, f64::from(BAR));
     }
 
-    /// Puts the beat clock on the nearest bar line at `at` (seconds),
-    /// moving the running scene's and cues' starts with it: the
-    /// timelines go on without a jump, and so do the videos held to the
-    /// tempo.
-    fn align_downbeat(&mut self, at: f64) {
+    /// A tempo heard in the sound, `bpm`, with one of its beats at
+    /// `beat_at` (the show's seconds, `Show::now`): the tempo is taken
+    /// (within `BPM_RANGE`), and the beat clock put on the nearest whole
+    /// beat there. Not a number changes nothing.
+    pub fn follow_heard(&mut self, bpm: f32, beat_at: f64) {
+        if !(bpm.is_finite() && beat_at.is_finite()) {
+            return;
+        }
+        self.set_bpm(bpm);
+        self.align_beat(beat_at, 1.0);
+    }
+
+    /// Puts the beat clock on the nearest multiple of `unit` beats at `at`
+    /// (seconds; a bar line for a tap, a beat for the sound), moving the
+    /// running scene's and cues' starts with it: the timelines go on
+    /// without a jump, and so do the videos held to the tempo.
+    fn align_beat(&mut self, at: f64, unit: f64) {
         let since = self.clock_time.map_or(0.0, |before| at - before);
         let bpm = if self.bpm.is_finite() { f64::from(self.bpm.max(0.0)) } else { 0.0 };
         let beats = self.beat_clock + since * bpm / 60.0;
-        let shift = (beats / f64::from(BAR)).round() * f64::from(BAR) - beats;
+        let shift = (beats / unit).round() * unit - beats;
         self.beat_clock += shift;
         self.scene_started += shift;
         for (_, started) in &mut self.active_cues {
@@ -317,6 +340,47 @@ mod tests {
         show.tempo.clock_followed = false;
         show.tap(1.5);
         assert!((show.bpm - 120.0).abs() < 0.1, "the tap takes over: {}", show.bpm);
+    }
+
+    #[test]
+    fn a_heard_tempo_is_taken_and_its_beat_put_on_the_nearest_whole_beat() {
+        let mut show = Show::empty(Path::new("pas-de-materiaux"));
+        show.bpm = 120.0;
+        show.store_scene();
+        show.launch_scene(0);
+        show.update(0.0);
+        show.update(10.1); // 20.2 beats at 120 BPM.
+        let timeline_before = show.clip_elapsed_beats().unwrap();
+        // A beat heard 0.15 s ago, at 128 BPM.
+        show.follow_heard(128.0, 9.95);
+        assert!((show.bpm - 128.0).abs() < 1e-6);
+        // At 9.95 s the clock is on a whole beat: 0.15 s later, 0.32 beat on.
+        let at_beat = show.beat_clock - 0.15 * 128.0 / 60.0;
+        assert!((at_beat - at_beat.round()).abs() < 1e-6, "{}", show.beat_clock);
+        let moved = show.clip_elapsed_beats().unwrap() - timeline_before;
+        assert!(moved.abs() < 1e-3, "the scene's timeline did not jump: {moved}");
+        // Never more than half a beat away.
+        let before = show.beat_clock;
+        show.follow_heard(128.0, 10.1 - 0.2 * 60.0 / 128.0);
+        assert!((show.beat_clock - before).abs() <= 0.5 + 1e-9);
+        show.follow_heard(f32::NAN, 10.0);
+        show.follow_heard(128.0, f64::INFINITY);
+        assert!((show.bpm - 128.0).abs() < 1e-6, "not a number changes nothing");
+    }
+
+    #[test]
+    fn while_the_sound_sets_the_tempo_a_tap_only_sets_the_downbeat() {
+        let mut show = Show::empty(Path::new("pas-de-materiaux"));
+        show.bpm = 128.0;
+        show.tempo.sound_followed = true;
+        show.update(0.0);
+        show.tap(0.0);
+        show.tap(0.5);
+        show.tap(1.0);
+        assert!((show.bpm - 128.0).abs() < 1e-6, "{}", show.bpm);
+        show.update(1.0);
+        let bar = show.beat_clock / 4.0;
+        assert!((bar - bar.round()).abs() < 1e-6, "the last tap is a bar line: {}", show.beat_clock);
     }
 
     #[test]
