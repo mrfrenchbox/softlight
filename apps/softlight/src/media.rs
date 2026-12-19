@@ -97,6 +97,13 @@ pub struct ShaderSource {
     /// The file's date when it was read (`None` for a built-in): another
     /// date means the file changed.
     pub modified: Option<SystemTime>,
+    /// The file's text as read, kept so the show can carry a copy of it
+    /// (`material_copies.rs`).
+    pub text: String,
+    /// Read from the copy the show file carries, the file itself being
+    /// missing: the folder's follow-up must not take it for a deleted file
+    /// (`mark_deleted`). The file coming back replaces it (`modified`).
+    pub from_copy: bool,
 }
 
 impl ShaderSource {
@@ -104,7 +111,14 @@ impl ShaderSource {
     #[must_use]
     pub fn new(origin: Origin, text: String, version: u64, modified: Option<SystemTime>) -> Self {
         let parsed = isf::Shader::parse(&text).map_err(|e| e.to_string());
-        Self { origin, parsed, version, modified }
+        Self { origin, parsed, version, modified, text, from_copy: false }
+    }
+
+    /// The shader of the show file's own copy of a material whose file is
+    /// missing: no date, so that the file, once there, is read in its place.
+    #[must_use]
+    pub fn from_copy(origin: Origin, text: String) -> Self {
+        Self { from_copy: true, ..Self::new(origin, text, 0, None) }
     }
 
     /// Whether this shader's picture may change with time alone: its code
@@ -255,6 +269,13 @@ impl Media {
         }
     }
 
+    /// Whether this shader comes from the show file's copy of a material
+    /// whose file is missing (`ShaderSource::from_copy`).
+    #[must_use]
+    pub fn is_from_copy(&self) -> bool {
+        matches!(&self.source, Source::Shader(s) if s.from_copy)
+    }
+
     /// Index of the input named `name`, if the shader has one.
     #[must_use]
     pub fn input_index(&self, name: &str) -> Option<usize> {
@@ -297,6 +318,14 @@ pub fn load_user_shader(path: &Path, version: u64) -> Media {
         Err(e) => (format!("// {e}"), None),
     };
     Media::from_shader(&name, ShaderSource::new(Origin::File(path.to_path_buf()), text, version, modified))
+}
+
+/// A user's material from the copy its show carries, for a file that is
+/// not in the folder (named after the file, like `load_user_shader`).
+#[must_use]
+pub fn load_shader_copy(path: &Path, text: &str) -> Media {
+    let name = path.file_stem().map_or_else(|| "Matériau".to_owned(), |s| s.to_string_lossy().into_owned());
+    Media::from_shader(&name, ShaderSource::from_copy(Origin::File(path.to_path_buf()), text.to_owned()))
 }
 
 /// Reloads the user's shaders in `dir` whose file changed: every library
@@ -424,6 +453,7 @@ fn mark_deleted(library: &mut [Media], files: &[PathBuf]) {
         if let Some(path) = entry.user_file().map(Path::to_path_buf)
             && !files.contains(&path)
             && entry.error().is_none()
+            && !entry.is_from_copy()
         {
             let gone = ShaderSource::new(Origin::File(path), String::new(), 0, None);
             entry.source = Source::Shader(Arc::new(gone));

@@ -5,8 +5,10 @@
 //! A show never saved has its copy in softlight's data folder.
 //!
 //! A file holds the patch (`sl_show::Show`, as the file's data) and named
-//! parts: the canvas as text (`document.rs`), and any part a newer
-//! softlight wrote, kept as read and written back unchanged. Comparing the
+//! parts: the canvas as text (`document.rs`), the copy of the user's
+//! materials (`material_copies.rs`, set before each write by
+//! `set_materials`), and any part a newer softlight wrote, kept as read
+//! and written back unchanged. Comparing the
 //! canvas text and the patch's revision with those last saved tells
 //! whether there are unsaved changes.
 //!
@@ -25,7 +27,7 @@ use std::time::{Duration, Instant, SystemTime};
 use sl_show::ShowData;
 use sl_store::{ShowFile, StoreError};
 
-use crate::document;
+use crate::{document, material_copies};
 
 /// Time between two recovery copies.
 pub const RECOVERY_EVERY: Duration = Duration::from_secs(60);
@@ -142,6 +144,23 @@ impl Session {
         let (mut session, canvas, data) = Self::open(copy, untitled_dir)?;
         session.path = path.map(Path::to_path_buf);
         Ok((session, canvas, data))
+    }
+
+    /// The copy of the user's materials the file carried, as text
+    /// (`material_copies.rs`): none for a show saved before it existed.
+    #[must_use]
+    pub fn materials_text(&self) -> Option<&str> {
+        self.parts.get(material_copies::PART).map(String::as_str)
+    }
+
+    /// The copy of the user's materials the next write holds (`None`: no
+    /// copy to keep; a stale one is then dropped). Under the application's
+    /// lock, just before `prepare` or a write of the recovery copy.
+    pub fn set_materials(&mut self, text: Option<String>) {
+        match text {
+            Some(text) => self.parts.insert(material_copies::PART.to_owned(), text),
+            None => self.parts.remove(material_copies::PART),
+        };
     }
 
     /// The show just opened is the one in the file.

@@ -20,16 +20,21 @@
 //! show, but for the scenes, whose text is kept (`document/scene_texts.rs`); `from_text` also reads the user's materials from disk.
 //! The patch is saved apart, by `session.rs`.
 
+mod media_restore;
 mod scene_texts;
 
-use std::path::{Component, Path, PathBuf};
+use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 use serde_json::value::RawValue;
 
 pub use scene_texts::SceneTexts;
 
-use crate::media::{self, Media, Origin, Params, ShaderSource, Source};
+use media_restore::{Lost, restored_media};
+
+use crate::material_copies::Copies;
+use crate::media::{Media, Origin, Params, ShaderSource, Source};
+use crate::missing_files::Missing;
 use crate::midi::MidiMap;
 use crate::model::{Cue, Element, Group, Member, MidiTarget, Scene, Show, Stage};
 use crate::output_window::{self, Monitor, ScreenId};
@@ -250,11 +255,27 @@ pub fn to_saved_text_with(show: &Show, monitors: &[Monitor], scenes: &mut SceneT
     to_text_with(show, monitors, scenes)
 }
 
+/// `from_text_with` without any copy of the user's materials.
+#[cfg(test)]
+pub fn from_text(text: &str, materials: &Path, monitors: &[Monitor]) -> Result<(Show, Vec<String>), String> {
+    from_text_with(text, materials, monitors, None).map(|opened| (opened.show, opened.warnings))
+}
+
+/// A show as `from_text` rebuilds it, with what is missing for the alert.
+pub struct Opened {
+    pub show: Show,
+    pub warnings: Vec<String>,
+    /// What neither the disk nor the show file's copies could give.
+    pub missing: Missing,
+}
+
 /// A show from its saved canvas, with what the user should know (missing
 /// screens, missing media files…). Indices that point at nothing,
 /// impossible timelines, fixtures at no position and an impossible stage
-/// size are put right first, each with a warning.
-pub fn from_text(text: &str, materials: &Path, monitors: &[Monitor]) -> Result<(Show, Vec<String>), String> {
+/// size are put right first, each with a warning. A user material whose
+/// file is missing is read from the copy in `copies` (the show file's
+/// `materiaux` part, if it has one) before it is counted missing.
+pub fn from_text_with(text: &str, materials: &Path, monitors: &[Monitor], copies: Option<&str>) -> Result<Opened, String> {
     let raw = serde_json::from_str::<serde_json::Value>(text).map_err(|e| format!("canevas illisible : {e}"))?;
     let format = raw.get("format").and_then(serde_json::Value::as_u64).ok_or("canevas sans numéro de format")?;
     if format > u64::from(FORMAT) {
@@ -270,7 +291,9 @@ pub fn from_text(text: &str, materials: &Path, monitors: &[Monitor]) -> Result<(
     warnings.extend(repair_positions(&mut document.elements));
     let (stage, stage_warning) = Stage::repaired(document.stage.width, document.stage.depth);
     warnings.extend(stage_warning);
-    let library = document.library.into_iter().map(|m| restored_media(m, materials, &mut warnings)).collect();
+    let copies = Copies::read(copies, &mut warnings);
+    let mut missing = Missing::default();
+    let library = document.library.into_iter().map(|m| restored_media(m, materials, &copies, &mut Lost { warnings: &mut warnings, missing: &mut missing })).collect();
     let outputs = restored_outputs(document.outputs, monitors, &mut warnings);
     let mut show = Show::with(document.groups, document.elements, document.surfaces, outputs, library, materials);
     show.live = document.live;
@@ -287,7 +310,7 @@ pub fn from_text(text: &str, materials: &Path, monitors: &[Monitor]) -> Result<(
     add_missing_built_ins(&mut show.library);
     // New user materials since the save join the library (at the end).
     show.reload_user_materials();
-    Ok((show, warnings))
+    Ok(Opened { show, warnings, missing })
 }
 
 /// The screen an output goes to, or waits for while it is unplugged.
@@ -424,58 +447,6 @@ fn saved_media(media: &Media, materials: &Path) -> SavedMedia {
     SavedMedia { name: media.name.clone(), origin, defaults: media.defaults }
 }
 
-/// Where a saved user material is on this computer. Since format 2 it is
-/// saved by its path in the materials folder. Format 1 saved the absolute
-/// path on the computer that wrote it; that path, like any that does not
-/// lead to a file inside this materials folder (the other computer, the
-/// project folder since moved, a file edited by hand), gives way to the
-/// file of the same name in the folder, since only that folder's files
-/// are followed (`media::scan_user_shaders`).
-fn user_material_path(saved: &Path, materials: &Path) -> PathBuf {
-    let path = materials.join(saved);
-    // Only plain names stay inside the folder: no root, no drive, no "..".
-    let inside = saved.components().all(|c| matches!(c, Component::Normal(_)));
-    if inside && path.is_file() {
-        return path;
-    }
-    // Split on both systems' separators: a Windows path read on the Mac is
-    // a single name.
-    match saved.to_str().and_then(|s| s.rsplit(['/', '\\']).next()) {
-        Some(name) if !matches!(name, "" | "." | "..") => materials.join(name),
-        _ => path,
-    }
-}
-
-/// A saved library entry, back in the library at its place even when its
-/// file or built-in material is missing (the user is told).
-fn restored_media(saved: SavedMedia, materials: &Path, warnings: &mut Vec<String>) -> Media {
-    let mut media = match &saved.origin {
-        SavedOrigin::BuiltIn(name) => crate::builtin_shaders::BUILTIN.iter().find(|(n, _)| n == name).map_or_else(
-            || {
-                warnings.push(format!("matériau intégré « {name} » inconnu de cette version"));
-                Media::from_shader(name, ShaderSource::new(Origin::File(PathBuf::from(name)), String::new(), 0, None))
-            },
-            |(n, text)| Media::from_shader(n, ShaderSource::new(Origin::BuiltIn(n), (*text).to_owned(), 0, None)),
-        ),
-        SavedOrigin::UserMaterial(file) => {
-            let path = user_material_path(file, materials);
-            if !path.is_file() {
-                warnings.push(format!("matériau introuvable : {}", path.display()));
-            }
-            media::load_user_shader(&path, 0)
-        }
-        SavedOrigin::File(path) => {
-            if !path.exists() {
-                warnings.push(format!("média introuvable : {}", path.display()));
-            }
-            media::from_file(path).unwrap_or_else(|| Media::from_shader(&saved.name, ShaderSource::new(Origin::File(path.clone()), String::new(), 0, None)))
-        }
-    };
-    media.name = saved.name;
-    media.defaults = saved.defaults;
-    media
-}
-
 /// Built-in materials added to softlight after the show was saved.
 fn add_missing_built_ins(library: &mut Vec<Media>) {
     for (name, text) in crate::builtin_shaders::BUILTIN {
@@ -489,6 +460,7 @@ fn add_missing_built_ins(library: &mut Vec<Media>) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::media;
     use crate::model::Kind;
 
     fn screens() -> Vec<Monitor> {

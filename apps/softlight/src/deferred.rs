@@ -33,6 +33,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
 use crate::dialogs::Intent;
+use crate::missing_files::{self, Found, Missing};
 use crate::session::{self, Snapshot};
 use crate::svg;
 use crate::threads::lock;
@@ -123,6 +124,9 @@ pub enum Deferred {
     ExportSvg { text: String },
     /// Ask which show file, and read its MIDI assignments.
     ImportMidi,
+    /// The alert's folder button: ask which folder, look in it for what
+    /// `missing` lists, and copy the materials found into `materials`.
+    Search { missing: Missing, materials: PathBuf },
 }
 
 /// What a piece of work gave, to apply under the lock.
@@ -145,6 +149,10 @@ pub enum Outcome {
     SvgExported(Result<PathBuf, String>),
     /// The show file picked, and its MIDI assignments.
     MidiRead { path: PathBuf, read: Result<crate::midi::import::Imported, String> },
+    /// The folder was searched.
+    Searched(Found),
+    /// No folder was picked: what was missing still is.
+    SearchCancelled(Missing),
 }
 
 /// Asks the user for a file. The real one opens the system's dialogs and
@@ -154,6 +162,11 @@ pub trait Chooser {
     fn open(&mut self, kind: &str, extensions: &[&str]) -> Option<PathBuf>;
     /// Where to save a file of that `kind`, `name` proposed.
     fn save(&mut self, kind: &str, extensions: &[&str], name: &str) -> Option<PathBuf>;
+    /// A folder to look in, `title` on the dialog. Never answers by
+    /// default, so a chooser that opens no dialog needs no change.
+    fn folder(&mut self, _title: &str) -> Option<PathBuf> {
+        None
+    }
 }
 
 /// The system's own file dialogs (`rfd`), on the window's thread. Each
@@ -188,6 +201,10 @@ impl Chooser for Native<'_> {
 
     fn save(&mut self, kind: &str, extensions: &[&str], name: &str) -> Option<PathBuf> {
         self.dialog(kind, extensions).set_file_name(name).save_file()
+    }
+
+    fn folder(&mut self, title: &str) -> Option<PathBuf> {
+        rfd::FileDialog::new().set_title(title).set_parent(self.parent).pick_folder()
     }
 }
 
@@ -241,6 +258,10 @@ impl Deferred {
                 let read = crate::midi::import::read(&path);
                 Some(Outcome::MidiRead { path, read })
             }
+            Self::Search { missing, materials } => match chooser.folder("Dossier où chercher les fichiers qui manquent") {
+                Some(folder) => Some(Outcome::Searched(missing_files::search(&missing, &folder, &materials))),
+                None => Some(Outcome::SearchCancelled(missing)),
+            },
         }
     }
 }
@@ -351,6 +372,8 @@ impl crate::DesignApp {
                 let (text, error) = crate::midi::import::apply(&mut self.show, &path, read);
                 self.files.tell(text, error);
             }
+            Outcome::Searched(found) => self.search_done(found),
+            Outcome::SearchCancelled(missing) => self.search_cancelled(missing),
         }
     }
 
@@ -405,6 +428,10 @@ mod tests {
         fn save(&mut self, kind: &str, extensions: &[&str], name: &str) -> Option<PathBuf> {
             self.note(format!("enregistrer {kind} {extensions:?} {name}"))
         }
+
+        fn folder(&mut self, title: &str) -> Option<PathBuf> {
+            self.note(format!("dossier {title}"))
+        }
     }
 
     /// A stand-in for the application: the work recorded, what came back.
@@ -449,6 +476,23 @@ mod tests {
         assert_eq!(asked.len(), 4, "each was asked");
         assert!(free.iter().all(|free| *free));
         assert!(app.applied.is_empty(), "{:?}", app.applied);
+    }
+
+    #[test]
+    fn the_search_for_missing_files_asks_for_a_folder_with_the_lock_free() {
+        let (stick, mine) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+        std::fs::write(stick.path().join("vague.fs"), "la vague").unwrap();
+        let missing = Missing { materials: vec!["vague.fs".to_owned(), "eclair.fs".to_owned()], media: Vec::new() };
+        let search = Deferred::Search { missing: missing.clone(), materials: mine.path().to_path_buf() };
+        let (app, asked, free) = served(App { deferred: vec![search], applied: Vec::new() }, Some(stick.path().to_path_buf()));
+        assert_eq!(asked.len(), 1);
+        assert_eq!(free, [true], "the dialog and the reading of the folder do not hold the lock");
+        assert!(app.applied[0].starts_with("Searched("), "{:?}", app.applied);
+        assert_eq!(std::fs::read_to_string(mine.path().join("vague.fs")).unwrap(), "la vague");
+        // No folder picked: the alert comes back with the same list.
+        let search = Deferred::Search { missing: missing.clone(), materials: mine.path().to_path_buf() };
+        let (app, _, _) = served(App { deferred: vec![search], applied: Vec::new() }, None);
+        assert_eq!(app.applied, [format!("{:?}", Outcome::SearchCancelled(missing))]);
     }
 
     #[test]

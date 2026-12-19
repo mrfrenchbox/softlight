@@ -23,6 +23,9 @@
 //! does the recovery copy written when softlight ends. Every two seconds
 //! `check_file_state` turns the canvas into text to compare it with the
 //! saved one, but for the scenes that did not change (`Files::scene_texts`).
+//! A show opened with files it cannot find (materials missing from the
+//! folder and from the file's own copies, images, videos) raises an alert
+//! after any recovery question (`files/missing.rs`).
 
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
@@ -36,7 +39,10 @@ use crate::model::Show;
 use crate::preferences::{Folders, Preferences};
 use crate::session::{self, Current, Session, Snapshot};
 use crate::data_paths::{materials, samples};
-use crate::{document, theme};
+use crate::missing_files::Missing;
+use crate::{document, material_copies, theme};
+
+mod missing;
 
 /// How often the canvas is compared with the saved one (it is turned into
 /// text each time: rare enough to stay light on a big show).
@@ -53,6 +59,9 @@ pub struct Files {
     preferences: Preferences,
     /// The question waiting for an answer, if any.
     question: Option<Question>,
+    /// Files the show just opened cannot find, to be told once the question
+    /// on screen is answered (a recovery copy offered at the same time).
+    waiting_missing: Option<Missing>,
     /// The window may close (questions answered).
     closing: bool,
     /// Whether the show differs from its file, as of the last check.
@@ -79,7 +88,7 @@ impl Files {
             Err(e) => (String::new(), Some((e, true, Instant::now()))),
         };
         let session = Session::new(&folders.data, Current { canvas: &canvas, patch });
-        Self { session, folders, preferences, question: None, closing: false, modified: false, checked: None, message, title: String::new(), scene_texts }
+        Self { session, folders, preferences, question: None, waiting_missing: None, closing: false, modified: false, checked: None, message, title: String::new(), scene_texts }
     }
 
     /// The window may close without asking anything: a review picture,
@@ -189,6 +198,10 @@ impl crate::DesignApp {
     /// if there is one worth offering (`session::pending_recovery`).
     fn offer_recovery(&mut self, show: Option<&Path>) {
         if let Some(copy) = session::pending_recovery(show, &self.files.folders.data) {
+            // What the show just opened could not find waits for this answer.
+            if let Some(Question::Missing(missing)) = self.files.question.take() {
+                self.files.waiting_missing = Some(missing);
+            }
             self.files.question = Some(Question::Recovery { copy, show: show.map(Path::to_path_buf) });
         }
     }
@@ -269,6 +282,7 @@ impl crate::DesignApp {
                 let show = if intent == Intent::Demo { Show::demo(samples(), materials()) } else { Show::empty(materials()) };
                 let patch = sl_show::Show::new();
                 let canvas = document::to_text_with(&show, &self.monitors, &mut self.files.scene_texts).unwrap_or_default();
+                self.files.waiting_missing = None;
                 let closed = std::mem::replace(&mut self.files.session, Session::new(&self.files.folders.data, Current { canvas: &canvas, patch: &patch }));
                 self.discard(&closed);
                 self.replace_show(show, patch);
@@ -291,9 +305,12 @@ impl crate::DesignApp {
 
     /// Opens a show file in place of the current show, which is given back.
     fn load(&mut self, path: &Path) -> Option<Session> {
-        let opened = Session::open(path, &self.files.folders.data).map_err(|e| e.to_string()).and_then(|(session, canvas, data)| self.rebuild(canvas).map(|show| (session, show, data)));
+        let opened = Session::open(path, &self.files.folders.data).map_err(|e| e.to_string()).and_then(|(session, canvas, data)| {
+            let copies = session.materials_text().map(str::to_owned);
+            self.rebuild(canvas, copies.as_deref()).map(|rebuilt| (session, rebuilt, data))
+        });
         match opened {
-            Ok((mut session, (show, warnings), data)) => {
+            Ok((mut session, (show, warnings, missing), data)) => {
                 let patch = sl_show::Show::from_data(data);
                 // The file's own state: compared with later to spot changes.
                 if let Ok(canvas) = document::to_text_with(&show, &self.monitors, &mut self.files.scene_texts) {
@@ -307,6 +324,7 @@ impl crate::DesignApp {
                     None => self.files.info(format!("« {} » ouvert", self.files.session.title())),
                 }
                 self.offer_recovery(Some(path));
+                self.alert_missing(missing);
                 Some(old)
             }
             Err(e) => {
@@ -316,11 +334,14 @@ impl crate::DesignApp {
         }
     }
 
-    /// The show described by a saved canvas (an empty one if there is none).
-    fn rebuild(&self, canvas: Option<String>) -> Result<(Show, Vec<String>), String> {
-        let (mut show, mut warnings) = canvas.map_or_else(|| Ok((Show::empty(materials()), Vec::new())), |text| document::from_text(&text, materials(), &self.monitors))?;
+    /// The show described by a saved canvas (an empty one if there is none),
+    /// with the file's copy of the user's materials (`copies`) standing in
+    /// for those missing from the folder, and what is missing all the same.
+    fn rebuild(&self, canvas: Option<String>, copies: Option<&str>) -> Result<(Show, Vec<String>, Missing), String> {
+        let Some(text) = canvas else { return Ok((Show::empty(materials()), Vec::new(), Missing::default())) };
+        let document::Opened { mut show, mut warnings, missing } = document::from_text_with(&text, materials(), &self.monitors, copies)?;
         warnings.extend(crate::patch_bridge::repair_links(&mut show));
-        Ok((show, warnings))
+        Ok((show, warnings, missing))
     }
 
     /// `path` becomes the show opened at the next launch.
@@ -358,6 +379,7 @@ impl crate::DesignApp {
             Ok(canvas) => canvas,
             Err(e) => return self.files.error(e),
         };
+        self.files.session.set_materials(material_copies::text_of(&self.show));
         let snapshot = self.files.session.prepare(Current { canvas: &canvas, patch: &self.patch });
         let name = format!("{}.{}", self.files.session.title(), session::EXTENSION);
         self.defer(Deferred::Save { path, name, snapshot, then });
@@ -405,23 +427,36 @@ impl crate::DesignApp {
             (Question::Unsaved(intent), Answer::Save) => self.save(Some(intent)),
             (Question::Unsaved(intent), Answer::DontSave) => self.carry_out(ctx, intent),
             (Question::Recovery { copy, show }, Answer::Recover) => self.recover(&copy, show.as_deref()),
-            // Cancel, or keep the saved show: nothing to do.
-            (Question::Unsaved(_), Answer::Cancel | Answer::Recover | Answer::Ignore) | (Question::Recovery { .. }, Answer::Ignore | Answer::Save | Answer::DontSave | Answer::Cancel) => {}
+            // The saved show stays: what it could not find is told now.
+            (Question::Recovery { .. }, Answer::Ignore) => self.files.question = self.files.waiting_missing.take().map(Question::Missing),
+            (Question::Missing(missing), Answer::SearchFolder) => self.search_missing(missing),
+            // Cancel, or go on without: nothing to do.
+            (Question::Unsaved(_), Answer::Cancel | Answer::Recover | Answer::Ignore | Answer::SearchFolder | Answer::Continue)
+            | (Question::Recovery { .. }, Answer::Save | Answer::DontSave | Answer::Cancel | Answer::SearchFolder | Answer::Continue)
+            | (Question::Missing(_), Answer::Save | Answer::DontSave | Answer::Cancel | Answer::Recover | Answer::Ignore | Answer::Continue) => {}
         }
     }
 
     fn recover(&mut self, copy: &Path, show: Option<&Path>) {
-        let recovered = Session::recover(copy, show, &self.files.folders.data).map_err(|e| e.to_string()).and_then(|(session, canvas, data)| self.rebuild(canvas).map(|show| (session, show, data)));
+        let recovered = Session::recover(copy, show, &self.files.folders.data).map_err(|e| e.to_string()).and_then(|(session, canvas, data)| {
+            let copies = session.materials_text().map(str::to_owned);
+            self.rebuild(canvas, copies.as_deref()).map(|rebuilt| (session, rebuilt, data))
+        });
         match recovered {
-            Ok((session, (show, warnings), data)) => {
+            Ok((session, (show, warnings, missing), data)) => {
                 self.files.session = session;
+                self.alert_missing(missing);
                 self.replace_show(show, sl_show::Show::from_data(data));
                 match warnings.first() {
                     Some(first) => self.files.error(format!("Copie de secours récupérée, à vérifier : {first}{}", more(warnings.len()))),
                     None => self.files.info("Copie de secours récupérée : enregistre (Ctrl+S) pour la garder"),
                 }
             }
-            Err(e) => self.files.error(format!("copie de secours illisible : {e}")),
+            Err(e) => {
+                self.files.error(format!("copie de secours illisible : {e}"));
+                // The saved show stays: what it could not find is told now.
+                self.files.question = self.files.waiting_missing.take().map(Question::Missing);
+            }
         }
     }
 
@@ -433,7 +468,7 @@ impl crate::DesignApp {
         self.follow_close_request(ctx);
         if let Some(question) = self.files.question.clone() {
             let title = self.files.session.title();
-            if let Some(answer) = crate::dialogs::ask(ctx, &question, &title) {
+            if let Some(answer) = crate::dialogs::ask(ctx, &question, &title, self.show.file_actions_allowed()) {
                 self.files.question = None;
                 self.answer(ctx, question, answer);
             }
@@ -476,6 +511,7 @@ impl crate::DesignApp {
             // (`deferred.rs`); `finish_recovery` then notes it.
             match document::check(&self.show, &self.monitors, &mut self.files.scene_texts) {
                 Ok(()) => {
+                    self.files.session.set_materials(material_copies::text_of(&self.show));
                     if let Some((path, snapshot)) = self.files.session.prepare_recovery(now, Instant::now()) {
                         self.defer(Deferred::Recovery { path, snapshot });
                     }
@@ -498,6 +534,7 @@ impl crate::DesignApp {
         if self.files.closing {
             return;
         }
+        self.files.session.set_materials(material_copies::text_of(&self.show));
         let written = document::to_saved_text_with(&self.show, &self.monitors, &mut self.files.scene_texts).and_then(|checked| self.files.session.write_recovery_now(Current { canvas: &checked, patch: &self.patch }).map_err(|e| e.to_string()));
         if let Err(e) = written {
             // The window is going: the errors file is all that is left.
