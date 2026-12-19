@@ -323,6 +323,11 @@ impl DesignApp {
         let show = first_show(&capture, start.quality);
         let review = capture.active();
         let mut app = Self::around(show, capture, start);
+        // Before the first frame: `draw_panels` saves the show's guest
+        // settings as the preferences, so the show of the launch must hold
+        // them already, even when no last show opens (none, unreadable, or
+        // waiting for the recovery question).
+        app.show.take_guest_preferences(app.files.guest_mode(), app.files.guest_delay());
         // A review picture never touches the user's shows, and closes by
         // itself without the unsaved-changes question.
         if review {
@@ -391,17 +396,15 @@ impl DesignApp {
     /// previous one (freed on the graphics card at the next frame; the
     /// compiled shaders are kept) and stopping its video players. The DMX
     /// output is switched off first, which waits for the light cut.
-    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
     fn replace_show(&mut self, show: Show, patch: sl_show::Show) {
         // The output stops (light cut, heads in place): the new show is
         // sent only once the user switches it on again.
         self.dmx.stop();
         self.show = show;
         // Le mode invité et son délai sont des réglages de cet ordinateur,
-        // pas du show : on les recopie des préférences à chaque lancement,
-        // ouverture ou changement de show.
-        self.show.guest_mode = self.files.guest_mode();
-        self.show.guest_auto_resume_seconds = self.files.guest_delay() as f64;
+        // pas du show : on les recopie des préférences à chaque ouverture
+        // ou changement de show (au lancement : `new`).
+        self.show.take_guest_preferences(self.files.guest_mode(), self.files.guest_delay());
         // No show file holds the picture quality: each starts with what
         // suits the card (« Légère » when the processor draws alone).
         self.show.render_quality = self.start.quality;
@@ -519,7 +522,6 @@ impl DesignApp {
     }
 
     /// Every panel of the main window, then what their buttons asked.
-    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
     fn draw_panels(&mut self, ui: &mut egui::Ui) {
         let file_action = self.top_panel(ui);
         let (watched, nodes, discovery_error) = (self.interfaces.watched(), self.interfaces.nodes(), self.interfaces.discovery_error());
