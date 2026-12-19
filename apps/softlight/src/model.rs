@@ -437,6 +437,9 @@ pub struct Show {
     /// The stage's size (shared by every scene, saved with the show): the
     /// plan's coordinates run from its lointain-jardin corner.
     pub stage: Stage,
+    /// Time of the timeline playback, in seconds from its start. `None`:
+    /// no timeline playing, the current values are used.
+    pub timeline_time: Option<f64>,
     /// The palettes (colour, gobo, position, beam), saved with the show.
     pub palettes: Vec<crate::fixture_palettes::Palette>,
     /// The Palettes panel's choices (how heads hang, movements), saved.
@@ -520,6 +523,7 @@ impl Show {
             render_quality: crate::render::Quality::Sharp,
             notes: String::new(),
             stage: Stage::default(),
+            timeline_time: None,
             palettes: Vec::new(),
             tile_choices: crate::tiles::Choices::default(),
             real_types: crate::real_types::RealTypes::default(),
