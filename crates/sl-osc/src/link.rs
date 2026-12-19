@@ -73,7 +73,8 @@ impl Receiver {
     /// Hands over at most `max` waiting messages, oldest first.
     pub fn drain(&self, max: usize, mut each: impl FnMut(Event)) {
         let mut queue = self.shared.queue.lock().unwrap_or_else(PoisonError::into_inner);
-        for event in queue.drain(..max.min(queue.len())) {
+        let n = max.min(queue.len());
+        for event in queue.drain(..n) {
             each(event);
         }
     }
@@ -217,7 +218,9 @@ mod tests {
         let started = Instant::now();
         let mut seen = 0;
         while started.elapsed() < Duration::from_secs(3) {
-            seen = receiver.shared.queue.lock().unwrap().len() as u64 + receiver.dropped();
+            let queue_len = receiver.shared.queue.lock().unwrap().len() as u64;
+            let dropped = receiver.dropped();
+            seen = queue_len + dropped;
             if seen >= total as u64 {
                 break;
             }
