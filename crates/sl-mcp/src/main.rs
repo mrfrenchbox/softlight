@@ -574,3 +574,57 @@ fn handle_mcp_request(server: &mut SoftlightMcpServer, request: McpRequest) -> M
 
     McpResponse::success(id, result)
 }
+
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn mcp_response_success() {
+        let resp = McpResponse::success(Some(serde_json::json!(1)), serde_json::json!({"test": "value"}));
+        assert_eq!(resp.jsonrpc, "2.0");
+        assert_eq!(resp.id, Some(serde_json::json!(1)));
+        assert!(resp.result.is_some());
+        assert!(resp.error.is_none());
+    }
+
+    #[test]
+    fn mcp_response_error() {
+        let resp = McpResponse::error(Some(serde_json::json!(1)), -32600, "Invalid request".to_string());
+        assert_eq!(resp.jsonrpc, "2.0");
+        assert_eq!(resp.id, Some(serde_json::json!(1)));
+        assert!(resp.result.is_none());
+        assert!(resp.error.is_some());
+        assert_eq!(resp.error.unwrap().code, -32600);
+    }
+
+    #[test]
+    fn get_tool_definitions_not_empty() {
+        let tools = get_tool_definitions();
+        assert!(tools.is_array());
+        let tools_arr = tools.as_array().unwrap();
+        assert!(!tools_arr.is_empty());
+        // Check we have the expected tools
+        let tool_names: Vec<&str> = tools_arr.iter()
+            .filter_map(|t| t.get("name").and_then(|n| n.as_str()))
+            .collect();
+        assert!(tool_names.contains(&"get_show_state"));
+        assert!(tool_names.contains(&"get_scenes"));
+        assert!(tool_names.contains(&"create_scene"));
+        assert!(tool_names.contains(&"launch_scene"));
+        assert!(tool_names.contains(&"set_blackout"));
+        assert!(tool_names.contains(&"undo"));
+    }
+
+    #[test]
+    fn tool_definitions_have_required_fields() {
+        let tools = get_tool_definitions();
+        let tools_arr = tools.as_array().unwrap();
+        for tool in tools_arr {
+            assert!(tool.get("name").is_some(), "Tool missing name");
+            assert!(tool.get("description").is_some(), "Tool missing description");
+            assert!(tool.get("inputSchema").is_some(), "Tool missing inputSchema");
+        }
+    }
+}

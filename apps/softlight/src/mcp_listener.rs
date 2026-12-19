@@ -175,7 +175,7 @@ fn handle_connection(
                     Err(e) => {
                         error!("Failed to serialize response: {}", e);
                         let err_resp = JsonRpcResponse::error(None, -32603, "Internal error".to_string());
-                        serde_json::to_vec(&err_resp).unwrap_or_default()
+                        serde_json::to_vec(&err_resp).unwrap_or_else(|_| Vec::new())
                     }
                 };
                 
@@ -202,6 +202,7 @@ fn handle_connection(
         }
     }
     debug!("MCP connection closed");
+    Ok(())
 }
 
 /// Handle a JSON-RPC request.
@@ -668,4 +669,196 @@ fn set_surface_media(show: &mut Show, surface_index: usize, media_index: Option<
         success: true, 
         message: format!("Surface {} media set to '{}'", surface_index, media_name) 
     })
+}
+
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::model::Show;
+    use crate::state::{Setting, Value};
+    use std::path::Path;
+    use sl_mcp::protocol::Response;
+
+    #[test]
+    fn format_show_state_includes_key_fields() {
+        let show = Show::empty(Path::new("/tmp"));
+        let text = format_show_state(&show);
+        assert!(text.contains("Mode:"));
+        assert!(text.contains("BPM:"));
+        assert!(text.contains("Master:"));
+        assert!(text.contains("Blackout:"));
+        assert!(text.contains("Video On:"));
+        assert!(text.contains("Fixtures:"));
+        assert!(text.contains("Surfaces:"));
+    }
+
+    #[test]
+    fn get_scenes_empty_show() {
+        let show = Show::empty(Path::new("/tmp"));
+        let scenes = get_scenes(&show);
+        assert!(scenes.is_empty());
+    }
+
+    #[test]
+    fn get_cues_empty_show() {
+        let show = Show::empty(Path::new("/tmp"));
+        let cues = get_cues(&show);
+        assert!(cues.is_empty());
+    }
+
+    #[test]
+    fn get_fixtures_empty_show() {
+        let show = Show::empty(Path::new("/tmp"));
+        let fixtures = get_fixtures(&show);
+        assert!(fixtures.is_empty());
+    }
+
+    #[test]
+    fn get_surfaces_empty_show() {
+        let show = Show::empty(Path::new("/tmp"));
+        let surfaces = get_surfaces(&show);
+        assert!(surfaces.is_empty());
+    }
+
+    #[test]
+    fn get_groups_empty_show() {
+        let show = Show::empty(Path::new("/tmp"));
+        let groups = get_groups(&show);
+        assert!(groups.is_empty());
+    }
+
+    #[test]
+    fn parse_attribute_known() {
+        assert!(matches!(parse_attribute("dimmer"), Ok(sl_show::Attribute::Dimmer)));
+        assert!(matches!(parse_attribute("pan"), Ok(sl_show::Attribute::Pan)));
+        assert!(matches!(parse_attribute("tilt"), Ok(sl_show::Attribute::Tilt)));
+        assert!(matches!(parse_attribute("red"), Ok(sl_show::Attribute::Red)));
+        assert!(matches!(parse_attribute("gobo1"), Ok(sl_show::Attribute::Gobo1)));
+    }
+
+    #[test]
+    fn parse_attribute_unknown_becomes_other() {
+        let attr = parse_attribute("custom_attr").unwrap();
+        assert!(matches!(attr, sl_show::Attribute::Other(s) if s == "custom_attr"));
+    }
+
+    #[test]
+    fn create_scene_adds_to_list() {
+        let mut show = Show::empty(Path::new("/tmp"));
+        let resp = create_scene(&mut show, "Test Scene".to_string(), Some(2.0)).unwrap();
+        match resp {
+            Response::SceneAction { success, message: _ } => assert!(success),
+            _ => panic!("Expected SceneAction"),
+        }
+        assert_eq!(show.scenes.len(), 1);
+        assert_eq!(show.scenes[0].name, "Test Scene");
+        assert_eq!(show.scenes[0].fade, 2.0);
+    }
+
+    #[test]
+    fn update_scene_replaces_live_state() {
+        let mut show = Show::empty(Path::new("/tmp"));
+        show.live.set(Setting::FixtureIntensity(0), Value::Number(0.5));
+        let resp = create_scene(&mut show, "Scene 1".to_string(), None).unwrap();
+        match resp {
+            Response::SceneAction { success, message: _ } => assert!(success),
+            _ => panic!("Expected SceneAction"),
+        }
+        
+        show.live.set(Setting::FixtureIntensity(0), Value::Number(0.8));
+        
+        let resp = update_scene(&mut show, 0).unwrap();
+        match resp {
+            Response::SceneAction { success, message: _ } => assert!(success),
+            _ => panic!("Expected SceneAction"),
+        }
+        assert_eq!(show.scenes[0].state.get(Setting::FixtureIntensity(0)), Some(&Value::Number(0.8)));
+    }
+
+    #[test]
+    fn launch_scene_sets_current() {
+        let mut show = Show::empty(Path::new("/tmp"));
+        let resp = create_scene(&mut show, "Scene 1".to_string(), None).unwrap();
+        match resp {
+            Response::SceneAction { success, message: _ } => assert!(success),
+            _ => panic!("Expected SceneAction"),
+        }
+        
+        let resp = launch_scene(&mut show, 0, None).unwrap();
+        match resp {
+            Response::SceneAction { success, message: _ } => assert!(success),
+            _ => panic!("Expected SceneAction"),
+        }
+        assert_eq!(show.current_scene, Some(0));
+    }
+
+    #[test]
+    fn toggle_cue_activates() {
+        let mut show = Show::empty(Path::new("/tmp"));
+        use crate::model::Cue;
+        use crate::timeline::Timeline;
+        show.cues.push(Cue { name: "Test Cue".to_string(), state: crate::state::State::default(), timeline: Timeline::default() });
+        
+        let resp = toggle_cue(&mut show, 0).unwrap();
+        match resp {
+            Response::CueAction { success, message: _ } => assert!(success),
+            _ => panic!("Expected CueAction"),
+        }
+        assert!(show.active_cues.iter().any(|(i, _)| *i == 0));
+    }
+
+    #[test]
+    fn set_master_clamps() {
+        let mut show = Show::empty(Path::new("/tmp"));
+        let resp = set_master(&mut show, 1.5).unwrap();
+        match resp {
+            Response::ValueSet { success, message: _ } => assert!(success),
+            _ => panic!("Expected ValueSet"),
+        }
+        assert_eq!(show.master, 1.0);
+        
+        let resp = set_master(&mut show, -0.5).unwrap();
+        match resp {
+            Response::ValueSet { success, message: _ } => assert!(success),
+            _ => panic!("Expected ValueSet"),
+        }
+        assert_eq!(show.master, 0.0);
+    }
+
+    #[test]
+    fn set_blackout_toggles() {
+        let mut show = Show::empty(Path::new("/tmp"));
+        let resp = set_blackout(&mut show, true).unwrap();
+        match resp {
+            Response::ValueSet { success, message: _ } => assert!(success),
+            _ => panic!("Expected ValueSet"),
+        }
+        assert!(show.blackout);
+        
+        let resp = set_blackout(&mut show, false).unwrap();
+        match resp {
+            Response::ValueSet { success, message: _ } => assert!(success),
+            _ => panic!("Expected ValueSet"),
+        }
+        assert!(!show.blackout);
+    }
+
+    #[test]
+    fn set_tempo_clamps() {
+        let mut show = Show::empty(Path::new("/tmp"));
+        let resp = set_tempo(&mut show, 500.0).unwrap();
+        match resp {
+            Response::ValueSet { success, message: _ } => assert!(success),
+            _ => panic!("Expected ValueSet"),
+        }
+        assert_eq!(show.bpm, 300.0);
+        
+        let resp = set_tempo(&mut show, 10.0).unwrap();
+        match resp {
+            Response::ValueSet { success, message: _ } => assert!(success),
+            _ => panic!("Expected ValueSet"),
+        }
+        assert_eq!(show.bpm, 20.0);
+    }
 }

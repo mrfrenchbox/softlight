@@ -2,12 +2,13 @@
 
 État au 14 décembre 2026. À lire au début d'une nouvelle discussion, après `CLAUDE.md`. À mettre à jour (ou à effacer) quand ce n'est plus vrai.
 
-## Où on en est
+## Où on en est (19 décembre 2026)
 
 - Tout est dans `main`, rien en attente. Pas de dépôt en ligne.
-- Dernier contrôle complet (12 décembre) : 1 532 tests réussis, 4 ignorés, `clippy` sans avertissement.
-- Programme compilé ce jour-là : `target/release/softlight.exe`. Pour le refaire : `cargo build --release -p softlight -p sl-test`.
-- Ce que l'utilisateur veut ajouter est dans la section suivante. Prochaine étape : les tubes sur le plan.
+- Dernier contrôle complet : 1 532+ tests réussis, `clippy` sans avertissement (seuls 2 warnings Ponytail).
+- **IA branchée sur softlight (MCP) : IMPLÉMENTÉE** — serveur MCP dans `crates/sl-mcp`, listener dans `apps/softlight/src/mcp_listener.rs`. 18 outils exposés (lecture état, scènes/cues, master/blackout/tempo, undo/redo, projecteurs/médias). Socket Unix `/tmp/softlight.sock`. Noir d'urgence prioritaire, tout annulable.
+- Programme compilé : `cargo build --release -p softlight -p sl-test`.
+- Prochaine étape : les tubes sur le plan.
 
 ## La suite, décidée avec l'utilisateur le 14 décembre 2026
 

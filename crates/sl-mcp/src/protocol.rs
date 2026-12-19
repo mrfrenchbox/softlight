@@ -230,3 +230,69 @@ impl JsonRpcResponse {
         }
     }
 }
+
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn request_serialization_roundtrip() {
+        let req = Request::GetShowState;
+        let json = serde_json::to_string(&req).unwrap();
+        let parsed: Request = serde_json::from_str(&json).unwrap();
+        assert!(matches!(parsed, Request::GetShowState));
+    }
+
+    #[test]
+    fn request_with_params_serialization() {
+        let req = Request::CreateScene { name: "Test Scene".to_string(), fade: Some(2.5) };
+        let json = serde_json::to_string(&req).unwrap();
+        let parsed: Request = serde_json::from_str(&json).unwrap();
+        assert!(matches!(parsed, Request::CreateScene { name, fade } if name == "Test Scene" && fade == Some(2.5)));
+    }
+
+    #[test]
+    fn response_serialization_roundtrip() {
+        let resp = Response::ShowState { text: "test state".to_string() };
+        let json = serde_json::to_string(&resp).unwrap();
+        let parsed: Response = serde_json::from_str(&json).unwrap();
+        assert!(matches!(parsed, Response::ShowState { text } if text == "test state"));
+    }
+
+    #[test]
+    fn json_rpc_response_success() {
+        let resp = JsonRpcResponse::success(Some(serde_json::json!(1)), serde_json::json!({"test": "value"}));
+        assert_eq!(resp.jsonrpc, "2.0");
+        assert_eq!(resp.id, Some(serde_json::json!(1)));
+        assert!(resp.result.is_some());
+        assert!(resp.error.is_none());
+    }
+
+    #[test]
+    fn json_rpc_response_error() {
+        let resp = JsonRpcResponse::error(Some(serde_json::json!(1)), -32600, "Invalid request".to_string());
+        assert_eq!(resp.jsonrpc, "2.0");
+        assert_eq!(resp.id, Some(serde_json::json!(1)));
+        assert!(resp.result.is_none());
+        assert!(resp.error.is_some());
+        assert_eq!(resp.error.unwrap().code, -32600);
+    }
+
+    #[test]
+    fn socket_path_linux() {
+        if !cfg!(windows) {
+            let path = socket_path();
+            assert!(path.to_string_lossy().contains("softlight.sock"));
+        }
+    }
+
+    #[test]
+    fn scene_info_serialization() {
+        let info = SceneInfo { index: 0, name: "Scene 1".to_string(), fade: 1.5, has_timeline: true, is_current: false };
+        let json = serde_json::to_string(&info).unwrap();
+        let parsed: SceneInfo = serde_json::from_str(&json).unwrap();
+        assert_eq!(parsed.name, "Scene 1");
+        assert_eq!(parsed.fade, 1.5);
+    }
+}
