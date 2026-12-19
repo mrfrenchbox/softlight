@@ -8,7 +8,12 @@
 //!   another one, more than 0.8 BPM away from the one held, only after
 //!   ten steady estimates (5 s) with a confidence over 0.25: a break or a
 //!   fill does not move the tempo;
-//! - with the tempo held, its beat is put back in place every 64 beats.
+//! - with the tempo held, its beat is put back in place every 16 beats
+//!   (the script: 64), with the tempo as heard then, so a tempo taken a
+//!   little off is corrected;
+//! - neither is done while the last 2 s are weak beside the window (a
+//!   break with pads and no kick): their beat would be the earlier
+//!   music's, and could put the show half a beat off.
 //!
 //! Silence or a sound without rhythm gives nothing: the show keeps the
 //! last tempo. Pure: seconds are given by the caller (the listening
@@ -35,7 +40,10 @@ const FIRST_CONFIDENCE: f64 = 0.2;
 const CHANGE_STEADY: u32 = 10;
 const CHANGE_CONFIDENCE: f64 = 0.25;
 /// The beat is put back in place every so many beats.
-const REALIGN_BEATS: f64 = 64.0;
+const REALIGN_BEATS: f64 = 16.0;
+/// Below this `Estimate::recent` the end of the window is a break: no
+/// tempo nor beat is given.
+const MIN_RECENT: f64 = 0.5;
 
 /// A tempo for the show, with a moment one of its beats fell.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -87,7 +95,11 @@ impl Ears {
             return (hearing, None);
         };
         let heard = self.follow(now, estimate);
-        let hearing = self.held.map_or(Hearing::Searching(to_f32(estimate.bpm)), |bpm| Hearing::Steady(to_f32(bpm)));
+        // A tempo heard far from the one held is said while it is checked.
+        let hearing = match self.held {
+            Some(held) if (estimate.bpm - held).abs() <= NEW_TEMPO => Hearing::Steady(to_f32(held)),
+            _ => Hearing::Searching(to_f32(estimate.bpm)),
+        };
         (hearing, heard)
     }
 
@@ -96,7 +108,7 @@ impl Ears {
     fn follow(&mut self, now: f64, estimate: Estimate) -> Option<Heard> {
         self.steady = if (estimate.bpm - self.previous).abs() < SAME_TEMPO { self.steady + 1 } else { 0 };
         self.previous = estimate.bpm;
-        if self.steady < FIRST_STEADY {
+        if self.steady < FIRST_STEADY || estimate.recent < MIN_RECENT {
             return None;
         }
         let beat_at = now - estimate.since_beat;
@@ -105,8 +117,9 @@ impl Ears {
                 if now - self.last_given < REALIGN_BEATS * 60.0 / held {
                     return None;
                 }
+                self.held = Some(estimate.bpm);
                 self.last_given = now;
-                Some(Heard { bpm: held, beat_at })
+                Some(Heard { bpm: estimate.bpm, beat_at })
             }
             held => {
                 let sure = if held.is_some() { self.steady >= CHANGE_STEADY && estimate.confidence > CHANGE_CONFIDENCE } else { estimate.confidence > FIRST_CONFIDENCE };
@@ -171,8 +184,10 @@ mod tests {
             assert!(off_beat(heard.beat_at, 128.0, 0.0) < 0.03, "{heard:?}");
         }
         // Taken after 8.5 s at the latest (6 s of sound and 2.5 s steady),
-        // then once per 64 beats (30 s at 128 BPM): two in 50 s.
-        assert_eq!(given.len(), 2, "{given:?}");
+        // then once per 16 beats (7.5 s at 128 BPM): six in 50 s.
+        assert!(given[0].beat_at < 8.5, "{given:?}");
+        assert_eq!(given.len(), 6, "{given:?}");
+        assert!(given.windows(2).all(|w| w[1].beat_at - w[0].beat_at >= 16.0 * 60.0 / 128.0 - 0.6), "{given:?}");
     }
 
     #[test]
@@ -198,6 +213,32 @@ mod tests {
         let (given, hearing) = run(&mut ears, &noise, 44_100, 10.0);
         assert!(given.is_empty(), "{given:?}");
         assert_eq!(hearing, Hearing::NoRhythm);
+    }
+
+    #[test]
+    fn nothing_is_given_during_a_break_without_kick() {
+        let mut ears = Ears::new(44_100);
+        let (before, _) = run(&mut ears, &beat(128.0, 20.0, 44_100, 0.02), 44_100, 0.0);
+        assert!(!before.is_empty());
+        // 6 s of a held chord: the window is still mostly beat, the next
+        // beat to put back in place is due, but the end is weak.
+        let mut random = crate::detector::tests::Noise::new(5);
+        let pads: Vec<f32> = (0..44_100 * 6)
+            .map(|i| {
+                let t = f64::from(i) / 44_100.0;
+                (0.1 * (std::f64::consts::TAU * 220.0 * t).sin() + 0.01 * random.next()) as f32
+            })
+            .collect();
+        let (during, _) = run(&mut ears, &pads, 44_100, 20.0);
+        assert!(during.is_empty(), "{during:?}");
+    }
+
+    #[test]
+    fn a_new_tempo_is_said_while_it_is_checked() {
+        let mut ears = Ears::new(44_100);
+        run(&mut ears, &beat(120.0, 12.0, 44_100, 0.02), 44_100, 0.0);
+        let (_, hearing) = run(&mut ears, &beat(150.0, 17.0, 44_100, 0.02), 44_100, 12.0);
+        assert!(matches!(hearing, Hearing::Searching(bpm) | Hearing::Steady(bpm) if (bpm - 150.0).abs() < 1.0), "{hearing:?}");
     }
 
     #[test]

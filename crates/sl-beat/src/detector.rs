@@ -50,6 +50,8 @@ const PHASE_DECAY: f64 = 0.93;
 /// The window of the local mean taken off the curve: 2 s, longer than
 /// two beats at the slowest tempo looked for.
 const LOCAL_MEAN: usize = 200;
+/// The end of the curve weighed by `Estimate::recent`: 2 s.
+const RECENT: usize = 200;
 /// Below this variance the curve is flat: no rhythm at all.
 const FLAT: f64 = 1e-3;
 /// Added before taking a logarithm of an energy: silence stays finite.
@@ -64,6 +66,10 @@ pub struct Estimate {
     pub confidence: f64,
     /// Seconds from the last beat to the end of the sound given.
     pub since_beat: f64,
+    /// How strong the last 2 s of onsets are beside the whole window (1:
+    /// as strong). Low in a break with no kick, whose beat is the earlier
+    /// music's and should not be trusted for the phase.
+    pub recent: f64,
 }
 
 /// The onset curve of a sound, fed sample by sample.
@@ -71,6 +77,9 @@ pub struct Estimate {
 pub struct Detector {
     /// Samples per step of the curve.
     hop: u32,
+    /// Steps of the curve per second: 100, or close to it when the rate is
+    /// not a multiple of 100 (22 050 Hz: 100.23).
+    steps_per_second: f64,
     /// Filter coefficients for this sample rate.
     bass_alpha: f64,
     highs_alpha: f64,
@@ -98,6 +107,7 @@ impl Detector {
         let rate = rate.max(STEPS_PER_SECOND);
         Self {
             hop: rate / STEPS_PER_SECOND,
+            steps_per_second: f64::from(rate) / f64::from(rate / STEPS_PER_SECOND),
             bass_alpha: low_pass(BASS_CUT, rate),
             highs_alpha: low_pass(HIGHS_CUT, rate),
             curve: vec![0.0; HISTORY],
@@ -116,7 +126,7 @@ impl Detector {
     /// Seconds of sound one step of the curve stands for.
     #[must_use]
     pub fn step_seconds(&self) -> f64 {
-        1.0 / f64::from(STEPS_PER_SECOND)
+        1.0 / self.steps_per_second
     }
 
     /// Adds samples (one channel, -1 to 1). Values that are not numbers
@@ -163,17 +173,17 @@ impl Detector {
         if !(min.is_finite() && max.is_finite() && min > 0.0 && max >= min) {
             return None;
         }
-        let curve = self.centred_curve()?;
+        let (raw, curve) = self.centred_curve()?;
         let smoothed = smooth(&curve);
         let lags = autocorrelation(&smoothed)?;
-        let (bpm, confidence) = best_tempo(&lags, min, max)?;
-        let since_steps = phase(&smoothed, 60.0 * f64::from(STEPS_PER_SECOND) / bpm);
-        Some(Estimate { bpm, confidence: confidence.clamp(0.0, 1.0), since_beat: since_steps * self.step_seconds() })
+        let (bpm, confidence) = best_tempo(&lags, min, max, self.steps_per_second)?;
+        let since_steps = phase(&smoothed, 60.0 * self.steps_per_second / bpm);
+        Some(Estimate { bpm, confidence: confidence.clamp(0.0, 1.0), since_beat: since_steps * self.step_seconds(), recent: recent_strength(&raw) })
     }
 
-    /// The kept curve, oldest first, minus its mean; `None` when too short
-    /// or flat.
-    fn centred_curve(&self) -> Option<Vec<f64>> {
+    /// The kept curve, oldest first, as it is and minus its local mean;
+    /// `None` when too short or flat.
+    fn centred_curve(&self) -> Option<(Vec<f64>, Vec<f64>)> {
         let kept = usize::try_from(self.steps).map_or(HISTORY, |steps| steps.min(HISTORY));
         if kept < MIN_HISTORY {
             return None;
@@ -182,7 +192,7 @@ impl Detector {
         let raw: Vec<f64> = (0..kept as u64).map(|i| f64::from(self.curve[ring(first + i)])).collect();
         let curve = minus_local_mean(&raw);
         let variance: f64 = curve.iter().map(|v| v * v).sum();
-        (variance >= FLAT).then_some(curve)
+        (variance >= FLAT).then_some((raw, curve))
     }
 }
 
@@ -201,6 +211,17 @@ fn ring(step: u64) -> usize {
 #[allow(clippy::cast_possible_truncation)] // bounded by ONSET_CAP
 fn to_f32(value: f64) -> f32 {
     value as f32
+}
+
+/// The mean of the last `RECENT` steps of `curve` over the mean of all of
+/// it; 0 for a curve without any onset.
+fn recent_strength(curve: &[f64]) -> f64 {
+    let mean = |part: &[f64]| part.iter().sum::<f64>() / part.len().max(1) as f64;
+    let whole = mean(curve);
+    if whole <= 0.0 {
+        return 0.0;
+    }
+    mean(&curve[curve.len().saturating_sub(RECENT)..]) / whole
 }
 
 /// The curve minus its mean over the `LOCAL_MEAN` steps around each
@@ -254,7 +275,7 @@ fn autocorrelation(curve: &[f64]) -> Option<Vec<f64>> {
 
 /// The tempo whose periods the autocorrelation likes best, weighted
 /// towards `PREFERRED_BPM`; with how much it liked it.
-fn best_tempo(lags: &[f64], min: f64, max: f64) -> Option<(f64, f64)> {
+fn best_tempo(lags: &[f64], min: f64, max: f64, steps_per_second: f64) -> Option<(f64, f64)> {
     let longest = (lags.len() - 2) as f64;
     let mut best: Option<(f64, f64, f64)> = None;
     let tries = ((max - min) / BPM_STEP).round();
@@ -262,7 +283,7 @@ fn best_tempo(lags: &[f64], min: f64, max: f64) -> Option<(f64, f64)> {
     while index <= tries {
         let bpm = min + index * BPM_STEP;
         index += 1.0;
-        let lag = 60.0 * f64::from(STEPS_PER_SECOND) / bpm;
+        let lag = 60.0 * steps_per_second / bpm;
         let (mut sum, mut count) = (0.0, 0.0);
         for k in 1..=PERIODS_READ {
             let at = f64::from(k) * lag;
@@ -420,6 +441,29 @@ pub(crate) mod tests {
     fn a_tempo_is_found_at_48_khz_and_off_the_round_numbers() {
         assert_found(estimate_of(&beat(155.5, 12.0, 48_000, 0.02), 48_000), 155.5, 12.0, 48_000);
         assert_found(estimate_of(&beat(100.0, 12.0, 48_000, 0.02), 48_000), 100.0, 12.0, 48_000);
+    }
+
+    #[test]
+    fn a_rate_that_is_not_a_multiple_of_100_keeps_the_right_tempo() {
+        // 22 050 Hz: 220 samples a step, 100.23 steps a second.
+        assert_found(estimate_of(&beat(128.0, 12.0, 22_050, 0.02), 22_050), 128.0, 12.0, 22_050);
+        let found = estimate_of(&beat(174.0, 12.0, 22_050, 0.02), 22_050).unwrap_or_else(|| unreachable!());
+        assert!((found.bpm - 174.0).abs() < 0.3, "{:.2}", found.bpm);
+    }
+
+    #[test]
+    fn a_break_without_kick_is_weak_at_the_end_of_the_window() {
+        let mut samples = beat(128.0, 12.0, 44_100, 0.02);
+        let found = estimate_of(&samples, 44_100).unwrap_or_else(|| unreachable!());
+        assert!(found.recent > 0.7, "the beat goes on: {:.2}", found.recent);
+        // 3 s of a held chord and a little noise: still sound, no onset.
+        let mut random = Noise::new(5);
+        samples.extend((0..44_100 * 3).map(|i| {
+            let t = f64::from(i) / 44_100.0;
+            (0.1 * (std::f64::consts::TAU * 220.0 * t).sin() + 0.01 * random.next()) as f32
+        }));
+        let found = estimate_of(&samples, 44_100);
+        assert!(found.is_none_or(|e| e.recent < 0.5), "{found:?}");
     }
 
     #[test]
