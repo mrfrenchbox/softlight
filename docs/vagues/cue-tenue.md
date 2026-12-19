@@ -33,11 +33,23 @@ Chaque cue reçoit un réglage « Déclenchement » : **Bascule** (défaut, comm
 3. **Gâchette L2/R2** : une cue tenue sur une gâchette se lance quand elle passe au-delà de la moitié, mais ne s'arrête pas à son relâché (le dépassement est le seul événement, comme le basculement d'aujourd'hui). Marginal : une gâchette pilote plutôt une intensité.
 4. **Pont IA (`ai_bridge`)** : `ToggleCue` garde le comportement bascule (start si Tenue et arrêtée, stop si lancée) — la télécommande véritable (4.3) gérera posé/levé.
 
-## Reste à faire dans cette branche (étapes)
+## Etat : branche terminée
 
-- [ ] model + playback : champ `trigger`, `start_cue`/`stop_cue`, tests modèle et ancien show
-- [ ] pads : appui/relâché manette, débranchement, tests pads
-- [ ] midi : arrêt au relâché d'une cible cue en Tenue, tests cibles MIDI
-- [ ] UI : carte de la cue (appui/relâché) et inspecteur (Bascule/Tenue)
-- [ ] docs : `docs/vagues/cue-tenue.md` complétée, `docs/softlight.md` (Cues, Manettes)
-- Vérifications : `cargo test --workspace`, `cargo clippy --workspace --all-targets` sans avertissement, `cargo check --target x86_64-pc-windows-gnu -p softlight`
+- Fait : `Cue.trigger` (`Bascule` par défaut, `Tenue`) ; `Show::start_cue` / `Show::stop_cue` ; manette (appui lance, relâché arrête, débranchement relache) ; MIDI (arrêt au relâché pour une cible Cue en Tenue) ; carte de la cue (clic-enfoncé lance, relâché arrête) ; inspecteur (Bascule / Tenue). Tests, clippy et check Windows verts.
+- Données ajoutées au show : le champ `trigger` sur chaque cue (sauvegardé, `#[serde(default)]`, format du canevas inchangé).
+- Bibliothèques et licences : aucune nouvelle bibliothèque ; uniquement des dépendances déjà présentes (serde, egui, sl-midi, sl-gamepad).
+- Essais à faire par François :
+  1. Ouvrir un show existant : toutes les cues sont en « Bascule » (comportement inchangé).
+  2. Créer une cue, la passer en « Tenue » dans l'inspecteur, la lancer depuis sa carte : elle s'arrête au relâché du clic.
+  3. Assigner une cue en Tenue à un bouton de manette : appui lance, relâché arrête ; débrancher la manette alors que la cue joue : elle s'arrête.
+  4. Assigner une cue en Tenue à un bouton MIDI (Behaviour::Toggle) : appui (127) lance, relâchement (0) arrête.
+  5. Vérifier qu'une cue en Bascule avec MIDI ne s'arrête pas au relâchement (basculement inchangé).
+- Lignes pour la carte du code :
+  - `apps/softlight/src/model.rs` : `Cue.trigger`, `TriggerMode`, `Show.mouse_pressed_cues`
+  - `apps/softlight/src/model/playback.rs` : `start_cue`, `stop_cue`, `toggle_cue`
+  - `apps/softlight/src/pads.rs` : `held_cues`, `release_held_cues_for_pad`, `release_held_cue`
+  - `apps/softlight/src/midi/input.rs` : arrêt au relâché d'une cible Cue en Tenue
+  - `apps/softlight/src/midi/targets.rs` : `fire()` lance sans basculer une cue Tenue
+  - `apps/softlight/src/scenes_ui.rs` : carte de la cue, suivi du clic-enfoncé / relâché
+  - `apps/softlight/src/inspector.rs` : choix Bascule / Tenue dans le panneau de la cue
+  - `apps/softlight/src/model/tests.rs`, `apps/softlight/src/pads/tests.rs`, `apps/softlight/src/midi/tests/buttons.rs` : tests

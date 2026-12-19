@@ -469,6 +469,15 @@ Une manette de jeu pilote les lyres : PlayStation 5 (DualSense) et PlayStation 4
 - **Assigner un réglage** : le piano à droite d'un réglage de l'inspecteur (comme pour le MIDI), puis appuie sur un bouton ou enfonce une gâchette : le premier contrôle touché, MIDI ou manette, prend le réglage, et la barre d'état dit ce qu'il remplace. Un bouton sur un réglage bascule (comme un bouton MIDI), sur une scène, une cue, Go ou le Tap il déclenche ; une gâchette sur un réglage le suit (à moitié enfoncée : 50 %). Les sticks ne s'assignent pas : ils tournent les lyres. Le survol du piano dit sur quel bouton de la manette est le réglage.
 - Pas de vibration ni de couleur de la barre lumineuse pour l'instant.
 
+## Cues tenues
+
+- Une cue peut se déclencher de deux façons : **Bascule** (par défaut : un appui lance ou arrête) ou **Tenue** (joue tant qu'on appuie, s'arrête au relâché).
+- Dans l'inspecteur de la cue, choisis le déclenchement. Sur la carte de la cue, la mention « tenue » s'affiche quand c'est le cas.
+- Une cue tenue se lance au clic-enfoncé sur sa carte, au bouton de manette, ou au bouton MIDI (appui = 127). Elle s'arrête au relâché du clic, au relâché du bouton, ou à la note MIDI 0.
+- Une cue tenue lancée au clavier ou depuis la palette reste jouée jusqu'à ce qu'un autre déclencheur l'arrête (carte, manette ou MIDI) : le clavier n'a pas d'événement de relâché.
+- En mode invité, les cues tenues sont permises comme n'importe quel autre lancement de cue.
+- Une cue tenue reste une cue au niveau de priorité 3 : elle passe après ce que tu règles à la main et après le noir d'urgence.
+
 ## Tempo
 
 - **Tap** (bouton du haut, touche **T**, ou un pad MIDI) : le tempo est la moyenne de tes 8 derniers appuis. Une pause de plus de 2 s recommence ; un appui très décalé est ignoré ; s'il était juste un temps manqué, l'appui suivant reprend au même tempo sans perdre la moyenne ; deux appuis décalés qui s'accordent sur un autre tempo en font un nouveau. Le dernier appui cale le premier temps de la mesure : les effets suivent, les timelines en cours ne sautent pas.
