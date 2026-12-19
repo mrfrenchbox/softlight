@@ -74,6 +74,14 @@ fn elements(edit: &ListEdit<Element>) -> &'static str {
         ListEdit::Splice { before, after, .. } if after.len() > before.len() => "Ajouter des projecteurs",
         ListEdit::Splice { .. } | ListEdit::Scattered { .. } => "Projecteurs",
         ListEdit::InPlace(changes) => {
+            // A bar turned, stretched by a corner (its centre moves too) or
+            // its pixels reversed: one bar at a time (`canvas/bar_handles.rs`).
+            let reshaped = changes.first().and_then(|(_, p)| {
+                first_of(p, &[("Tourner le projecteur", |a, b| a.bar.angle != b.bar.angle), ("Étirer le projecteur", |a, b| a.bar.size() != b.bar.size()), ("Inverser le sens des pixels", |a, b| a.bar.reversed != b.bar.reversed)])
+            });
+            if let Some(label) = reshaped {
+                return label;
+            }
             let moved = changes.iter().filter(|(_, p)| p.before.pos != p.after.pos).count();
             match moved {
                 0 => changes

@@ -13,7 +13,8 @@
 //! (`header.rs`) names the real type or the models of the selection; the
 //! colour section and the folded « Autres canaux » list are in `color.rs`;
 //! the palettes line of four sections in `palettes.rs`; the confirmed
-//! control commands (reset…) in `controls.rs`. Since the Palettes panel
+//! control commands (reset…) in `controls.rs`; a fixed fixture selected
+//! alone gets « Sur le plan » (`plan_shape.rs`: angle, length, pixel order). Since the Palettes panel
 //! (`tiles_ui.rs`) plays the looks, the rows of every channel but the
 //! intensity and the shutter are kept under « Valeurs manuelles », folded
 //! by default, for channel tests.
@@ -50,6 +51,8 @@ mod controls;
 pub(crate) mod thumbnails;
 /// The palettes line of the Couleur, Gobo, Position and Faisceau sections.
 mod palettes;
+/// « Sur le plan »: angle, length and pixel order of a fixed fixture.
+mod plan_shape;
 
 use rules::Row;
 
@@ -113,6 +116,9 @@ pub fn fixtures_panel(ui: &mut Ui, show: &mut Show) {
     manual_values(ui, show, &rows, selected.len());
     controls::controls_section(ui, show, &selected);
     color::other_channels(ui, show, &selected);
+    if let [index] = selected[..] {
+        plan_shape::section(ui, show, index);
+    }
     section_header(ui, "Mémoriser", None);
     if ui
         .button(format!("{}  Nouvelle cue avec ces réglages", icon::LIGHTNING))
