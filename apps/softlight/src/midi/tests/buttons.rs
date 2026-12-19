@@ -4,6 +4,7 @@
 //! or its assignment is removed. Fake devices, no window, no real port.
 
 use super::*;
+use crate::model::TriggerMode;
 
 /// A cue that sets fixture 0's intensity, started.
 fn running_cue(bench: &mut Bench, level: f32) {
@@ -146,4 +147,44 @@ fn a_flash_held_when_a_learn_starts_or_its_assignment_goes_is_released() {
     bench.show.midi_map.remove("FixtureIntensity(0)");
     bench.tick();
     assert!(bench.intensity(0).abs() < 1e-6, "its assignment was removed");
+}
+
+#[test]
+fn une_cue_tenue_midi_lance_a_lappui_et_sarrete_au_relache() {
+    let mut bench = Bench::new(&[NANO]);
+    let mut state = State::default();
+    state.set(Setting::FixtureIntensity(0), Value::Number(1.0));
+    bench.show.cues.push(crate::model::Cue { name: "Sous".to_owned(), state, timeline: crate::timeline::Timeline::default(), trigger: TriggerMode::Held });
+    let cue = bench.show.cues.len() - 1;
+    bench.assign(MidiTarget::cue(cue), NANO, cc(32), Behaviour::Toggle);
+    bench.tick();
+    assert!(!bench.show.cue_running(cue), "rien au depart");
+    bench.fake.moves(NANO, cc(32), Raw::seven(127));
+    bench.tick();
+    assert!(bench.show.cue_running(cue), "l'appui lance la cue tenue");
+    assert!((bench.intensity(0) - 1.0).abs() < 1e-6, "la cue est active");
+    bench.fake.moves(NANO, cc(32), Raw::seven(0));
+    bench.tick();
+    assert!(!bench.show.cue_running(cue), "le relache arrete la cue tenue");
+    assert!((bench.intensity(0) - 0.0).abs() < 1e-6, "la lumiere revient a 0");
+}
+
+#[test]
+fn une_cue_bascule_midi_ne_sarrete_pas_au_relache() {
+    let mut bench = Bench::new(&[NANO]);
+    let mut state = State::default();
+    state.set(Setting::FixtureIntensity(0), Value::Number(1.0));
+    bench.show.cues.push(crate::model::Cue { name: "Sous".to_owned(), state, timeline: crate::timeline::Timeline::default(), trigger: Default::default() });
+    let cue = bench.show.cues.len() - 1;
+    bench.assign(MidiTarget::cue(cue), NANO, cc(32), Behaviour::Toggle);
+    bench.tick();
+    bench.fake.moves(NANO, cc(32), Raw::seven(127));
+    bench.tick();
+    assert!(bench.show.cue_running(cue), "le premier appui lance");
+    bench.fake.moves(NANO, cc(32), Raw::seven(0));
+    bench.tick();
+    assert!(bench.show.cue_running(cue), "le relache ne fait rien en bascule");
+    bench.fake.moves(NANO, cc(32), Raw::seven(127));
+    bench.tick();
+    assert!(!bench.show.cue_running(cue), "le second appui arrete");
 }

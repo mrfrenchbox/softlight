@@ -24,7 +24,7 @@ use super::feedback::code_of;
 use super::give_back;
 use super::targets::Drives;
 use super::{ControlMemory, Midi, MidiTarget};
-use crate::model::Show;
+use crate::model::{Show, TriggerMode};
 
 /// Inputs applied in one tick at most; the rest waits for the next one
 /// (20 ms later), so a flood never holds the light back.
@@ -300,6 +300,13 @@ fn act(show: &mut Show, memory: &mut ControlMemory, drives: &Drives, behaviour: 
     if drives.fires() {
         if edge == Some(Edge::Press) {
             drives.fire(show, moment.show);
+        } else if edge == Some(Edge::Release) {
+            // Une cue tenue s'arrete au relache du bouton MIDI.
+            if let Drives::Cue(index) = drives {
+                if show.cues.get(*index).is_some_and(|cue| cue.trigger == TriggerMode::Held) {
+                    show.stop_cue(*index);
+                }
+            }
         }
         return;
     }
