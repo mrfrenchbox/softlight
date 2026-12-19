@@ -302,10 +302,10 @@ fn act(show: &mut Show, memory: &mut ControlMemory, drives: &Drives, behaviour: 
             drives.fire(show, moment.show);
         } else if edge == Some(Edge::Release) {
             // Une cue tenue s'arrete au relache du bouton MIDI.
-            if let Drives::Cue(index) = drives {
-                if show.cues.get(*index).is_some_and(|cue| cue.trigger == TriggerMode::Held) {
-                    show.stop_cue(*index);
-                }
+            if let Drives::Cue(index) = drives
+                && show.cues.get(*index).is_some_and(|cue| cue.trigger == TriggerMode::Held)
+            {
+                show.stop_cue(*index);
             }
         }
         return;

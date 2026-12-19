@@ -316,14 +316,14 @@ fn un_show_sans_champ_trigger_lit_la_cue_en_bascule() {
     let text = crate::document::to_text(&show, &[]).unwrap();
     assert!(text.contains(r#""trigger":"tenue""#), "le nouveau format ecrit le champ");
     let mut value: serde_json::Value = serde_json::from_str(&text).unwrap();
-    value
+    if let Some(cue) = value
         .get_mut("cues")
         .and_then(|cues| cues.as_array_mut())
         .and_then(|cues| cues.first_mut())
         .and_then(|cue| cue.as_object_mut())
-        .map(|cue| {
-            cue.remove("trigger");
-        });
+    {
+        cue.remove("trigger");
+    }
     let (back, warnings) =
         crate::document::from_text(&value.to_string(), Path::new("pas-de-materiaux"), &[]).unwrap();
     assert!(warnings.is_empty(), "{warnings:?}");
