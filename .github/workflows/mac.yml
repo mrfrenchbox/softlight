@@ -21,7 +21,7 @@ jobs:
         run: rustup toolchain install "$(sed -n 's/^channel *= *"\(.*\)"/\1/p' rust-toolchain.toml)" --profile minimal
       - uses: Swatinem/rust-cache@v2
       - name: Compilation
-        run: cargo build --release -p softlight -p sl-test
+        run: cargo build --release -p softlight -p sl-test -p sl-mcp
       - name: Application et zip
         run: packaging/macos/fabriquer-app.sh target/release dist
       - uses: actions/upload-artifact@v4

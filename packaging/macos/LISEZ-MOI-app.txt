@@ -27,5 +27,16 @@ OU SONT LES CHOSES
 - Mode d'emploi : mode-d-emploi.md, a cote de ce fichier.
 - Ce qu'il faut verifier sur un Mac : verification-mac.md.
 
+PILOTER SOFTLIGHT AVEC CLAUDE (pont sl-mcp, deja dans l'app)
+1. Dans softlight, menu (trois traits) : coche "Autoriser l'IA".
+2. Claude Code, dans le Terminal :
+   claude mcp add --scope user softlight -- /Applications/softlight.app/Contents/MacOS/sl-mcp
+   Claude Desktop : Reglages > Developpeur > Modifier la config, puis
+   ajoute dans "mcpServers" :
+     "softlight": { "command": "/Applications/softlight.app/Contents/MacOS/sl-mcp" }
+   et relance Claude Desktop.
+   (Chemin a changer si l'app n'est pas dans Applications.)
+3. L'IA peut declencher le noir d'urgence, jamais le lever.
+
 METTRE A JOUR
 - Remplace softlight.app par la nouvelle. Tes materiaux restent.
