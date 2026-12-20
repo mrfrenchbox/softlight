@@ -1,0 +1,39 @@
+# Fabrique le zip portable softlight pour Windows sur un PC de GitHub : à la
+# main (onglet Actions, « Run workflow ») ou à chaque étiquette v* (une
+# version), qui met aussi le zip dans la Release.
+name: Version Windows
+
+on:
+  workflow_dispatch:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - name: Rust (version de rust-toolchain.toml)
+        shell: bash
+        run: rustup toolchain install "$(sed -n 's/^channel *= *"\(.*\)"/\1/p' rust-toolchain.toml)" --profile minimal
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: ". -> target-portable"
+      - name: Compilation et zip
+        shell: pwsh
+        run: packaging/New-ReleaseZip.ps1 -Kind Windows
+      - uses: actions/upload-artifact@v4
+        with:
+          name: softlight-windows
+          path: release/softlight-portable-windows-*.zip
+          retention-days: 30
+      - name: Release (étiquette v* seulement)
+        if: startsWith(github.ref, 'refs/tags/v')
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release upload "$GITHUB_REF_NAME" release/softlight-portable-windows-*.zip --clobber || gh release create "$GITHUB_REF_NAME" release/softlight-portable-windows-*.zip --title "softlight $GITHUB_REF_NAME" --notes "Lire LISEZ-MOI.txt dans le zip."

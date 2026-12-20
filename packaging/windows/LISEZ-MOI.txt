@@ -50,6 +50,17 @@ VIDEOS
   (sur ffmpeg.org, une version Windows "essentials"), ou installe-le
   ("winget install ffmpeg").
 
+PILOTER SOFTLIGHT AVEC CLAUDE (pont sl-mcp.exe, dans ce dossier)
+1. Dans softlight, menu (trois traits) : coche "Autoriser l'IA".
+2. Claude Code, dans un terminal :
+   claude mcp add --scope user softlight -- "%LOCALAPPDATA%\Programs\softlight\sl-mcp.exe"
+   Claude Desktop : Parametres > Developpeur > Modifier la config, puis
+   ajoute dans "mcpServers" (remplace NOM par ton nom de compte Windows) :
+     "softlight": { "command": "C:\\Users\\NOM\\AppData\\Local\\Programs\\softlight\\sl-mcp.exe" }
+   et relance Claude Desktop.
+   (Sans installer : mets le chemin du sl-mcp.exe de ce dossier.)
+3. L'IA peut declencher le noir d'urgence, jamais le lever.
+
 SI CA RAME
 - Clique sur le compteur "N img/s" en bas : la fenetre Performances dit
   quelle carte graphique est utilisee et ou passe le temps.

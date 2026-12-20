@@ -4,7 +4,7 @@ Builds a softlight release zip from the current commit.
 
 .DESCRIPTION
 Kind Windows: release\softlight-portable-windows-<date>.zip, the portable
-folder (softlight.exe, sl-test.exe, demo, materiaux, gdtf, mode-d-emploi.md,
+folder (softlight.exe, sl-test.exe, sl-mcp.exe, demo, materiaux, gdtf, mode-d-emploi.md,
 LISEZ-MOI.txt) and beside it the installer that copies it on a PC
 (packaging\windows\installer-softlight.cmd).
 
@@ -76,7 +76,7 @@ function Get-ShortCommit {
     return $id.Trim()
 }
 
-# Builds softlight.exe and sl-test.exe with a static C runtime and without
+# Builds softlight.exe, sl-test.exe and sl-mcp.exe with a static C runtime and without
 # the user's account name in the source paths they carry, then gives back
 # CARGO_ENCODED_RUSTFLAGS (its separator allows spaces in paths) and
 # CARGO_TARGET_DIR as they were.
@@ -89,7 +89,7 @@ function Invoke-PortableBuild {
     try {
         $env:CARGO_ENCODED_RUSTFLAGS = "-Ctarget-feature=+crt-static", "--remap-path-prefix=$env:USERPROFILE=~" -join [char]0x1f
         $env:CARGO_TARGET_DIR = $TargetDir
-        & cargo build --release --manifest-path (Join-Path $Project 'Cargo.toml') -p softlight -p sl-test
+        & cargo build --release --manifest-path (Join-Path $Project 'Cargo.toml') -p softlight -p sl-test -p sl-mcp
         if ($LASTEXITCODE -ne 0) { throw "cargo build a echoue (code $LASTEXITCODE)" }
     } finally {
         $env:CARGO_ENCODED_RUSTFLAGS = $savedFlags
@@ -146,7 +146,7 @@ function Copy-Materials([string]$Into) {
 function Copy-WindowsFolder([string]$Into, [string]$Commit) {
     New-Item -ItemType Directory -Force $Into, (Join-Path $Into 'gdtf') | Out-Null
     Copy-Materials (Join-Path $Into 'materiaux')
-    foreach ($exe in 'softlight.exe', 'sl-test.exe') {
+    foreach ($exe in 'softlight.exe', 'sl-test.exe', 'sl-mcp.exe') {
         $path = Join-Path $Built $exe
         if (-not (Test-Path $path)) { throw "programme introuvable : $path (relance sans -NoBuild)" }
         Copy-Item $path $Into
