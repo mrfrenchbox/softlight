@@ -613,6 +613,7 @@ softlight peut être piloté par une intelligence artificielle (Claude Code, Cla
 3. Connecte ton client IA sur `sl-mcp` :
    - **ligne de commande** : `cargo run -p sl-mcp` (ou le binaire `target/release/sl-mcp`) ;
    - **Claude Code / Claude Desktop** : ajoute `sl-mcp` comme serveur MCP local, commande `sl-mcp`, transport stdio.
+   - **Mac (app téléchargée)** : `sl-mcp` est dans l'app, commande `/Applications/softlight.app/Contents/MacOS/sl-mcp`. Claude Code : `claude mcp add --scope user softlight -- /Applications/softlight.app/Contents/MacOS/sl-mcp`.
 
 Quand « Autoriser l'IA » est décoché, ou que softlight se ferme, la porte se referme et l'IA ne peut plus rien faire.
 

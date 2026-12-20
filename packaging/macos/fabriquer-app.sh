@@ -1,6 +1,6 @@
 #!/bin/bash
 # Fabrique softlight.app et softlight-mac.zip à partir d'une compilation
-# déjà faite (cargo build --release -p softlight -p sl-test), sur un Mac.
+# déjà faite (cargo build --release -p softlight -p sl-test -p sl-mcp), sur un Mac.
 # Utilisé par la fabrication automatique sur GitHub
 # (.github/workflows/mac.yml). L'installateur qui compile sur le Mac
 # (installer-softlight.command) reste pour ceux qui préfèrent.
@@ -19,13 +19,13 @@ APP="$OUT/softlight.app"
 VERSION="$(sed -n 's/^version *= *"\(.*\)"/\1/p' "$ROOT/apps/softlight/Cargo.toml" | head -1)"
 COMMIT="$(git -C "$ROOT" rev-parse --short HEAD 2>/dev/null || echo inconnu)"
 
-for program in softlight sl-test; do
+for program in softlight sl-test sl-mcp; do
     [ -x "$BUILT/$program" ] || { echo "Programme introuvable : $BUILT/$program" >&2; exit 1; }
 done
 
 rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
-cp "$BUILT/softlight" "$BUILT/sl-test" "$APP/Contents/MacOS/"
+cp "$BUILT/softlight" "$BUILT/sl-test" "$BUILT/sl-mcp" "$APP/Contents/MacOS/"
 cp -R "$ROOT/apps/softlight/demo" "$APP/Contents/Resources/demo"
 # codesign n'accepte que des programmes et des liens dans MacOS.
 ln -s ../Resources/demo "$APP/Contents/MacOS/demo"
@@ -70,6 +70,8 @@ PLIST
 # Signature sans compte Apple : sans elle, macOS peut refuser le réseau
 # local (Art-Net, sACN) sans rien demander.
 codesign --force --sign - "$APP/Contents/MacOS/sl-test"
+# sl-mcp : le pont entre une IA (Claude) et softlight, lancé par l'IA.
+codesign --force --sign - "$APP/Contents/MacOS/sl-mcp"
 codesign --force --sign - "$APP"
 codesign --verify --strict "$APP"
 
