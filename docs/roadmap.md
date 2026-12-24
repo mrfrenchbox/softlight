@@ -8,7 +8,7 @@ Décidée avec François le 24 décembre 2026, après la soirée BFK du 20 déce
 
 | # | Travail | Bloc | État |
 |---|---|---|---|
-| 1 | Découpes gardées en mémoire | Fluidité | à faire |
+| 1 | Découpes gardées en mémoire | Fluidité | codé le 24 décembre, branche `fluidite/decoupes`, à essayer à l'écran |
 | 2 | Tempo qui ne saute plus au double ni à la moitié | Fluidité | à faire |
 | 3 | Choix des médias : grande grille d'images | Ergonomie | à faire, croquis choisi |
 | 4 | Scènes et cues : banques à la MadMapper | Ergonomie | décidé, croquis à valider |
@@ -24,8 +24,9 @@ Les corrections de la section 3 n'ont pas encore de place dans cet ordre.
 
 - **Vu à la soirée** : 22 images par seconde avec des masques d'environ 2 600 points ; 60 après simplification des contours à la main.
 - **Cause, lue dans le code** : `fine_mesh::build` refait le maillage de chaque surface découpée, déformée ou aux bords adoucis à chaque image et pour chaque vue (plan, aperçu, chaque sortie).
-- **À faire** : garder le maillage tant que la surface n'a pas changé. L'image affichée doit rester identique.
-- **Fini quand** : un test montre qu'une surface immobile n'est pas recalculée, qu'une surface modifiée l'est, et qu'une mesure avant / après est notée ici.
+- **Fait** : `mesh_cache.rs` garde le maillage tant que la surface n'a pas changé, pour les surfaces découpées, déformées ou aux bords adoucis, et aussi pour les formes libres sans découpe, retriangulées elles aussi à chaque image.
+- **Mesuré** (PC Linux, release, par surface et par vue, contour de 2 600 points ; `mesh_cache::tests::a_detailed_mask_measured`) : découpe 15,7 ms avant, 0,003 ms après ; forme libre 0,23 ms avant, 0,003 ms après. 282 maillages comparés à l'ancien calcul : identiques.
+- **Limite** : pendant qu'on déplace ou qu'on modifie une telle surface, elle est encore recalculée à chaque changement.
 
 ### 1.2 Tempo stable
 
