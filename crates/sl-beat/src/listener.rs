@@ -63,6 +63,8 @@ const MONITOR: &str = ".monitor";
 pub struct Beat {
     pub bpm: f64,
     pub at: Instant,
+    /// The last `Listener::hold` obeyed when it was heard (0: none).
+    pub hold: u32,
 }
 
 /// What the thread tells the application.
@@ -78,6 +80,7 @@ pub enum Message {
 enum Command {
     Choose(Choice),
     ListDevices,
+    Hold { bpm: f64, beat: Instant, number: u32 },
 }
 
 /// The listening thread, seen from the application.
@@ -114,6 +117,15 @@ impl Listener {
     #[must_use]
     pub fn ask_devices(&self) -> bool {
         self.send(Command::ListDevices)
+    }
+
+    /// The hand's choice while the sound sets the tempo: `bpm` from now
+    /// on, with a beat at `beat` (`Ears::hold`). The beats heard after it
+    /// carry `number`: one with another number was heard before, at the
+    /// former tempo. `false` when it could not be asked now.
+    #[must_use]
+    pub fn hold(&self, bpm: f64, beat: Instant, number: u32) -> bool {
+        self.send(Command::Hold { bpm, beat, number })
     }
 
     fn send(&self, command: Command) -> bool {
@@ -169,11 +181,13 @@ struct Thread {
     retry_at: Instant,
     /// The last status sent: only changes are sent.
     said: Option<Status>,
+    /// The last `Command::Hold` obeyed.
+    hold: u32,
 }
 
 impl Thread {
     fn new(out: SyncSender<Message>) -> Self {
-        Self { out, host: None, choice: Choice::default(), open: None, retry_at: Instant::now(), said: None }
+        Self { out, host: None, choice: Choice::default(), open: None, retry_at: Instant::now(), said: None, hold: 0 }
     }
 
     fn run(mut self, stop: &AtomicBool, commands: &Receiver<Command>) {
@@ -210,6 +224,12 @@ impl Thread {
                 self.retry_at = Instant::now();
             }
             Command::Choose(_) => {}
+            Command::Hold { bpm, beat, number } => {
+                self.hold = number;
+                if let Some(open) = &mut self.open {
+                    open.ears.hold(bpm, seconds_from(open.since, beat));
+                }
+            }
             Command::ListDevices => {
                 let devices = devices(self.host.get_or_insert_with(cpal::default_host));
                 self.send(Message::Devices(devices));
@@ -267,7 +287,7 @@ impl Thread {
         let status = Status::Listening { device: open.device.clone(), hearing };
         let beat = heard.and_then(|heard| {
             let at = Duration::try_from_secs_f64(heard.beat_at.max(0.0)).ok().and_then(|d| open.since.checked_add(d))?;
-            Some(Beat { bpm: heard.bpm, at })
+            Some(Beat { bpm: heard.bpm, at, hold: self.hold })
         });
         self.say(status);
         if let Some(beat) = beat {
@@ -293,6 +313,11 @@ impl Open {
         self.ears.hear(samples);
         self.last_piece = Some(*at);
     }
+}
+
+/// Seconds from `start` to `at`, negative when `at` is before.
+fn seconds_from(start: Instant, at: Instant) -> f64 {
+    at.checked_duration_since(start).map_or_else(|| -start.duration_since(at).as_secs_f64(), |d| d.as_secs_f64())
 }
 
 /// Opens the device of `choice` and starts capturing it.

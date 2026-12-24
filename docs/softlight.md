@@ -483,6 +483,8 @@ Une manette de jeu pilote les lyres : PlayStation 5 (DualSense) et PlayStation 4
 
 - **Tap** (bouton du haut, touche **T**, ou un pad MIDI) : le tempo est la moyenne de tes 8 derniers appuis. Une pause de plus de 2 s recommence ; un appui très décalé est ignoré ; s'il était juste un temps manqué, l'appui suivant reprend au même tempo sans perdre la moyenne ; deux appuis décalés qui s'accordent sur un autre tempo en font un nouveau. Le dernier appui cale le premier temps de la mesure : les effets suivent, les timelines en cours ne sautent pas.
 - Le BPM se tape dans son champ (clic), ou se règle en glissant : de 20 à 300.
+- **÷2 et ×2** (à côté du BPM) : le tempo deux fois plus lent ou plus rapide, sans déplacer le début de la mesure ni faire sauter les timelines.
+- **Suivre le son** (menu à côté du BPM : « Son du PC » ou « Entrée son ») : une fois calé, softlight ne passe jamais seul au double ni à la moitié du tempo. S'il s'est calé sur le mauvais des deux, clique ÷2 ou ×2 : il garde ton choix, et continue de suivre si le DJ change un peu la vitesse. Un morceau à un tout autre tempo est suivi comme avant.
 - **Suivre l'horloge MIDI** (vue Interfaces, section MIDI) : le tempo suit une table de mixage ou un séquenceur. Le Tap ne cale alors que le premier temps ; il reprend le tempo dès que l'horloge s'arrête.
 
 ## Réglé à la main
