@@ -62,6 +62,13 @@ fn surface_menu(ui: &mut Ui, show: &mut Show, state: &mut CanvasState, layers: &
     let Some(surface) = show.surfaces.get(index) else { return };
     ui.label(RichText::new(&surface.name).strong());
     let bounds = Rect::from_points(&surface.stage_outline());
+    if !surface.mask {
+        if ui.button(format!("{}  Choisir un média…", icon::SQUARES_FOUR)).clicked() {
+            show.choose_media(&[index]);
+            ui.close();
+        }
+        ui.separator();
+    }
     crate::surface_fit_ui::fit_actions(ui, show, layers, index, true);
     ui.separator();
     if ui.button(format!("{}  Zoomer sur la surface", icon::MAGNIFYING_GLASS_PLUS)).clicked() {

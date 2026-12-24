@@ -120,7 +120,8 @@ impl crate::DesignApp {
     }
 
     /// Shortcuts with Ctrl (⌘) or Shift. `Break` ends the search with its
-    /// answer (also when the palette or the help sheet is open).
+    /// answer (also when the palette, the help sheet or the media grid is
+    /// open).
     fn modifier_shortcuts(&mut self, ctx: &egui::Context) -> ControlFlow<Option<Action>> {
         let ctrl = |key| KeyboardShortcut::new(Modifiers::COMMAND, key);
         let take = |shortcut: KeyboardShortcut| ctx.input_mut(|i| i.consume_shortcut(&shortcut));
@@ -136,7 +137,7 @@ impl crate::DesignApp {
         if take(ctrl(Key::U)) {
             return ControlFlow::Break(Some(Action::UpdateScene));
         }
-        if self.palette.open || self.palette.help_open {
+        if self.palette.open || self.palette.help_open || self.show.media_grid.is_some() {
             return ControlFlow::Break(None);
         }
         if let Some(action) = undo_shortcut(ctx) {

@@ -143,7 +143,7 @@ fn surface_panel(ui: &mut Ui, show: &mut Show, index: usize, layers: &Layers) {
     let is_mask = surface.mask;
     if !is_mask {
         section_header(ui, "Média", None);
-        media_picker(ui, show, index);
+        media_picker(ui, show, index, layers);
         effects(ui, show, index);
         crate::inspector_surface::media_settings(ui, show, index);
         crate::inspector_video::surface_section(ui, show, index);
@@ -189,53 +189,20 @@ fn surface_panel(ui: &mut Ui, show: &mut Show, index: usize, layers: &Layers) {
     surface_actions(ui, show, index);
 }
 
-/// The media a surface plays, by category; effects are added below
-/// instead (`effects`).
-fn media_picker(ui: &mut Ui, show: &mut Show, index: usize) {
+/// The media a surface plays: its picture as it plays, which opens the
+/// grid (`media_grid`); effects are added below instead (`effects`).
+fn media_picker(ui: &mut Ui, show: &mut Show, index: usize, layers: &Layers) {
     let current = show.live.media(Setting::SurfaceMedia(index));
-    let label = current
-        .and_then(|m| show.library.get(m))
-        .map_or("Aucun".to_owned(), |m| m.name.clone());
-    let mut chosen: Option<Option<usize>> = None;
+    let name = current.and_then(|m| show.library.get(m)).map_or("Aucun", |m| m.name.as_str()).to_owned();
     ui.horizontal(|ui| {
-        egui::ComboBox::from_id_salt(("surface-media", index))
-            .selected_text(label)
-            .width(ui.available_width() - 90.0)
-            .show_ui(ui, |ui| {
-                if ui.selectable_label(current.is_none(), "Aucun").clicked() {
-                    chosen = Some(None);
-                }
-                for category in [
-                    Category::Image,
-                    Category::Video,
-                    Category::Material,
-                    Category::Live,
-                ] {
-                    ui.label(
-                        RichText::new(category.label())
-                            .small()
-                            .color(theme::TEXT_FAINT),
-                    );
-                    for (m, media) in show
-                        .library
-                        .iter()
-                        .enumerate()
-                        .filter(|(_, m)| m.category == category)
-                    {
-                        if ui
-                            .selectable_label(current == Some(m), &media.name)
-                            .clicked()
-                        {
-                            chosen = Some(Some(m));
-                        }
-                    }
-                }
-            });
-        origin_chip(ui, show, Setting::SurfaceMedia(index));
+        if crate::media_grid::picture_button(ui, layers.surface_texture(index)) {
+            show.choose_media(&[index]);
+        }
+        ui.vertical(|ui| {
+            ui.add(egui::Label::new(RichText::new(&name).color(theme::TEXT)).truncate()).on_hover_text(&name);
+            origin_chip(ui, show, Setting::SurfaceMedia(index));
+        });
     });
-    if let Some(choice) = chosen {
-        show.live.set(Setting::SurfaceMedia(index), Value::Media(choice));
-    }
 }
 
 /// The surface's effects, applied top to bottom: an amount and a remove

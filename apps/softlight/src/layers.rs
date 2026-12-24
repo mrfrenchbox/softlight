@@ -76,11 +76,14 @@ pub use still::Work;
 /// chosen in `pixel_map`).
 const SAMPLE_ROW_BYTES: u32 = SAMPLE_W * 4;
 /// Library thumbnails and the inspector preview, in pixels.
-const THUMB: (u32, u32) = (96, 54);
+const THUMB: (u32, u32) = (192, 108);
 const PREVIEW: (u32, u32) = (480, 270);
 /// The thumbnails are gone through every this many frames, to save work
 /// (the still ones already drawn are then left as they are).
 const THUMB_EVERY: u64 = 3;
+/// Videos started at once for their thumbnail: each is a program decoding
+/// (ffmpeg), and the library may be opened during a show.
+const THUMB_VIDEOS: usize = 4;
 /// Read-back states shared with the `map_async` callback.
 const PENDING: u8 = 0;
 const MAPPED: u8 = 1;
@@ -277,7 +280,7 @@ impl Layers {
         self.work = work;
         if thumbnails_due(show, self.frame) {
             gpu.draw_thumbnails(rs, &frame, &mut encoder, show, assets);
-        } else if show.tab == Tab::Media {
+        } else if thumbnails_shown(show) {
             gpu.keep_videos_coming(show, assets);
         }
         gpu.draw_preview(rs, &frame, &mut encoder, show, assets);
@@ -390,10 +393,15 @@ impl Layers {
 }
 
 /// Whether the library thumbnails are drawn this frame: only while the
-/// Media tab shows them, and every few frames to save work. Elsewhere, no
+/// Media tab or the media grid shows them, and every few frames to save work. Elsewhere, no
 /// shader runs and no video decodes for a thumbnail nobody sees.
 fn thumbnails_due(show: &Show, frame: u64) -> bool {
-    show.tab == Tab::Media && frame % THUMB_EVERY == 1
+    thumbnails_shown(show) && frame % THUMB_EVERY == 1
+}
+
+/// Whether the library's thumbnails are on screen.
+fn thumbnails_shown(show: &Show) -> bool {
+    show.tab == Tab::Media || show.media_grid.is_some()
 }
 
 impl Gpu {
@@ -544,12 +552,15 @@ impl Gpu {
     /// The library's thumbnails, when they are due. A still one already
     /// drawn is left as it is: an image, a material that does not read the
     /// clock, and a video, whose thumbnail is one picture of it. A video
-    /// is asked for its picture only until one came: its player then stops
-    /// by itself (`Assets::retire_idle`), unless a surface or the preview
-    /// plays it. A video that cannot be read is not asked for either, so
+    /// is asked for its picture only until one came: the player started for
+    /// it is then stopped; a surface or the preview that plays the video
+    /// has its own. A video that cannot be read is not asked for either, so
     /// its failed player is forgotten the same way, and no work is spent on
-    /// it; it is tried again every `still::VIDEO_RETRY_EVERY` seconds.
+    /// it; it is tried again every `still::VIDEO_RETRY_EVERY` seconds. No
+    /// more than `THUMB_VIDEOS` are asked for at once, in the library's
+    /// order: the next ones wait for their turn.
     fn draw_thumbnails(&mut self, rs: &RenderState, frame: &Frame<'_>, encoder: &mut wgpu::CommandEncoder, show: &Show, assets: &mut Assets) {
+        let mut videos = 0;
         for (index, media) in show.library.iter().enumerate() {
             let thumb = self.thumbs.entry(index).or_insert_with(|| {
                 let target = Target::new(&rs.device, "thumbnail", THUMB);
@@ -570,12 +581,21 @@ impl Gpu {
             if video.is_some() && !asks_video(thumb.failed_at, frame.now) {
                 continue;
             }
+            if video.is_some() {
+                videos += 1;
+                if videos > THUMB_VIDEOS {
+                    continue;
+                }
+            }
             let shot = video.map(|path| thumbnail_shot(assets, path));
             let drawn = draw_whole(&mut self.programs, &mut self.sources, &self.internal, frame, encoder, assets, (media, shot.as_ref()), &params, &self.thumb_work, &thumb.target);
             thumb.kept = kept_after_draw(wanted, drawn && !self.programs.ran_out(), true);
             if let Some(path) = video {
                 // Just asked for: whether it failed is known.
                 thumb.failed_at = assets.video_failed(path).then_some(frame.now);
+                if thumb.kept.is_some() {
+                    assets.videos.thumbnail_taken(path);
+                }
             }
         }
     }
@@ -587,14 +607,13 @@ impl Gpu {
     /// for is stopped (`Assets::retire_idle`): without this, such a video
     /// would be started again at every pass and never give a picture. A
     /// video seen unable to play is not asked for (`asks_video`): only a
-    /// thumbnail pass tries it again.
+    /// thumbnail pass tries it again. As many at once as in a pass.
     fn keep_videos_coming(&self, show: &Show, assets: &mut Assets) {
-        for (index, media) in show.library.iter().enumerate() {
-            let Some(path) = video_file(media) else { continue };
-            if self.thumbs.get(&index).is_some_and(|thumb| thumb.kept.is_none() && thumb.failed_at.is_none()) {
-                // Only the request counts here; the next pass draws it.
-                let _ = assets.videos.thumbnail(path);
-            }
+        let waiting = |index: usize| self.thumbs.get(&index).is_some_and(|thumb| thumb.kept.is_none() && thumb.failed_at.is_none());
+        let videos = show.library.iter().enumerate().filter(|(index, _)| waiting(*index)).filter_map(|(_, media)| video_file(media));
+        for path in videos.take(THUMB_VIDEOS) {
+            // Only the request counts here; the next pass draws it.
+            let _ = assets.videos.thumbnail(path);
         }
     }
 
@@ -773,10 +792,13 @@ mod tests {
     use std::path::Path;
 
     #[test]
-    fn thumbnails_are_drawn_only_while_the_media_tab_is_open() {
+    fn thumbnails_are_drawn_only_while_the_media_tab_or_the_grid_is_open() {
         let mut show = Show::empty(Path::new("pas-de-materiaux"));
         show.tab = Tab::Surfaces;
         assert!(!(1..=THUMB_EVERY).any(|frame| thumbnails_due(&show, frame)));
+        show.choose_media(&[]);
+        assert!((1..=THUMB_EVERY).any(|frame| thumbnails_due(&show, frame)));
+        show.media_grid = None;
         show.tab = Tab::Media;
         assert!((1..=THUMB_EVERY).any(|frame| thumbnails_due(&show, frame)));
     }

@@ -193,6 +193,12 @@ impl Videos {
         self.request(Stream::Thumbnail(path.to_path_buf()), path, &first)
     }
 
+    /// The thumbnail of `path` has its picture: the player started for it
+    /// alone, if any, is stopped at once, to leave room for the next ones.
+    pub fn thumbnail_taken(&mut self, path: &Path) {
+        self.playing.remove(&Stream::Thumbnail(path.to_path_buf()));
+    }
+
     /// Notes this frame's time and stops the players nobody asked for
     /// during `IDLE_AFTER`, or three frames when frames are further apart
     /// than that (`idle_limit`), so a video that is not shown stops

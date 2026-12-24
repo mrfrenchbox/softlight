@@ -102,6 +102,7 @@ mod listen;
 mod main_window;
 mod material_copies;
 mod media;
+mod media_grid;
 mod mesh_cache;
 mod midi;
 mod midi_list;
@@ -726,6 +727,7 @@ impl DesignApp {
         let mut actions: Vec<Action> = if asking { Vec::new() } else { self.shortcuts(&ctx).into_iter().collect() };
         actions.extend(palette::palette(&ctx, &self.show, &mut self.palette));
         palette::help(&ctx, &self.show, &mut self.palette);
+        media_grid::media_grid(&ctx, &mut self.show, &self.layers);
         self.draw_panels(ui);
         // Une cue tenue à la souris s'arrête au relâché, même quand sa carte
         // n'est plus affichée (onglet changé pendant l'appui).

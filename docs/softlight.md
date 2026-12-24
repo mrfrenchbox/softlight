@@ -327,9 +327,17 @@ Sur Mac, un écran « inaccessible » (en recopie, ou derrière certains docks) 
 
 ## Médias
 
-Onglet **Médias** : un clic sur un média l'ouvre dans l'inspecteur (réglages par défaut des matériaux, variante, surfaces qui le jouent). Glisser un média sur une surface du canevas le joue dessus. Une image ou une vidéo se règle sur la surface qui la joue (cadrage, couleur, fusion, effets).
+Onglet **Médias** : un clic sur un média l'ouvre dans l'inspecteur (réglages par défaut des matériaux, variante, surfaces qui le jouent). Glisser un média sur une surface du canevas le joue dessus. Pour choisir ce que joue une surface, le plus simple est la **grille des médias** (ci-dessous). Une image ou une vidéo se règle sur la surface qui la joue (cadrage, couleur, fusion, effets).
 
 Tes propres matériaux et effets (fichiers `.fs` du dossier `materiaux`) sont retrouvés par leur nom de fichier. Un show passe ainsi du PC au Mac, ou survit au déplacement du dossier du projet, tant que ce dossier contient les mêmes fichiers. Quand tu enregistres un fichier `.fs`, softlight le recharge, variantes comprises (« Dupliquer (variante) »). Si le dossier ne répond plus (clé USB débranchée, réseau coupé), les matériaux déjà chargés continuent de jouer.
+
+**Grille des médias** : clique sur l'image de la surface dans l'inspecteur, ou clic droit sur la surface, « Choisir un média… » (pour un groupe : le bouton dans « Surfaces du groupe »). Une grande grille d'images s'ouvre par-dessus le plan.
+
+- **Un clic joue le média tout de suite**, aussi sur les sorties vidéo ; la grille reste ouverte pour en essayer un autre. Un double-clic le joue et ferme la grille. Échap ou « Fermer » la ferme.
+- **Rechercher** par nom, filtrer par sorte (vidéos, images, matériaux, flux live) et par **dossier** : ce sont les dossiers de ton disque où sont tes fichiers.
+- **Plusieurs surfaces à la fois** : clique sur le nom à côté de « Média pour » et coche celles qui doivent recevoir le même média.
+- « Aucun », en premier, vide la surface. Les effets s'ajoutent toujours dans l'inspecteur.
+- Les images des vidéos arrivent peu à peu : softlight n'en prépare que 4 à la fois, pour ne pas ralentir le show.
 
 **Le show emporte une copie de tes matériaux.** À chaque enregistrement (et dans la copie de secours), le fichier `.softlight` garde le texte de chaque matériau `.fs` de la bibliothèque. Sur un autre PC, un matériau dont le fichier manque dans le dossier `materiaux` joue d'après cette copie, sans rien te demander et sans rien écrire dans le dossier. Dès que le fichier est là, c'est lui qui joue (la copie ne sert que s'il manque), et la copie est refaite au prochain enregistrement. Un matériau supprimé du dossier pendant que tu travailles reste signalé comme disparu, comme avant. Un fichier de plus de 1 Mo n'est pas copié. Les images et vidéos ne sont jamais copiées dans le show.
 

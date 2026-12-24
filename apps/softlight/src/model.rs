@@ -377,6 +377,8 @@ pub struct Show {
     /// Quelles cartes de cue sont pressees par la souris cette frame (etat UI,
     /// pas sauvegarde) : une carte tenue lance au clic-enfonce et arrete au relache.
     pub mouse_pressed_cues: HashSet<usize>,
+    /// « Choisir un média », while it is open (never saved).
+    pub media_grid: Option<crate::media_grid::MediaGrid>,
     /// The running scene, by index into `scenes`: its timeline plays.
     pub current_scene: Option<usize>,
     /// When the current scene was launched or stored, on `beat_clock`: its
@@ -512,6 +514,7 @@ impl Show {
             scenes: Vec::new(),
             cues: Vec::new(),
             mouse_pressed_cues: HashSet::new(),
+            media_grid: None,
             current_scene: None,
             scene_started: 0.0,
             fade: None,

@@ -19,9 +19,6 @@ use crate::state::{Setting, Value};
 use crate::theme;
 use crate::widgets::{choice_button, icon_button, section_header};
 
-/// Width of drop-down menus: fixed, so the panel does not grow.
-const COMBO_WIDTH: f32 = 240.0;
-
 /// Groupes tab: every group with what it holds.
 pub fn group_list(ui: &mut Ui, show: &mut Show) {
     section_header(ui, "Groupes", Some(show.groups.len()));
@@ -207,21 +204,8 @@ fn surfaces_section(ui: &mut Ui, show: &mut Show, index: usize, surfaces: &[usiz
     section_header(ui, "Surfaces du groupe", Some(surfaces.len()));
     let current = show.live.media(Setting::SurfaceMedia(surfaces[0]));
     let label = current.and_then(|m| show.library.get(m)).map_or("Choisir un média pour toutes".to_owned(), |m| m.name.clone());
-    let mut chosen = None;
-    egui::ComboBox::from_id_salt(("group-media", index))
-        .selected_text(label)
-        .width(COMBO_WIDTH)
-        .show_ui(ui, |ui| {
-            for (m, media) in show.library.iter().enumerate().filter(|(_, m)| m.category != crate::media::Category::Effect) {
-                if ui.selectable_label(current == Some(m), &media.name).clicked() {
-                    chosen = Some(m);
-                }
-            }
-        });
-    if let Some(media) = chosen {
-        for surface in surfaces {
-            show.live.set(Setting::SurfaceMedia(*surface), Value::Media(Some(media)));
-        }
+    if ui.button(format!("{}  {label}", icon::SQUARES_FOUR)).on_hover_text("Ouvrir la grille des médias pour toutes les surfaces du groupe").clicked() {
+        show.choose_media(surfaces);
     }
     let spread = surfaces.iter().all(|s| show.live.index(Setting::SurfaceSpan(*s)) == Some(index));
     let mut wanted = spread;

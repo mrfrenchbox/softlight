@@ -269,7 +269,7 @@ fn a_video_s_thumbnail_takes_one_picture_then_lets_the_video_stop() {
     let Some((mut bench, video)) = bench_with_video() else { return };
     // Asked for until a first picture came.
     wait_for_thumbnail(&mut bench, video);
-    assert_eq!(bench.assets.players(), 1, "its player stops only after the pause");
+    assert_eq!(bench.assets.players(), 0, "its player is stopped at once");
     // Not asked for any more: the player is retired, and never started
     // again by a thumbnail pass. (The frame that comes after a long gap
     // retires nothing: for all it knows, frames are that far apart.)
@@ -290,6 +290,28 @@ fn a_video_s_thumbnail_takes_one_picture_then_lets_the_video_stop() {
     }
     assert_eq!(bench.assets.players(), 1, "the thumbnail does not stop a video the preview shows");
     assert!(thumbnail_kept(&bench, video));
+}
+
+#[test]
+fn a_library_full_of_videos_starts_only_a_few_at_once() {
+    let Some((mut bench, first)) = bench_with_video() else { return };
+    let clip = Path::new(env!("CARGO_MANIFEST_DIR")).join("demo").join("Cellules.mp4");
+    let dir = tempfile::tempdir().unwrap();
+    for n in 0..6 {
+        let copy = dir.path().join(format!("{n}.mp4"));
+        std::fs::copy(&clip, &copy).unwrap();
+        bench.show.library.push(crate::media::from_file(&copy).unwrap());
+    }
+    let videos = first..bench.show.library.len();
+    let give_up = std::time::Instant::now() + std::time::Duration::from_secs(30);
+    let mut most = 0;
+    while !videos.clone().all(|video| thumbnail_kept(&bench, video)) {
+        assert!(std::time::Instant::now() < give_up, "every video ends up with its picture");
+        bench.frame();
+        most = most.max(bench.assets.players());
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+    assert!((1..=THUMB_VIDEOS).contains(&most), "{most} at once");
 }
 
 #[test]
