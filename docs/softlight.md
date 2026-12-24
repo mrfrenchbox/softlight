@@ -483,17 +483,17 @@ Une manette de jeu pilote les lyres : PlayStation 5 (DualSense) et PlayStation 4
 
 ## Banques de scènes et de cues
 
-Le panneau du bas : à gauche la colonne des **scènes**, à droite le tableau des **cues**, 10 colonnes et autant de lignes que tu veux.
+Le panneau du bas : un seul tableau, 10 colonnes et autant de lignes que tu veux, où **scènes et cues se mélangent** comme tu veux. Une scène a un trait orange à gauche et un petit clap.
 
-- **Un clic lance.** Une scène à la fois. Pour les cues : une seule par colonne, celle que tu lances remplace celle qui jouait dans la même colonne ; des colonnes différentes jouent ensemble. Un second clic sur une cue l'arrête. C'est pareil au contrôleur MIDI, à la manette, dans la palette (Ctrl+K) et pour l'IA. La cue remplacée ne revient pas toute seule.
+- **Un clic lance.** Une scène à la fois, où qu'elle soit ; une scène et une cue ne s'arrêtent jamais l'une l'autre, même dans la même colonne. Pour les cues : une seule par colonne, celle que tu lances remplace celle qui jouait dans la même colonne ; des colonnes différentes jouent ensemble. Un second clic sur une cue l'arrête. C'est pareil au contrôleur MIDI, à la manette, dans la palette (Ctrl+K) et pour l'IA. La cue remplacée ne revient pas toute seule.
 - Une case qui joue est entourée de blanc. Petits signes : une onde (elle a une timeline), une main (cue tenue), une avance (hors de l'enchaînement auto), un point orange (scène modifiée depuis son enregistrement).
 - **Ranger** : glisse une case sur une autre place (les deux s'échangent si elle est prise). Des cases vides peuvent rester entre deux. Pas en Live : un clic qui glisse ne déplace rien.
-- **Clic droit** : la case s'ouvre dans l'inspecteur (nom, **couleur**, banque, réglages), avec « Voir sa timeline » et l'assignation MIDI. Sans couleur choisie, une cue prend celle de sa colonne. Clic droit sur une case vide : « Nouvelle cue ici ».
-- **Banques | Timeline** : la timeline prend la place des cues, les scènes restent. Un double-clic sur une case y va directement (attention : il la lance aussi).
+- **Clic droit** : la case s'ouvre dans l'inspecteur (nom, **couleur**, banque, réglages), avec « Voir sa timeline » et l'assignation MIDI. Sans couleur choisie, une cue prend celle de sa colonne. Clic droit sur une case vide : « Nouvelle scène ici » ou « Nouvelle cue ici ».
+- **Banques | Timeline** : la timeline prend la place du tableau. Un double-clic sur une case y va directement (attention : il la lance aussi).
 - **Banque** (en haut à gauche) : changer de banque, la renommer, la supprimer quand elle est vide ; **+** en ajoute une. Changer de banque ne lance et ne coupe rien : le menu marque d'un ▶ celles où quelque chose joue. Deux cues de banques différentes jouent ensemble, même si elles sont dans la même colonne.
-- **Go** (G) et l'**enchaînement auto** restent dans la banque de la scène qui joue, de haut en bas. Les touches 1 à 9 lancent les scènes de la banque affichée, de haut en bas.
-- **Nouvelle scène** se met sous la dernière de la banque affichée ; **Nouvelle cue** dans la première case libre, ligne par ligne.
-- **Un ancien show** s'ouvre avec tout dans une première banque, chaque cue dans sa propre colonne (il peut y en avoir plus de 10) : il joue comme avant. Mets deux cues dans la même colonne si tu veux que l'une remplace l'autre.
+- **Go** (G) et l'**enchaînement auto** restent dans la banque de la scène qui joue. L'ordre est celui de la lecture : ligne par ligne, de gauche à droite. Les touches 1 à 9 lancent les scènes de la banque affichée, dans le même ordre.
+- **Nouvelle scène** se met sous la dernière scène de la banque affichée ; **Nouvelle cue** dans la première case libre, ligne par ligne.
+- **Un ancien show** s'ouvre avec tout dans une première banque : les scènes dans la première colonne, chaque cue dans sa propre colonne (il peut y en avoir plus de 10) : il joue comme avant. Mets deux cues dans la même colonne si tu veux que l'une remplace l'autre.
 - Ranger, colorer, ajouter ou supprimer une banque se défait avec Ctrl+Z.
 
 ## Cues tenues
@@ -550,7 +550,7 @@ La règle de priorité du cahier des charges (4.9) : ce que tu règles à la mai
 
 ## Clavier
 
-- Les touches 1 à 9 lancent les scènes de la banque affichée, de haut en bas, d'après la **place** de la touche : elles marchent aussi sur un clavier AZERTY, sans Maj.
+- Les touches 1 à 9 lancent les scènes de la banque affichée, ligne par ligne, d'après la **place** de la touche : elles marchent aussi sur un clavier AZERTY, sans Maj.
 - Suppr (et ⌫ sur Mac) supprime la surface choisie ; quand ce sont des projecteurs qui sont sélectionnés sur le plan, il les supprime (plan et patch, après la question si elle est active : voir « Supprimer des projecteurs »). Dans la vue Patch, il supprime les lignes sélectionnées (même question), jamais une surface. Une touche gardée enfoncée ne compte qu'une fois. Jamais pendant la saisie d'un nom.
 - Origine (fn + ← sur un MacBook) : « Tout voir », aussi pendant un dessin point par point.
 - Ctrl+Z annule, Ctrl+Y (ou Ctrl+Maj+Z) refait : voir « Annuler et refaire ».

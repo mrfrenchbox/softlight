@@ -158,7 +158,7 @@ impl crate::DesignApp {
     fn single_key_shortcuts(&mut self, ctx: &egui::Context) -> Option<Action> {
         let pressed = |key| ctx.input(|i| i.key_pressed(key) && i.modifiers.is_none());
         if let Some(scene) = SCENE_KEYS.iter().position(|k| pressed_in_place(ctx, *k)) {
-            // As the banks show them: from top to bottom.
+            // As the banks show them: line by line.
             return self.show.bank_scenes(self.show.viewed_bank()).get(scene).copied().map(Action::LaunchScene);
         }
         if pressed_once(ctx, Key::T) {

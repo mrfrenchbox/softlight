@@ -86,23 +86,23 @@ Premier écran après les médias.
 
 **Décidé par François le 24 décembre** (photo de MadMapper, puis maquette cliquable ; remplace le croquis de 16 cases) :
 
-- Un grand tableau de cases de couleur : à gauche la colonne des **scènes**, toujours visible ; à droite les **cues**, 10 colonnes et autant de lignes que voulu.
+- Un seul grand tableau de cases de couleur, 10 colonnes et autant de lignes que voulu, où **scènes et cues se mélangent** (choisi après le premier essai à l'écran, à la place d'une colonne de scènes à part). Une seule scène joue à la fois, où qu'elle soit.
 - **Dans une colonne, une seule cue joue** : celle qu'on lance remplace celle qui jouait. Des colonnes différentes jouent ensemble.
 - Pas de bouton qui lance toute une ligne : case par case.
 - Une case montre son nom et sa couleur, pas d'image.
-- Un bouton passe du tableau à la **timeline** : l'un ou l'autre, à droite des scènes.
+- Un bouton passe du tableau à la **timeline** : l'un ou l'autre.
 
 ```
 +----------------------------------------------------------------+
 | Banque [ Intro v ] [+]   [ Banques | Timeline ]           [GO] |
-| SCÈNES     | 1        2        3        4       ...  10        |
-| [Contours] | [Lyres A][Flash A][Vidéo A][      ]               |
-| [Relief  ] | [Lyres B][Flash B][      ][      ]                |
-| [Final   ] | [Lyres C][      ][      ][      ]                 |
+| 1          2          3          4         ...      10         |
+| [S Intro ] [Lyres A ] [S Drop  ] [Flash   ]                    |
+| [Strobe  ] [S Final ] [Lyres B ] [        ]                    |
+| [S Tribal] [Vidéo A ] [        ] [Blinder ]                    |
 +----------------------------------------------------------------+
 ```
 
-Règles : GO et l'enchaînement auto restent dans la banque de la scène qui joue ; changer de banque ne lance et ne coupe rien ; un clic sur une case lance ; les cases se rangent à la souris, avec des trous si on veut. Un ancien show s'ouvre avec tout dans une première banque, chaque cue dans sa propre colonne (quitte à dépasser 10 colonnes) : il joue comme avant.
+Règles : GO et l'enchaînement auto restent dans la banque de la scène qui joue, ligne par ligne ; changer de banque ne lance et ne coupe rien ; un clic sur une case lance ; les cases se rangent à la souris, avec des trous si on veut. Un ancien show s'ouvre avec tout dans une première banque, les scènes dans la première colonne, chaque cue dans sa propre colonne (quitte à dépasser 10 colonnes) : il joue comme avant.
 
 ### 2.3 Les autres écrans
 

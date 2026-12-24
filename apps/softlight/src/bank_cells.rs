@@ -28,6 +28,8 @@ const COLORS: [(&str, Color32); 10] = [
 /// Outline of a cell that plays.
 const PLAYING: Stroke = Stroke { width: 3.0, color: Color32::WHITE };
 const PADDING: f32 = 7.0;
+/// Room of the orange band that tells a scene from a cue.
+const SCENE_BAND: f32 = 4.0;
 /// Room kept at the right for the small signs (held, animated…).
 const SIGNS_WIDTH: f32 = 18.0;
 
@@ -72,9 +74,19 @@ pub fn filled(ui: &Ui, rect: Rect, show: &Show, clip: Clip, look: &Look<'_>) -> 
     } else if look.open {
         painter.rect_stroke(rect, radius, Stroke::new(1.5, theme::ACCENT), StrokeKind::Inside);
     }
-    let name = if look.playing { format!("{} {}", icon::PLAY, look.name) } else { look.name.to_owned() };
-    let galley = painter.layout_job(name_job(name, rect.width() - 2.0 * PADDING - if look.signs.is_empty() { 0.0 } else { SIGNS_WIDTH }));
-    painter.galley(egui::pos2(rect.left() + PADDING, rect.center().y - galley.size().y / 2.0), galley, Color32::WHITE);
+    let is_scene = matches!(clip, Clip::Scene(_));
+    if is_scene {
+        let band = Rect::from_min_max(rect.left_top() + Vec2::new(4.0, 6.0), rect.left_bottom() + Vec2::new(7.0, -6.0));
+        painter.rect_filled(band, CornerRadius::same(1), theme::ACCENT);
+    }
+    let left = if is_scene { PADDING + SCENE_BAND } else { PADDING };
+    let name = match (look.playing, is_scene) {
+        (true, _) => format!("{} {}", icon::PLAY, look.name),
+        (false, true) => format!("{} {}", icon::FILM_SLATE, look.name),
+        (false, false) => look.name.to_owned(),
+    };
+    let galley = painter.layout_job(name_job(name, rect.width() - left - PADDING - if look.signs.is_empty() { 0.0 } else { SIGNS_WIDTH }));
+    painter.galley(egui::pos2(rect.left() + left, rect.center().y - galley.size().y / 2.0), galley, Color32::WHITE);
     for (k, sign) in look.signs.iter().enumerate() {
         painter.text(rect.right_top() + Vec2::new(-5.0, 4.0 + 15.0 * k as f32), Align2::RIGHT_TOP, sign, theme::small_font(), Color32::from_white_alpha(200));
     }
@@ -92,20 +104,20 @@ fn name_job(name: String, width: f32) -> LayoutJob {
 }
 
 /// An empty cell: an outline, a little brighter under the pointer.
-pub fn empty(ui: &Ui, rect: Rect, id: (&str, usize, usize)) -> Response {
-    let response = ui.interact(rect, ui.id().with(id), Sense::click());
+pub fn empty(ui: &Ui, rect: Rect, id: (usize, usize)) -> Response {
+    let response = ui.interact(rect, ui.id().with(("empty cell", id)), Sense::click());
     let fill = if response.hovered() { theme::BG_HOVER } else { Color32::TRANSPARENT };
     ui.painter().rect(rect, CornerRadius::same(theme::RADIUS), fill, Stroke::new(1.0, theme::BORDER), StrokeKind::Inside);
     response
 }
 
-/// The scene or the cue dropped on `response` this frame, if it is of the
-/// kind `takes` accepts; the cell is outlined while one is held over it.
-pub fn dropped(ui: &Ui, response: &Response, takes: impl Fn(Clip) -> bool) -> Option<Clip> {
-    if response.dnd_hover_payload::<Clip>().is_some_and(|clip| takes(*clip)) {
+/// The scene or the cue dropped on `response` this frame; the cell is
+/// outlined while one is held over it.
+pub fn dropped(ui: &Ui, response: &Response) -> Option<Clip> {
+    if response.dnd_hover_payload::<Clip>().is_some() {
         ui.painter().rect_stroke(response.rect, CornerRadius::same(theme::RADIUS), Stroke::new(2.0, theme::ACCENT), StrokeKind::Inside);
     }
-    response.dnd_release_payload::<Clip>().map(|clip| *clip).filter(|clip| takes(*clip))
+    response.dnd_release_payload::<Clip>().map(|clip| *clip)
 }
 
 fn clip_id(clip: Clip) -> (bool, usize) {

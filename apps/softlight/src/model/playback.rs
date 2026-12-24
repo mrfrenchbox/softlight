@@ -78,7 +78,7 @@ impl Show {
             timeline: Timeline::default(),
             fade: DEFAULT_FADE,
             skip_auto: false,
-            cell: Some(self.new_scene_cell()),
+            cell: Some(self.new_scene_cell(self.viewed_bank())),
         });
         self.current_scene = Some(self.scenes.len() - 1);
         self.scene_started = self.beat_clock;
@@ -167,7 +167,7 @@ impl Show {
             name,
             state,
             trigger: Default::default(),
-            cell: Some(self.new_cue_cell()),
+            cell: Some(self.new_cue_cell(self.viewed_bank())),
             timeline: Timeline {
                 looped: false,
                 length_beats: 4.0,

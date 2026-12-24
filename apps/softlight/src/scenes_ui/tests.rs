@@ -14,7 +14,8 @@ struct Panel {
 }
 
 impl Panel {
-    /// The demonstration show: 5 scenes, 4 cues each in its column.
+    /// The demonstration show: 5 scenes in the first column, 4 cues
+    /// each in its own.
     fn demo() -> Self {
         let mut panel = Self { ctx: egui::Context::default(), show: Show::demo(Path::new("pas-de-medias"), Path::new("pas-de-materiaux")), time: 0.0 };
         panel.frame(Vec::new());
@@ -74,7 +75,7 @@ const DOWN: Vec2 = Vec2::new(0.0, CELL_HEIGHT + GAP);
 #[test]
 fn a_click_starts_a_cue_in_place_of_the_one_above() {
     let mut panel = Panel::demo();
-    panel.show.move_cell(Clip::Cue(1), 0, 1);
+    panel.show.move_cell(Clip::Cue(1), 1, 1);
     let (first, second) = (panel.place_of("Flash"), panel.place_of("Wash"));
     panel.click(first);
     assert!(panel.show.cue_running(0));
@@ -89,11 +90,11 @@ fn a_cue_dragged_to_an_empty_cell_stays_there_and_does_not_start() {
     let mut panel = Panel::demo();
     let from = panel.place_of("Flash");
     panel.drag(from, from + DOWN);
-    assert_eq!(panel.at(0), Some((0, 1)));
+    assert_eq!(panel.at(0), Some((1, 1)));
     assert!(!panel.show.cue_running(0));
     let other = panel.place_of("Wash");
     panel.drag(from + DOWN, other);
-    assert_eq!((panel.at(0), panel.at(1)), (Some((1, 0)), Some((0, 1))), "they change places");
+    assert_eq!((panel.at(0), panel.at(1)), (Some((2, 0)), Some((1, 1))), "they change places");
 }
 
 #[test]
@@ -102,17 +103,16 @@ fn in_live_nothing_is_moved_by_a_slip() {
     panel.show.mode = Mode::Live;
     let from = panel.place_of("Flash");
     panel.drag(from, from + DOWN);
-    assert_eq!(panel.at(0), Some((0, 0)));
+    assert_eq!(panel.at(0), Some((1, 0)));
 }
 
 #[test]
-fn a_cue_is_never_dropped_among_the_scenes() {
+fn a_cue_and_a_scene_change_places() {
     let mut panel = Panel::demo();
-    let cells: Vec<_> = panel.show.scenes.iter().map(|s| s.cell).collect();
     let (from, scene) = (panel.place_of("Flash"), panel.place_of("Final"));
-    panel.drag(from, scene + DOWN);
-    assert_eq!(panel.at(0), Some((0, 0)));
-    assert_eq!(panel.show.scenes.iter().map(|s| s.cell).collect::<Vec<_>>(), cells);
+    panel.drag(from, scene);
+    assert_eq!(panel.at(0), Some((0, 4)));
+    assert_eq!(panel.show.cell(Clip::Scene(4)).map(|c| (c.column, c.row)), Some((1, 0)));
 }
 
 #[test]
@@ -137,12 +137,11 @@ fn a_click_on_a_scene_launches_it_and_its_place_can_change() {
 }
 
 #[test]
-fn the_timeline_takes_the_cues_place_and_the_scenes_stay() {
+fn the_timeline_takes_the_table_s_place() {
     let mut panel = Panel::demo();
     let button = panel.place_of("Timeline");
     panel.click(button);
     assert!(panel.show.bank_view.timeline);
-    panel.place_of("Final");
     panel.place_of("Timeline de la scène");
     let back = panel.place_of("Banques");
     panel.click(back);

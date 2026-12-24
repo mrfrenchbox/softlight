@@ -1,7 +1,7 @@
-//! The banks, in the bottom panel: the scenes in a column at the left (one
-//! plays at a time), and at the right the table of cues (one plays per
-//! column) or, instead, the timeline of the chosen scene or cue. Above
-//! them the bank's menu, « Banques | Timeline », and Go.
+//! The banks, in the bottom panel: one table where scenes and cues mix (one
+//! scene plays at a time, and one cue per column) or, instead, the timeline
+//! of the chosen scene or cue. Above it the bank's menu, « Banques |
+//! Timeline », and Go.
 //!
 //! The rules (which cue replaces which, what Go launches, the places) are
 //! in `model/banks.rs` and `model/playback.rs`; how a cell looks in
@@ -19,41 +19,29 @@ use crate::model::{BANK_COLUMNS, Clip, Focus, MidiTarget, Show, TriggerMode};
 use crate::theme;
 use crate::timeline_ui;
 
-/// Width of the scenes' column.
-const SCENES_WIDTH: f32 = 190.0;
 const CELL_HEIGHT: f32 = 44.0;
-/// A column of cues never gets narrower: the table scrolls instead.
+/// A column never gets narrower: the table scrolls instead.
 const COLUMN_MIN_WIDTH: f32 = 84.0;
 const GAP: f32 = 5.0;
 /// Height of the columns' numbers.
 const HEAD_HEIGHT: f32 = 16.0;
 /// Under this width the header's buttons lose their words.
 const WORDS_MIN_WIDTH: f32 = 880.0;
-/// Empty lines kept under the last cue, and under the last scene.
+/// Empty lines kept under the last cell taken.
 const SPARE_ROWS: usize = 2;
 
 const SCENE_HELP: &str = "Clic : lancer · Double-clic : sa timeline · Clic droit : la régler, l'assigner au MIDI · Glisser : la ranger (pas en Live)";
 const CUE_HELP: &str = "Clic : lancer / arrêter (elle remplace celle de sa colonne) · Double-clic : son animation · Clic droit : la régler, l'assigner au MIDI · Glisser : la ranger (pas en Live)";
 
-/// The header, the scenes at the left, the cues or the timeline at the
-/// right, each scrolling on its own.
+/// The header, then the table or the timeline.
 pub fn bottom_panel(ui: &mut Ui, show: &mut Show) {
     header(ui, show);
     ui.add_space(4.0);
-    ui.horizontal_top(|ui| {
-        ui.vertical(|ui| {
-            ui.set_width(SCENES_WIDTH);
-            egui::ScrollArea::vertical().id_salt("scenes").auto_shrink(false).show(ui, |ui| scenes(ui, show));
-        });
-        ui.separator();
-        ui.vertical(|ui| {
-            if show.bank_view.timeline {
-                egui::ScrollArea::vertical().id_salt("timeline").auto_shrink(false).show(ui, |ui| timeline_ui::timeline_editor(ui, show));
-            } else {
-                egui::ScrollArea::both().id_salt("cues").auto_shrink(false).show(ui, |ui| cues(ui, show));
-            }
-        });
-    });
+    if show.bank_view.timeline {
+        egui::ScrollArea::vertical().id_salt("timeline").auto_shrink(false).show(ui, |ui| timeline_ui::timeline_editor(ui, show));
+    } else {
+        egui::ScrollArea::both().id_salt("cells").auto_shrink(false).show(ui, |ui| cells(ui, show));
+    }
 }
 
 fn header(ui: &mut Ui, show: &mut Show) {
@@ -148,24 +136,26 @@ fn bank_menu(ui: &mut Ui, show: &mut Show) {
     });
 }
 
-/// The scenes of the bank looked at, one cell per line.
-fn scenes(ui: &mut Ui, show: &mut Show) {
-    let bank = show.viewed_bank();
-    let by_row: std::collections::BTreeMap<usize, usize> = show.bank_scenes(bank).into_iter().filter_map(|i| Some((show.scenes[i].cell?.row, i))).collect();
-    let rows = by_row.keys().last().map_or(0, |last| last + 1) + SPARE_ROWS;
-    let table = Table::new(ui, (1, rows), SCENES_WIDTH - 12.0, "SCÈNES");
+/// The table of the bank looked at.
+fn cells(ui: &mut Ui, show: &mut Show) {
+    let clips = show.bank_clips(show.viewed_bank());
+    let columns = clips.keys().map(|(column, _)| column + 1).max().unwrap_or(0).max(BANK_COLUMNS);
+    let rows = clips.keys().map(|(_, row)| row + 1).max().unwrap_or(0) + SPARE_ROWS;
+    let width = ui.available_width() - 12.0;
+    let table = Table::new(ui, (columns, rows), width);
     let mut dropped = None;
-    for (_, row, rect) in table.seen(ui) {
-        let response = match by_row.get(&row) {
-            Some(index) => scene(ui, show, rect, *index),
-            None => bank_cells::empty(ui, rect, ("no scene", 0, row)),
+    for (column, row, rect) in table.seen(ui) {
+        let response = match clips.get(&(column, row)) {
+            Some(Clip::Scene(index)) => scene(ui, show, rect, *index),
+            Some(Clip::Cue(index)) => cue(ui, show, rect, *index),
+            None => empty(ui, show, rect, (column, row)),
         };
-        if let Some(clip) = bank_cells::dropped(ui, &response, |c| matches!(c, Clip::Scene(_))) {
-            dropped = Some((clip, row));
+        if let Some(clip) = bank_cells::dropped(ui, &response) {
+            dropped = Some((clip, column, row));
         }
     }
-    if let Some((clip, row)) = dropped {
-        show.move_cell(clip, 0, row);
+    if let Some((clip, column, row)) = dropped {
+        show.move_cell(clip, column, row);
     }
 }
 
@@ -176,7 +166,7 @@ fn scene(ui: &Ui, show: &mut Show, rect: Rect, index: usize) -> egui::Response {
     let modified = playing && show.scene_modified();
     let scene = &show.scenes[index];
     let mut signs = Vec::new();
-    let mut detail = format!("{} · fondu {:.1} s", scene.name, scene.fade);
+    let mut detail = format!("Scène {} · fondu {:.1} s", scene.name, scene.fade);
     if !scene.timeline.lanes.is_empty() {
         signs.push(icon::WAVE_SINE);
         detail.push_str(" · avec timeline");
@@ -198,36 +188,13 @@ fn scene(ui: &Ui, show: &mut Show, rect: Rect, index: usize) -> egui::Response {
     response.on_hover_text(format!("{detail}\n{SCENE_HELP}"))
 }
 
-/// The table of cues of the bank looked at.
-fn cues(ui: &mut Ui, show: &mut Show) {
-    let bank = show.viewed_bank();
-    let cells = show.bank_cues(bank);
-    let columns = cells.keys().map(|(column, _)| column + 1).max().unwrap_or(0).max(BANK_COLUMNS);
-    let rows = cells.keys().map(|(_, row)| row + 1).max().unwrap_or(0) + SPARE_ROWS;
-    let width = ui.available_width() - 12.0;
-    let table = Table::new(ui, (columns, rows), width, "");
-    let mut dropped = None;
-    for (column, row, rect) in table.seen(ui) {
-        let response = match cells.get(&(column, row)) {
-            Some(index) => cue(ui, show, rect, *index),
-            None => empty_cue(ui, show, rect, (column, row)),
-        };
-        if let Some(clip) = bank_cells::dropped(ui, &response, |c| matches!(c, Clip::Cue(_))) {
-            dropped = Some((clip, column, row));
-        }
-    }
-    if let Some((clip, column, row)) = dropped {
-        show.move_cell(clip, column, row);
-    }
-}
-
 /// A cue's cell. A click starts or stops it.
 fn cue(ui: &Ui, show: &mut Show, rect: Rect, index: usize) -> egui::Response {
     let clip = Clip::Cue(index);
     let cue = &show.cues[index];
     let trigger = cue.trigger;
     let mut signs = Vec::new();
-    let mut detail = format!("{} · {} réglage(s)", cue.name, cue.state.len());
+    let mut detail = format!("Cue {} · {} réglage(s)", cue.name, cue.state.len());
     if !cue.timeline.lanes.is_empty() {
         signs.push(icon::WAVE_SINE);
         detail.push_str(" · avec animation");
@@ -271,10 +238,15 @@ fn hold(response: &egui::Response, show: &mut Show, index: usize) {
     }
 }
 
-/// An empty cell of the table: a right-click makes a cue there.
-fn empty_cue(ui: &Ui, show: &mut Show, rect: Rect, (column, row): (usize, usize)) -> egui::Response {
-    let response = bank_cells::empty(ui, rect, ("no cue", column, row));
+/// An empty cell: a right-click makes a scene or a cue there.
+fn empty(ui: &Ui, show: &mut Show, rect: Rect, (column, row): (usize, usize)) -> egui::Response {
+    let response = bank_cells::empty(ui, rect, (column, row));
     response.context_menu(|ui| {
+        if ui.button(format!("{}  Nouvelle scène ici, avec tout ce qui joue", icon::FILM_SLATE)).clicked() {
+            show.store_scene();
+            show.move_cell(Clip::Scene(show.scenes.len() - 1), column, row);
+            ui.close();
+        }
         if ui.button(format!("{}  Nouvelle cue ici, depuis la sélection", icon::LIGHTNING)).clicked() {
             show.new_cue_from_selection();
             show.move_cell(Clip::Cue(show.cues.len() - 1), column, row);
@@ -325,8 +297,8 @@ struct Table {
 
 impl Table {
     /// Takes the room for (columns, rows), as wide as `width` allows, and
-    /// writes the heads: `title`, or the columns' numbers when empty.
-    fn new(ui: &mut Ui, size: (usize, usize), width: f32, title: &str) -> Self {
+    /// writes the columns' numbers.
+    fn new(ui: &mut Ui, size: (usize, usize), width: f32) -> Self {
         let columns = size.0 as f32;
         let cell = Vec2::new(((width - (columns - 1.0) * GAP) / columns).max(COLUMN_MIN_WIDTH), CELL_HEIGHT);
         let room = Vec2::new(columns * (cell.x + GAP) - GAP, HEAD_HEIGHT + size.1 as f32 * (cell.y + GAP));
@@ -334,8 +306,7 @@ impl Table {
         let table = Self { origin: rect.min + Vec2::new(0.0, HEAD_HEIGHT), cell, size };
         for column in 0..size.0 {
             let head = table.rect(column, 0).center_top() - Vec2::new(0.0, 3.0);
-            let text = if title.is_empty() { (column + 1).to_string() } else { title.to_owned() };
-            ui.painter().text(head, Align2::CENTER_BOTTOM, text, theme::small_font(), theme::TEXT_MUTED);
+            ui.painter().text(head, Align2::CENTER_BOTTOM, column + 1, theme::small_font(), theme::TEXT_MUTED);
         }
         table
     }

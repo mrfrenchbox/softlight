@@ -1,22 +1,24 @@
-//! The banks: scenes and cues laid out in cells. A bank has one column of
-//! scenes and a table of cues; the place of each is kept on the scene or
-//! the cue itself (`Scene::cell`, `Cue::cell`). `Show::scenes` and
-//! `Show::cues` keep their order: MIDI, the running cues and the timeline
-//! name them by index.
+//! The banks: scenes and cues laid out in one table of cells, mixed as
+//! the user likes (decided by François on 24 December). The place of each
+//! is kept on the scene or the cue itself (`Scene::cell`, `Cue::cell`).
+//! `Show::scenes` and `Show::cues` keep their order: MIDI, the running
+//! cues and the timeline name them by index.
 //!
-//! - In one column of one bank, a single cue plays: starting one stops the
-//!   others there (`Show::start_cue`). Columns, and banks, play together.
+//! - One scene plays at a time, wherever it is. In one column of one bank,
+//!   a single cue plays: starting one stops the others there
+//!   (`Show::start_cue`). Columns, and banks, play together. A scene and
+//!   the cues never stop each other.
 //! - Go and the « Enchaînement auto » stay in the bank of the scene that
-//!   plays (`Show::playing_scenes`).
+//!   plays (`Show::playing_scenes`), line by line, from left to right.
 //! - Looking at another bank starts and stops nothing.
-//! - A show from before the banks opens in a first bank, each cue in a
-//!   column of its own, so that it plays as it did (`Show::settle_cells`).
+//! - A show from before the banks opens in a first bank, the scenes in
+//!   the first column and each cue in a column of its own, so that it plays as it did (`Show::settle_cells`).
 
 use std::collections::{BTreeMap, BTreeSet};
 
 use super::*;
 
-/// The columns of cues a bank always shows.
+/// The columns a bank always shows.
 pub const COLUMNS: usize = 10;
 /// Cells read from a file further than this are laid out again.
 const FURTHEST: usize = 999;
@@ -27,7 +29,7 @@ const FURTHEST: usize = 999;
 pub struct Cell {
     /// Index into `Show::banks`.
     pub bank: usize,
-    /// From the left; always 0 for a scene.
+    /// From the left.
     pub column: usize,
     /// From the top.
     pub row: usize,
@@ -87,20 +89,22 @@ impl Show {
         }
     }
 
-    /// The scenes of `bank`, from top to bottom; those with no place yet
-    /// come last in the first bank, in the show's order.
+    /// The scenes of `bank`, line by line; those with no place yet come
+    /// last in the first bank, in the show's order.
     #[must_use]
     pub fn bank_scenes(&self, bank: usize) -> Vec<usize> {
-        let place = |i: &usize| self.scenes[*i].cell.map_or((0, usize::MAX), |c| (c.bank, c.row));
+        let place = |i: &usize| self.scenes[*i].cell.map_or((0, usize::MAX, 0), |c| (c.bank, c.row, c.column));
         let mut scenes: Vec<usize> = (0..self.scenes.len()).filter(|i| place(i).0 == bank).collect();
-        scenes.sort_by_key(|i| place(i).1);
+        scenes.sort_by_key(place);
         scenes
     }
 
-    /// The cues of `bank`, by (column, row).
+    /// What `bank` holds, scenes and cues, by (column, row).
     #[must_use]
-    pub fn bank_cues(&self, bank: usize) -> BTreeMap<(usize, usize), usize> {
-        self.cues.iter().enumerate().filter_map(|(i, cue)| cue.cell.filter(|c| c.bank == bank).map(|c| ((c.column, c.row), i))).collect()
+    pub fn bank_clips(&self, bank: usize) -> BTreeMap<(usize, usize), Clip> {
+        let scenes = self.scenes.iter().enumerate().map(|(i, s)| (s.cell, Clip::Scene(i)));
+        let cues = self.cues.iter().enumerate().map(|(i, c)| (c.cell, Clip::Cue(i)));
+        scenes.chain(cues).filter_map(|(cell, clip)| cell.filter(|c| c.bank == bank).map(|c| ((c.column, c.row), clip))).collect()
     }
 
     /// The scenes Go and the rotation go through: the bank of the scene
@@ -121,25 +125,22 @@ impl Show {
         self.active_cues.iter().map(|(i, _)| *i).filter(|i| *i != index && column(*i) == Some(mine)).collect()
     }
 
-    /// The place a new scene takes: under the last one of the bank looked at.
-    pub(super) fn new_scene_cell(&self) -> Cell {
-        let bank = self.viewed_bank();
-        Cell { bank, row: self.under_the_scenes(bank), ..Cell::default() }
+    /// The place a new scene takes in `bank`: the first free cell under
+    /// its last scene, so that Go plays it last; the first free cell when
+    /// there is no scene.
+    pub(super) fn new_scene_cell(&self, bank: usize) -> Cell {
+        let taken = self.bank_clips(bank);
+        let last = self.bank_scenes(bank).last().and_then(|i| self.scenes[*i].cell);
+        let Some(last) = last else { return self.new_cue_cell(bank) };
+        let row = (last.row + 1..).find(|row| !taken.contains_key(&(last.column, *row))).unwrap_or_default();
+        Cell { bank, column: last.column, row, color: None }
     }
 
-    /// The place a new cue takes: the first free cell of the bank looked
-    /// at, line by line.
-    pub(super) fn new_cue_cell(&self) -> Cell {
-        self.free_cue_cell(self.viewed_bank())
-    }
-
-    fn under_the_scenes(&self, bank: usize) -> usize {
-        self.scenes.iter().filter_map(|s| s.cell).filter(|c| c.bank == bank).map(|c| c.row + 1).max().unwrap_or(0)
-    }
-
-    fn free_cue_cell(&self, bank: usize) -> Cell {
-        let taken = self.bank_cues(bank);
-        // One more cell than there are cues: one is free.
+    /// The place a new cue takes in `bank`: the first free cell, line by
+    /// line.
+    pub(super) fn new_cue_cell(&self, bank: usize) -> Cell {
+        let taken = self.bank_clips(bank);
+        // One more cell than there are clips: one is free.
         let free = (0..=taken.len()).map(|n| (n % COLUMNS, n / COLUMNS)).find(|at| !taken.contains_key(at));
         let (column, row) = free.unwrap_or_default();
         Cell { bank, column, row, color: None }
@@ -149,17 +150,12 @@ impl Show {
     /// was there takes its place. Nothing starts or stops.
     pub fn move_cell(&mut self, clip: Clip, column: usize, row: usize) {
         let Some(from) = self.cell(clip) else { return };
-        let column = if matches!(clip, Clip::Scene(_)) { 0 } else { column };
-        let to = Cell { column, row, ..from };
-        let there = match clip {
-            Clip::Scene(_) => (0..self.scenes.len()).map(Clip::Scene).find(|c| self.cell(*c).is_some_and(|c| c.at() == to.at())),
-            Clip::Cue(_) => self.bank_cues(from.bank).get(&(column, row)).copied().map(Clip::Cue),
-        };
+        let there = self.bank_clips(from.bank).get(&(column, row)).copied();
         if let Some(other) = there.and_then(|other| self.cell_mut(other)) {
             (other.column, other.row) = (from.column, from.row);
         }
         if let Some(cell) = self.cell_mut(clip) {
-            *cell = to;
+            (cell.column, cell.row) = (column, row);
         }
     }
 
@@ -169,8 +165,8 @@ impl Show {
             return;
         }
         let to = match clip {
-            Clip::Scene(_) => Cell { bank, row: self.under_the_scenes(bank), ..Cell::default() },
-            Clip::Cue(_) => self.free_cue_cell(bank),
+            Clip::Scene(_) => self.new_scene_cell(bank),
+            Clip::Cue(_) => self.new_cue_cell(bank),
         };
         if let Some(cell) = self.cell_mut(clip) {
             *cell = Cell { color: cell.color, ..to };
@@ -187,7 +183,7 @@ impl Show {
     /// Whether `bank` holds nothing.
     #[must_use]
     pub fn bank_is_empty(&self, bank: usize) -> bool {
-        self.bank_scenes(bank).is_empty() && self.bank_cues(bank).is_empty()
+        self.bank_scenes(bank).is_empty() && self.bank_clips(bank).is_empty()
     }
 
     /// Deletes an empty bank; there is always one left. A bank that holds
@@ -207,38 +203,42 @@ impl Show {
     }
 
     /// Gives a place to every scene and cue that has none, or one that
-    /// cannot be: in no bank, too far, or already taken. Scenes go under
-    /// the others, each cue in a column of its own (even past the tenth):
-    /// it plays with the others, as before the banks. The others keep
-    /// their place. Does nothing when all have theirs.
+    /// cannot be: in no bank, too far, or already taken. Scenes go down
+    /// the first column, then each cue in a column of its own (even past
+    /// the tenth): it plays with the others, as before the banks. The
+    /// others keep their place. Does nothing when all have theirs.
     pub fn settle_cells(&mut self) {
         if self.banks.is_empty() {
             self.banks = first_bank();
         }
         let banks = self.banks.len();
-        for cell in self.scenes.iter_mut().filter_map(|s| s.cell.as_mut()) {
-            cell.column = 0;
-        }
-        settle(self.scenes.iter_mut().map(|s| &mut s.cell), banks, |cell, taken| Cell { row: taken.iter().filter(|t| t.0 == cell.bank).map(|t| t.2 + 1).max().unwrap_or(0), column: 0, ..cell });
-        settle(self.cues.iter_mut().map(|c| &mut c.cell), banks, |cell, taken| Cell { column: taken.iter().filter(|t| t.0 == cell.bank).map(|t| t.1 + 1).max().unwrap_or(0), row: 0, ..cell });
+        let mut taken = Taken::new();
+        let scenes = homeless(self.scenes.iter_mut().map(|s| &mut s.cell), banks, &mut taken);
+        let cues = homeless(self.cues.iter_mut().map(|c| &mut c.cell), banks, &mut taken);
+        settle(scenes, banks, &mut taken, |cell, taken| Cell { column: 0, row: after(taken.iter().filter(|t| (t.0, t.1) == (cell.bank, 0)).map(|t| t.2)), ..cell });
+        settle(cues, banks, &mut taken, |cell, taken| Cell { column: after(taken.iter().filter(|t| t.0 == cell.bank).map(|t| t.1)), row: 0, ..cell });
     }
 }
 
-/// `Show::settle_cells` for one list: `free` finds a place in the cell's
-/// bank, given those taken.
-fn settle<'a>(cells: impl Iterator<Item = &'a mut Option<Cell>>, banks: usize, free: impl Fn(Cell, &BTreeSet<(usize, usize, usize)>) -> Cell) {
-    let mut taken = BTreeSet::new();
-    let mut homeless = Vec::new();
+/// The places taken: (bank, column, row).
+type Taken = BTreeSet<(usize, usize, usize)>;
+
+/// The first place after all of `places`.
+fn after(places: impl Iterator<Item = usize>) -> usize {
+    places.max().map_or(0, |last| last + 1)
+}
+
+/// The cells with no possible place; the places of the others are `taken`.
+fn homeless<'a>(cells: impl Iterator<Item = &'a mut Option<Cell>>, banks: usize, taken: &mut Taken) -> Vec<&'a mut Option<Cell>> {
+    cells.filter(|cell| !cell.is_some_and(|c| c.bank < banks && c.column <= FURTHEST && c.row <= FURTHEST && taken.insert(c.at()))).collect()
+}
+
+/// Gives each of `cells` the place `free` finds in its bank.
+fn settle(cells: Vec<&mut Option<Cell>>, banks: usize, taken: &mut Taken, free: impl Fn(Cell, &Taken) -> Cell) {
     for cell in cells {
-        match cell {
-            Some(c) if c.bank < banks && c.column <= FURTHEST && c.row <= FURTHEST && taken.insert(c.at()) => {}
-            _ => homeless.push(cell),
-        }
-    }
-    for cell in homeless {
         let wanted = cell.unwrap_or_default();
         let bank = if wanted.bank < banks { wanted.bank } else { 0 };
-        let placed = free(Cell { bank, ..wanted }, &taken);
+        let placed = free(Cell { bank, ..wanted }, taken);
         taken.insert(placed.at());
         *cell = Some(placed);
     }

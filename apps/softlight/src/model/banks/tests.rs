@@ -150,9 +150,8 @@ fn with_nothing_playing_go_starts_the_bank_looked_at() {
 fn go_follows_the_order_the_scenes_were_put_in() {
     let mut show = two_banks(3);
     show.launch_scene(0);
-    show.move_cell(Clip::Scene(2), 4, 1);
-    assert_eq!(show.bank_scenes(0), vec![0, 2, 1]);
-    assert_eq!(show.cell(Clip::Scene(2)).map(|c| c.column), Some(0));
+    show.move_cell(Clip::Scene(2), 4, 0);
+    assert_eq!(show.bank_scenes(0), vec![0, 2, 1], "line by line, from left to right");
     show.go();
     assert_eq!(show.current_scene, Some(2));
 }
@@ -215,5 +214,38 @@ fn the_banks_are_saved_and_a_show_from_before_opens_in_one() {
     let (opened, _) = crate::document::from_text(&old.to_string(), Path::new("pas-de-materiaux"), &[]).unwrap();
     assert_eq!(opened.banks.len(), 1);
     assert_eq!(opened.bank_scenes(0), vec![0, 1, 2, 3], "in the show's order");
-    assert_eq!(places(&opened), vec![(0, 0), (1, 0)], "each in its column");
+    assert_eq!(places(&opened), vec![(1, 0), (2, 0)], "each in its column, after the scenes'");
+    assert!(opened.scenes.iter().all(|s| s.cell.is_some_and(|c| c.column == 0)));
+}
+
+#[test]
+fn scenes_and_cues_share_the_cells_and_change_places() {
+    let mut show = two_banks(1);
+    show.new_cue_from_selection();
+    assert_eq!(places(&show), vec![(1, 0)], "the scene has the first cell");
+    show.launch_scene(0);
+    show.toggle_cue(0);
+    show.move_cell(Clip::Cue(0), 0, 0);
+    assert_eq!(show.bank_clips(0).into_iter().collect::<Vec<_>>(), vec![((0, 0), Clip::Cue(0)), ((1, 0), Clip::Scene(0))]);
+    show.move_cell(Clip::Scene(0), 0, 1);
+    show.launch_scene(0);
+    assert_eq!((show.current_scene, running(&show)), (Some(0), vec![0]), "in one column, a scene and a cue play together");
+}
+
+#[test]
+fn a_new_scene_goes_under_the_last_one_and_go_plays_it_last() {
+    let mut show = two_banks(2);
+    show.move_cell(Clip::Scene(1), 3, 1);
+    show.cues.push(cue("Dessous", Some((0, 3, 2))));
+    show.store_scene();
+    assert_eq!(show.cell(Clip::Scene(4)).map(|c| (c.column, c.row)), Some((3, 3)));
+    assert_eq!(show.bank_scenes(0), vec![0, 1, 4]);
+}
+
+#[test]
+fn a_scene_and_a_cue_saved_in_the_same_cell_are_put_apart() {
+    let mut show = two_banks(1);
+    show.cues.push(cue("Cue", Some((0, 0, 0))));
+    show.settle_cells();
+    assert_eq!((show.cell(Clip::Scene(0)).map(|c| c.column), places(&show)), (Some(0), vec![(1, 0)]));
 }
