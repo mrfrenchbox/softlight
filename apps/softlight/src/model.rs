@@ -307,6 +307,9 @@ pub struct Cue {
 pub struct EditAids {
     /// Pointer position on the plan, in stage metres, when over the canvas.
     pub pointer: Option<Pos2>,
+    /// The point being placed (dragged, or moved with the arrow keys), in
+    /// stage metres, written by the canvas each frame.
+    pub placing: Option<Pos2>,
     /// Points placed so far with the drawing tool.
     pub draft: Vec<Pos2>,
     /// Whether the outputs show the cursor, the selection and the draft.

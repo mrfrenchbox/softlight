@@ -12,10 +12,10 @@
   - Branche `ergonomie/medias` fusionnée dans `main` le 24 décembre : la grande grille d'images est complète (recherche, dossiers, plusieurs surfaces, favoris, récents, aperçu animé, Essayer / Envoyer). Vérifiée par les tests et par des images dessinées hors écran, à essayer par François avant de fusionner.
   - Branche `ergonomie/banques` fusionnée dans `main` le 24 décembre : banques de scènes et de cues en tableau de cases (`docs/roadmap.md`, 2.2 ; mode d'emploi dans `docs/softlight.md`). Vérifiée par les tests (clics et glissers simulés) et par des images dessinées hors écran, à essayer par François.
   - À essayer, grille et banques ensemble : `cd ~/softlight && ~/softlight-wt/target-banques/release/softlight`. Taille des images, étoile des favoris, vidéo qui bouge sous la souris, « Essayer » puis « Envoyer » avec une sortie vidéo ouverte, ÷2 et ×2 avec « Son du PC », la fluidité avec un masque très détaillé ; dans les banques : lancer deux cues d'une même colonne, glisser une case, changer de banque pendant que ça joue, taille des cases, couleurs.
-  - Prochain écran, choisi par François : **dessin et calage** (`docs/roadmap.md`, 2.3).
+  - Branche `ergonomie/calage` (pas fusionnée) : **dessin et calage** (`docs/roadmap.md`, 2.3) : points ajoutés et enlevés à la souris, loupe, croix et contour sur le mur. Vérifiée par les tests (gestes simulés) et par une image dessinée hors écran, à essayer par François, avec une vraie projection pour la croix. Un glisser rapide prend maintenant ce qui était sous le bouton à l'appui, partout sur le plan.
   - `main` n'a pas été envoyé sur `github` ni sur `commun`.
 - Dépôt en ligne privé : `github` (https://github.com/mrfrenchbox-debug/softlight). Copie Windows : `commun` (`/mnt/commun/softlight.git`).
-- Dernier contrôle complet (24 décembre, branche `ergonomie/banques`) : 1 755 tests réussis, 0 échec, `clippy` sans avertissement, version Windows qui compile (`cargo check --target x86_64-pc-windows-gnu -p softlight`).
+- Dernier contrôle complet (24 décembre, branche `ergonomie/calage`) : 1 770 tests réussis, 0 échec, `clippy` sans avertissement, version Windows qui compile (`cargo check --target x86_64-pc-windows-gnu -p softlight`).
 - Soirée BFK du 20 décembre : softlight a projeté de 2 h 34 à 8 h 08 (Mac, puis PC Windows). Le suivi du tempo au son et le pont IA ont servi. Pas de retour écrit sur les tubes, le mode invité, la cue tenue et OSC.
 - Programme compilé : `cargo build --release -p softlight -p sl-test`.
 
