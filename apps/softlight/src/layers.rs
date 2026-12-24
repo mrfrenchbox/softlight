@@ -48,6 +48,7 @@ mod passes;
 #[cfg(test)]
 mod sample_tests;
 mod still;
+mod trial;
 mod video;
 
 use std::collections::HashMap;
@@ -67,7 +68,7 @@ use crate::model::{Focus, Show, Tab};
 use crate::pixel_map::{self, SAMPLE_H, SAMPLE_W, Sampled};
 use crate::surface_id::SurfaceId;
 use crate::state::{Setting, Value};
-use passes::{Internal, Sources, aspect_of, correction_params, draw_media, draw_whole};
+use passes::{Internal, Painted, Sources, aspect_of, draw_whole, record_picture};
 use video::{Shot, shot, thumbnail_shot};
 use crate::video_play::Viewer;
 use still::{Done, Fingerprint, ImageState, asks_video, is_newer, keeps, kept_after_draw, surface_fingerprint, thumbnail_fingerprint, video_file, whole_fingerprint};
@@ -194,6 +195,8 @@ struct Gpu {
     preview: Option<Preview>,
     /// The media grid's moving picture, made the first time.
     hovered: hovered::Hovered,
+    /// What is tried on the plan.
+    trials: Vec<trial::TrialPicture>,
     /// The shaders of softlight's own passes: correction, copy, rainbow.
     internal: Internal,
 }
@@ -288,6 +291,7 @@ impl Layers {
             gpu.keep_videos_coming(show, assets);
         }
         gpu.draw_preview(rs, &frame, &mut encoder, show, assets);
+        gpu.draw_trials(rs, &frame, &mut encoder, show, assets);
         gpu.draw_hovered(rs, &frame, &mut encoder, show, assets);
         gpu.programs.finish_frame(&rs.queue);
         rs.queue.submit([encoder.finish()]);
@@ -363,6 +367,13 @@ impl Layers {
         chain.drawn.then_some(chain.id)
     }
 
+    /// Texture of what is tried on a surface, for the plan only
+    /// (`media_trial`); `None` until its first picture comes.
+    #[must_use]
+    pub fn trial_texture(&self, surface: SurfaceId) -> Option<TextureId> {
+        self.pictures()?.trial_texture(surface)
+    }
+
     /// Texture of a library entry's thumbnail, once drawn (refreshed only
     /// while the Media tab or the media grid is open); the moving one when it
     /// is under the grid's pointer.
@@ -423,6 +434,7 @@ impl Gpu {
             thumb_work: Target::new(device, "thumb work", THUMB),
             preview: None,
             hovered: hovered::Hovered::default(),
+            trials: Vec::new(),
             internal: Internal::new(),
         }
     }
@@ -441,6 +453,7 @@ impl Gpu {
             renderer.free_texture(&preview.id);
         }
         self.hovered.release(renderer);
+        self.free_trials(renderer, |_| false);
         self.sources.images.clear();
         self.sources.videos.clear();
     }
@@ -535,24 +548,11 @@ impl Gpu {
     /// no picture then.
     fn record_surface(&mut self, frame: &Frame<'_>, encoder: &mut wgpu::CommandEncoder, show: &Show, assets: &mut Assets, (index, shot): (usize, Option<&Shot<'_>>)) -> bool {
         let Some(chain) = self.chains.get(index) else { return false };
-        let Some((media_index, media)) = show.output.media(Setting::SurfaceMedia(index)).and_then(|m| show.library.get(m).map(|e| (m, e))) else { return false };
-        let params = show.surface_params(index, media_index);
-        let mut current = 0;
-        let Some(picture_aspect) = draw_media(&mut self.programs, &mut self.sources, &self.internal, frame, encoder, assets, (media, shot), &params, &chain.work[0]) else {
+        let Some(media) = show.output.media(Setting::SurfaceMedia(index)) else { return false };
+        let painted = Painted { surface: index, media, shot, work: &chain.work, picture: &chain.picture };
+        if !record_picture((&mut self.programs, &mut self.sources, &self.internal), frame, encoder, show, assets, &painted) {
             return false;
-        };
-        for slot in show.output.effects(Setting::SurfaceEffects(index)) {
-            let Some(Source::Shader(effect)) = show.library.get(slot.media).map(|m| &m.source) else { continue };
-            let effect_params = show.media_params(slot.media);
-            let (from, to) = (&chain.work[current], &chain.work[1 - current]);
-            let pass = Pass { source: effect, params: &effect_params, images: &[&from.view], target: to, mix: slot.amount };
-            if self.programs.record(frame.device, encoder, &pass, &frame.clock) {
-                current = 1 - current;
-            }
         }
-        let correction = correction_params(show, index, picture_aspect);
-        let pass = Pass { source: &self.internal.correction, params: &correction, images: &[&chain.work[current].view], target: &chain.picture, mix: 1.0 };
-        self.programs.record(frame.device, encoder, &pass, &frame.clock);
         let shrink = Pass { source: &self.internal.reduce, params: &Params::default(), images: &[&chain.picture.view], target: &chain.small, mix: 1.0 };
         self.programs.record(frame.device, encoder, &shrink, &frame.clock);
         true

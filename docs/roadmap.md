@@ -10,7 +10,7 @@ Décidée avec François le 24 décembre 2026, après la soirée BFK du 20 déce
 |---|---|---|---|
 | 1 | Découpes gardées en mémoire | Fluidité | dans `main` le 24 décembre, à essayer à l'écran |
 | 2 | Tempo qui ne saute plus au double ni à la moitié | Fluidité | codé le 24 décembre, à essayer avec de la musique |
-| 3 | Choix des médias : grande grille d'images | Ergonomie | en cours : première partie codée le 24 décembre |
+| 3 | Choix des médias : grande grille d'images | Ergonomie | codé le 24 décembre, à essayer à l'écran |
 | 4 | Scènes et cues : banques à la MadMapper | Ergonomie | décidé, croquis validé |
 | 5 | Dessin et calage, panneau de réglages, lumières et patch | Ergonomie | à discuter, ordre à fixer |
 | 6 | Entrées vidéo (caméra, NDI), laser, visualiseur 3D | Nouveautés | voir `plan-vague3.md` 4.6, 4.7, 4.9, 4.10 |
@@ -68,9 +68,11 @@ Pour chaque écran : François dit ce qui le gêne, Claude propose un croquis, F
 
 **Fait le 24 décembre** (`media_grid.rs`) : la grille, la recherche, les sortes de médias, les dossiers du disque, plusieurs surfaces à la fois. Au passage : ouvrir les médias lançait un ffmpeg par vidéo, tous ensemble ; pas plus de 4 maintenant.
 
-**Reste** : favoris et récents ; aperçu animé ; Essayer et Envoyer.
+**Fait ensuite** : favoris et récents (`media_marks.rs`), aperçu animé des vidéos (`layers/hovered.rs`), Essayer et Envoyer (`media_trial.rs`).
 
-À confirmer par François : les dossiers sont ceux du disque (choix proposé, pas encore validé) ; favoris gardés dans le show ou sur l'ordinateur. À surveiller : l'aperçu animé ne doit jamais ralentir ce qui est projeté.
+**Décidé par François** : les dossiers sont ceux du disque ; les favoris sont gardés sur l'ordinateur.
+
+**Choisi en codant, à confirmer à l'écran** : en mode « Essayer », un clic ferme la grille pour laisser voir le plan. L'aperçu animé ne décode qu'une vidéo à la fois, sur un seul cœur, et reste fixe si softlight est déjà ralenti.
 
 ### 2.2 Scènes et cues
 

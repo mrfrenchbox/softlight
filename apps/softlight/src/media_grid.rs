@@ -6,7 +6,8 @@
 //! group, the right-click menu of a surface); `media_grid` draws it, every
 //! frame it is open, on the window's thread (`DesignApp::frame`). A click
 //! plays the media at once and leaves the grid open, a double click also
-//! closes it. What it holds is in the show (`Show::media_grid`, never
+//! closes it; with « Essayer », a click shows it on the plan only and closes
+//! the grid (`media_trial`). What it holds is in the show (`Show::media_grid`, never
 //! saved) because `Layers::update` draws the thumbnails while it is open.
 
 use std::path::{Path, PathBuf};
@@ -68,6 +69,8 @@ pub struct MediaGrid {
     folder: Option<PathBuf>,
     /// The picture under the pointer, and since when (`Show::now`).
     hovered: Option<(usize, f64)>,
+    /// « Essayer »: a click shows the media on the plan only.
+    trying: bool,
     /// The search field was given the keyboard.
     focused: bool,
 }
@@ -141,7 +144,9 @@ impl Show {
     /// Opens the grid to choose what these surfaces (indices) play.
     pub fn choose_media(&mut self, surfaces: &[usize]) {
         let targets = surfaces.iter().filter_map(|i| self.surfaces.get(*i)).map(|s| s.id).collect();
-        self.media_grid = Some(MediaGrid { targets, ..MediaGrid::default() });
+        // Opened again on what is tried: still trying.
+        let trying = surfaces.iter().any(|i| self.tried_on(*i).is_some());
+        self.media_grid = Some(MediaGrid { targets, trying, ..MediaGrid::default() });
     }
 
     /// The surfaces the grid is open for, by index: those still in the
@@ -174,6 +179,7 @@ fn folder_name(folder: &Path) -> String {
 
 /// Plays `media` (`None`: nothing) on these surfaces.
 fn play(show: &mut Show, surfaces: &[usize], media: Option<usize>) {
+    show.stop_trying(surfaces);
     for surface in surfaces {
         show.live.set(Setting::SurfaceMedia(*surface), Value::Media(media));
     }
@@ -252,6 +258,15 @@ fn filters(ui: &mut Ui, show: &Show, grid: &mut MediaGrid) {
                 grid.choose(shelf, show);
             }
         }
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            let button = ui.add(choice_button(grid.trying, &format!("{}  Essayer", icon::EYE)));
+            if button.on_hover_text("Le média choisi se voit sur le plan seulement ; « Envoyer » le joue ensuite pour le public").clicked() {
+                grid.trying = !grid.trying;
+            }
+            if grid.trying {
+                ui.label(RichText::new("Un clic montre le média sur le plan, pas au public").small().color(theme::ACCENT));
+            }
+        });
     });
 }
 
@@ -297,7 +312,10 @@ fn tiles(ui: &mut Ui, show: &mut Show, grid: &mut MediaGrid, layers: &Layers) ->
         for row in entries.chunks(columns).skip(rows.start).take(rows.len()) {
             ui.horizontal(|ui| {
                 for entry in row {
-                    let playing = !targets.is_empty() && targets.iter().all(|t| show.live.media(Setting::SurfaceMedia(*t)) == *entry);
+                    let playing = !targets.is_empty() && targets.iter().all(|t| {
+                        let tried = show.tried_on(*t).filter(|_| grid.trying);
+                        tried.unwrap_or_else(|| show.live.media(Setting::SurfaceMedia(*t))) == *entry
+                    });
                     let media = entry.and_then(|i| show.library.get(i));
                     let texture = entry.and_then(|i| layers.thumbnail(i));
                     let favourite = media.map(|m| show.media_marks.is_favourite(m));
@@ -309,6 +327,10 @@ fn tiles(ui: &mut Ui, show: &mut Show, grid: &mut MediaGrid, layers: &Layers) ->
                         if let Some(media) = media {
                             show.media_marks.toggle_favourite(media);
                         }
+                    } else if response.clicked() && grid.trying && !targets.is_empty() {
+                        // Closed, to see the plan: its line has the rest.
+                        show.try_media(&targets, *entry);
+                        close = true;
                     } else if response.clicked() {
                         play(show, &targets, *entry);
                     }
@@ -528,6 +550,25 @@ mod tests {
         assert_eq!(grid.moving(11.4), None, "another one waits its turn");
         grid.hover(None, 11.5);
         assert_eq!(grid.moving(20.0), None);
+    }
+
+    #[test]
+    fn with_essayer_a_click_changes_the_plan_only_and_closes_the_grid() {
+        let ctx = egui::Context::default();
+        let mut show = show();
+        show.choose_media(&[0]);
+        let name = show.library[2].name.clone();
+        frame(&ctx, &mut show, 0.0, Vec::new());
+        let button = place_of(&frame(&ctx, &mut show, 0.1, Vec::new()), &format!("{}  Essayer", icon::EYE));
+        click(&ctx, &mut show, 0.2, button);
+        let picture = place_of(&frame(&ctx, &mut show, 1.0, Vec::new()), &name);
+        click(&ctx, &mut show, 1.1, picture);
+        assert!(show.media_grid.is_none());
+        assert_eq!((show.tried_on(0), show.live.media(Setting::SurfaceMedia(0))), (Some(Some(2)), None));
+        show.choose_media(&[0]);
+        assert!(show.media_grid.as_ref().is_some_and(|g| g.trying), "« Autre média » goes on trying");
+        play(&mut show, &[0], Some(1));
+        assert_eq!(show.tried_on(0), None, "played: no longer tried");
     }
 
     #[test]

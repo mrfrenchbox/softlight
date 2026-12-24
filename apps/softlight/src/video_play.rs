@@ -30,6 +30,8 @@ pub enum Viewer {
     Surface(usize),
     /// The inspector's preview of the media in focus.
     Preview,
+    /// The plan, for a media tried on a surface (`media_trial`), by index.
+    Trial(usize),
 }
 
 /// A playhead's number, for as long as it lives: what its decoder is kept
@@ -187,6 +189,8 @@ impl VideoPlay {
         let swapped = |viewer: Viewer| match viewer {
             Viewer::Surface(i) if i == a => Viewer::Surface(b),
             Viewer::Surface(i) if i == b => Viewer::Surface(a),
+            Viewer::Trial(i) if i == a => Viewer::Trial(b),
+            Viewer::Trial(i) if i == b => Viewer::Trial(a),
             other => other,
         };
         for seat in &mut self.seats {
@@ -203,6 +207,7 @@ impl VideoPlay {
         let moved = |viewer: Viewer| match viewer {
             Viewer::Surface(i) => place(i).map(Viewer::Surface),
             Viewer::Preview => Some(Viewer::Preview),
+            Viewer::Trial(i) => place(i).map(Viewer::Trial),
         };
         self.seats = std::mem::take(&mut self.seats).into_iter().filter_map(|seat| Some(Seat { viewer: moved(seat.viewer)?, ..seat })).collect();
         self.brought = std::mem::take(&mut self.brought).into_iter().filter_map(|(v, m)| Some((moved(v)?, m))).collect();
@@ -321,7 +326,9 @@ impl VideoPlay {
         if let Some(head) = here {
             // A video that finished has nowhere to go on from.
             let goes_on = !brought || (a.settings.resume && unfinished(&head.at));
-            return if goes_on { (Rank::Going, head.at, Some(head.id)) } else { (Rank::Fresh, start, Some(head.id)) };
+            // A trial goes on, but never decides where the public's is.
+            let going = if matches!(a.viewer, Viewer::Trial(_)) { Rank::New } else { Rank::Going };
+            return if goes_on { (going, head.at, Some(head.id)) } else { (Rank::Fresh, start, Some(head.id)) };
         }
         if brought && !a.settings.resume {
             return (Rank::Fresh, start, None);

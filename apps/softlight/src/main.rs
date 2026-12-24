@@ -104,6 +104,7 @@ mod material_copies;
 mod media;
 mod media_grid;
 mod media_marks;
+mod media_trial;
 mod mesh_cache;
 mod midi;
 mod midi_list;

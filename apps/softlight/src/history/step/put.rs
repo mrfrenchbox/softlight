@@ -168,7 +168,10 @@ impl Step {
         }
         let Some(edit) = self.library.as_mut().filter(|e| !e.stayed) else { return Vec::new() };
         match way {
-            Way::Undo if show.library.len() == edit.at + edit.added.len() => show.library.truncate(edit.at),
+            Way::Undo if show.library.len() == edit.at + edit.added.len() => {
+                show.stop_trying_media_from(edit.at);
+                show.library.truncate(edit.at);
+            }
             Way::Undo => {
                 edit.stayed = true;
                 let names: Vec<&str> = edit.added.iter().map(|m| m.name.as_str()).collect();

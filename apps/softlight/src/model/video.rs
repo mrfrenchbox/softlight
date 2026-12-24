@@ -41,7 +41,7 @@ impl Show {
     #[must_use]
     pub fn video_settings(&self, viewer: Viewer, media: usize) -> VideoSettings {
         VideoSettings::read(|key| match viewer {
-            Viewer::Surface(surface) => self.surface_video(surface, media, key),
+            Viewer::Surface(surface) | Viewer::Trial(surface) => self.surface_video(surface, media, key),
             Viewer::Preview => self.media_video(media, key),
         })
     }
@@ -62,8 +62,11 @@ impl Show {
             Focus::Media(media) => Some((Viewer::Preview, media)),
             _ => None,
         };
+        // After the surfaces: a trial joins them, never the other way round.
+        let tried = self.tried().into_iter().filter_map(|(surface, media)| Some((Viewer::Trial(surface), media?)));
         on_surfaces
             .chain(in_preview)
+            .chain(tried)
             .filter_map(|(viewer, media)| {
                 let path = self.video_file(media)?;
                 Some(Asked { viewer, media, path, settings: self.video_settings(viewer, media) })

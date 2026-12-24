@@ -212,6 +212,7 @@ pub fn canvas(ui: &mut Ui, show: &mut Show, state: &mut CanvasState, layers: &La
         hover_tip::draw(ui.ctx(), show, hit, response.hover_pos());
     }
     toolbar(ui, rect, show, state, (t, show.stage.size()));
+    crate::media_trial::trial_bar(ui, rect, show);
 }
 
 /// This frame's view: a stage resize followed, the framing settled, the

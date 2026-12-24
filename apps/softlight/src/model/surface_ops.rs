@@ -144,6 +144,8 @@ impl Show {
         } else {
             self.live
                 .set(Setting::SurfaceMedia(surface), Value::Media(Some(media)));
+            // Played by hand: the plan shows it, not what was tried there.
+            self.stop_trying(&[surface]);
             if let Some(played) = self.library.get(media) {
                 self.media_marks.note_played(played);
             }

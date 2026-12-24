@@ -379,6 +379,9 @@ pub struct Show {
     pub mouse_pressed_cues: HashSet<usize>,
     /// « Choisir un média », while it is open (never saved).
     pub media_grid: Option<crate::media_grid::MediaGrid>,
+    /// « Essayer »: media seen on the plan only, until they are sent
+    /// (`media_trial`, never saved).
+    pub media_trial: crate::media_trial::MediaTrial,
     /// The favourite media and the last ones played: preferences of this
     /// computer (`media_marks`), never saved in the show.
     pub media_marks: crate::media_marks::MediaMarks,
@@ -518,6 +521,7 @@ impl Show {
             cues: Vec::new(),
             mouse_pressed_cues: HashSet::new(),
             media_grid: None,
+            media_trial: crate::media_trial::MediaTrial::default(),
             media_marks: crate::media_marks::MediaMarks::default(),
             current_scene: None,
             scene_started: 0.0,

@@ -52,8 +52,24 @@ pub fn draw_surfaces(painter: &Painter, scene: &Scene<'_>, selected: Option<usiz
 
 fn draw_surface(painter: &Painter, scene: &Scene<'_>, index: usize) {
     let surface = &scene.show.surfaces[index];
-    painter.add(EguiShape::mesh(surface_mesh(scene, index, EMPTY)));
+    let tried = scene.show.tried_on(index);
+    let mesh = match tried {
+        // Until its first picture comes, what plays stays. Shown whatever
+        // the master and the blackout: a trial is prepared, not played.
+        Some(media) => {
+            let picture = media.and_then(|_| scene.layers.trial_texture(surface.id).or_else(|| scene.layers.surface_texture(index)));
+            picture_mesh(scene, index, picture, (EMPTY, 1.0))
+        }
+        None => surface_mesh(scene, index, EMPTY),
+    };
+    painter.add(EguiShape::mesh(mesh));
     let outline: Vec<Pos2> = surface.stage_outline().iter().map(|p| scene.t.to_screen(*p)).collect();
+    if tried.is_some() {
+        let mut closed = outline.clone();
+        closed.extend(outline.first());
+        painter.extend(EguiShape::dashed_line(&closed, Stroke::new(2.0, theme::ACCENT), 8.0, 5.0));
+        return;
+    }
     painter.add(EguiShape::closed_line(outline, Stroke::new(1.0, theme::BORDER)));
 }
 
@@ -64,12 +80,17 @@ fn draw_surface(painter: &Painter, scene: &Scene<'_>, index: usize) {
 /// `empty`.
 #[must_use]
 pub fn surface_mesh(scene: &Scene<'_>, index: usize, empty: Color32) -> Mesh {
-    let surface = &scene.show.surfaces[index];
     let level = if scene.show.blackout { 0.0 } else { scene.show.master };
+    picture_mesh(scene, index, scene.layers.surface_texture(index), (empty, level))
+}
+
+/// `surface_mesh` with this picture, at this level.
+fn picture_mesh(scene: &Scene<'_>, index: usize, picture: Option<TextureId>, (empty, level): (Color32, f32)) -> Mesh {
+    let surface = &scene.show.surfaces[index];
     let (texture, color) = if surface.mask {
         (TextureId::default(), Color32::BLACK)
     } else {
-        match scene.layers.surface_texture(index) {
+        match picture {
             Some(texture) => (texture, theme::dim(Color32::WHITE, level)),
             None => (TextureId::default(), empty),
         }

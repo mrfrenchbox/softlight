@@ -293,6 +293,24 @@ fn a_video_s_thumbnail_takes_one_picture_then_lets_the_video_stop() {
 }
 
 #[test]
+fn what_is_tried_has_its_own_picture_and_leaves_the_public_s_alone() {
+    let Some(mut bench) = Bench::playing(built_in("Couleur unie")) else { return };
+    bench.frame();
+    bench.kept_until_colour([255, 140, 38]);
+    let (public, surface) = (bench.layers.surface_texture(0), bench.show.surfaces[0].id);
+    let plasma = built_in("Plasma")(&mut bench.show);
+    bench.show.try_media(&[0], Some(plasma));
+    assert_eq!(bench.frame(), KEPT, "what goes out is not even drawn again");
+    let tried = bench.layers.trial_texture(surface);
+    assert!(tried.is_some() && tried != public);
+    assert_eq!(bench.layers.surface_texture(0), public);
+    bench.kept_until_colour([255, 140, 38]);
+    bench.show.cancel_trial();
+    bench.frame();
+    assert_eq!(bench.layers.trial_texture(surface), None);
+}
+
+#[test]
 fn the_video_under_the_grid_s_pointer_moves_then_stops_with_it() {
     let Some((mut bench, video)) = bench_with_video() else { return };
     wait_for_thumbnail(&mut bench, video);

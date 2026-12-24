@@ -127,6 +127,44 @@ pub(super) fn draw_media(
     }
 }
 
+/// A media painted as a surface shows it: which surface and media (indices),
+/// what its video gives, and where.
+pub(super) struct Painted<'a> {
+    pub surface: usize,
+    pub media: usize,
+    pub shot: Option<&'a Shot<'a>>,
+    /// The media is drawn into the first; each effect reads one and writes
+    /// the other.
+    pub work: &'a [Target; 2],
+    /// The finished picture.
+    pub picture: &'a Target,
+}
+
+/// Records the passes of a surface's picture: its media, its effects, the
+/// frame and colour correction. `false` when the media cannot be drawn.
+pub(super) fn record_picture((programs, sources, internal): (&mut Programs, &mut Sources, &Internal), frame: &Frame<'_>, encoder: &mut wgpu::CommandEncoder, show: &Show, assets: &mut Assets, painted: &Painted<'_>) -> bool {
+    let (index, work) = (painted.surface, painted.work);
+    let Some(media) = show.library.get(painted.media) else { return false };
+    let params = show.surface_params(index, painted.media);
+    let mut current = 0;
+    let Some(picture_aspect) = draw_media(programs, sources, internal, frame, encoder, assets, (media, painted.shot), &params, &work[0]) else {
+        return false;
+    };
+    for slot in show.output.effects(Setting::SurfaceEffects(index)) {
+        let Some(Source::Shader(effect)) = show.library.get(slot.media).map(|m| &m.source) else { continue };
+        let effect_params = show.media_params(slot.media);
+        let (from, to) = (&work[current], &work[1 - current]);
+        let pass = Pass { source: effect, params: &effect_params, images: &[&from.view], target: to, mix: slot.amount };
+        if programs.record(frame.device, encoder, &pass, &frame.clock) {
+            current = 1 - current;
+        }
+    }
+    let correction = correction_params(show, index, picture_aspect);
+    let pass = Pass { source: &internal.correction, params: &correction, images: &[&work[current].view], target: painted.picture, mix: 1.0 };
+    programs.record(frame.device, encoder, &pass, &frame.clock);
+    true
+}
+
 /// A media as its thumbnail or the preview shows it, drawn into `target`
 /// through `work`: an effect on the rainbow, anything else whole, with its
 /// own shape and black bars. Returns whether the media gave a picture:
