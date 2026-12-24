@@ -50,6 +50,7 @@
 mod ai_bridge;
 mod add_fixtures;
 mod assets;
+mod bank_cells;
 mod bars;
 mod between_frames;
 mod builtin_shaders;

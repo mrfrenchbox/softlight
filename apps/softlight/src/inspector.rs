@@ -347,6 +347,7 @@ fn scene_panel(ui: &mut Ui, show: &mut Show, index: usize) {
         ),
     );
     crate::midi_list::assign_menu(&fade, show, || crate::model::MidiTarget::scene_fade(index));
+    crate::bank_cells::settings(ui, show, Clip::Scene(index));
     crate::midi_list::entries(ui, show, &crate::model::MidiTarget::scene(index));
     ui.horizontal(|ui| {
         if ui.button(format!("{}  Lancer", icon::PLAY)).clicked() {
@@ -412,6 +413,7 @@ fn cue_panel(ui: &mut Ui, show: &mut Show, index: usize) {
     if let Some(setting) = remove {
         cue.state = cue.state.subset(|s| s != setting);
     }
+    crate::bank_cells::settings(ui, show, Clip::Cue(index));
     crate::midi_list::entries(ui, show, &crate::model::MidiTarget::cue(index));
     ui.horizontal(|ui| {
         let label = if running {
@@ -431,6 +433,7 @@ fn cue_panel(ui: &mut Ui, show: &mut Show, index: usize) {
             .clicked()
         {
             show.clip = Some(Clip::Cue(index));
+            show.bank_view.timeline = true;
         }
         if ui
             .button(RichText::new(format!("{}  Supprimer", icon::TRASH)).color(theme::DANGER))

@@ -137,11 +137,12 @@ pub fn actions(show: &Show) -> Vec<(Action, String, &'static str)> {
 
 /// The actions of this show's own scenes, cues, groups and models.
 fn show_actions(show: &Show, list: &mut Vec<(Action, String, &'static str)>) {
+    let on_keys = show.bank_scenes(show.viewed_bank());
     for (index, scene) in show.scenes.iter().enumerate() {
         list.push((
             Action::LaunchScene(index),
             format!("Lancer la scène {}", scene.name),
-            SCENE_KEYS.get(index).copied().unwrap_or(""),
+            on_keys.iter().position(|i| *i == index).and_then(|key| SCENE_KEYS.get(key)).copied().unwrap_or(""),
         ));
     }
     for (index, cue) in show.cues.iter().enumerate() {
@@ -398,6 +399,18 @@ const MAC_CANVAS_KEYS: [(&str, &str); 9] = [
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_keys_1_to_9_are_the_scenes_of_the_bank_looked_at() {
+        let mut show = Show::empty(std::path::Path::new("pas-de-materiaux"));
+        show.store_scene();
+        show.add_bank();
+        show.store_scene();
+        show.store_scene();
+        show.move_cell(crate::model::Clip::Scene(2), 0, 0);
+        let keys: Vec<&str> = actions(&show).iter().filter(|(a, _, _)| matches!(a, Action::LaunchScene(_))).map(|(_, _, key)| *key).collect();
+        assert_eq!(keys, ["", "2", "1"]);
+    }
 
     #[test]
     fn deleting_fixtures_is_offered_only_on_the_plan_with_a_selection() {

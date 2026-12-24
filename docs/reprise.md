@@ -10,11 +10,12 @@
 - **Suite du 24 décembre** :
   - Dans `main` : découpes gardées en mémoire, tempo stable avec ÷2 et ×2.
   - Branche `ergonomie/medias` (dossier `~/softlight-wt/medias`), **pas fusionnée** : la grande grille d'images est complète (recherche, dossiers, plusieurs surfaces, favoris, récents, aperçu animé, Essayer / Envoyer). Vérifiée par les tests et par des images dessinées hors écran, à essayer par François avant de fusionner.
-  - À essayer : `cd ~/softlight && ~/softlight-wt/target-decoupes/release/softlight`. Taille des images, étoile des favoris, vidéo qui bouge sous la souris, « Essayer » puis « Envoyer » avec une sortie vidéo ouverte, ÷2 et ×2 avec « Son du PC », la fluidité avec un masque très détaillé.
-  - Ensuite : banques de scènes et de cues (`docs/roadmap.md`, 2.2). À décider avant de coder : où va l'éditeur de timeline.
+  - Branche `ergonomie/banques` (dossier `~/softlight-wt/banques`), **pas fusionnée**, posée sur `ergonomie/medias` : banques de scènes et de cues en tableau de cases (`docs/roadmap.md`, 2.2 ; mode d'emploi dans `docs/softlight.md`). Vérifiée par les tests (clics et glissers simulés) et par des images dessinées hors écran, à essayer par François.
+  - À essayer, grille et banques ensemble : `cd ~/softlight && ~/softlight-wt/target-banques/release/softlight`. Taille des images, étoile des favoris, vidéo qui bouge sous la souris, « Essayer » puis « Envoyer » avec une sortie vidéo ouverte, ÷2 et ×2 avec « Son du PC », la fluidité avec un masque très détaillé ; dans les banques : lancer deux cues d'une même colonne, glisser une case, changer de banque pendant que ça joue, taille des cases, couleurs.
+  - Ensuite : les autres écrans (`docs/roadmap.md`, 2.3), ordre à fixer avec François.
   - `main` n'a pas été envoyé sur `github` ni sur `commun`.
 - Dépôt en ligne privé : `github` (https://github.com/mrfrenchbox-debug/softlight). Copie Windows : `commun` (`/mnt/commun/softlight.git`).
-- Dernier contrôle complet (24 décembre, branche `ergonomie/medias`) : 1 726 tests réussis, 0 échec, `clippy` sans avertissement, version Windows qui compile (`cargo check --target x86_64-pc-windows-gnu -p softlight`).
+- Dernier contrôle complet (24 décembre, branche `ergonomie/banques`) : 1 752 tests réussis, 0 échec, `clippy` sans avertissement, version Windows qui compile (`cargo check --target x86_64-pc-windows-gnu -p softlight`).
 - Soirée BFK du 20 décembre : softlight a projeté de 2 h 34 à 8 h 08 (Mac, puis PC Windows). Le suivi du tempo au son et le pont IA ont servi. Pas de retour écrit sur les tubes, le mode invité, la cue tenue et OSC.
 - Programme compilé : `cargo build --release -p softlight -p sl-test`.
 

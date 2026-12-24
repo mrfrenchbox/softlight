@@ -14,7 +14,7 @@ Au lancement, softlight rouvre le dernier show. **Rien ne part tant que tu ne le
 - **À gauche**, un onglet par sorte de chose : Surfaces, Lyres, Fixes, Groupes, Sorties, Médias. Lyres réunit toutes les lyres (spot, beam, wash, hybride). Fixes réunit les projecteurs fixes : barres LED, PAR, gradateurs, blinders, strobes.
 - **Au centre**, le canevas : le plateau vu de dessus (public en bas), les surfaces de projection, les cadres bleus des sorties vidéo, les projecteurs. On peut aussi poser des choses à côté du plateau (un pont de face, un écran latéral).
 - **À droite**, l'inspecteur de ce qui est sélectionné.
-- **En bas**, scènes, cues et timelines, la liste de contrôle (les assignations MIDI), ou le moniteur DMX (ce qui part réellement, canal par canal).
+- **En bas**, les banques de scènes et de cues avec leurs timelines (voir « Banques de scènes et de cues »), la liste de contrôle (les assignations MIDI), ou le moniteur DMX (ce qui part réellement, canal par canal).
 
 ## Lyres et Fixes
 
@@ -481,13 +481,28 @@ Une manette de jeu pilote les lyres : PlayStation 5 (DualSense) et PlayStation 4
 - **Assigner un réglage** : le piano à droite d'un réglage de l'inspecteur (comme pour le MIDI), puis appuie sur un bouton ou enfonce une gâchette : le premier contrôle touché, MIDI ou manette, prend le réglage, et la barre d'état dit ce qu'il remplace. Un bouton sur un réglage bascule (comme un bouton MIDI), sur une scène, une cue, Go ou le Tap il déclenche ; une gâchette sur un réglage le suit (à moitié enfoncée : 50 %). Les sticks ne s'assignent pas : ils tournent les lyres. Le survol du piano dit sur quel bouton de la manette est le réglage.
 - Pas de vibration ni de couleur de la barre lumineuse pour l'instant.
 
+## Banques de scènes et de cues
+
+Le panneau du bas : à gauche la colonne des **scènes**, à droite le tableau des **cues**, 10 colonnes et autant de lignes que tu veux.
+
+- **Un clic lance.** Une scène à la fois. Pour les cues : une seule par colonne, celle que tu lances remplace celle qui jouait dans la même colonne ; des colonnes différentes jouent ensemble. Un second clic sur une cue l'arrête. C'est pareil au contrôleur MIDI, à la manette, dans la palette (Ctrl+K) et pour l'IA. La cue remplacée ne revient pas toute seule.
+- Une case qui joue est entourée de blanc. Petits signes : une onde (elle a une timeline), une main (cue tenue), une avance (hors de l'enchaînement auto), un point orange (scène modifiée depuis son enregistrement).
+- **Ranger** : glisse une case sur une autre place (les deux s'échangent si elle est prise). Des cases vides peuvent rester entre deux. Pas en Live : un clic qui glisse ne déplace rien.
+- **Clic droit** : la case s'ouvre dans l'inspecteur (nom, **couleur**, banque, réglages), avec « Voir sa timeline » et l'assignation MIDI. Sans couleur choisie, une cue prend celle de sa colonne. Clic droit sur une case vide : « Nouvelle cue ici ».
+- **Banques | Timeline** : la timeline prend la place des cues, les scènes restent. Un double-clic sur une case y va directement (attention : il la lance aussi).
+- **Banque** (en haut à gauche) : changer de banque, la renommer, la supprimer quand elle est vide ; **+** en ajoute une. Changer de banque ne lance et ne coupe rien : le menu marque d'un ▶ celles où quelque chose joue. Deux cues de banques différentes jouent ensemble, même si elles sont dans la même colonne.
+- **Go** (G) et l'**enchaînement auto** restent dans la banque de la scène qui joue, de haut en bas. Les touches 1 à 9 lancent les scènes de la banque affichée, de haut en bas.
+- **Nouvelle scène** se met sous la dernière de la banque affichée ; **Nouvelle cue** dans la première case libre, ligne par ligne.
+- **Un ancien show** s'ouvre avec tout dans une première banque, chaque cue dans sa propre colonne (il peut y en avoir plus de 10) : il joue comme avant. Mets deux cues dans la même colonne si tu veux que l'une remplace l'autre.
+- Ranger, colorer, ajouter ou supprimer une banque se défait avec Ctrl+Z.
+
 ## Cues tenues
 
 - Une cue peut se déclencher de deux façons : **Bascule** (par défaut : un appui lance ou arrête) ou **Tenue** (joue tant qu'on appuie, s'arrête au relâché).
-- Dans l'inspecteur de la cue, choisis le déclenchement. Sur la carte de la cue, la mention « tenue » s'affiche quand c'est le cas.
-- Une cue tenue se lance au clic-enfoncé sur sa carte, au bouton de manette, ou au bouton MIDI (appui = 127). Elle s'arrête au relâché du clic, au relâché du bouton, ou à la note MIDI 0.
+- Dans l'inspecteur de la cue, choisis le déclenchement. Une petite main sur sa case le montre.
+- Une cue tenue se lance au clic-enfoncé sur sa case, au bouton de manette, ou au bouton MIDI (appui = 127). Elle s'arrête au relâché du clic, au relâché du bouton, ou à la note MIDI 0.
 - Au clavier et depuis la palette, une cue tenue se comporte comme une bascule : un appui la lance, l'appui suivant l'arrête (softlight ne lit pas le relâché d'une touche).
-- Si la manette ou le contrôleur MIDI est débranché pendant qu'on tient une cue, elle s'arrête. À la souris, elle s'arrête au relâché du clic, même si la souris a quitté la carte.
+- Si la manette ou le contrôleur MIDI est débranché pendant qu'on tient une cue, elle s'arrête. À la souris, elle s'arrête au relâché du clic, même si la souris a quitté la case.
 - En mode invité, les cues tenues sont permises comme n'importe quel autre lancement de cue.
 - Une cue tenue reste une cue au niveau de priorité 3 : elle passe après ce que tu règles à la main et après le noir d'urgence.
 
@@ -535,7 +550,7 @@ La règle de priorité du cahier des charges (4.9) : ce que tu règles à la mai
 
 ## Clavier
 
-- Les touches 1 à 9 lancent les scènes d'après la **place** de la touche : elles marchent aussi sur un clavier AZERTY, sans Maj.
+- Les touches 1 à 9 lancent les scènes de la banque affichée, de haut en bas, d'après la **place** de la touche : elles marchent aussi sur un clavier AZERTY, sans Maj.
 - Suppr (et ⌫ sur Mac) supprime la surface choisie ; quand ce sont des projecteurs qui sont sélectionnés sur le plan, il les supprime (plan et patch, après la question si elle est active : voir « Supprimer des projecteurs »). Dans la vue Patch, il supprime les lignes sélectionnées (même question), jamais une surface. Une touche gardée enfoncée ne compte qu'une fois. Jamais pendant la saisie d'un nom.
 - Origine (fn + ← sur un MacBook) : « Tout voir », aussi pendant un dessin point par point.
 - Ctrl+Z annule, Ctrl+Y (ou Ctrl+Maj+Z) refait : voir « Annuler et refaire ».

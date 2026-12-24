@@ -152,13 +152,14 @@ impl crate::DesignApp {
         ControlFlow::Continue(())
     }
 
-    /// Single keys, without a modifier: scenes 1 to 9, the lettered
+    /// Single keys, without a modifier: scenes 1 to 9 of the bank looked at, the lettered
     /// actions (T taps the tempo), deleting the selected surface, Escape
     /// (first out of a MIDI learn).
     fn single_key_shortcuts(&mut self, ctx: &egui::Context) -> Option<Action> {
         let pressed = |key| ctx.input(|i| i.key_pressed(key) && i.modifiers.is_none());
         if let Some(scene) = SCENE_KEYS.iter().position(|k| pressed_in_place(ctx, *k)) {
-            return Some(Action::LaunchScene(scene));
+            // As the banks show them: from top to bottom.
+            return self.show.bank_scenes(self.show.viewed_bank()).get(scene).copied().map(Action::LaunchScene);
         }
         if pressed_once(ctx, Key::T) {
             return Some(Action::Tap);

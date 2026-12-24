@@ -78,7 +78,9 @@ Pour chaque écran : François dit ce qui le gêne, Claude propose un croquis, F
 
 Premier écran après les médias.
 
-**Aujourd'hui** : une colonne de 330 points de large, une carte par ligne, scènes puis cues dans la même liste à faire défiler (`scenes_ui.rs`). Aucune notion de banque dans le code.
+**Codé le 24 décembre** sur la branche `ergonomie/banques`, à essayer par François avant de fusionner.
+
+**Avant** : une colonne de 330 points de large, une carte par ligne, scènes puis cues dans la même liste à faire défiler (`scenes_ui.rs`). Aucune notion de banque dans le code.
 
 **Demandé par François (24 décembre)** : de vraies banques toujours disponibles, à la MadMapper, au lieu d'une liste à faire défiler.
 
