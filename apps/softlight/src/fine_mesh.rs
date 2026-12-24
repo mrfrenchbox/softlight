@@ -4,20 +4,19 @@
 //! perspective and the fine warp, so holes and edges follow every bend.
 //! Soft edges fade the picture near the outline and around holes.
 //!
-//! `surface_draw::surface_mesh` builds it for such a surface once per view
-//! per frame (plan, inspector preview, each output window), on the
-//! window's thread. It is the costliest part of drawing a surface: each
+//! `surface_draw::stage_mesh` builds it for such a surface when its
+//! geometry changes, on the window's thread; `mesh_cache` keeps it for
+//! every view and frame in between. It is slow: each
 //! grid cell is clipped against the shape and the holes (`geo` boolean
 //! operations, up to 32 × 32 cells with a soft edge), and with a soft edge
 //! each vertex measures its distance to every edge. A quad skips the
 //! clipping against its shape, and cells away from every hole skip the
 //! holes.
 
-use egui::epaint::Vertex;
-use egui::{Color32, Mesh, Pos2, Rect, TextureId};
+use egui::{Pos2, Rect};
 use geo::{BooleanOps, Coord, LineString, MultiPolygon, Polygon};
 
-use crate::canvas_draw::Transform;
+use crate::mesh_cache::{StageMesh, StagePoint};
 use crate::surface_draw::QUAD_GRID;
 use crate::surfaces::{Shape, Surface};
 
@@ -26,11 +25,10 @@ const WARP_GRID: usize = 24;
 /// Grid cells per side with soft edges, so the fade is smooth.
 const FEATHER_GRID: usize = 32;
 
-/// The surface's mesh, picture coordinates set from the surface's own
-/// coordinates. `t` places stage metres in the view; `tint` colours every
-/// vertex, faded near soft edges.
+/// The surface's mesh on stage, picture coordinates set from the surface's
+/// own coordinates, faded near soft edges.
 #[must_use]
-pub fn build(surface: &Surface, t: Transform, texture: TextureId, tint: Color32) -> Mesh {
+pub fn build(surface: &Surface) -> StageMesh {
     let cells = if surface.feather > 0.0 {
         FEATHER_GRID
     } else if surface.warp.is_some() {
@@ -44,7 +42,7 @@ pub fn build(surface: &Surface, t: Transform, texture: TextureId, tint: Color32)
     let holes = MultiPolygon::new(surface.cutouts.iter().map(|c| polygon(&c.points)).collect());
     let hole_bounds: Vec<Rect> = surface.cutouts.iter().map(|c| Rect::from_points(&c.points)).collect();
     let edges = Edges::of(surface, &outline);
-    let mut mesh = Mesh::with_texture(texture);
+    let mut mesh = StageMesh::default();
     for row in 0..cells {
         for col in 0..cells {
             let cell = cell_rect(col, row, cells);
@@ -52,10 +50,10 @@ pub fn build(surface: &Surface, t: Transform, texture: TextureId, tint: Color32)
             let inside = if whole_square { square } else { square.intersection(&region) };
             let pieces = if hole_bounds.iter().any(|b| b.intersects(cell)) { inside.difference(&holes) } else { inside };
             for piece in &pieces {
-                add_piece(&mut mesh, piece, &|uv| Vertex {
-                    pos: t.to_screen(surface.local_to_stage(uv)),
+                add_piece(&mut mesh, piece, &|uv| StagePoint {
+                    pos: surface.local_to_stage(uv),
                     uv,
-                    color: tint.gamma_multiply(edges.fade(uv, surface.feather)),
+                    fade: edges.fade(uv, surface.feather),
                 });
             }
         }
@@ -113,7 +111,7 @@ fn polygon(points: &[Pos2]) -> Polygon<f64> {
 }
 
 /// Triangulates one piece (with its own holes) and adds it to the mesh.
-fn add_piece(mesh: &mut Mesh, piece: &Polygon<f64>, vertex: &dyn Fn(Pos2) -> Vertex) {
+fn add_piece(mesh: &mut StageMesh, piece: &Polygon<f64>, point: &dyn Fn(Pos2) -> StagePoint) {
     let mut flat: Vec<f64> = Vec::new();
     let mut hole_starts: Vec<usize> = Vec::new();
     for (ring_index, ring) in std::iter::once(piece.exterior()).chain(piece.interiors()).enumerate() {
@@ -126,15 +124,15 @@ fn add_piece(mesh: &mut Mesh, piece: &Polygon<f64>, vertex: &dyn Fn(Pos2) -> Ver
         flat.extend(coords[..open].iter().flat_map(|c| [c.x, c.y]));
     }
     let Ok(triangles) = earcutr::earcut(&flat, &hole_starts, 2) else { return };
-    let Ok(base) = u32::try_from(mesh.vertices.len()) else { return };
+    let Ok(base) = u32::try_from(mesh.points.len()) else { return };
     for xy in flat.as_chunks::<2>().0 {
         #[allow(clippy::cast_possible_truncation)] // coordinates in 0..1
         let uv = Pos2::new(xy[0] as f32, xy[1] as f32);
-        mesh.vertices.push(vertex(uv));
+        mesh.points.push(point(uv));
     }
     for tri in triangles.as_chunks::<3>().0 {
         if let (Ok(a), Ok(b), Ok(c)) = (u32::try_from(tri[0]), u32::try_from(tri[1]), u32::try_from(tri[2])) {
-            mesh.add_triangle(base + a, base + b, base + c);
+            mesh.indices.extend([base + a, base + b, base + c]);
         }
     }
 }
@@ -142,8 +140,10 @@ fn add_piece(mesh: &mut Mesh, piece: &Polygon<f64>, vertex: &dyn Fn(Pos2) -> Ver
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::canvas_draw::Transform;
     use crate::surfaces::Cutout;
     use crate::warp::WarpGrid;
+    use egui::{Color32, Mesh, TextureId};
 
     fn area(mesh: &Mesh) -> f32 {
         mesh.indices
@@ -161,13 +161,16 @@ mod tests {
         Surface::new("Mur", Shape::Quad([Pos2::new(0.0, 0.0), Pos2::new(10.0, 0.0), Pos2::new(10.0, 10.0), Pos2::new(0.0, 10.0)]))
     }
 
-    const T: Transform = Transform { origin: Pos2::ZERO, zoom: 1.0 };
+    /// The surface's mesh, one screen point per metre.
+    fn drawn(surface: &Surface) -> Mesh {
+        build(surface).on_screen(Transform { origin: Pos2::ZERO, zoom: 1.0 }, TextureId::default(), Color32::WHITE)
+    }
 
     #[test]
     fn a_cutout_removes_its_area_from_a_quad() {
         let mut surface = square_surface();
         surface.cutouts.push(Cutout { points: vec![Pos2::new(0.2, 0.2), Pos2::new(0.6, 0.2), Pos2::new(0.6, 0.7), Pos2::new(0.2, 0.7)] });
-        let mesh = build(&surface, T, TextureId::default(), Color32::WHITE);
+        let mesh = drawn(&surface);
         assert!((area(&mesh) - (100.0 - 20.0)).abs() < 0.01, "area {}", area(&mesh));
     }
 
@@ -176,7 +179,7 @@ mod tests {
         let triangle = Shape::Triangle([Pos2::new(0.0, 0.0), Pos2::new(10.0, 0.0), Pos2::new(0.0, 10.0)]);
         let mut surface = Surface::new("T", triangle);
         surface.cutouts.push(Cutout { points: vec![Pos2::new(0.1, 0.1), Pos2::new(0.3, 0.1), Pos2::new(0.3, 0.3), Pos2::new(0.1, 0.3)] });
-        let mesh = build(&surface, T, TextureId::default(), Color32::WHITE);
+        let mesh = drawn(&surface);
         assert!((area(&mesh) - (50.0 - 4.0)).abs() < 0.01, "area {}", area(&mesh));
     }
 
@@ -185,7 +188,7 @@ mod tests {
         let mut surface = square_surface();
         surface.warp = Some(WarpGrid::new(2, 2));
         surface.set_warp_point(4, Pos2::new(7.0, 5.0));
-        let mesh = build(&surface, T, TextureId::default(), Color32::WHITE);
+        let mesh = drawn(&surface);
         let centre = mesh.vertices.iter().find(|v| v.uv.distance(Pos2::new(0.5, 0.5)) < 1e-4).map(|v| v.pos);
         assert_eq!(centre, Some(Pos2::new(7.0, 5.0)));
     }
@@ -194,7 +197,7 @@ mod tests {
     fn soft_edges_fade_to_nothing_on_the_outline() {
         let mut surface = square_surface();
         surface.feather = 0.1;
-        let mesh = build(&surface, T, TextureId::default(), Color32::WHITE);
+        let mesh = drawn(&surface);
         let corner = mesh.vertices.iter().find(|v| v.uv == Pos2::ZERO).map(|v| v.color.a());
         let centre = mesh.vertices.iter().find(|v| v.uv.distance(Pos2::new(0.5, 0.5)) < 1e-4).map(|v| v.color.a());
         assert_eq!(corner, Some(0));

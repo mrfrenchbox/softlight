@@ -60,6 +60,7 @@ use egui::TextureId;
 use crate::assets::Assets;
 use crate::gpu_programs::{Clock, Pass, Programs, Target};
 use crate::media::{Category, Media, Params, Source};
+use crate::mesh_cache::MeshCache;
 use crate::model::{Focus, Show, Tab};
 use crate::pixel_map::{self, SAMPLE_H, SAMPLE_W, Sampled};
 use crate::surface_id::SurfaceId;
@@ -213,6 +214,8 @@ pub struct Layers {
     sampled: Sampled,
     /// The time video pictures are chosen by, without the frames' jitter.
     smooth: sl_video::SmoothClock,
+    /// The surfaces cut into triangles, for every view that draws them.
+    meshes: MeshCache,
 }
 
 /// What a pass needs from the frame, borrowed once.
@@ -230,11 +233,18 @@ struct Frame<'a> {
 }
 
 impl Layers {
+    /// The surfaces cut into triangles, kept from one frame to the next.
+    #[must_use]
+    pub fn meshes(&self) -> &MeshCache {
+        &self.meshes
+    }
+
     /// Draws every surface's picture, the thumbnails and the preview.
     /// Called by `DesignApp::frame` once per frame, before anything is drawn;
     /// blocks while a shader is built.
     pub fn update(&mut self, rs: &RenderState, show: &Show, assets: &mut Assets, now: f64) {
         self.frame += 1;
+        self.meshes.keep_only(&show.surfaces);
         #[allow(clippy::cast_possible_truncation)] // shader clocks are f32
         let clock = Clock {
             time: now as f32,

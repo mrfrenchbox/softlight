@@ -102,6 +102,7 @@ mod listen;
 mod main_window;
 mod material_copies;
 mod media;
+mod mesh_cache;
 mod midi;
 mod midi_list;
 mod missing_files;

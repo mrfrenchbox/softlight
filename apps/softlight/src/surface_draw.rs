@@ -5,13 +5,15 @@
 //! The plan (`canvas`) calls `draw_surfaces` every frame on the window's
 //! thread, and its pointer uses the hit tests at the end of this file
 //! (`handle_at`, `surface_at`…). `surface_mesh` is shared with the output
-//! views (`output_view`): every surface's mesh is built again once per view
-//! per frame (plan, inspector preview, each output window).
+//! views (`output_view`). A plain quad is laid again once per view per
+//! frame; any other surface is cut into triangles once and kept until its
+//! geometry changes (`mesh_cache`).
 
 use egui::{Color32, Mesh, Painter, Pos2, Rect, Shape as EguiShape, Stroke, TextureId};
 
 use crate::canvas_draw::{Scene, Transform};
 use crate::layers::surface_visible;
+use crate::mesh_cache::{StageMesh, StagePoint};
 use crate::state::Setting;
 use crate::surfaces::{Shape, Surface};
 use crate::theme;
@@ -78,11 +80,10 @@ pub fn surface_mesh(scene: &Scene<'_>, index: usize, empty: Color32) -> Mesh {
         // In egui's premultiplied colours, a zero alpha adds light.
         tint = Color32::from_rgba_premultiplied(tint.r(), tint.g(), tint.b(), 0);
     }
-    let detailed = !surface.cutouts.is_empty() || surface.warp.is_some() || surface.feather > 0.0;
-    let mut shape_mesh = if detailed {
-        crate::fine_mesh::build(surface, scene.t, texture, tint)
+    let mut shape_mesh = if !detailed(surface) && matches!(surface.shape, Shape::Quad(_)) {
+        quad_mesh(&surface.shape, scene.t, texture, tint)
     } else {
-        mesh(&surface.shape, scene.t, texture, tint)
+        scene.layers.meshes().mesh(surface, stage_mesh).on_screen(scene.t, texture, tint)
     };
     if scene.show.output.index(Setting::SurfaceSpan(index)).is_some() {
         spread_uv(&mut shape_mesh, scene.t, scene.show.picture_bounds(index));
@@ -107,12 +108,15 @@ fn spread_uv(mesh: &mut Mesh, t: Transform, bounds: Rect) {
     }
 }
 
-/// A textured mesh filling the shape, picture stretched over its bounds.
-fn mesh(shape: &Shape, t: Transform, texture: TextureId, tint: Color32) -> Mesh {
-    match shape {
-        Shape::Quad(_) => quad_mesh(shape, t, texture, tint),
-        other => outline_mesh(&other.outline(), t, texture, tint),
-    }
+/// Whether the surface needs the detailed mesh of `fine_mesh`.
+fn detailed(surface: &Surface) -> bool {
+    !surface.cutouts.is_empty() || surface.warp.is_some() || surface.feather > 0.0
+}
+
+/// The surface cut into triangles on stage: slow with many points, so
+/// asked through `mesh_cache`.
+pub fn stage_mesh(surface: &Surface) -> StageMesh {
+    if detailed(surface) { crate::fine_mesh::build(surface) } else { outline_mesh(&surface.shape.outline()) }
 }
 
 /// A quad as a fine grid laid in perspective, so the picture follows the
@@ -137,20 +141,21 @@ fn quad_mesh(shape: &Shape, t: Transform, texture: TextureId, tint: Color32) -> 
     mesh
 }
 
-/// Triangulates any outline (also concave ones from SVG files).
-fn outline_mesh(points: &[Pos2], t: Transform, texture: TextureId, tint: Color32) -> Mesh {
-    let mut mesh = Mesh::with_texture(texture);
+/// Triangulates any outline (also concave ones from SVG files), picture
+/// stretched over its bounds.
+fn outline_mesh(points: &[Pos2]) -> StageMesh {
+    let mut mesh = StageMesh::default();
     let bounds = Rect::from_points(points);
     let size = bounds.size().max(egui::Vec2::splat(1e-3));
     for p in points {
         let uv = Pos2::new((p.x - bounds.left()) / size.x, (p.y - bounds.top()) / size.y);
-        mesh.vertices.push(egui::epaint::Vertex { pos: t.to_screen(*p), uv, color: tint });
+        mesh.points.push(StagePoint { pos: *p, uv, fade: 1.0 });
     }
     let flat: Vec<f32> = points.iter().flat_map(|p| [p.x, p.y]).collect();
     let triangles = earcutr::earcut(&flat, &[], 2).unwrap_or_default();
     for tri in triangles.as_chunks::<3>().0 {
         if let (Ok(a), Ok(b), Ok(c)) = (u32::try_from(tri[0]), u32::try_from(tri[1]), u32::try_from(tri[2])) {
-            mesh.add_triangle(a, b, c);
+            mesh.indices.extend([a, b, c]);
         }
     }
     mesh
