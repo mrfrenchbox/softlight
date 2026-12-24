@@ -144,6 +144,9 @@ impl Show {
         } else {
             self.live
                 .set(Setting::SurfaceMedia(surface), Value::Media(Some(media)));
+            if let Some(played) = self.library.get(media) {
+                self.media_marks.note_played(played);
+            }
         }
     }
 }

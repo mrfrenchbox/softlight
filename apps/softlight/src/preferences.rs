@@ -13,6 +13,8 @@ use std::path::{Path, PathBuf};
 
 use serde_json::{Value, json};
 
+use crate::media_marks::MediaMarks;
+
 /// The file's name, in the settings folder.
 const FILE: &str = "preferences.json";
 /// The key of the last show's path in that file.
@@ -29,6 +31,10 @@ const SOURCES: [(sl_beat::Source, &str); 3] = [(sl_beat::Source::Manual, "manuel
 const GUEST_MODE: &str = "mode_invite";
 /// The key of the guest auto-resume delay, in seconds (default 30).
 const GUEST_AUTO_RESUME: &str = "reprise_auto_invite";
+/// The keys of the favourite media and of the last ones played
+/// (`media_marks`), lists of texts.
+const FAVOURITE_MEDIA: &str = "medias_favoris";
+const RECENT_MEDIA: &str = "medias_recents";
 
 /// The folders softlight uses on this computer.
 #[derive(Debug, Clone)]
@@ -73,6 +79,8 @@ pub struct Preferences {
     /// Delay before the show resumes on its own after the guest lets go,
     /// in seconds (default 30).
     pub guest_auto_resume_seconds: u32,
+    /// The favourite media and the last ones played.
+    pub media_marks: MediaMarks,
 }
 
 impl Default for Preferences {
@@ -83,6 +91,7 @@ impl Default for Preferences {
             tempo: sl_beat::Choice::default(),
             guest_mode: false,
             guest_auto_resume_seconds: 30,
+            media_marks: MediaMarks::default(),
         }
     }
 }
@@ -104,6 +113,7 @@ impl Preferences {
                 .and_then(|v| u32::try_from(v).ok())
                 .unwrap_or(30)
                 .clamp(5, 600),
+            media_marks: MediaMarks::read(texts_of(&value, FAVOURITE_MEDIA), texts_of(&value, RECENT_MEDIA)),
         }
     }
 
@@ -117,9 +127,18 @@ impl Preferences {
             TEMPO_DEVICE: self.tempo.device,
             GUEST_MODE: self.guest_mode,
             GUEST_AUTO_RESUME: self.guest_auto_resume_seconds,
+            FAVOURITE_MEDIA: self.media_marks.favourites,
+            RECENT_MEDIA: self.media_marks.recent,
         });
         std::fs::write(folder.join(FILE), value.to_string())
     }
+}
+
+/// The list of texts a preferences file holds under `key`; what is not a
+/// text is left out.
+fn texts_of(value: &Value, key: &str) -> Vec<String> {
+    let list = value.get(key).and_then(Value::as_array);
+    list.into_iter().flatten().filter_map(Value::as_str).map(str::to_owned).collect()
 }
 
 /// The « Source du tempo » a preferences file holds; an unknown source is
@@ -139,7 +158,7 @@ mod tests {
     fn preferences_read_back_and_bad_files_mean_nothing_remembered() {
         let dir = tempfile::tempdir().unwrap();
         assert_eq!(Preferences::load(dir.path()), Preferences::default());
-        let prefs = Preferences { last_show: Some(PathBuf::from("C:/shows/concert.softlight")), delete_without_asking: false, tempo: sl_beat::Choice::default(), guest_mode: false, guest_auto_resume_seconds: 30 };
+        let prefs = Preferences { last_show: Some(PathBuf::from("C:/shows/concert.softlight")), delete_without_asking: false, tempo: sl_beat::Choice::default(), guest_mode: false, guest_auto_resume_seconds: 30, media_marks: MediaMarks::default() };
         prefs.save(dir.path()).unwrap();
         assert_eq!(Preferences::load(dir.path()), prefs);
         let quiet = Preferences { delete_without_asking: true, ..prefs };
@@ -164,6 +183,17 @@ mod tests {
         assert_eq!(Preferences::load(dir.path()).tempo.device, None, "the system's default device");
         std::fs::write(dir.path().join(FILE), r#"{"source_du_tempo": "laser"}"#).unwrap();
         assert_eq!(Preferences::load(dir.path()).tempo, sl_beat::Choice::default(), "unknown: Manuel");
+    }
+
+    #[test]
+    fn favourite_and_recent_media_are_remembered() {
+        let dir = tempfile::tempdir().unwrap();
+        let media_marks = MediaMarks { favourites: vec!["fichier:/v/Totem.mp4".into()], recent: vec!["fichier:/v/Lave.mov".into()] };
+        let prefs = Preferences { media_marks, ..Preferences::default() };
+        prefs.save(dir.path()).unwrap();
+        assert_eq!(Preferences::load(dir.path()), prefs);
+        std::fs::write(dir.path().join(FILE), r#"{"medias_favoris": "abîmé", "medias_recents": [3, "a"]}"#).unwrap();
+        assert_eq!(Preferences::load(dir.path()).media_marks, MediaMarks { favourites: vec![], recent: vec!["a".into()] });
     }
 
     #[test]

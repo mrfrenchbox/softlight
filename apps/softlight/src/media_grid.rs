@@ -16,6 +16,7 @@ use egui_phosphor::regular as icon;
 
 use crate::layers::Layers;
 use crate::media::{Category, Media, Source};
+use crate::media_marks::MediaMarks;
 use crate::model::Show;
 use crate::sidebar::category_icon;
 use crate::state::{Setting, Value};
@@ -29,10 +30,24 @@ const PLAYED: [Category; 4] = [Category::Video, Category::Image, Category::Mater
 const PICTURE: Vec2 = Vec2::new(160.0, 90.0);
 const NAME_HEIGHT: f32 = 20.0;
 const GAP: f32 = 10.0;
+/// Side of the star's corner on a tile.
+const STAR: f32 = 26.0;
 /// Width of the folders' column.
 const FOLDERS_WIDTH: f32 = 150.0;
 /// The share of the window the grid covers.
 const COVERED: f32 = 0.85;
+
+/// Which media the grid shows.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+enum Shelf {
+    #[default]
+    All,
+    /// The favourites of this computer.
+    Favourites,
+    /// The last ones played, the latest first.
+    Recent,
+    Of(Category),
+}
 
 /// The grid while it is open.
 #[derive(Debug, Clone, Default)]
@@ -41,8 +56,11 @@ pub struct MediaGrid {
     targets: Vec<SurfaceId>,
     /// The search field.
     query: String,
-    /// `None`: every category.
-    category: Option<Category>,
+    /// What the row of buttons at the top chose.
+    shelf: Shelf,
+    /// What « Récents » shows, as it was when it was chosen: a media
+    /// played from it stays under the pointer.
+    recent: Vec<usize>,
     /// Only the files of this folder; `None`: everything.
     folder: Option<PathBuf>,
     /// The search field was given the keyboard.
@@ -50,12 +68,43 @@ pub struct MediaGrid {
 }
 
 impl MediaGrid {
+    /// The library entries shown, in order: by category, but the last ones
+    /// played, the latest first.
+    fn entries(&self, show: &Show) -> Vec<usize> {
+        let order: Vec<usize> = if self.shelf == Shelf::Recent {
+            self.recent.iter().copied().filter(|i| *i < show.library.len()).collect()
+        } else {
+            PLAYED.into_iter().flat_map(|c| (0..show.library.len()).filter(move |i| show.library[*i].category == c)).collect()
+        };
+        order.into_iter().filter(|i| self.shows(&show.library[*i], &show.media_marks)).collect()
+    }
+
     /// Whether `media` is shown with what is searched and chosen.
-    fn shows(&self, media: &Media) -> bool {
+    fn shows(&self, media: &Media, marks: &MediaMarks) -> bool {
+        let on_shelf = match self.shelf {
+            Shelf::All | Shelf::Recent => true,
+            Shelf::Favourites => marks.is_favourite(media),
+            Shelf::Of(category) => category == media.category,
+        };
         PLAYED.contains(&media.category)
-            && self.category.is_none_or(|c| c == media.category)
+            && on_shelf
             && self.folder.as_deref().is_none_or(|f| folder_of(media) == Some(f))
             && media.name.to_lowercase().contains(&self.query.trim().to_lowercase())
+    }
+
+    /// Shows another shelf.
+    fn choose(&mut self, shelf: Shelf, show: &Show) {
+        self.shelf = shelf;
+        self.recent = show.media_marks.recent_in(&show.library);
+    }
+
+    /// What is said when the grid is empty.
+    fn nothing(&self, marks: &MediaMarks) -> &'static str {
+        match self.shelf {
+            Shelf::Favourites if marks.favourites.is_empty() => "Pas encore de favori : clique sur l'étoile d'une image pour la retrouver ici, dans tous tes shows.",
+            Shelf::Recent if marks.recent.is_empty() => "Rien de récent : les derniers médias joués arrivent ici.",
+            _ => "Aucun média ne correspond.",
+        }
     }
 
     /// Adds a surface to those that receive the media, or takes it out.
@@ -108,6 +157,9 @@ fn play(show: &mut Show, surfaces: &[usize], media: Option<usize>) {
     for surface in surfaces {
         show.live.set(Setting::SurfaceMedia(*surface), Value::Media(media));
     }
+    if let Some(played) = media.filter(|_| !surfaces.is_empty()).and_then(|m| show.library.get(m)) {
+        show.media_marks.note_played(played);
+    }
 }
 
 /// Draws the grid if it is open.
@@ -120,7 +172,7 @@ pub fn media_grid(ctx: &egui::Context, show: &mut Show, layers: &Layers) {
         ui.set_width(size.x);
         ui.set_height(size.y);
         close |= header(ui, show, &mut grid);
-        filters(ui, &mut grid);
+        filters(ui, show, &mut grid);
         ui.add_space(theme::UNIT);
         ui.horizontal_top(|ui| {
             folder_column(ui, show, &mut grid);
@@ -169,16 +221,15 @@ fn surface_list(ui: &mut Ui, show: &Show, grid: &mut MediaGrid) {
     });
 }
 
-/// The categories, as buttons.
-fn filters(ui: &mut Ui, grid: &mut MediaGrid) {
+/// Everything, the favourites, the last ones played, then the categories,
+/// as buttons.
+fn filters(ui: &mut Ui, show: &Show, grid: &mut MediaGrid) {
     ui.horizontal(|ui| {
-        if ui.add(choice_button(grid.category.is_none(), "Tout")).clicked() {
-            grid.category = None;
-        }
-        for category in PLAYED {
-            let label = format!("{}  {}", category_icon(category), category.label());
-            if ui.add(choice_button(grid.category == Some(category), &label)).clicked() {
-                grid.category = Some(category);
+        let marked = [(Shelf::All, "Tout".to_owned()), (Shelf::Favourites, format!("{}  Favoris", icon::STAR)), (Shelf::Recent, format!("{}  Récents", icon::CLOCK_COUNTER_CLOCKWISE))];
+        let categories = PLAYED.map(|c| (Shelf::Of(c), format!("{}  {}", category_icon(c), c.label())));
+        for (shelf, label) in marked.into_iter().chain(categories) {
+            if ui.add(choice_button(grid.shelf == shelf, &label)).clicked() {
+                grid.choose(shelf, show);
             }
         }
     });
@@ -207,11 +258,12 @@ fn folder_column(ui: &mut Ui, show: &Show, grid: &mut MediaGrid) {
 /// The pictures: « Aucun », then the library's. Only the rows on screen
 /// are drawn. Whether to close.
 fn tiles(ui: &mut Ui, show: &mut Show, grid: &MediaGrid, layers: &Layers) -> bool {
-    let none = (grid.query.trim().is_empty()).then_some(None);
-    let found = PLAYED.into_iter().flat_map(|c| show.library.iter().enumerate().filter(move |(_, m)| m.category == c));
-    let entries: Vec<Option<usize>> = none.into_iter().chain(found.filter(|(_, m)| grid.shows(m)).map(|(i, _)| Some(i))).collect();
+    let found = grid.entries(show);
+    let marked = matches!(grid.shelf, Shelf::Favourites | Shelf::Recent);
+    let none = (grid.query.trim().is_empty() && !marked).then_some(None);
+    let entries: Vec<Option<usize>> = none.into_iter().chain(found.into_iter().map(Some)).collect();
     if entries.is_empty() {
-        ui.label(RichText::new("Aucun média ne correspond.").color(theme::TEXT_MUTED));
+        ui.label(RichText::new(grid.nothing(&show.media_marks)).color(theme::TEXT_MUTED));
         return false;
     }
     let targets = show.media_targets();
@@ -226,11 +278,16 @@ fn tiles(ui: &mut Ui, show: &mut Show, grid: &MediaGrid, layers: &Layers) -> boo
                     let playing = !targets.is_empty() && targets.iter().all(|t| show.live.media(Setting::SurfaceMedia(*t)) == *entry);
                     let media = entry.and_then(|i| show.library.get(i));
                     let texture = entry.and_then(|i| layers.thumbnail(i));
-                    let response = draw_tile(ui, media, texture, playing);
-                    if response.clicked() {
+                    let favourite = media.map(|m| show.media_marks.is_favourite(m));
+                    let (response, starred) = draw_tile(ui, media, texture, playing, favourite);
+                    if starred {
+                        if let Some(media) = media {
+                            show.media_marks.toggle_favourite(media);
+                        }
+                    } else if response.clicked() {
                         play(show, &targets, *entry);
                     }
-                    close |= response.double_clicked();
+                    close |= response.double_clicked() && !starred;
                 }
             });
         }
@@ -244,8 +301,9 @@ fn columns_in(width: f32) -> usize {
     (((width + GAP) / (PICTURE.x + GAP)).floor() as usize).max(1)
 }
 
-/// One tile, as a single button.
-fn draw_tile(ui: &mut Ui, media: Option<&Media>, texture: Option<egui::TextureId>, playing: bool) -> egui::Response {
+/// One tile, a button with a star in its corner (`favourite`; `None`: no
+/// star). Its answer, and whether the star was clicked.
+fn draw_tile(ui: &mut Ui, media: Option<&Media>, texture: Option<egui::TextureId>, playing: bool, favourite: Option<bool>) -> (egui::Response, bool) {
     let (rect, response) = ui.allocate_exact_size(PICTURE + Vec2::new(0.0, NAME_HEIGHT), Sense::click());
     let picture = Rect::from_min_size(rect.min, PICTURE);
     let corners = CornerRadius::same(4);
@@ -274,7 +332,23 @@ fn draw_tile(ui: &mut Ui, media: Option<&Media>, texture: Option<egui::TextureId
     let galley = painter.layout_job(job);
     painter.galley(egui::pos2(rect.left(), picture.bottom() + 3.0), galley, color);
     let tip = media.map_or_else(|| "Rien : la surface ne joue plus de média".to_owned(), |m| m.error().map_or_else(|| m.name.clone(), |e| format!("{}\n{e}", m.name)));
-    response.on_hover_text(tip)
+    let starred = favourite.is_some_and(|favourite| star(ui, picture, &response, favourite));
+    (response.on_hover_text(tip), starred)
+}
+
+/// The star in the corner of a tile's picture: always there on a favourite,
+/// else while the pointer is on the tile. Whether it was clicked.
+fn star(ui: &Ui, picture: Rect, tile: &egui::Response, favourite: bool) -> bool {
+    if !favourite && !tile.contains_pointer() {
+        return false;
+    }
+    let corner = Rect::from_min_size(picture.right_top() - Vec2::new(STAR, 0.0), Vec2::splat(STAR));
+    // Laid after the tile: the click is the star's, not the tile's.
+    let response = ui.interact(corner, tile.id.with("favori"), Sense::click());
+    let color = if favourite || response.hovered() { theme::ACCENT } else { theme::TEXT };
+    ui.painter().rect_filled(corner, CornerRadius::same(4), Color32::from_black_alpha(160));
+    ui.painter().text(corner.center(), Align2::CENTER_CENTER, icon::STAR, egui::FontId::proportional(16.0), color);
+    response.on_hover_text(if favourite { "Retirer des favoris" } else { "Ajouter aux favoris" }).clicked()
 }
 
 /// The inspector's button: the picture `texture` with « Choisir » on it.
@@ -318,7 +392,7 @@ mod tests {
     }
 
     fn found(show: &Show, grid: &MediaGrid) -> Vec<String> {
-        show.library.iter().filter(|m| grid.shows(m)).map(|m| m.name.clone()).collect()
+        grid.entries(show).into_iter().map(|i| show.library[i].name.clone()).collect()
     }
 
     #[test]
@@ -337,7 +411,7 @@ mod tests {
         assert_eq!(found(&show, &tribal).len(), 2);
         let searched = MediaGrid { query: " LAV ".into(), ..tribal };
         assert_eq!(found(&show, &searched).len(), 1);
-        let images = MediaGrid { category: Some(Category::Image), ..all };
+        let images = MediaGrid { shelf: Shelf::Of(Category::Image), ..all };
         assert_eq!(found(&show, &images).len(), 1);
     }
 
@@ -345,7 +419,26 @@ mod tests {
     fn effects_are_not_offered() {
         let show = Show::empty(Path::new("pas-de-materiaux"));
         assert!(show.library.iter().any(|m| m.category == Category::Effect), "the built-in effects");
-        assert!(show.library.iter().filter(|m| MediaGrid::default().shows(m)).all(|m| m.category != Category::Effect));
+        assert!(MediaGrid::default().entries(&show).into_iter().all(|i| show.library[i].category != Category::Effect));
+    }
+
+    #[test]
+    fn favourites_and_the_last_ones_played_have_their_own_shelf() {
+        let mut show = show();
+        let favourites = MediaGrid { shelf: Shelf::Favourites, ..MediaGrid::default() };
+        let mut recent = MediaGrid::default();
+        recent.choose(Shelf::Recent, &show);
+        assert!(found(&show, &favourites).is_empty() && found(&show, &recent).is_empty());
+        show.media_marks.toggle_favourite(&show.library[1].clone());
+        play(&mut show, &[0], Some(3));
+        play(&mut show, &[0], Some(0));
+        play(&mut show, &[], Some(2));
+        play(&mut show, &[0], None);
+        assert_eq!(found(&show, &favourites), ["Lave"]);
+        recent.choose(Shelf::Recent, &show);
+        assert_eq!(found(&show, &recent), ["Totem", "Logo"], "played on a surface, the latest first");
+        play(&mut show, &[0], Some(3));
+        assert_eq!(found(&show, &recent), ["Totem", "Logo"], "nothing moves under the pointer");
     }
 
     #[test]
@@ -387,6 +480,31 @@ mod tests {
             }
         }
         output.shapes.iter().find_map(|s| find(&s.shape, text)).unwrap_or_else(|| panic!("« {text} » not drawn"))
+    }
+
+    /// Presses and releases the button at `at`, from `time` on.
+    fn click(ctx: &egui::Context, show: &mut Show, time: f64, at: Pos2) {
+        let button = |pressed| egui::Event::PointerButton { pos: at, button: egui::PointerButton::Primary, pressed, modifiers: egui::Modifiers::NONE };
+        frame(ctx, show, time, vec![egui::Event::PointerMoved(at)]);
+        frame(ctx, show, time + 0.02, Vec::new());
+        frame(ctx, show, time + 0.04, vec![button(true)]);
+        frame(ctx, show, time + 0.06, vec![button(false)]);
+    }
+
+    #[test]
+    fn a_click_on_the_star_marks_the_media_without_playing_it() {
+        let ctx = egui::Context::default();
+        let mut show = show();
+        show.choose_media(&[0]);
+        let name = show.library[2].name.clone();
+        frame(&ctx, &mut show, 0.0, Vec::new());
+        let under = place_of(&frame(&ctx, &mut show, 0.1, Vec::new()), &name);
+        // The star shows once the pointer is on the picture, over the name.
+        frame(&ctx, &mut show, 0.15, vec![egui::Event::PointerMoved(under - Vec2::new(0.0, 40.0))]);
+        let star = place_of(&frame(&ctx, &mut show, 0.2, Vec::new()), icon::STAR);
+        click(&ctx, &mut show, 0.3, star);
+        assert!(show.media_marks.is_favourite(&show.library[2]));
+        assert_eq!(show.live.media(Setting::SurfaceMedia(0)), None, "not played");
     }
 
     #[test]

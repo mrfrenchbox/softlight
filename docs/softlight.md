@@ -335,6 +335,8 @@ Tes propres matériaux et effets (fichiers `.fs` du dossier `materiaux`) sont re
 
 - **Un clic joue le média tout de suite**, aussi sur les sorties vidéo ; la grille reste ouverte pour en essayer un autre. Un double-clic le joue et ferme la grille. Échap ou « Fermer » la ferme.
 - **Rechercher** par nom, filtrer par sorte (vidéos, images, matériaux, flux live) et par **dossier** : ce sont les dossiers de ton disque où sont tes fichiers.
+- **Favoris** : passe la souris sur une image et clique sur l'étoile dans son coin. L'onglet « Favoris » les réunit. Ils sont gardés sur cet ordinateur et se retrouvent dans tous tes shows (un matériau est reconnu à son nom de fichier, une image ou une vidéo à son emplacement).
+- **Récents** : les 24 derniers médias posés à la main sur une surface, le plus récent d'abord, gardés aussi sur cet ordinateur.
 - **Plusieurs surfaces à la fois** : clique sur le nom à côté de « Média pour » et coche celles qui doivent recevoir le même média.
 - « Aucun », en premier, vide la surface. Les effets s'ajoutent toujours dans l'inspecteur.
 - Les images des vidéos arrivent peu à peu : softlight n'en prépare que 4 à la fois, pour ne pas ralentir le show.

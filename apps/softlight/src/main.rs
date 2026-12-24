@@ -103,6 +103,7 @@ mod main_window;
 mod material_copies;
 mod media;
 mod media_grid;
+mod media_marks;
 mod mesh_cache;
 mod midi;
 mod midi_list;
@@ -330,6 +331,7 @@ impl DesignApp {
         // them already, even when no last show opens (none, unreadable, or
         // waiting for the recovery question).
         app.show.take_guest_preferences(app.files.guest_mode(), app.files.guest_delay());
+        app.show.media_marks = app.files.media_marks().clone();
         // A review picture never touches the user's shows, and closes by
         // itself without the unsaved-changes question.
         if review {
@@ -407,6 +409,7 @@ impl DesignApp {
         // pas du show : on les recopie des préférences à chaque ouverture
         // ou changement de show (au lancement : `new`).
         self.show.take_guest_preferences(self.files.guest_mode(), self.files.guest_delay());
+        self.show.media_marks = self.files.media_marks().clone();
         // No show file holds the picture quality: each starts with what
         // suits the card (« Légère » when the processor draws alone).
         self.show.render_quality = self.start.quality;
@@ -583,6 +586,8 @@ impl DesignApp {
         // les sauver dès qu'ils changent dans le menu du tempo.
         self.files.set_guest_mode(self.show.guest_mode);
         self.files.set_guest_delay(self.show.guest_auto_resume_seconds);
+        // So are the favourite media and the last ones played.
+        self.files.remember_media_marks(&self.show.media_marks);
     }
 
     /// The top bar: file menu, tabs, Vidéo, DMX, blackout. Returns what it

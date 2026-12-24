@@ -168,6 +168,25 @@ impl Files {
         }
     }
 
+    /// The favourite media and the last ones played, as this computer
+    /// remembers them.
+    #[must_use]
+    pub const fn media_marks(&self) -> &crate::media_marks::MediaMarks {
+        &self.preferences.media_marks
+    }
+
+    /// Keeps the favourite media and the last ones played in the
+    /// preferences (written at once when they changed).
+    pub fn remember_media_marks(&mut self, marks: &crate::media_marks::MediaMarks) {
+        if self.preferences.media_marks == *marks {
+            return;
+        }
+        self.preferences.media_marks = marks.clone();
+        if let Err(e) = self.preferences.save(&self.folders.settings) {
+            self.error(format!("préférences non enregistrées : {e}"));
+        }
+    }
+
     /// Turns guest mode on or off, and keeps it in the preferences
     /// (a small file, written at once).
     pub fn set_guest_mode(&mut self, mode: bool) {
