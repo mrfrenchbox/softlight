@@ -116,7 +116,7 @@ mod tests {
     fn cue(level: f32) -> Cue {
         let mut state = State::default();
         state.set(Setting::FixtureIntensity(0), Value::Number(level));
-        Cue { name: "Flash".to_owned(), state, timeline: Timeline::default(), trigger: Default::default() }
+        Cue { name: "Flash".to_owned(), state, timeline: Timeline::default(), trigger: Default::default(), cell: None }
     }
 
     fn intensity(show: &Show) -> f32 {
@@ -184,7 +184,7 @@ mod tests {
         let mut show = Show::demo(Path::new("pas-de-medias"), Path::new("pas-de-materiaux"));
         let mut covering = State::default();
         covering.set(Setting::SurfaceMedia(0), Value::Media(Some(1)));
-        show.cues.push(Cue { name: "Logo".to_owned(), state: covering, timeline: Timeline::default(), trigger: Default::default() });
+        show.cues.push(Cue { name: "Logo".to_owned(), state: covering, timeline: Timeline::default(), trigger: Default::default(), cell: None });
         show.toggle_cue(show.cues.len() - 1);
         show.set_surface_media(0, 3);
         let effect = show.library.iter().position(|m| m.category == Category::Effect).unwrap();

@@ -10,7 +10,7 @@ use crate::model::TriggerMode;
 fn running_cue(bench: &mut Bench, level: f32) {
     let mut state = State::default();
     state.set(Setting::FixtureIntensity(0), Value::Number(level));
-    bench.show.cues.push(crate::model::Cue { name: "Sous".to_owned(), state, timeline: crate::timeline::Timeline::default(), trigger: Default::default() });
+    bench.show.cues.push(crate::model::Cue { name: "Sous".to_owned(), state, timeline: crate::timeline::Timeline::default(), trigger: Default::default(), cell: None });
     let cue = bench.show.cues.len() - 1;
     bench.show.toggle_cue(cue);
     bench.tick();
@@ -154,7 +154,7 @@ fn une_cue_tenue_midi_lance_a_lappui_et_sarrete_au_relache() {
     let mut bench = Bench::new(&[NANO]);
     let mut state = State::default();
     state.set(Setting::FixtureIntensity(0), Value::Number(1.0));
-    bench.show.cues.push(crate::model::Cue { name: "Sous".to_owned(), state, timeline: crate::timeline::Timeline::default(), trigger: TriggerMode::Held });
+    bench.show.cues.push(crate::model::Cue { name: "Sous".to_owned(), state, timeline: crate::timeline::Timeline::default(), trigger: TriggerMode::Held, cell: None });
     let cue = bench.show.cues.len() - 1;
     bench.assign(MidiTarget::cue(cue), NANO, cc(32), Behaviour::Toggle);
     bench.tick();
@@ -174,7 +174,7 @@ fn une_cue_bascule_midi_ne_sarrete_pas_au_relache() {
     let mut bench = Bench::new(&[NANO]);
     let mut state = State::default();
     state.set(Setting::FixtureIntensity(0), Value::Number(1.0));
-    bench.show.cues.push(crate::model::Cue { name: "Sous".to_owned(), state, timeline: crate::timeline::Timeline::default(), trigger: Default::default() });
+    bench.show.cues.push(crate::model::Cue { name: "Sous".to_owned(), state, timeline: crate::timeline::Timeline::default(), trigger: Default::default(), cell: None });
     let cue = bench.show.cues.len() - 1;
     bench.assign(MidiTarget::cue(cue), NANO, cc(32), Behaviour::Toggle);
     bench.tick();
@@ -194,7 +194,7 @@ fn a_held_cue_stops_when_its_controller_goes() {
     let mut bench = Bench::new(&[NANO]);
     let mut state = State::default();
     state.set(Setting::FixtureIntensity(0), Value::Number(1.0));
-    bench.show.cues.push(crate::model::Cue { name: "Sous".to_owned(), state, timeline: crate::timeline::Timeline::default(), trigger: TriggerMode::Held });
+    bench.show.cues.push(crate::model::Cue { name: "Sous".to_owned(), state, timeline: crate::timeline::Timeline::default(), trigger: TriggerMode::Held, cell: None });
     let cue = bench.show.cues.len() - 1;
     bench.assign(MidiTarget::cue(cue), NANO, cc(32), Behaviour::Toggle);
     bench.tick();

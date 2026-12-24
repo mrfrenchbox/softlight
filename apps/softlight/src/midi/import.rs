@@ -172,7 +172,7 @@ mod tests {
         other.store_scene();
         other.scenes[0].name = "Intro".to_owned();
         other.scenes[1].name = "Final".to_owned();
-        other.cues.push(crate::model::Cue { name: "Strobe".to_owned(), state: crate::state::State::default(), timeline: crate::timeline::Timeline::default(), trigger: Default::default() });
+        other.cues.push(crate::model::Cue { name: "Strobe".to_owned(), state: crate::state::State::default(), timeline: crate::timeline::Timeline::default(), trigger: Default::default(), cell: None });
         other.midi_map.assign(MidiTarget::scene(0), fader(8), Behaviour::Trigger, |_| String::new());
         other.midi_map.assign(MidiTarget::scene(1), fader(10), Behaviour::Trigger, |_| String::new());
         other.midi_map.assign(MidiTarget::scene_fade(1), fader(9), Behaviour::Pickup, |_| String::new());

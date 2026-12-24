@@ -9,7 +9,7 @@ use std::fmt::Write as _;
 
 use crate::fixtures::Attribute;
 use crate::history::History;
-use crate::model::{Member, Mode, Show};
+use crate::model::{Cell, Member, Mode, Show};
 use crate::state::Setting;
 use crate::tiles::{self, Family};
 
@@ -99,9 +99,20 @@ pub fn scenes(show: &Show) -> String {
     let mut text = String::new();
     for (i, scene) in show.scenes.iter().enumerate() {
         let current = if show.current_scene == Some(i) { " [en cours]" } else { "" };
-        let _ = writeln!(text, "{}. {} — fondu {:.1} s{current}", i + 1, scene.name, scene.fade);
+        let _ = writeln!(text, "{}. {} — fondu {:.1} s{}{current}", i + 1, scene.name, scene.fade, bank_of(show, scene.cell));
     }
     text
+}
+
+/// « , banque « … » », when the show has several.
+fn bank_of(show: &Show, cell: Option<Cell>) -> String {
+    let name = cell.filter(|_| show.banks.len() > 1).and_then(|c| show.banks.get(c.bank));
+    name.map_or_else(String::new, |name| format!(", banque « {name} »"))
+}
+
+/// The bank and the column of a cue: in one column, one cue plays.
+fn cell_of(show: &Show, cell: Option<Cell>) -> String {
+    cell.map_or_else(String::new, |c| format!("{}, colonne {}", bank_of(show, cell), c.column + 1))
 }
 
 /// The cues, the running ones marked.
@@ -113,7 +124,7 @@ pub fn cues(show: &Show) -> String {
     let mut text = String::new();
     for (i, cue) in show.cues.iter().enumerate() {
         let running = if show.cue_running(i) { " [joue]" } else { "" };
-        let _ = writeln!(text, "{}. {}{running}", i + 1, cue.name);
+        let _ = writeln!(text, "{}. {}{}{running}", i + 1, cue.name, cell_of(show, cue.cell));
     }
     text
 }

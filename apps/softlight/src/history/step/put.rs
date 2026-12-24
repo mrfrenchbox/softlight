@@ -112,7 +112,7 @@ impl Step {
         }
     }
 
-    /// The MIDI map, the notes, the palettes, the stage (the plan's view follows what it
+    /// The MIDI map, the notes, the banks, the palettes, the stage (the plan's view follows what it
     /// moved) and the patch.
     fn put_parts(&self, show: &mut Show, patch: &mut sl_show::Show, way: Way) {
         if let Some(midi) = &self.midi {
@@ -120,6 +120,9 @@ impl Step {
         }
         if let Some(notes) = &self.notes {
             notes.to(way).clone_into(&mut show.notes);
+        }
+        if let Some(banks) = &self.banks {
+            banks.to(way).clone_into(&mut show.banks);
         }
         if let Some(palettes) = &self.palettes {
             palettes.to(way).clone_into(&mut show.palettes);

@@ -65,6 +65,7 @@ pub fn build(show: &mut Show) {
         finale(show),
     ];
     show.cues = cues(show);
+    show.settle_cells();
     show.live = show.scenes[0].state.clone();
     show.current_scene = Some(0);
     show.clip = Some(crate::model::Clip::Scene(1));
@@ -149,6 +150,7 @@ fn scene(name: &str, state: State, timeline: Timeline) -> Scene {
         timeline,
         fade: DEFAULT_FADE,
         skip_auto: false,
+        cell: None,
     }
 }
 
@@ -309,24 +311,28 @@ fn cues(show: &Show) -> Vec<Cue> {
             state: flash,
             timeline: flash_t,
             trigger: Default::default(),
+            cell: None,
         },
         Cue {
             name: "Wash rouges".to_owned(),
             state: red,
             timeline: hold(),
             trigger: Default::default(),
+            cell: None,
         },
         Cue {
             name: "Lyres face blanc".to_owned(),
             state: white_spots,
             timeline: hold(),
             trigger: Default::default(),
+            cell: None,
         },
         Cue {
             name: "Barres éteintes".to_owned(),
             state: bars_off,
             timeline: hold(),
             trigger: Default::default(),
+            cell: None,
         },
     ]
 }

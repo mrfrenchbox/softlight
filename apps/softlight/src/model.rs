@@ -50,6 +50,7 @@ use crate::timeline::Timeline;
 // This file keeps the types, building a show, groups and the selection,
 // surface geometry, and the helpers that read a `Setting`.
 mod auto_advance;
+mod banks;
 mod bar;
 mod by_hand;
 mod fixture_ops;
@@ -64,6 +65,7 @@ mod surface_ops;
 mod tempo;
 mod video;
 
+pub use banks::{BankView, COLUMNS as BANK_COLUMNS, Cell, first_bank, is_first_bank};
 pub use bar::{Bar, repair_bars, side_signs, snapped};
 pub use crate::midi::MidiTarget;
 pub use noted::Played;
@@ -257,6 +259,10 @@ pub struct Scene {
     /// Absent from shows saved before, and when false.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub skip_auto: bool,
+    /// Its place and colour in the banks (`model/banks.rs`). Absent from
+    /// shows saved before: given when they are opened.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cell: Option<Cell>,
 }
 
 /// Comment une cue se lance et s'arrête : « bascule » (défaut) — un appui
@@ -288,6 +294,11 @@ pub struct Cue {
     /// `bascule` (`#[serde(default)]`) et se comportent comme avant.
     #[serde(default)]
     pub trigger: TriggerMode,
+    /// Its place and colour in the banks (`model/banks.rs`): it takes the
+    /// place of the cue playing in its column. With none, it plays with
+    /// all the others.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cell: Option<Cell>,
 }
 
 /// Drawing aids shared with the outputs: where the pointer is on the plan
@@ -370,10 +381,16 @@ pub struct Show {
     pub output: State,
     /// The output before tempo effects, which fades start from.
     base_output: State,
-    /// Stored scenes, in the order Go plays them.
+    /// Stored scenes. Go plays those of a bank, from top to bottom
+    /// (`playing_scenes`).
     pub scenes: Vec<Scene>,
     /// Cues, started and stopped by hand: `active_cues` lists those running.
     pub cues: Vec<Cue>,
+    /// The banks' names, at least one: scenes and cues say which is theirs
+    /// (`Cell::bank`).
+    pub banks: Vec<String>,
+    /// The bank looked at, or the timeline (never saved).
+    pub bank_view: BankView,
     /// Quelles cartes de cue sont pressees par la souris cette frame (etat UI,
     /// pas sauvegarde) : une carte tenue lance au clic-enfonce et arrete au relache.
     pub mouse_pressed_cues: HashSet<usize>,
@@ -519,6 +536,8 @@ impl Show {
             base_output: State::default(),
             scenes: Vec::new(),
             cues: Vec::new(),
+            banks: banks::first_bank(),
+            bank_view: BankView::default(),
             mouse_pressed_cues: HashSet::new(),
             media_grid: None,
             media_trial: crate::media_trial::MediaTrial::default(),

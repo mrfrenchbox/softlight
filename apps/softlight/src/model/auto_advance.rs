@@ -1,5 +1,5 @@
 //! « Enchaînement auto »: the scenes follow each other on the beat, every
-//! N beats (32 unless set: the night of 13 December), in the show's order,
+//! N beats (32 unless set: the night of 13 December), in their bank's order,
 //! leaving out those marked « hors de l'auto » (`Scene::skip_auto`).
 //!
 //! - A change falls on a whole beat of the show's beat clock, the one the
@@ -166,13 +166,13 @@ impl Show {
         self.auto.next = Some(next + (behind + 1.0) * beats);
     }
 
-    /// The scene after the current one in the show's order, leaving out
-    /// those marked out of the rotation; `None` when there is none, or only
-    /// the one playing.
+    /// The scene after the current one in its bank (`playing_scenes`),
+    /// leaving out those marked out of the rotation; `None` when there is
+    /// none, or only the one playing.
     fn next_auto_scene(&self) -> Option<usize> {
-        let count = self.scenes.len();
-        let start = self.current_scene.unwrap_or(count.saturating_sub(1));
-        (1..=count).map(|step| (start + step) % count).find(|&index| !self.scenes[index].skip_auto && Some(index) != self.current_scene)
+        let scenes = self.playing_scenes();
+        let at = scenes.iter().position(|i| Some(*i) == self.current_scene).unwrap_or(scenes.len().saturating_sub(1));
+        (1..=scenes.len()).map(|step| scenes[(at + step) % scenes.len()]).find(|&index| !self.scenes[index].skip_auto && Some(index) != self.current_scene)
     }
 }
 

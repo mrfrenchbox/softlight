@@ -30,6 +30,8 @@ pub fn label(step: &Step) -> String {
         surfaces(step),
         step.outputs.as_ref().map(outputs),
         (!step.screens.is_empty()).then_some("Écran de la sortie"),
+        // A bank deleted also renumbers the cells of the next ones.
+        step.banks.as_ref().map(|b| banks(&b.before, &b.after)),
         step.scenes.as_ref().map(|e| clips(e, &SCENE)),
         step.cues.as_ref().map(|e| clips(e, &CUE)),
         step.groups.as_ref().map(groups),
@@ -167,10 +169,11 @@ struct ClipWords {
     timeline: &'static str,
     name: &'static str,
     fade: &'static str,
+    cell: &'static str,
 }
 
-const SCENE: ClipWords = ClipWords { added: "Enregistrer la scène", removed: "Supprimer la scène", state: "Mettre à jour la scène", timeline: "Timeline de la scène", name: "Nom de la scène", fade: "Fondu de la scène" };
-const CUE: ClipWords = ClipWords { added: "Nouvelle cue", removed: "Supprimer la cue", state: "Réglages de la cue", timeline: "Animation de la cue", name: "Nom de la cue", fade: "Cue" };
+const SCENE: ClipWords = ClipWords { added: "Enregistrer la scène", removed: "Supprimer la scène", state: "Mettre à jour la scène", timeline: "Timeline de la scène", name: "Nom de la scène", fade: "Fondu de la scène", cell: "Case de la scène" };
+const CUE: ClipWords = ClipWords { added: "Nouvelle cue", removed: "Supprimer la cue", state: "Réglages de la cue", timeline: "Animation de la cue", name: "Nom de la cue", fade: "Cue", cell: "Case de la cue" };
 
 fn clips<T: super::edit::Item<Edit = ClipEdit>>(edit: &ListEdit<T>, words: &ClipWords) -> &'static str {
     match edit {
@@ -181,8 +184,17 @@ fn clips<T: super::edit::Item<Edit = ClipEdit>>(edit: &ListEdit<T>, words: &Clip
             Some(e) if !e.state.is_empty() => words.state,
             Some(e) if e.timeline.is_some() => words.timeline,
             Some(e) if e.name.is_some() => words.name,
+            Some(e) if e.fade.is_none() && e.cell.is_some() => words.cell,
             _ => words.fade,
         },
+    }
+}
+
+fn banks(before: &[String], after: &[String]) -> &'static str {
+    match after.len().cmp(&before.len()) {
+        std::cmp::Ordering::Greater => "Nouvelle banque",
+        std::cmp::Ordering::Less => "Supprimer la banque",
+        std::cmp::Ordering::Equal => "Nom de la banque",
     }
 }
 

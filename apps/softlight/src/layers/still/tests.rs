@@ -460,7 +460,7 @@ fn a_setting_moved_by_a_timeline_changes_the_fingerprint_as_time_goes() {
     timeline.set_key(setting, 0.0, Value::Number(0.0));
     timeline.set_key(setting, 16.0, Value::Number(1.0));
     let state = show.live.clone();
-    show.scenes.push(crate::model::Scene { name: "Montée".to_owned(), state, timeline, fade: 0.0, skip_auto: false });
+    show.scenes.push(crate::model::Scene { name: "Montée".to_owned(), state, timeline, fade: 0.0, skip_auto: false, cell: None });
     show.update(9.0);
     show.launch_scene(0);
     let (first, second) = prints_half_a_second_apart(&mut show);

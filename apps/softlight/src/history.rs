@@ -361,6 +361,9 @@ impl Snapshot {
         if let Some(Pair { after, .. }) = &step.notes {
             after.clone_into(&mut self.notes);
         }
+        if let Some(Pair { after, .. }) = &step.banks {
+            after.clone_into(&mut self.banks);
+        }
         if let Some(Pair { after, .. }) = &step.palettes {
             after.clone_into(&mut self.palettes);
         }

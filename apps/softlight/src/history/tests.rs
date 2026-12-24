@@ -584,9 +584,42 @@ fn every_part_of_the_canvas_file_is_known_to_the_history() {
     let mut bench = Bench::demo();
     // Written only when a type has limits of its own.
     bench.show.motion.set("", crate::fixtures::SPOT.name, crate::motion::limits::Limits { speed_fast_end: 1.0, ..crate::motion::limits::Limits::PRUDENT });
+    // Written only when there are several, or one renamed.
+    bench.show.add_bank();
     let text = crate::document::to_text(&bench.show, &[]).unwrap();
     let canvas: serde_json::Value = serde_json::from_str(&text).unwrap();
     let keys: Vec<&str> = canvas.as_object().unwrap().keys().map(String::as_str).collect();
-    let known = ["bpm", "cues", "elements", "format", "groups", "library", "live", "master", "midi", "midi_map", "motion", "notes", "outputs", "palettes", "scenes", "stage", "surfaces", "tiles"];
+    let known = ["banks", "bpm", "cues", "elements", "format", "groups", "library", "live", "master", "midi", "midi_map", "motion", "notes", "outputs", "palettes", "scenes", "stage", "surfaces", "tiles"];
     assert_eq!(keys, known);
+}
+
+#[test]
+fn a_cell_moved_and_a_bank_added_or_deleted_are_undone() {
+    let mut bench = Bench::demo();
+    let cell = |show: &Show| show.cues[0].cell;
+    let before = cell(&bench.show);
+    bench.show.toggle_cue(0);
+    bench.show.move_cell(crate::model::Clip::Cue(0), 7, 3);
+    bench.look();
+    let moved = cell(&bench.show);
+    assert_eq!(bench.history.next_undo(), Some("Case de la cue"));
+    bench.show.mode = Mode::Live;
+    assert!(done(&bench.undo()), "a running cue's place is not what plays");
+    assert_eq!(cell(&bench.show), before);
+    assert!(done(&bench.redo()));
+    assert_eq!(cell(&bench.show), moved);
+
+    bench.show.add_bank();
+    bench.show.add_bank();
+    bench.show.move_to_bank(crate::model::Clip::Scene(2), 2);
+    bench.look();
+    assert_eq!(bench.history.next_undo(), Some("Nouvelle banque"));
+    bench.show.delete_bank(1);
+    bench.look();
+    assert_eq!(bench.history.next_undo(), Some("Supprimer la banque"));
+    assert_eq!(bench.show.bank_scenes(1), vec![2]);
+    assert!(done(&bench.undo()));
+    assert_eq!((bench.show.banks.len(), bench.show.bank_scenes(2)), (3, vec![2]));
+    assert!(done(&bench.undo()));
+    assert_eq!((bench.show.banks.len(), bench.show.bank_scenes(0).len()), (1, 5));
 }

@@ -234,7 +234,7 @@ mod tests {
     fn the_running_scene_and_cues_stay_the_same_ones() {
         let mut show = demo();
         show.launch_scene(2);
-        show.cues = (0..3).map(|i| Cue { name: format!("C{i}"), state: State::default(), timeline: Timeline::default(), trigger: Default::default() }).collect();
+        show.cues = (0..3).map(|i| Cue { name: format!("C{i}"), state: State::default(), timeline: Timeline::default(), trigger: Default::default(), cell: None }).collect();
         show.toggle_cue(0);
         show.toggle_cue(2);
         show.focus = Focus::Cue(2);

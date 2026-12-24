@@ -277,7 +277,7 @@ fn stop_also_stops_a_movement_a_running_cue_plays() {
     let mut state = State::default();
     let fx = crate::fixtures::AttributeEffect { wave: crate::fixtures::Wave::Sine, bars: 1.0, size: 0.2, phase: 0.0, adapt: true };
     state.set(Setting::AttrFx(0, Attribute::Pan), Value::Effect(fx));
-    show.cues.push(Cue { name: "Balayage".to_owned(), state, timeline: Timeline::default(), trigger: Default::default() });
+    show.cues.push(Cue { name: "Balayage".to_owned(), state, timeline: Timeline::default(), trigger: Default::default(), cell: None });
     show.toggle_cue(0);
     show.update(1.0);
     let stop = stop_moves(&show, &[0]);

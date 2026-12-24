@@ -10,7 +10,7 @@
 
 use serde::Serialize;
 
-use crate::model::{Cue, Element, Group, Scene};
+use crate::model::{Cell, Cue, Element, Group, Scene};
 use crate::outputs::Output;
 use crate::state::{Setting, State, Value};
 use crate::surfaces::Surface;
@@ -213,12 +213,14 @@ pub struct ClipEdit {
     pub timeline: Option<Pair<Timeline>>,
     /// A scene's fade time, in seconds.
     pub fade: Option<Pair<f32>>,
+    /// Its place and colour in the banks.
+    pub cell: Option<Pair<Option<Cell>>>,
 }
 
 impl ClipEdit {
-    fn of(name: (&String, &String), state: (&State, &State), timeline: (&Timeline, &Timeline), fade: Option<Pair<f32>>) -> Option<Self> {
-        let edit = Self { name: pair(name.0, name.1), state: state_edit(state.0, state.1), timeline: pair(timeline.0, timeline.1), fade };
-        (edit.name.is_some() || !edit.state.is_empty() || edit.timeline.is_some() || edit.fade.is_some()).then_some(edit)
+    fn of(name: (&String, &String), state: (&State, &State), timeline: (&Timeline, &Timeline), fade: Option<Pair<f32>>, cell: Option<Pair<Option<Cell>>>) -> Option<Self> {
+        let edit = Self { name: pair(name.0, name.1), state: state_edit(state.0, state.1), timeline: pair(timeline.0, timeline.1), fade, cell };
+        (edit.name.is_some() || !edit.state.is_empty() || edit.timeline.is_some() || edit.fade.is_some() || edit.cell.is_some()).then_some(edit)
     }
 
     fn put(&self, name: &mut String, state: &mut State, timeline: &mut Timeline, way: Way) {
@@ -239,13 +241,16 @@ impl Item for Scene {
         if before == after {
             return None;
         }
-        ClipEdit::of((&before.name, &after.name), (&before.state, &after.state), (&before.timeline, &after.timeline), pair(&before.fade, &after.fade))
+        ClipEdit::of((&before.name, &after.name), (&before.state, &after.state), (&before.timeline, &after.timeline), pair(&before.fade, &after.fade), pair(&before.cell, &after.cell))
     }
 
     fn put(&mut self, edit: &Self::Edit, way: Way) {
         edit.put(&mut self.name, &mut self.state, &mut self.timeline, way);
         if let Some(fade) = &edit.fade {
             self.fade = *fade.to(way);
+        }
+        if let Some(cell) = &edit.cell {
+            self.cell = *cell.to(way);
         }
     }
 
@@ -261,11 +266,14 @@ impl Item for Cue {
         if before == after {
             return None;
         }
-        ClipEdit::of((&before.name, &after.name), (&before.state, &after.state), (&before.timeline, &after.timeline), None)
+        ClipEdit::of((&before.name, &after.name), (&before.state, &after.state), (&before.timeline, &after.timeline), None, pair(&before.cell, &after.cell))
     }
 
     fn put(&mut self, edit: &Self::Edit, way: Way) {
         edit.put(&mut self.name, &mut self.state, &mut self.timeline, way);
+        if let Some(cell) = &edit.cell {
+            self.cell = *cell.to(way);
+        }
     }
 
     fn weight(&self) -> usize {
@@ -641,7 +649,7 @@ mod tests {
 
     #[test]
     fn a_scene_keeps_a_fade_time_its_change_did_not_touch() {
-        let before = Scene { name: "Intro".to_owned(), state: State::default(), timeline: Timeline::default(), fade: 1.5, skip_auto: false };
+        let before = Scene { name: "Intro".to_owned(), state: State::default(), timeline: Timeline::default(), fade: 1.5, skip_auto: false, cell: None };
         let mut after = before.clone();
         after.name = "Ouverture".to_owned();
         let edit = Scene::edit(&before, &after).unwrap();

@@ -99,7 +99,7 @@ fn starting_a_movement_a_cue_already_plays_does_not_dip() {
     let fx = AttributeEffect { wave: Wave::Sine, bars: 2.0, size: 0.1, phase: 0.0, adapt: true };
     state.set(Setting::AttrFx(0, Attribute::Pan), Value::Effect(fx));
     state.set(Setting::AttrFx(1, Attribute::Pan), Value::Effect(fx));
-    show.cues.push(Cue { name: "Balayage".to_owned(), state, timeline: Timeline::default(), trigger: Default::default() });
+    show.cues.push(Cue { name: "Balayage".to_owned(), state, timeline: Timeline::default(), trigger: Default::default(), cell: None });
     show.toggle_cue(0);
     biggest_step(&mut show, 2.0);
     play(&mut show, &HEROES, Family::Movement, "Vague pan");
@@ -113,7 +113,7 @@ fn stop_holds_still_a_movement_the_scenes_timeline_plays() {
     let fx = AttributeEffect { wave: Wave::Sine, bars: 2.0, size: 0.1, phase: 0.0, adapt: true };
     let mut timeline = Timeline { looped: true, length_beats: 8.0, ..Timeline::default() };
     timeline.set_key(Setting::AttrFx(0, Attribute::Pan), 0.0, Value::Effect(fx));
-    show.scenes.push(crate::model::Scene { name: "Avec timeline".to_owned(), state: State::default(), timeline, fade: 0.0, skip_auto: false });
+    show.scenes.push(crate::model::Scene { name: "Avec timeline".to_owned(), state: State::default(), timeline, fade: 0.0, skip_auto: false, cell: None });
     show.launch_scene(show.scenes.len() - 1);
     biggest_step(&mut show, 1.0);
     assert!(show.output.effect(Setting::AttrFx(0, Attribute::Pan)).is_some_and(|fx| fx.size > 0.0), "the timeline plays it");

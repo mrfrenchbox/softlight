@@ -44,21 +44,29 @@ impl Show {
         true
     }
 
-    /// Go: the next scene in the conductor.
+    /// Go: the next scene of the bank (`playing_scenes`), back to its
+    /// first after the last.
     pub fn go(&mut self) {
-        let next = self
-            .current_scene
-            .map_or(0, |s| (s + 1) % self.scenes.len().max(1));
-        self.launch_scene(next);
+        if let Some(next) = self.next_scene() {
+            self.launch_scene(next);
+        }
     }
 
-    /// Scène précédente dans le conducteur.
+    /// The scene Go would launch.
+    #[must_use]
+    pub fn next_scene(&self) -> Option<usize> {
+        let scenes = self.playing_scenes();
+        let at = scenes.iter().position(|i| Some(*i) == self.current_scene);
+        scenes.get(at.map_or(0, |at| (at + 1) % scenes.len())).copied()
+    }
+
+    /// Scène précédente de la banque.
     pub fn previous_scene(&mut self) {
-        if self.scenes.is_empty() {
-            return;
+        let scenes = self.playing_scenes();
+        let at = scenes.iter().position(|i| Some(*i) == self.current_scene);
+        if let Some(previous) = scenes.get(at.map_or(0, |at| (at + scenes.len() - 1) % scenes.len())) {
+            self.launch_scene(*previous);
         }
-        let prev = self.current_scene.map_or(0, |s| (s + self.scenes.len() - 1) % self.scenes.len().max(1));
-        self.launch_scene(prev);
     }
 
     /// Saves what is live as a new scene and makes it current.
@@ -70,6 +78,7 @@ impl Show {
             timeline: Timeline::default(),
             fade: DEFAULT_FADE,
             skip_auto: false,
+            cell: Some(self.new_scene_cell()),
         });
         self.current_scene = Some(self.scenes.len() - 1);
         self.scene_started = self.beat_clock;
@@ -158,6 +167,7 @@ impl Show {
             name,
             state,
             trigger: Default::default(),
+            cell: Some(self.new_cue_cell()),
             timeline: Timeline {
                 looped: false,
                 length_beats: 4.0,
@@ -170,10 +180,14 @@ impl Show {
     }
 
     /// Lance la cue `index` si elle n'est pas déjà lancée (cue tenue).
-    /// Rien si l'index n'existe pas.
+    /// Rien si l'index n'existe pas. Elle prend la place de celle qui
+    /// jouait dans sa colonne (`banks.rs`), d'où que vienne l'ordre.
     pub fn start_cue(&mut self, index: usize) {
         if self.cue_running(index) {
             return;
+        }
+        for replaced in self.running_in_column(index) {
+            self.stop_cue(replaced);
         }
         let Some(cue) = self.cues.get(index) else { return };
         self.videos.cue_started(self.videos_in(&cue.state));

@@ -82,24 +82,25 @@ Premier écran après les médias.
 
 **Demandé par François (24 décembre)** : de vraies banques toujours disponibles, à la MadMapper, au lieu d'une liste à faire défiler.
 
-**Croquis validé par François le 24 décembre** :
+**Décidé par François le 24 décembre** (photo de MadMapper, puis maquette cliquable ; remplace le croquis de 16 cases) :
+
+- Un grand tableau de cases de couleur : à gauche la colonne des **scènes**, toujours visible ; à droite les **cues**, 10 colonnes et autant de lignes que voulu.
+- **Dans une colonne, une seule cue joue** : celle qu'on lance remplace celle qui jouait. Des colonnes différentes jouent ensemble.
+- Pas de bouton qui lance toute une ligne : case par case.
+- Une case montre son nom et sa couleur, pas d'image.
+- Un bouton passe du tableau à la **timeline** : l'un ou l'autre, à droite des scènes.
 
 ```
-+--------------------------------------------------------------+
-| SCÈNES  [ Intro ] [ Tribal ] [ MAP ] [ Final ] [ + ]    [GO] |
-| [img]     [img]     [img]     [img]     [img]     [img]      |
-| Contours  Relief    Briques   Onde      Tunnel    Machine    |
-| [img]     [img]     [img]     [  +  ]   [     ]   [     ]    |
-| Fissures  Totem     Signal                                   |
-+--------------------------------------------------------------+
-| CUES    [ Flashs ] [ Lyres ] [ + ]                           |
-| [Strobe]  [Blinder] [Glitch]  [Noir lyres]  [  +  ]          |
-+--------------------------------------------------------------+
++----------------------------------------------------------------+
+| Banque [ Intro v ] [+]   [ Banques | Timeline ]           [GO] |
+| SCÈNES     | 1        2        3        4       ...  10        |
+| [Contours] | [Lyres A][Flash A][Vidéo A][      ]               |
+| [Relief  ] | [Lyres B][Flash B][      ][      ]                |
+| [Final   ] | [Lyres C][      ][      ][      ]                 |
++----------------------------------------------------------------+
 ```
 
-**Décidé** : 16 cases par banque (2 rangées de 8) ; GO et l'enchaînement auto restent dans la banque. Un clic sur un onglet change de banque sans rien lancer, un clic sur une case lance.
-
-À décider : où va l'éditeur de timeline, aujourd'hui à droite des listes. Obligatoire : un ancien show s'ouvre avec toutes ses scènes et ses cues, rangées dans des banques.
+Règles : GO et l'enchaînement auto restent dans la banque de la scène qui joue ; changer de banque ne lance et ne coupe rien ; un clic sur une case lance ; les cases se rangent à la souris, avec des trous si on veut. Un ancien show s'ouvre avec tout dans une première banque, chaque cue dans sa propre colonne (quitte à dépasser 10 colonnes) : il joue comme avant.
 
 ### 2.3 Les autres écrans
 

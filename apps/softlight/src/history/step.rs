@@ -90,6 +90,8 @@ pub struct Step {
     pub media: Vec<MediaChange>,
     pub scenes: Option<ListEdit<Scene>>,
     pub cues: Option<ListEdit<Cue>>,
+    /// The banks' names.
+    pub banks: Option<Pair<Vec<String>>>,
     pub midi: Option<MidiEdit>,
     pub notes: Option<Pair<String>>,
     pub stage: Option<Pair<Stage>>,
@@ -122,6 +124,7 @@ pub fn diff(base: &Snapshot, noted: (&State, &BTreeSet<Setting>), now: &Now<'_>,
         screens: screen_changes(&base.screens, &now.screens),
         scenes: list_edit(&base.scenes, now.scenes),
         cues: list_edit(&base.cues, now.cues),
+        banks: (base.banks != now.banks).then(|| Pair { before: base.banks.clone(), after: now.banks.to_vec() }),
         midi: midi_edit(&base.midi, now.midi),
         notes: (base.notes != now.notes).then(|| Pair { before: base.notes.clone(), after: now.notes.to_owned() }),
         stage: pair(&base.stage, &now.stage),
@@ -219,6 +222,7 @@ impl Step {
             && self.media.is_empty()
             && self.scenes.is_none()
             && self.cues.is_none()
+            && self.banks.is_none()
             && self.midi.is_none()
             && self.notes.is_none()
             && self.stage.is_none()
@@ -334,10 +338,11 @@ impl Step {
         let lists = list(self.groups.as_ref()) + list(self.elements.as_ref()) + list(self.surfaces.as_ref()) + list(self.outputs.as_ref()) + list(self.scenes.as_ref()) + list(self.cues.as_ref());
         let midi = self.midi.as_ref().map_or(0, |m| m.assignments.len() * SETTING_BYTES * 4);
         let notes = self.notes.as_ref().map_or(0, |n| n.before.len() + n.after.len()) + self.palettes.as_ref().map_or(0, |p| (p.before.len() + p.after.len()) * SETTING_BYTES * 8);
+        let banks = self.banks.as_ref().map_or(0, |b| b.before.iter().chain(&b.after).map(String::len).sum());
         let media = (self.media.len() + self.library.as_ref().map_or(0, |l| l.added.len())) * SETTING_BYTES * 8;
         // The patch before is the previous step's after: counted once.
         let patch = self.patch.as_ref().map_or(0, |p| patch_weight(&p.after));
-        live + lists + midi + notes + media + patch
+        live + lists + midi + notes + banks + media + patch
     }
 }
 

@@ -86,6 +86,10 @@ struct Document {
     live: State,
     scenes: Vec<Scene>,
     cues: Vec<Cue>,
+    /// The banks' names; absent before the banks, and when there is only
+    /// the first one, never renamed.
+    #[serde(default = "crate::model::first_bank")]
+    banks: Vec<String>,
     bpm: f32,
     master: f32,
     /// The assignments of shows saved before MIDI was real (made-up
@@ -150,6 +154,8 @@ struct DocumentRef<'a> {
     live: &'a State,
     scenes: Vec<&'a RawValue>,
     cues: &'a [Cue],
+    #[serde(skip_serializing_if = "crate::model::is_first_bank")]
+    banks: &'a [String],
     bpm: f32,
     master: f32,
     midi_map: &'a [(MidiTarget, String)],
@@ -234,6 +240,7 @@ fn text_of(show: &Show, monitors: &[Monitor], scenes: Vec<&RawValue>) -> Result<
         live: &show.live,
         scenes,
         cues: &show.cues,
+        banks: &show.banks,
         bpm: show.bpm,
         master: show.master,
         midi_map: &[],
@@ -307,6 +314,8 @@ pub fn from_text_with(text: &str, materials: &Path, monitors: &[Monitor], copies
     show.live = document.live;
     show.scenes = document.scenes;
     show.cues = document.cues;
+    show.banks = document.banks;
+    show.settle_cells();
     show.bpm = document.bpm;
     show.master = document.master.clamp(0.0, 1.0);
     show.midi_map = MidiMap::read(document.midi, document.midi_map, &mut warnings);

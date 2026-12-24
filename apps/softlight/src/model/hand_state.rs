@@ -126,7 +126,7 @@ mod tests {
     fn cue(level: f32) -> Cue {
         let mut state = State::default();
         state.set(LIGHT, Value::Number(level));
-        Cue { name: "Cue".to_owned(), state, timeline: Timeline::default(), trigger: Default::default() }
+        Cue { name: "Cue".to_owned(), state, timeline: Timeline::default(), trigger: Default::default(), cell: None }
     }
 
     #[test]

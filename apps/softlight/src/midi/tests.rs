@@ -374,7 +374,7 @@ fn a_controller_value_passes_over_a_running_cue() {
     let mut bench = Bench::new(&[X_TOUCH]);
     let mut state = State::default();
     state.set(Setting::FixtureIntensity(0), Value::Number(1.0));
-    bench.show.cues.push(crate::model::Cue { name: "Flash".to_owned(), state, timeline: crate::timeline::Timeline::default(), trigger: Default::default() });
+    bench.show.cues.push(crate::model::Cue { name: "Flash".to_owned(), state, timeline: crate::timeline::Timeline::default(), trigger: Default::default(), cell: None });
     let cue = bench.show.cues.len() - 1;
     bench.show.toggle_cue(cue);
     bench.assign(intensity(0), X_TOUCH, bend(1), Behaviour::Direct);
