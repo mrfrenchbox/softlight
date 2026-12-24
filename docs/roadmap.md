@@ -11,7 +11,7 @@ Décidée avec François le 24 décembre 2026, après la soirée BFK du 20 déce
 | 1 | Découpes gardées en mémoire | Fluidité | à faire |
 | 2 | Tempo qui ne saute plus au double ni à la moitié | Fluidité | à faire |
 | 3 | Choix des médias : grande grille d'images | Ergonomie | à faire, croquis choisi |
-| 4 | Scènes et cues | Ergonomie | à discuter |
+| 4 | Scènes et cues : banques à la MadMapper | Ergonomie | décidé, croquis à valider |
 | 5 | Dessin et calage, panneau de réglages, lumières et patch | Ergonomie | à discuter, ordre à fixer |
 | 6 | Entrées vidéo (caméra, NDI), laser, visualiseur 3D | Nouveautés | voir `plan-vague3.md` 4.6, 4.7, 4.9, 4.10 |
 | 7 | Télécommande téléphone, son des vidéos, grande timeline | Nouveautés | voir `plan-vague3.md` 4.3, 4.4, 4.5, 4.8 |
@@ -70,7 +70,28 @@ Pour chaque écran : François dit ce qui le gêne, Claude propose un croquis, F
 
 ### 2.2 Scènes et cues
 
-Premier écran après les médias. Pistes citées le 24 décembre : cartes avec image, rangement, enregistrement clair. À discuter avec François, croquis à faire.
+Premier écran après les médias.
+
+**Aujourd'hui** : une colonne de 330 points de large, une carte par ligne, scènes puis cues dans la même liste à faire défiler (`scenes_ui.rs`). Aucune notion de banque dans le code.
+
+**Demandé par François (24 décembre)** : de vraies banques toujours disponibles, à la MadMapper, au lieu d'une liste à faire défiler.
+
+**Croquis proposé, pas encore validé** :
+
+```
++--------------------------------------------------------------+
+| SCÈNES  [ Intro ] [ Tribal ] [ MAP ] [ Final ] [ + ]    [GO] |
+| [img]     [img]     [img]     [img]     [img]     [img]      |
+| Contours  Relief    Briques   Onde      Tunnel    Machine    |
+| [img]     [img]     [img]     [  +  ]   [     ]   [     ]    |
+| Fissures  Totem     Signal                                   |
++--------------------------------------------------------------+
+| CUES    [ Flashs ] [ Lyres ] [ + ]                           |
+| [Strobe]  [Blinder] [Glitch]  [Noir lyres]  [  +  ]          |
++--------------------------------------------------------------+
+```
+
+À décider : nombre de cases par banque ; GO et l'enchaînement auto restent-ils dans la banque ou passent-ils à la suivante ; où va l'éditeur de timeline, aujourd'hui à droite des listes. Obligatoire : un ancien show s'ouvre avec toutes ses scènes et ses cues, rangées dans des banques.
 
 ### 2.3 Les autres écrans
 
