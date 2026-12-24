@@ -7,8 +7,14 @@
 - Vague 1 (pont IA, tubes, matériaux, BPM au son et enchaînement auto, OSC, installateurs) et mode invité de la vague 2 : dans `main`. Relus par Claude le 19 décembre, deux défauts du mode invité corrigés.
 - Vague 3 : `invite-memo` (mode invité mémorisé) et `cue-tenue` (cue tenue tant qu'on appuie) fusionnées. Les autres branches passent après l'ergonomie. Version Mac fabriquée sur GitHub (`.github/workflows/mac.yml`, `packaging/macos/fabriquer-app.sh`), utilisée à la soirée BFK sur le MacBook de François (macOS la bloque au premier lancement : « Ouvrir quand même »).
 - **Prochain travail : `docs/roadmap.md`**, qui fait foi pour l'ordre et les priorités : fluidité (découpes, tempo), puis choix des médias, puis les autres écrans. Codé par Claude. `docs/plan-vague3.md` garde les règles de code et le détail des nouveautés.
+- **Arrêt du 24 décembre au soir** :
+  - Dans `main` : découpes gardées en mémoire, tempo stable avec ÷2 et ×2. Pas encore vus à l'écran par François.
+  - Branche `ergonomie/medias` (`d889fc9`, dossier `~/softlight-wt/medias`), **pas fusionnée** : première partie de la grande grille d'images. Restent favoris, récents, aperçu animé, Essayer / Envoyer. Sa version de `docs/roadmap.md` est plus à jour sur ce point.
+  - À essayer (les trois nouveautés ensemble) : `cd ~/softlight && ~/softlight-wt/target-decoupes/release/softlight`. Regarder la taille des images de la grille, le même média sur deux quads, ÷2 et ×2 avec « Son du PC », la fluidité avec un masque très détaillé.
+  - Questions sans réponse : favoris sur l'ordinateur (conseillé) ou dans le show ; dossiers du disque dans la grille, à confirmer ; finir la grille d'abord (conseillé) ou passer aux banques de scènes.
+  - `main` n'a pas été envoyé sur `github` ni sur `commun`.
 - Dépôt en ligne privé : `github` (https://github.com/mrfrenchbox-debug/softlight). Copie Windows : `commun` (`/mnt/commun/softlight.git`).
-- Dernier contrôle complet (20 décembre) : 1 690 tests réussis, 0 échec, `clippy` sans avertissement, version Windows qui compile (`cargo check --target x86_64-pc-windows-gnu -p softlight`).
+- Dernier contrôle complet (24 décembre, branche `ergonomie/medias`) : 1 707 tests réussis, 0 échec, `clippy` sans avertissement, version Windows qui compile (`cargo check --target x86_64-pc-windows-gnu -p softlight`).
 - Soirée BFK du 20 décembre : softlight a projeté de 2 h 34 à 8 h 08 (Mac, puis PC Windows). Le suivi du tempo au son et le pont IA ont servi. Pas de retour écrit sur les tubes, le mode invité, la cue tenue et OSC.
 - Programme compilé : `cargo build --release -p softlight -p sl-test`.
 
