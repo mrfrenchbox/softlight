@@ -78,7 +78,7 @@ Pour chaque écran : François dit ce qui le gêne, Claude propose un croquis, F
 
 Premier écran après les médias.
 
-**Codé le 24 décembre** sur la branche `ergonomie/banques`, à essayer par François avant de fusionner.
+**Fait** : dans `main` depuis le 24 décembre, essayé à l'écran par François (« c'est mieux, je préfère »).
 
 **Avant** : une colonne de 330 points de large, une carte par ligne, scènes puis cues dans la même liste à faire défiler (`scenes_ui.rs`). Aucune notion de banque dans le code.
 
@@ -106,7 +106,7 @@ Règles : GO et l'enchaînement auto restent dans la banque de la scène qui jou
 
 ### 2.3 Les autres écrans
 
-Tous retenus par François, ordre à fixer après 2.2 :
+Tous retenus par François. **Dessin et calage d'abord** (choisi le 24 décembre), l'ordre des deux autres reste à fixer :
 
 - **Dessin et calage** : placer, déformer et découper les surfaces, caler sur la déco.
 - **Panneau de réglages** : la colonne de droite.

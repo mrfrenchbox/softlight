@@ -9,10 +9,10 @@
 - **Prochain travail : `docs/roadmap.md`**, qui fait foi pour l'ordre et les priorités : fluidité (découpes, tempo), puis choix des médias, puis les autres écrans. Codé par Claude. `docs/plan-vague3.md` garde les règles de code et le détail des nouveautés.
 - **Suite du 24 décembre** :
   - Dans `main` : découpes gardées en mémoire, tempo stable avec ÷2 et ×2.
-  - Branche `ergonomie/medias` (dossier `~/softlight-wt/medias`), **pas fusionnée** : la grande grille d'images est complète (recherche, dossiers, plusieurs surfaces, favoris, récents, aperçu animé, Essayer / Envoyer). Vérifiée par les tests et par des images dessinées hors écran, à essayer par François avant de fusionner.
-  - Branche `ergonomie/banques` (dossier `~/softlight-wt/banques`), **pas fusionnée**, posée sur `ergonomie/medias` : banques de scènes et de cues en tableau de cases (`docs/roadmap.md`, 2.2 ; mode d'emploi dans `docs/softlight.md`). Vérifiée par les tests (clics et glissers simulés) et par des images dessinées hors écran, à essayer par François.
+  - Branche `ergonomie/medias` fusionnée dans `main` le 24 décembre : la grande grille d'images est complète (recherche, dossiers, plusieurs surfaces, favoris, récents, aperçu animé, Essayer / Envoyer). Vérifiée par les tests et par des images dessinées hors écran, à essayer par François avant de fusionner.
+  - Branche `ergonomie/banques` fusionnée dans `main` le 24 décembre : banques de scènes et de cues en tableau de cases (`docs/roadmap.md`, 2.2 ; mode d'emploi dans `docs/softlight.md`). Vérifiée par les tests (clics et glissers simulés) et par des images dessinées hors écran, à essayer par François.
   - À essayer, grille et banques ensemble : `cd ~/softlight && ~/softlight-wt/target-banques/release/softlight`. Taille des images, étoile des favoris, vidéo qui bouge sous la souris, « Essayer » puis « Envoyer » avec une sortie vidéo ouverte, ÷2 et ×2 avec « Son du PC », la fluidité avec un masque très détaillé ; dans les banques : lancer deux cues d'une même colonne, glisser une case, changer de banque pendant que ça joue, taille des cases, couleurs.
-  - Ensuite : les autres écrans (`docs/roadmap.md`, 2.3), ordre à fixer avec François.
+  - Prochain écran, choisi par François : **dessin et calage** (`docs/roadmap.md`, 2.3).
   - `main` n'a pas été envoyé sur `github` ni sur `commun`.
 - Dépôt en ligne privé : `github` (https://github.com/mrfrenchbox-debug/softlight). Copie Windows : `commun` (`/mnt/commun/softlight.git`).
 - Dernier contrôle complet (24 décembre, branche `ergonomie/banques`) : 1 755 tests réussis, 0 échec, `clippy` sans avertissement, version Windows qui compile (`cargo check --target x86_64-pc-windows-gnu -p softlight`).
