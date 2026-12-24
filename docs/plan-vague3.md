@@ -1,5 +1,7 @@
 # Plan de travail : vague 3 (codée par Némotron, relue par Claude)
 
+> **24 décembre 2026** : l'ordre du travail et « qui code » sont maintenant dans `docs/roadmap.md`, qui fait foi. Claude code tout ; les prompts pour Némotron ne servent plus. Restent valables ici : les règles de code (sections 1.1 à 1.3) et le détail de chaque nouveauté (section 4).
+
 Décidé avec l'utilisateur (François) le 19 décembre 2026. Ce fichier fait foi pour la vague 3. Il remplace la partie « vague 2 » de `docs/plan-vagues.md` pour la timeline, qui n'est plus valable.
 
 **Qui fait quoi**

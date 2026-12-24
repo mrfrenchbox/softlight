@@ -200,6 +200,8 @@ Jusqu'à l'arrivée de la grande timeline audio, les shows timecodés se font av
 
 ## 6. Après les bases
 
+> L'ordre ci-dessous est celui d'origine. L'ordre décidé le 24 décembre 2026 est dans `roadmap.md`.
+
 Dans cet ordre :
 
 1. Grande timeline du show (le « Conductor » de MadMapper 6) : forme d'onde audio et marqueurs ; les scènes, cues et clips vidéo se posent sur la même ligne de temps ; timecode externe (LTC, MTC, Art-Net) ou horloge interne ; enregistrement en direct de ce qui est joué. Saisie de commandes au clavier. Mode simple avec grille de lancement.

@@ -1,5 +1,7 @@
 # Plan de travail en deux vagues
 
+> **24 décembre 2026** : document historique. L'ordre du travail est dans `docs/roadmap.md`.
+
 > **19 décembre 2026, soir** : les vagues 1 et 2 (sauf `ia-suite`) sont fusionnées. La suite est dans `docs/plan-vague3.md`, qui remplace la section 3.2 (timeline) ci-dessous.
 
 Décidé avec l'utilisateur le 19 décembre 2026. Une discussion Claude Code et une branche git par point, en parallèle. Chaque vague se termine par une fusion, une vérification, puis un envoi vers la partition Commun pour l'essai Windows.

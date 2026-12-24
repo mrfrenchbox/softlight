@@ -1,22 +1,24 @@
 # Reprendre le projet
 
-État au 19 décembre 2026. À lire au début d'une nouvelle discussion, après `CLAUDE.md`. À mettre à jour (ou à effacer) quand ce n'est plus vrai.
+État au 24 décembre 2026. À lire au début d'une nouvelle discussion, après `CLAUDE.md`. À mettre à jour (ou à effacer) quand ce n'est plus vrai.
 
-## Où on en est (19 décembre 2026, soir)
+## Où on en est (24 décembre 2026)
 
 - Vague 1 (pont IA, tubes, matériaux, BPM au son et enchaînement auto, OSC, installateurs) et mode invité de la vague 2 : dans `main`. Relus par Claude le 19 décembre, deux défauts du mode invité corrigés.
-- Vague 3 : `invite-memo` (mode invité mémorisé) et `cue-tenue` (cue tenue tant qu'on appuie) fusionnées. Suivante : `telecommande-web`. Version Mac fabriquée sur GitHub (`.github/workflows/mac.yml`, `packaging/macos/fabriquer-app.sh`), jamais essayée sur un vrai Mac.
-- **Prochain travail : `docs/plan-vague3.md`**, codé par Némotron branche par branche, relu et fusionné par Claude. Il fait foi pour la timeline, la cue tenue, la télécommande, le son des vidéos, les entrées vidéo, le laser et le visualiseur 3D.
+- Vague 3 : `invite-memo` (mode invité mémorisé) et `cue-tenue` (cue tenue tant qu'on appuie) fusionnées. Les autres branches passent après l'ergonomie. Version Mac fabriquée sur GitHub (`.github/workflows/mac.yml`, `packaging/macos/fabriquer-app.sh`), utilisée à la soirée BFK sur le MacBook de François (macOS la bloque au premier lancement : « Ouvrir quand même »).
+- **Prochain travail : `docs/roadmap.md`**, qui fait foi pour l'ordre et les priorités : fluidité (découpes, tempo), puis choix des médias, puis les autres écrans. Codé par Claude. `docs/plan-vague3.md` garde les règles de code et le détail des nouveautés.
 - Dépôt en ligne privé : `github` (https://github.com/mrfrenchbox-debug/softlight). Copie Windows : `commun` (`/mnt/commun/softlight.git`).
 - Dernier contrôle complet (20 décembre) : 1 690 tests réussis, 0 échec, `clippy` sans avertissement, version Windows qui compile (`cargo check --target x86_64-pc-windows-gnu -p softlight`).
-- Rien de la vague 1 ni du mode invité n'a encore tourné à l'écran : tout est vérifié par les tests seulement.
+- Soirée BFK du 20 décembre : softlight a projeté de 2 h 34 à 8 h 08 (Mac, puis PC Windows). Le suivi du tempo au son et le pont IA ont servi. Pas de retour écrit sur les tubes, le mode invité, la cue tenue et OSC.
 - Programme compilé : `cargo build --release -p softlight -p sl-test`.
 
-## La suite, décidée avec l'utilisateur le 14 décembre 2026
+## Demandes du 14 décembre 2026 (historique)
+
+> Remplacé par `docs/roadmap.md` pour l'ordre. Les points 1 à 6 sont codés depuis (reste au point 5 : `ia-suite`). Gardé pour le détail de ce que l'utilisateur voulait.
 
 Première vraie soirée avec softlight le 12-13 décembre : 2 lyres Hero Spot 90, 3 tubes LED, 2 PAR, 9 scènes, boîtier Sunlite. Bilan de l'utilisateur : très content, les scènes automatiques et la manette surtout. Show et script : `Documents/softlight-show-2026-12-13/`. Le script `bpm-carte-son.ps1` faisait de l'extérieur ce que softlight ne sait pas faire : s'en servir comme référence de comportement.
 
-Rien n'est codé. Chaque point se discute avant (`CLAUDE.md`, façon de travailler). **On commence par les tubes** : choix de l'utilisateur. Le reste de l'ordre est proposé, pas validé.
+Écrit avant la vague 1 : rien n'était codé. Chaque point se discute avant (`CLAUDE.md`, façon de travailler). **On commence par les tubes** : choix de l'utilisateur. Le reste de l'ordre est proposé, pas validé.
 
 | Ordre | Sujet | Ce que l'utilisateur veut | Ce qu'on sait déjà |
 |---|---|---|---|

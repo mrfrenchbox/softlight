@@ -1,0 +1,102 @@
+# Roadmap de softlight
+
+Décidée avec François le 24 décembre 2026, après la soirée BFK du 20 décembre. **Ce fichier fait foi pour l'ordre du travail et les priorités.** Le détail des nouveautés déjà discutées (télécommande, son, timeline, entrées vidéo, laser, 3D) reste dans `plan-vague3.md`, section 4.
+
+**Qui fait quoi** : Claude code tout, une branche par sujet. François décide de l'usage, valide les croquis et essaie à l'écran. (Avant le 24 décembre : Némotron codait, Claude relisait.)
+
+## L'ordre
+
+| # | Travail | Bloc | État |
+|---|---|---|---|
+| 1 | Découpes gardées en mémoire | Fluidité | à faire |
+| 2 | Tempo qui ne saute plus au double ni à la moitié | Fluidité | à faire |
+| 3 | Choix des médias : grande grille d'images | Ergonomie | à faire, croquis choisi |
+| 4 | Scènes et cues | Ergonomie | à discuter |
+| 5 | Dessin et calage, panneau de réglages, lumières et patch | Ergonomie | à discuter, ordre à fixer |
+| 6 | Entrées vidéo (caméra, NDI), laser, visualiseur 3D | Nouveautés | voir `plan-vague3.md` 4.6, 4.7, 4.9, 4.10 |
+| 7 | Télécommande téléphone, son des vidéos, grande timeline | Nouveautés | voir `plan-vague3.md` 4.3, 4.4, 4.5, 4.8 |
+
+Les corrections de la section 3 n'ont pas encore de place dans cet ordre.
+
+## 1. Fluidité
+
+### 1.1 Découpes gardées en mémoire
+
+- **Vu à la soirée** : 22 images par seconde avec des masques d'environ 2 600 points ; 60 après simplification des contours à la main.
+- **Cause, lue dans le code** : `fine_mesh::build` refait le maillage de chaque surface découpée, déformée ou aux bords adoucis à chaque image et pour chaque vue (plan, aperçu, chaque sortie).
+- **À faire** : garder le maillage tant que la surface n'a pas changé. L'image affichée doit rester identique.
+- **Fini quand** : un test montre qu'une surface immobile n'est pas recalculée, qu'une surface modifiée l'est, et qu'une mesure avant / après est notée ici.
+
+### 1.2 Tempo stable
+
+- **Vu à la soirée** : le tempo est passé de 92,7 à 185,4 BPM, puis est revenu.
+- **Cause probable** : `sl-beat` cherche entre 85 et 205 BPM (`ears.rs`), une plage de plus d'une octave : un tempo et son double y tiennent tous les deux.
+- **Proposé, à confirmer par François** : garder le tempo en cours et refuser de passer seul à son double ou à sa moitié, avec des boutons ×2 et ÷2 pour corriger à la main. Autre choix possible : une plage de tempo réglable.
+
+## 2. Ergonomie
+
+Pour chaque écran : François dit ce qui le gêne, Claude propose un croquis, François valide, puis on code.
+
+### 2.1 Choix des médias (croquis choisi)
+
+**Aujourd'hui** : dans l'inspecteur d'une surface, un menu déroulant de noms, sans image ni recherche (`inspector.rs`, `media_picker`). L'onglet Médias a de petites vignettes, en une seule liste (`sidebar.rs`, `library`).
+
+**Décidé** : un clic sur l'image du quad ouvre une grande grille de vignettes par-dessus le plan.
+
+```
++--------------------------------------------+
+| Média pour : Étoile        [ rechercher ]  |
+| Tout  Favoris  Récents  Vidéos  Matériaux  |
++----------+---------------------------------+
+| Dossiers | [img]   [img]   [img]   [img]   |
+|  Tribal  | Totem   Lave    Tunnel  Onde    |
+|  Néon    |                                 |
+|  SSD     | [img]   [img]   [img]   [img]   |
+|          | Feu     Étoile  Glitch  Briques |
++----------+---------------------------------+
+| Clic : jouer     Échap : fermer            |
++--------------------------------------------+
+```
+
+- **Un clic joue le média tout de suite.**
+- **Bouton « Essayer »** : une fois activé, le média choisi ne se voit que sur le plan. Il part au public avec « Envoyer ».
+- **Aperçu animé** au passage de la souris.
+- **Recherche, dossiers, favoris, récents.**
+- **Plusieurs quads à la fois** : la sélection reçoit le même média.
+
+Étapes proposées, un commit vérifié chacune : grille et recherche ; plusieurs quads ; dossiers, favoris et récents ; aperçu animé ; Essayer et Envoyer.
+
+À préciser avant de coder : les dossiers sont-ils ceux du disque ou des dossiers créés dans softlight ; favoris gardés dans le show ou sur l'ordinateur. À surveiller : l'aperçu animé ne doit jamais ralentir ce qui est projeté.
+
+### 2.2 Scènes et cues
+
+Premier écran après les médias. Pistes citées le 24 décembre : cartes avec image, rangement, enregistrement clair. À discuter avec François, croquis à faire.
+
+### 2.3 Les autres écrans
+
+Tous retenus par François, ordre à fixer après 2.2 :
+
+- **Dessin et calage** : placer, déformer et découper les surfaces, caler sur la déco.
+- **Panneau de réglages** : la colonne de droite.
+- **Lumières et patch** : ajouter, adresser et régler les projecteurs, faire bouger les lyres.
+
+## 3. Autres corrections venues de la soirée BFK
+
+| Sujet | Ce qu'on sait | À décider ou vérifier |
+|---|---|---|
+| Surface sans média | Vue noire en fusion Normal : elle cache ce qui est dessous | Cause à vérifier dans le code, puis la rendre transparente |
+| Vidéos 4K | Une 4K occupait 1,5 à 3,4 cœurs, une copie 720p 0,2 à 0,4. L'image est déjà réduite après décodage ; aucun décodage par la carte graphique trouvé dans `sl-video` | Copie légère proposée par softlight, ou décodage par la carte graphique |
+| Ouvrir un projet coupe la vidéo | Voulu : rien ne sort à l'ouverture d'un show | Garder la règle, ou une exception demandée à l'écran ? |
+| « Autoriser l'IA » se décoche | Voulu : décoché à chaque lancement (`ai_bridge.rs`) | Le retenir ou non |
+| Pont IA limité | Ne peut ni déplacer une forme, ni enregistrer, ni régler la fusion | Branche `ia-suite`, en attente |
+| App Mac bloquée | Pas signée : « Ouvrir quand même » sur chaque nouveau Mac | Compte développeur Apple payant, ou rester ainsi |
+| Import SVG | Un trou devient une surface pleine ; chaque fichier est recadré à 8 m de large | Noté pendant la préparation du mapping BFK |
+
+## 4. À essayer à l'écran
+
+Aucun compte rendu ne parle de : tubes et barres tournés sur le plan, mode invité, cue tenue, OSC, contrôleur MIDI, et les quatre points de `reprise.md`.
+
+## 5. Sources
+
+- Comptes rendus de la soirée BFK : Google Drive de François, dossier `teuf`, « PV complet soirée BFK 2026-12-20 (Mac + PC) » et « PV soirée BFK 2026-12-20 ».
+- Vérifié dans le code le 24 décembre : découpes, plage de tempo, menu des médias, case de l'IA. Le reste vient des comptes rendus.
