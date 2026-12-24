@@ -293,6 +293,29 @@ fn a_video_s_thumbnail_takes_one_picture_then_lets_the_video_stop() {
 }
 
 #[test]
+fn the_video_under_the_grid_s_pointer_moves_then_stops_with_it() {
+    let Some((mut bench, video)) = bench_with_video() else { return };
+    wait_for_thumbnail(&mut bench, video);
+    let still = bench.layers.thumbnail(video);
+    let mut grid = crate::media_grid::MediaGrid::default();
+    grid.hover(Some(video), bench.now);
+    bench.show.media_grid = Some(grid.clone());
+    bench.frame();
+    assert_eq!((bench.layers.thumbnail(video), bench.assets.players()), (still, 0), "the pointer only crosses it");
+    let give_up = std::time::Instant::now() + std::time::Duration::from_secs(20);
+    while bench.layers.thumbnail(video) == still {
+        assert!(std::time::Instant::now() < give_up, "it never moved");
+        bench.frame();
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+    assert_eq!(bench.assets.players(), 1);
+    grid.hover(None, bench.now);
+    bench.show.media_grid = Some(grid);
+    bench.frame();
+    assert_eq!((bench.layers.thumbnail(video), bench.assets.players()), (still, 0), "stopped at once");
+}
+
+#[test]
 fn a_library_full_of_videos_starts_only_a_few_at_once() {
     let Some((mut bench, first)) = bench_with_video() else { return };
     let clip = Path::new(env!("CARGO_MANIFEST_DIR")).join("demo").join("Cellules.mp4");

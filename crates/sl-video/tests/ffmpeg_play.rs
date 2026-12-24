@@ -66,6 +66,7 @@ impl Bench {
         let options = Options {
             ffmpeg: Some(ffmpeg),
             blocks: true,
+            ..Options::default()
         };
         let span = Span::of(Some(f64::from(count) / RATE), 0.0, 1.0);
         Some(Self {
@@ -261,7 +262,7 @@ fn a_file_shorter_than_it_says_loops_at_its_real_end() {
         .status()
         .unwrap();
     assert!(status.success());
-    let options = Options { ffmpeg: Some(program), blocks: true };
+    let options = Options { ffmpeg: Some(program), blocks: true, ..Options::default() };
     let mut player = Player::open(path, options);
     let give_up = Instant::now() + PATIENCE;
     // Its length as it says: five seconds.
@@ -320,7 +321,7 @@ fn a_transparent_video_comes_as_rgba() {
         .status()
         .unwrap();
     assert!(status.success());
-    let options = Options { ffmpeg: Some(program), blocks: true };
+    let options = Options { ffmpeg: Some(program), blocks: true, ..Options::default() };
     let mut player = Player::open(path, options);
     let want = Want {
         head: at(0),
@@ -349,7 +350,7 @@ fn a_file_that_is_no_video_says_so() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("cassée.mp4");
     std::fs::write(&path, b"pas une video").unwrap();
-    let mut player = Player::open(path, Options { ffmpeg: Some(program), blocks: true });
+    let mut player = Player::open(path, Options { ffmpeg: Some(program), blocks: true, ..Options::default() });
     let give_up = Instant::now() + PATIENCE;
     loop {
         let want = Want { head: at(0), span: Span::OPEN, mode: Mode::Loop, rate: 1.0, limit: (640, 360) };
@@ -424,7 +425,7 @@ fn cost_of_4k_at_60_pictures_per_second() {
         .status()
         .unwrap();
     assert!(status.success());
-    let mut player = Player::open(path, Options { ffmpeg: Some(program), blocks: true });
+    let mut player = Player::open(path, Options { ffmpeg: Some(program), blocks: true, ..Options::default() });
     let span = Span::of(Some(8.0), 0.0, 1.0);
     let mut head = Playhead::start(span);
     let started = Instant::now();

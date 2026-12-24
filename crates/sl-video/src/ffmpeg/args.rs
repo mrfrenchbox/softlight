@@ -25,11 +25,13 @@ pub struct Form {
     pub wire: Wire,
     /// Largest picture.
     pub limit: (u32, u32),
+    /// Decoded and scaled on a single core.
+    pub one_core: bool,
 }
 
 /// The arguments of the process that gives `run` of the file `path`.
 pub fn run_args(path: &Path, run: &Run, form: Form) -> Result<Vec<OsString>, String> {
-    let mut args = program::input(path, &seek(run, form.rate))?;
+    let mut args = program::input(path, &before_input(run, form))?;
     let filter = filter(run.stride, form);
     let count = run.count.to_string();
     let (format, pixels): (&[&str], &str) = match form.wire {
@@ -42,12 +44,16 @@ pub fn run_args(path: &Path, run: &Run, form: Form) -> Result<Vec<OsString>, Str
     Ok(args)
 }
 
-/// Where to start reading, as options put before the input.
-fn seek(run: &Run, rate: Rate) -> Vec<OsString> {
+/// Where to start reading and on how many cores, as options put before the
+/// input.
+fn before_input(run: &Run, form: Form) -> Vec<OsString> {
     let mut options: Vec<OsString> = vec!["-loglevel".into(), "error".into()];
+    if form.one_core {
+        options.extend(["-filter_threads", "1", "-threads", "1"].map(OsString::from));
+    }
     if run.from > 0 {
         // Pictures are counted in millions at most: exact.
-        let seconds = (run.from as f64 - BEFORE_FIRST) / rate.value();
+        let seconds = (run.from as f64 - BEFORE_FIRST) / form.rate.value();
         options.extend(["-ss".into(), format!("{seconds:.6}").into()]);
     }
     options
@@ -100,6 +106,7 @@ mod tests {
         },
         wire: Wire::Yuv,
         limit: (1920, 1080),
+        one_core: false,
     };
 
     fn args(run: Run, form: Form) -> Vec<String> {
@@ -121,6 +128,15 @@ mod tests {
         assert!(place("-ss") < place("-i"), "a seek, not pictures dropped one by one");
         assert_eq!(after(&args, "-frames:v"), "240");
         assert_eq!(args.last().unwrap(), "-");
+    }
+
+    #[test]
+    fn a_single_core_is_said_before_the_input() {
+        assert!(!args(RUN, FORM).contains(&"-threads".to_owned()));
+        let args = args(RUN, Form { one_core: true, ..FORM });
+        assert_eq!((after(&args, "-threads"), after(&args, "-filter_threads")), ("1".to_owned(), "1".to_owned()));
+        let place = |option: &str| args.iter().position(|a| a == option).unwrap();
+        assert!(place("-threads") < place("-i"), "the decoder's, not the output's");
     }
 
     #[test]

@@ -37,11 +37,13 @@
 //! decoded in the background (`assets`): a surface shows what it had until
 //! then, as with a video that starts.
 //!
-//! The passes themselves are in `layers/passes.rs`, the fingerprints and
+//! The one video of the media grid that moves, under the pointer, is in
+//! `layers/hovered.rs`. The passes themselves are in `layers/passes.rs`, the fingerprints and
 //! the keep-or-draw rules in `layers/still.rs`.
 
 #[cfg(test)]
 mod gpu_tests;
+mod hovered;
 mod passes;
 #[cfg(test)]
 mod sample_tests;
@@ -190,6 +192,8 @@ struct Gpu {
     thumb_work: Target,
     /// The inspector preview, made the first time a media is in focus.
     preview: Option<Preview>,
+    /// The media grid's moving picture, made the first time.
+    hovered: hovered::Hovered,
     /// The shaders of softlight's own passes: correction, copy, rainbow.
     internal: Internal,
 }
@@ -284,6 +288,7 @@ impl Layers {
             gpu.keep_videos_coming(show, assets);
         }
         gpu.draw_preview(rs, &frame, &mut encoder, show, assets);
+        gpu.draw_hovered(rs, &frame, &mut encoder, show, assets);
         gpu.programs.finish_frame(&rs.queue);
         rs.queue.submit([encoder.finish()]);
         gpu.after_submit(&rs.device, self.frame);
@@ -359,10 +364,12 @@ impl Layers {
     }
 
     /// Texture of a library entry's thumbnail, once drawn (refreshed only
-    /// while the Media tab is open).
+    /// while the Media tab or the media grid is open); the moving one when it
+    /// is under the grid's pointer.
     #[must_use]
     pub fn thumbnail(&self, media: usize) -> Option<TextureId> {
-        self.pictures()?.thumbs.get(&media).map(|thumb| thumb.id)
+        let gpu = self.pictures()?;
+        gpu.hovered.texture(media).or_else(|| gpu.thumbs.get(&media).map(|thumb| thumb.id))
     }
 
     /// Texture of the inspector's large preview of the media in focus.
@@ -415,6 +422,7 @@ impl Gpu {
             thumbs: HashMap::new(),
             thumb_work: Target::new(device, "thumb work", THUMB),
             preview: None,
+            hovered: hovered::Hovered::default(),
             internal: Internal::new(),
         }
     }
@@ -432,6 +440,7 @@ impl Gpu {
         if let Some(preview) = self.preview.take() {
             renderer.free_texture(&preview.id);
         }
+        self.hovered.release(renderer);
         self.sources.images.clear();
         self.sources.videos.clear();
     }

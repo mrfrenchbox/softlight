@@ -244,7 +244,7 @@ fn ffmpeg_s_planes_turned_by_the_card_match_ffmpeg_s_own_colours() {
         .output()
         .unwrap();
     assert!(reference.status.success() && reference.stdout.len() == 64 * 48 * 4);
-    let mut player = Player::open(clip, Options { ffmpeg: Some(ffmpeg.to_path_buf()), blocks: false });
+    let mut player = Player::open(clip, Options { ffmpeg: Some(ffmpeg.to_path_buf()), blocks: false, ..Options::default() });
     let want = Want { head: Playhead::default(), span: Span::OPEN, mode: Mode::Once, rate: 0.0, limit: (64, 48) };
     let give_up = std::time::Instant::now() + std::time::Duration::from_secs(20);
     let picture = loop {

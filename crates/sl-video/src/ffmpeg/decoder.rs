@@ -50,6 +50,8 @@ struct State {
 struct Core {
     path: PathBuf,
     program: PathBuf,
+    /// `Options::one_core`.
+    one_core: bool,
     described: Described,
     pool: Arc<Pool>,
     state: Mutex<State>,
@@ -79,11 +81,12 @@ pub struct FfmpegDecoder {
 impl FfmpegDecoder {
     /// Asks `ffmpeg` (`program`) what `path` is, and starts the control
     /// thread. Waits for the description.
-    pub(crate) fn open(path: &Path, program: &Path) -> Result<Self, Failure> {
+    pub(crate) fn open(path: &Path, program: &Path, one_core: bool) -> Result<Self, Failure> {
         let described = probe::describe(path, program)?;
         let core = Arc::new(Core {
             path: path.to_path_buf(),
             program: program.to_path_buf(),
+            one_core,
             pool: Arc::default(),
             state: Mutex::new(State {
                 want: None,
@@ -328,6 +331,7 @@ fn start(core: &Core, id: u64, run: Run, limit: (u32, u32)) -> Result<Segment, S
             rate: core.described.clip.rate,
             wire: core.described.wire,
             limit,
+            one_core: core.one_core,
         },
         colors: core.described.colors,
         opaque: !core.described.clip.alpha,

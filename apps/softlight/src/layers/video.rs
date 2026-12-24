@@ -105,6 +105,15 @@ pub(super) fn thumbnail_shot<'a>(assets: &mut Assets, path: &'a Path) -> Shot<'a
     }
 }
 
+/// What a video gives the media grid's picture under the pointer, played
+/// since `seconds`.
+pub(super) fn hovered_shot<'a>(assets: &mut Assets, path: &'a Path, seconds: f64) -> Shot<'a> {
+    match assets.videos.hovered(path, seconds) {
+        Some(picture) => Shot::Picture { stream: Stream::Hovered(path.to_path_buf()), path, picture },
+        None => Shot::Waiting,
+    }
+}
+
 /// The shaders that turn a video picture into RGBA.
 #[derive(Debug)]
 pub(super) struct Shaders {

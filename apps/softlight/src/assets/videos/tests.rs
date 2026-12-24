@@ -143,6 +143,22 @@ fn a_thumbnail_takes_a_picture_a_player_already_gave() {
 }
 
 #[test]
+fn only_the_picture_under_the_pointer_moves_and_on_one_core() {
+    fn opens(_: PathBuf, options: Options) -> Box<dyn Decoder> {
+        assert!(options.one_core);
+        Box::new(Fake { status: Status::Playing, clip: Some(clip(25)), picture: Some(picture()), asked: Arc::default() })
+    }
+    let mut videos = with(HEAD, "un.mov", Status::Playing, 0.0);
+    videos.opener = Opener(opens);
+    assert!(videos.hovered(Path::new("un.mov"), 0.0).is_some());
+    assert_eq!(videos.players(), 2, "the show's own player is left alone");
+    assert!(videos.hovered(Path::new("deux.mov"), 0.0).is_some());
+    assert!(!videos.playing.contains_key(&Stream::Hovered("un.mov".into())));
+    videos.only_hovered(None);
+    assert!(videos.playing.keys().eq([&HEAD]));
+}
+
+#[test]
 fn what_players_learn_is_handed_over_once() {
     let mut videos = with(HEAD, "clip.mov", Status::Playing, 0.0);
     videos.retire_idle(1.0);

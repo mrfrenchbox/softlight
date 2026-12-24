@@ -116,6 +116,9 @@ pub struct Options {
     /// The graphics card takes block-compressed textures: HAP pictures are
     /// handed over as they are. Otherwise the processor decodes them.
     pub blocks: bool,
+    /// `ffmpeg` decodes on a single core: slower on a heavy video, but it
+    /// leaves the others to what is being shown.
+    pub one_core: bool,
 }
 
 /// Why a video did not open with the reader tried.
@@ -186,7 +189,7 @@ fn open(path: &Path, options: &Options) -> Result<Box<dyn Decoder>, Failure> {
         Err(OpenError::NotMine) => {}
     }
     let program = options.ffmpeg.as_deref().ok_or(Failure::NoFfmpeg)?;
-    match FfmpegDecoder::open(path, program) {
+    match FfmpegDecoder::open(path, program, options.one_core) {
         Ok(decoder) => Ok(Box::new(decoder)),
         Err(failure) => Err(failure),
     }

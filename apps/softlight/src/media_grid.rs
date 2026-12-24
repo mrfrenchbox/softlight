@@ -32,6 +32,9 @@ const NAME_HEIGHT: f32 = 20.0;
 const GAP: f32 = 10.0;
 /// Side of the star's corner on a tile.
 const STAR: f32 = 26.0;
+/// Seconds the pointer stays on a picture before it moves: crossing the
+/// grid starts no video.
+const HOVER_DELAY: f64 = 0.25;
 /// Width of the folders' column.
 const FOLDERS_WIDTH: f32 = 150.0;
 /// The share of the window the grid covers.
@@ -63,6 +66,8 @@ pub struct MediaGrid {
     recent: Vec<usize>,
     /// Only the files of this folder; `None`: everything.
     folder: Option<PathBuf>,
+    /// The picture under the pointer, and since when (`Show::now`).
+    hovered: Option<(usize, f64)>,
     /// The search field was given the keyboard.
     focused: bool,
 }
@@ -90,6 +95,21 @@ impl MediaGrid {
             && on_shelf
             && self.folder.as_deref().is_none_or(|f| folder_of(media) == Some(f))
             && media.name.to_lowercase().contains(&self.query.trim().to_lowercase())
+    }
+
+    /// The media whose picture moves now, and since how many seconds.
+    #[must_use]
+    pub fn moving(&self, now: f64) -> Option<(usize, f64)> {
+        let (media, since) = self.hovered?;
+        let seconds = now - since - HOVER_DELAY;
+        (seconds >= 0.0).then_some((media, seconds))
+    }
+
+    /// Notes which picture the pointer is on.
+    pub fn hover(&mut self, media: Option<usize>, now: f64) {
+        if self.hovered.map(|(m, _)| m) != media {
+            self.hovered = media.map(|m| (m, now));
+        }
     }
 
     /// Shows another shelf.
@@ -177,7 +197,7 @@ pub fn media_grid(ctx: &egui::Context, show: &mut Show, layers: &Layers) {
         ui.horizontal_top(|ui| {
             folder_column(ui, show, &mut grid);
             ui.separator();
-            ui.vertical(|ui| close |= tiles(ui, show, &grid, layers));
+            ui.vertical(|ui| close |= tiles(ui, show, &mut grid, layers));
         });
     });
     close |= modal.should_close() || ctx.input(|i| i.key_pressed(Key::Escape));
@@ -257,12 +277,13 @@ fn folder_column(ui: &mut Ui, show: &Show, grid: &mut MediaGrid) {
 
 /// The pictures: « Aucun », then the library's. Only the rows on screen
 /// are drawn. Whether to close.
-fn tiles(ui: &mut Ui, show: &mut Show, grid: &MediaGrid, layers: &Layers) -> bool {
+fn tiles(ui: &mut Ui, show: &mut Show, grid: &mut MediaGrid, layers: &Layers) -> bool {
     let found = grid.entries(show);
     let marked = matches!(grid.shelf, Shelf::Favourites | Shelf::Recent);
     let none = (grid.query.trim().is_empty() && !marked).then_some(None);
     let entries: Vec<Option<usize>> = none.into_iter().chain(found.into_iter().map(Some)).collect();
     if entries.is_empty() {
+        grid.hover(None, show.now);
         ui.label(RichText::new(grid.nothing(&show.media_marks)).color(theme::TEXT_MUTED));
         return false;
     }
@@ -270,6 +291,7 @@ fn tiles(ui: &mut Ui, show: &mut Show, grid: &MediaGrid, layers: &Layers) -> boo
     let tile = PICTURE + Vec2::new(0.0, NAME_HEIGHT);
     let columns = columns_in(ui.available_width());
     let mut close = false;
+    let mut hovered = None;
     ui.spacing_mut().item_spacing = Vec2::splat(GAP);
     egui::ScrollArea::vertical().id_salt("media-tiles").auto_shrink(false).show_rows(ui, tile.y, entries.len().div_ceil(columns), |ui, rows| {
         for row in entries.chunks(columns).skip(rows.start).take(rows.len()) {
@@ -280,6 +302,9 @@ fn tiles(ui: &mut Ui, show: &mut Show, grid: &MediaGrid, layers: &Layers) -> boo
                     let texture = entry.and_then(|i| layers.thumbnail(i));
                     let favourite = media.map(|m| show.media_marks.is_favourite(m));
                     let (response, starred) = draw_tile(ui, media, texture, playing, favourite);
+                    if response.contains_pointer() {
+                        hovered = *entry;
+                    }
                     if starred {
                         if let Some(media) = media {
                             show.media_marks.toggle_favourite(media);
@@ -292,6 +317,7 @@ fn tiles(ui: &mut Ui, show: &mut Show, grid: &MediaGrid, layers: &Layers) -> boo
             });
         }
     });
+    grid.hover(hovered, show.now);
     close
 }
 
@@ -489,6 +515,19 @@ mod tests {
         frame(ctx, show, time + 0.02, Vec::new());
         frame(ctx, show, time + 0.04, vec![button(true)]);
         frame(ctx, show, time + 0.06, vec![button(false)]);
+    }
+
+    #[test]
+    fn a_picture_moves_once_the_pointer_has_stayed_on_it() {
+        let mut grid = MediaGrid::default();
+        grid.hover(Some(2), 10.0);
+        assert_eq!(grid.moving(10.1), None, "the pointer only crosses it");
+        grid.hover(Some(2), 11.0);
+        assert_eq!(grid.moving(11.25), Some((2, 1.0)));
+        grid.hover(Some(3), 11.3);
+        assert_eq!(grid.moving(11.4), None, "another one waits its turn");
+        grid.hover(None, 11.5);
+        assert_eq!(grid.moving(20.0), None);
     }
 
     #[test]

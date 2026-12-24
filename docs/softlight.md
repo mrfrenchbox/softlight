@@ -334,6 +334,7 @@ Tes propres matériaux et effets (fichiers `.fs` du dossier `materiaux`) sont re
 **Grille des médias** : clique sur l'image de la surface dans l'inspecteur, ou clic droit sur la surface, « Choisir un média… » (pour un groupe : le bouton dans « Surfaces du groupe »). Une grande grille d'images s'ouvre par-dessus le plan.
 
 - **Un clic joue le média tout de suite**, aussi sur les sorties vidéo ; la grille reste ouverte pour en essayer un autre. Un double-clic le joue et ferme la grille. Échap ou « Fermer » la ferme.
+- **Aperçu animé** : laisse la souris un instant sur une vidéo, elle se met à jouer dans la grille, sans rien changer à ce qui est projeté (les matériaux bougent déjà). Une seule à la fois, sur un seul cœur du processeur ; si softlight est déjà ralenti, l'image reste fixe.
 - **Rechercher** par nom, filtrer par sorte (vidéos, images, matériaux, flux live) et par **dossier** : ce sont les dossiers de ton disque où sont tes fichiers.
 - **Favoris** : passe la souris sur une image et clique sur l'étoile dans son coin. L'onglet « Favoris » les réunit. Ils sont gardés sur cet ordinateur et se retrouvent dans tous tes shows (un matériau est reconnu à son nom de fichier, une image ou une vidéo à son emplacement).
 - **Récents** : les 24 derniers médias posés à la main sur une surface, le plus récent d'abord, gardés aussi sur cet ordinateur.

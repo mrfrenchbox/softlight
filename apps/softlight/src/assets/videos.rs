@@ -58,6 +58,8 @@ pub enum Stream {
     Head(HeadId),
     /// A library thumbnail: the first picture of the file.
     Thumbnail(PathBuf),
+    /// The media grid's picture under the pointer, which moves.
+    Hovered(PathBuf),
 }
 
 /// A player and what it gave.
@@ -145,8 +147,10 @@ fn idle_limit(interval: f64) -> f64 {
 
 /// How players open their files: with the `ffmpeg` found at start, and
 /// HAP's compressed textures handed over as they are when `blocks`.
-fn options(blocks: bool) -> Options {
-    Options { ffmpeg: crate::assets::ffmpeg().map(Path::to_path_buf), blocks }
+/// A picture that moves under the pointer keeps to one core: it must never
+/// take the processor from what is being shown.
+fn options(blocks: bool, stream: &Stream) -> Options {
+    Options { ffmpeg: crate::assets::ffmpeg().map(Path::to_path_buf), blocks, one_core: matches!(stream, Stream::Hovered(_)) }
 }
 
 impl Videos {
@@ -163,13 +167,13 @@ impl Videos {
         let (now, blocks) = (self.now, self.blocks);
         match self.playing.get_mut(&stream) {
             None => {
-                let player = (self.opener.0)(path.to_path_buf(), options(blocks));
+                let player = (self.opener.0)(path.to_path_buf(), options(blocks, &stream));
                 self.playing.insert(stream.clone(), Playing::new(player, path.to_path_buf(), now));
             }
             Some(playing) => {
                 if playing.try_again(now) {
                     // The new player says nothing yet: the old reason stays.
-                    playing.player = (self.opener.0)(playing.path.clone(), options(blocks));
+                    playing.player = (self.opener.0)(playing.path.clone(), options(blocks, &stream));
                     playing.opened = now;
                 }
             }
@@ -191,6 +195,23 @@ impl Videos {
         }
         let first = Want { head: Playhead::default(), span: Span::OPEN, mode: Mode::Loop, rate: 0.0, limit: THUMBNAIL_LIMIT };
         self.request(Stream::Thumbnail(path.to_path_buf()), path, &first)
+    }
+
+    /// A picture of `path` played in a loop since `seconds`, small and on
+    /// its own player, whatever the show does with the same video: the
+    /// media grid's, under the pointer. The one before is stopped at once.
+    pub fn hovered(&mut self, path: &Path, seconds: f64) -> Option<Arc<Picture>> {
+        self.only_hovered(Some(path));
+        let stream = Stream::Hovered(path.to_path_buf());
+        let length = self.playing.get(&stream).and_then(|p| p.player.clip()).and_then(|clip| clip.duration);
+        let span = Span::of(length, 0.0, 1.0);
+        let head = Playhead::start(span).advance(seconds, span, Mode::Loop);
+        self.request(stream, path, &Want { head, span, mode: Mode::Loop, rate: 1.0, limit: THUMBNAIL_LIMIT })
+    }
+
+    /// Stops the players of pictures under the pointer, but that of `path`.
+    pub fn only_hovered(&mut self, path: Option<&Path>) {
+        self.playing.retain(|stream, _| !matches!(stream, Stream::Hovered(p) if Some(p.as_path()) != path));
     }
 
     /// The thumbnail of `path` has its picture: the player started for it
@@ -252,8 +273,7 @@ impl Videos {
         for media in library {
             let Source::File(path) = &media.source else { continue };
             if media.category == Category::Video && self.probed.insert(path.clone()) {
-                let options = options(self.blocks);
-                self.prober.get_or_insert_with(|| Prober::start(Options { blocks: false, ..options })).ask(path.clone());
+                self.prober.get_or_insert_with(|| Prober::start(Options { ffmpeg: crate::assets::ffmpeg().map(Path::to_path_buf), ..Options::default() })).ask(path.clone());
             }
         }
     }
