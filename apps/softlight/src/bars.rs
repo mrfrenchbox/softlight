@@ -371,6 +371,9 @@ fn tempo(ui: &mut Ui, show: &mut Show, listen: &mut crate::listen::Listen) {
             show.set_bpm(bpm);
         }
     }
+    if !show.tempo.clock_followed {
+        octave_buttons(ui, show, listen);
+    }
     // Indicateur de la source de tempo actuelle (visible sans ouvrir le menu)
     let source_label = match listen.choice.source {
         sl_beat::Source::Manual => "Manuel",
@@ -383,6 +386,20 @@ fn tempo(ui: &mut Ui, show: &mut Show, listen: &mut crate::listen::Listen) {
     ui.separator();
     crate::tempo_menu::menu_button(ui, show, listen);
     crate::tempo_menu::auto_button(ui, show);
+}
+
+/// « ÷2 » and « ×2 »: the tempo counted twice slower or faster. Drawn in
+/// the top bar's right-to-left row, so « ÷2 » shows first.
+fn octave_buttons(ui: &mut Ui, show: &mut Show, listen: &mut crate::listen::Listen) {
+    for (label, times, hint) in [
+        ("×2", 2.0, "Deux fois plus vite. Quand le tempo suit le son, softlight garde ce choix : il ne passe jamais seul au double ni à la moitié."),
+        ("÷2", 0.5, "Deux fois plus lent. Quand le tempo suit le son, softlight garde ce choix : il ne passe jamais seul au double ni à la moitié."),
+    ] {
+        let possible = BPM_RANGE.contains(&(show.bpm * times));
+        if ui.add_enabled(possible, egui::Button::new(label).small()).on_hover_text(hint).clicked() {
+            listen.scale_tempo(show, times, std::time::Instant::now());
+        }
+    }
 }
 
 /// Which of the four beats of the bar is current, on the show's beat clock

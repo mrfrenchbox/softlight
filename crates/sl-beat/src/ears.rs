@@ -11,6 +11,11 @@
 //! - with the tempo held, its beat is put back in place every 16 beats
 //!   (the script: 64), with the tempo as heard then, so a tempo taken a
 //!   little off is corrected;
+//! - a tempo heard at twice or half the one held (or four times, a
+//!   quarter…) is the same music counted otherwise: it is brought back to
+//!   the one held, which never jumps to its double or its half by itself
+//!   (seen at the party of 20 December 2026: 92.7, 185.4, 92.7). The hand
+//!   chooses (`Ears::hold`, the ÷2 and ×2 buttons);
 //! - neither is done while the last 2 s are weak beside the window (a
 //!   break with pads and no kick): their beat would be the earlier
 //!   music's, and could put the show half a beat off.
@@ -41,6 +46,9 @@ const CHANGE_STEADY: u32 = 10;
 const CHANGE_CONFIDENCE: f64 = 0.25;
 /// The beat is put back in place every so many beats.
 const REALIGN_BEATS: f64 = 16.0;
+/// A tempo is twice, half… the one held when, once brought back, it is
+/// this close to it (a share of it): a DJ moves the pitch by less.
+const SAME_MUSIC: f64 = 0.04;
 /// Below this `Estimate::recent` the end of the window is a break: no
 /// tempo nor beat is given.
 const MIN_RECENT: f64 = 0.5;
@@ -67,13 +75,25 @@ pub struct Ears {
     steady: u32,
     /// When a tempo or a beat was last given.
     last_given: f64,
+    /// When a beat of the tempo held last fell, as far as is known.
+    last_beat: f64,
 }
 
 impl Ears {
     /// Ears for a sound at `rate` samples per second.
     #[must_use]
     pub fn new(rate: u32) -> Self {
-        Self { detector: Detector::new(rate), peak: 0.0, held: None, previous: 0.0, steady: 0, last_given: f64::NEG_INFINITY }
+        Self { detector: Detector::new(rate), peak: 0.0, held: None, previous: 0.0, steady: 0, last_given: f64::NEG_INFINITY, last_beat: 0.0 }
+    }
+
+    /// The hand's choice: the tempo held is `bpm` from now on, with a beat
+    /// at `beat_at` (the caller's seconds). What is heard at its double or
+    /// its half is then brought back to it.
+    pub fn hold(&mut self, bpm: f64, beat_at: f64) {
+        if bpm.is_finite() && bpm > 0.0 && beat_at.is_finite() {
+            self.held = Some(bpm);
+            self.last_beat = beat_at;
+        }
     }
 
     /// Adds samples (one channel, -1 to 1).
@@ -94,6 +114,7 @@ impl Ears {
             let hearing = if peak <= SILENT_PEAK { Hearing::Silence } else { Hearing::NoRhythm };
             return (hearing, None);
         };
+        let estimate = self.as_held(now, estimate);
         let heard = self.follow(now, estimate);
         // A tempo heard far from the one held is said while it is checked.
         let hearing = match self.held {
@@ -101,6 +122,28 @@ impl Ears {
             _ => Hearing::Searching(to_f32(estimate.bpm)),
         };
         (hearing, heard)
+    }
+
+    /// The estimate, counted as the tempo held is when it is the same
+    /// music at twice, half… its tempo; as it is otherwise.
+    fn as_held(&self, now: f64, estimate: Estimate) -> Estimate {
+        let Some(held) = self.held else { return estimate };
+        // How many times faster it is heard: 2, 4, 1/2…
+        let times = (estimate.bpm / held).log2().round().exp2();
+        let bpm = estimate.bpm / times;
+        #[allow(clippy::float_cmp)] // an exact power of two
+        if times == 1.0 || (bpm - held).abs() > held * SAME_MUSIC {
+            return estimate;
+        }
+        let mut since_beat = estimate.since_beat;
+        if times > 1.0 {
+            // Only one beat heard in `times` is a beat of the tempo held:
+            // the one where its beats are expected.
+            let beats = (now - since_beat - self.last_beat) * held / 60.0;
+            let off = ((beats - beats.round()) * times).round() / times;
+            since_beat += off * 60.0 / held;
+        }
+        Estimate { bpm, since_beat, ..estimate }
     }
 
     /// Counts an estimate; gives a tempo when it is taken, or its beat
@@ -117,20 +160,23 @@ impl Ears {
                 if now - self.last_given < REALIGN_BEATS * 60.0 / held {
                     return None;
                 }
-                self.held = Some(estimate.bpm);
-                self.last_given = now;
-                Some(Heard { bpm: estimate.bpm, beat_at })
+                Some(self.give(now, estimate.bpm, beat_at))
             }
             held => {
                 let sure = if held.is_some() { self.steady >= CHANGE_STEADY && estimate.confidence > CHANGE_CONFIDENCE } else { estimate.confidence > FIRST_CONFIDENCE };
                 if !sure {
                     return None;
                 }
-                self.held = Some(estimate.bpm);
-                self.last_given = now;
-                Some(Heard { bpm: estimate.bpm, beat_at })
+                Some(self.give(now, estimate.bpm, beat_at))
             }
         }
+    }
+    /// Holds a tempo and its beat, given to the show at `now`.
+    fn give(&mut self, now: f64, bpm: f64, beat_at: f64) -> Heard {
+        self.held = Some(bpm);
+        self.last_given = now;
+        self.last_beat = beat_at;
+        Heard { bpm, beat_at }
     }
 }
 
@@ -213,6 +259,71 @@ mod tests {
         let (given, hearing) = run(&mut ears, &noise, 44_100, 10.0);
         assert!(given.is_empty(), "{given:?}");
         assert_eq!(hearing, Hearing::NoRhythm);
+    }
+
+    /// An estimate as sure as can be, its last beat at `beat_at`.
+    fn sure(now: f64, bpm: f64, beat_at: f64) -> Estimate {
+        Estimate { bpm, confidence: 0.9, since_beat: now - beat_at, recent: 1.0 }
+    }
+
+    #[test]
+    fn a_tempo_heard_at_its_double_or_its_half_stays_the_one_held() {
+        for (held, heard) in [(92.7, 185.4), (185.4, 92.7), (45.0, 180.0)] {
+            let mut ears = Ears::new(48_000);
+            ears.hold(held, 0.0);
+            let mut given = Vec::new();
+            for half_seconds in 1..120 {
+                let now = f64::from(half_seconds) * 0.5;
+                // The last beat heard: of the double, it may be between two
+                // beats of the tempo held.
+                let period = 60.0 / heard;
+                let estimate = sure(now, heard, (now / period).floor() * period);
+                let estimate = ears.as_held(now, estimate);
+                given.extend(ears.follow(now, estimate));
+            }
+            assert!(given.len() > 2, "the beat is still put back in place: {given:?}");
+            for heard in given {
+                assert!((heard.bpm - held).abs() < 0.01, "{heard:?} instead of {held}");
+                assert!(off_beat(heard.beat_at, held, 0.0) < 0.01, "{heard:?} is between two beats at {held}");
+            }
+        }
+    }
+
+    #[test]
+    fn the_pitch_moved_while_heard_at_the_double_is_followed() {
+        let mut ears = Ears::new(48_000);
+        ears.hold(92.7, 0.0);
+        let mut last = None;
+        for half_seconds in 1..60 {
+            let now = f64::from(half_seconds) * 0.5;
+            let estimate = ears.as_held(now, sure(now, 189.0, now));
+            last = ears.follow(now, estimate).or(last);
+        }
+        assert!(last.is_some_and(|h| (h.bpm - 94.5).abs() < 0.01), "{last:?}");
+    }
+
+    #[test]
+    fn another_music_near_the_double_is_another_tempo() {
+        let mut ears = Ears::new(48_000);
+        ears.hold(92.7, 0.0);
+        let heard = ears.as_held(10.0, sure(10.0, 174.0, 9.9));
+        assert!((heard.bpm - 174.0).abs() < 1e-9, "{heard:?}");
+    }
+
+    #[test]
+    fn the_hand_chooses_the_half_and_the_sound_keeps_it() {
+        let mut ears = Ears::new(44_100);
+        let sound = beat(174.0, 40.0, 44_100, 0.02);
+        let (before, after) = sound.split_at(44_100 * 15);
+        let (first, _) = run(&mut ears, before, 44_100, 0.0);
+        let first = first.last().copied().unwrap_or_else(|| unreachable!("nothing heard"));
+        assert!((first.bpm - 174.0).abs() < 1.0);
+        ears.hold(first.bpm / 2.0, first.beat_at);
+        let (given, hearing) = run(&mut ears, after, 44_100, 15.0);
+        assert!(!given.is_empty());
+        assert!(given.iter().all(|h| (h.bpm - 87.0).abs() < 0.5), "{given:?}");
+        assert!(given.iter().all(|h| off_beat(h.beat_at, 87.0, first.beat_at) < 0.05), "{given:?}");
+        assert!(matches!(hearing, Hearing::Steady(bpm) if (bpm - 87.0).abs() < 0.5), "{hearing:?}");
     }
 
     #[test]

@@ -8,10 +8,10 @@ Décidée avec François le 24 décembre 2026, après la soirée BFK du 20 déce
 
 | # | Travail | Bloc | État |
 |---|---|---|---|
-| 1 | Découpes gardées en mémoire | Fluidité | codé le 24 décembre, branche `fluidite/decoupes`, à essayer à l'écran |
-| 2 | Tempo qui ne saute plus au double ni à la moitié | Fluidité | à faire |
+| 1 | Découpes gardées en mémoire | Fluidité | dans `main` le 24 décembre, à essayer à l'écran |
+| 2 | Tempo qui ne saute plus au double ni à la moitié | Fluidité | codé le 24 décembre, à essayer avec de la musique |
 | 3 | Choix des médias : grande grille d'images | Ergonomie | à faire, croquis choisi |
-| 4 | Scènes et cues : banques à la MadMapper | Ergonomie | décidé, croquis à valider |
+| 4 | Scènes et cues : banques à la MadMapper | Ergonomie | décidé, croquis validé |
 | 5 | Dessin et calage, panneau de réglages, lumières et patch | Ergonomie | à discuter, ordre à fixer |
 | 6 | Entrées vidéo (caméra, NDI), laser, visualiseur 3D | Nouveautés | voir `plan-vague3.md` 4.6, 4.7, 4.9, 4.10 |
 | 7 | Télécommande téléphone, son des vidéos, grande timeline | Nouveautés | voir `plan-vague3.md` 4.3, 4.4, 4.5, 4.8 |
@@ -32,7 +32,8 @@ Les corrections de la section 3 n'ont pas encore de place dans cet ordre.
 
 - **Vu à la soirée** : le tempo est passé de 92,7 à 185,4 BPM, puis est revenu.
 - **Cause probable** : `sl-beat` cherche entre 85 et 205 BPM (`ears.rs`), une plage de plus d'une octave : un tempo et son double y tiennent tous les deux.
-- **Proposé, à confirmer par François** : garder le tempo en cours et refuser de passer seul à son double ou à sa moitié, avec des boutons ×2 et ÷2 pour corriger à la main. Autre choix possible : une plage de tempo réglable.
+- **Décidé par François et fait** : le tempo tenu ne passe jamais seul à son double ni à sa moitié ; boutons ÷2 et ×2 à côté du BPM pour corriger à la main (`ears.rs`, `Ears::as_held` et `hold` ; `Listen::scale_tempo`).
+- **Règle** : un tempo entendu au double ou à la moitié, à 4 % près, est ramené au tempo tenu. Au-delà, c'est un autre morceau : il est suivi. Un vrai passage au double (par exemple 87 puis 174) demande donc un clic sur ×2.
 
 ## 2. Ergonomie
 
@@ -77,7 +78,7 @@ Premier écran après les médias.
 
 **Demandé par François (24 décembre)** : de vraies banques toujours disponibles, à la MadMapper, au lieu d'une liste à faire défiler.
 
-**Croquis proposé, pas encore validé** :
+**Croquis validé par François le 24 décembre** :
 
 ```
 +--------------------------------------------------------------+
@@ -92,7 +93,9 @@ Premier écran après les médias.
 +--------------------------------------------------------------+
 ```
 
-À décider : nombre de cases par banque ; GO et l'enchaînement auto restent-ils dans la banque ou passent-ils à la suivante ; où va l'éditeur de timeline, aujourd'hui à droite des listes. Obligatoire : un ancien show s'ouvre avec toutes ses scènes et ses cues, rangées dans des banques.
+**Décidé** : 16 cases par banque (2 rangées de 8) ; GO et l'enchaînement auto restent dans la banque. Un clic sur un onglet change de banque sans rien lancer, un clic sur une case lance.
+
+À décider : où va l'éditeur de timeline, aujourd'hui à droite des listes. Obligatoire : un ancien show s'ouvre avec toutes ses scènes et ses cues, rangées dans des banques.
 
 ### 2.3 Les autres écrans
 

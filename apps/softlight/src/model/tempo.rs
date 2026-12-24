@@ -194,13 +194,35 @@ impl Show {
         let since = self.clock_time.map_or(0.0, |before| at - before);
         let bpm = if self.bpm.is_finite() { f64::from(self.bpm.max(0.0)) } else { 0.0 };
         let beats = self.beat_clock + since * bpm / 60.0;
-        let shift = (beats / unit).round() * unit - beats;
+        self.shift_beats((beats / unit).round() * unit - beats);
+    }
+
+    /// Moves the beat clock, and with it all that plays on it, so that
+    /// nothing jumps.
+    fn shift_beats(&mut self, shift: f64) {
         self.beat_clock += shift;
         self.scene_started += shift;
         for (_, started) in &mut self.active_cues {
             *started += shift;
         }
         self.videos.shift_beats(shift);
+    }
+
+    /// The tempo times `times` (0.5 or 2, the ÷2 and ×2 buttons): the same
+    /// music counted otherwise, so a bar line of the slower tempo is one
+    /// of the faster, and the timelines do not jump. The taps so far are
+    /// forgotten. `false`, and nothing done, out of `BPM_RANGE`.
+    pub fn scale_tempo(&mut self, times: f32) -> bool {
+        let bpm = self.bpm * times;
+        if !BPM_RANGE.contains(&bpm) {
+            return false;
+        }
+        self.bpm = bpm;
+        self.tempo.taps = TapTempo::default();
+        let bar = f64::from(BAR);
+        let ahead = (self.beat_clock * f64::from(times) - self.beat_clock).rem_euclid(bar);
+        self.shift_beats(if ahead > bar / 2.0 { ahead - bar } else { ahead });
+        true
     }
 
     /// The tempo typed, kept within `BPM_RANGE`; not a number is ignored.
@@ -381,6 +403,24 @@ mod tests {
         show.update(1.0);
         let bar = show.beat_clock / 4.0;
         assert!((bar - bar.round()).abs() < 1e-6, "the last tap is a bar line: {}", show.beat_clock);
+    }
+
+    #[test]
+    fn twice_the_tempo_keeps_the_bar_line_and_the_timelines() {
+        let mut show = Show::empty(Path::new("pas-de-materiaux"));
+        show.bpm = 90.0;
+        show.store_scene();
+        show.launch_scene(0);
+        show.update(0.0);
+        show.update(4.5); // 6.75 beats: 2.75 beats into the second bar.
+        let timeline = show.clip_elapsed_beats().unwrap();
+        assert!(show.scale_tempo(2.0));
+        assert!((show.bpm - 180.0).abs() < 1e-3);
+        // 5.5 beats into it at twice the tempo: 1.5 beats after a bar line.
+        assert!((show.beat_clock.rem_euclid(4.0) - 1.5).abs() < 1e-6, "{}", show.beat_clock);
+        assert!((show.clip_elapsed_beats().unwrap() - timeline).abs() < 1e-3, "no jump");
+        assert!(!show.scale_tempo(2.0), "360 BPM is too fast");
+        assert!((show.bpm - 180.0).abs() < 1e-3);
     }
 
     #[test]
