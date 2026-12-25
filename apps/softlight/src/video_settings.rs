@@ -31,6 +31,8 @@ pub enum VideoKey {
     End,
     /// Where a launched scene or cue finds it (`STARTS`).
     Start,
+    /// How loud its sound is (`sound.rs`).
+    Volume,
 }
 
 /// The modes, in the order of `VideoKey::Mode`'s number.
@@ -50,7 +52,7 @@ const ON: f32 = 0.5;
 
 impl VideoKey {
     /// Every setting, in the inspector's order.
-    pub const ALL: [Self; 8] = [Self::Speed, Self::Mode, Self::In, Self::Out, Self::TempoSync, Self::Beats, Self::End, Self::Start];
+    pub const ALL: [Self; 9] = [Self::Speed, Self::Mode, Self::In, Self::Out, Self::TempoSync, Self::Beats, Self::End, Self::Start, Self::Volume];
 
     /// The name the inspector shows.
     #[must_use]
@@ -64,6 +66,7 @@ impl VideoKey {
             Self::Beats => "Durée (temps)",
             Self::End => "À la fin",
             Self::Start => "Au lancement",
+            Self::Volume => "Volume du son",
         }
     }
 
@@ -73,7 +76,7 @@ impl VideoKey {
         match self {
             Self::Speed => unit_of_speed(1.0),
             Self::Beats => unit_of_beats(USUAL_BEATS),
-            Self::Out => 1.0,
+            Self::Out | Self::Volume => 1.0,
             Self::Mode | Self::In | Self::TempoSync | Self::End | Self::Start => 0.0,
         }
     }
@@ -83,20 +86,20 @@ impl VideoKey {
     /// something else, a point that slides would make the picture search.
     #[must_use]
     pub const fn glides(self) -> bool {
-        matches!(self, Self::Speed)
+        matches!(self, Self::Speed | Self::Volume)
     }
 
     /// Whether it changes at once at a key of a timeline, instead of
     /// gliding to it. (A point that glides there was asked for: a scrub.)
     #[must_use]
     pub const fn steps(self) -> bool {
-        !matches!(self, Self::Speed | Self::In | Self::Out)
+        !matches!(self, Self::Speed | Self::In | Self::Out | Self::Volume)
     }
 
     /// Whether a tempo effect can move it.
     #[must_use]
     pub const fn takes_tempo_effect(self) -> bool {
-        matches!(self, Self::Speed | Self::In | Self::Out)
+        matches!(self, Self::Speed | Self::In | Self::Out | Self::Volume)
     }
 
     /// The names of its choices, for a setting that is one.
@@ -109,7 +112,7 @@ impl VideoKey {
             Self::End => Some(&ENDS),
             Self::Start => Some(&STARTS),
             Self::TempoSync => Some(&SWITCH),
-            Self::Speed | Self::In | Self::Out | Self::Beats => None,
+            Self::Speed | Self::In | Self::Out | Self::Beats | Self::Volume => None,
         }
     }
 }
@@ -273,10 +276,10 @@ mod tests {
     }
 
     #[test]
-    fn every_choice_has_its_names_and_only_the_speed_glides() {
+    fn every_choice_has_its_names_and_only_the_speed_and_the_volume_glide() {
         for key in VideoKey::ALL {
             assert!(!key.label().is_empty());
-            assert_eq!(key.glides(), key == VideoKey::Speed);
+            assert_eq!(key.glides(), matches!(key, VideoKey::Speed | VideoKey::Volume));
             if let Some(names) = key.choices() {
                 assert!(names.len() >= 2 && !key.takes_tempo_effect());
             }
@@ -287,6 +290,6 @@ mod tests {
     #[test]
     fn keys_keep_their_names_in_show_files() {
         let names: Vec<String> = VideoKey::ALL.iter().map(|k| serde_json::to_string(k).unwrap()).collect();
-        assert_eq!(names, ["\"Speed\"", "\"Mode\"", "\"In\"", "\"Out\"", "\"TempoSync\"", "\"Beats\"", "\"End\"", "\"Start\""]);
+        assert_eq!(names, ["\"Speed\"", "\"Mode\"", "\"In\"", "\"Out\"", "\"TempoSync\"", "\"Beats\"", "\"End\"", "\"Start\"", "\"Volume\""]);
     }
 }

@@ -240,6 +240,19 @@ impl Files {
         self.remember(|p| p.remote = choice);
     }
 
+    /// The videos' sound, as this computer remembers it.
+    #[must_use]
+    pub const fn sound(&self) -> &crate::sound::Choice {
+        &self.preferences.sound
+    }
+
+    /// Keeps the choices made for the sound in the preferences.
+    pub fn remember_sound(&mut self, choice: &crate::sound::Choice) {
+        if self.preferences.sound != *choice {
+            self.remember(|p| p.sound = choice.clone());
+        }
+    }
+
     /// The phones paired on this computer.
     #[must_use]
     pub fn phones(&self) -> Vec<sl_remote::Phone> {

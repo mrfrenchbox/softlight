@@ -398,6 +398,19 @@ ffmpeg, version 4.3 ou plus récente (celui de Homebrew sur Mac convient), est c
 - Une vidéo que softlight ne peut pas lire : l'inspecteur affiche « Vidéo illisible » et la raison (fichier introuvable, fichier incomplet ou abîmé, fichier abîmé ou format inconnu, pas d'image dans ce fichier, accès refusé, ou le message de ffmpeg). Sa vignette reste noire et softlight la réessaie toutes les 10 secondes ; une surface ou l'aperçu qui la joue la réessaie toutes les 5 secondes, sans rien lancer de plus entre deux essais : une vidéo sur une clé USB branchée en retard démarre toute seule. Seuls les fichiers de l'ordinateur sont lus : une adresse (http://…) donne « pas un fichier de cet ordinateur ».
 - Une vidéo que personne ne montre depuis 2 secondes (ni surface visible dans la fenêtre, ni aperçu) arrête de décoder ; sa lecture, elle, continue avec le show : quand elle réapparaît, elle reprend à l'instant où elle en est.
 
+### Le son des vidéos
+
+Le bouton haut-parleur, à côté de « Vidéo », ouvre le menu du son : l'interrupteur **Son des vidéos**, le **volume général** et la **sortie** (celle du système, ou une autre). Ces trois choix restent sur cet ordinateur, ils ne sont pas dans le show. Le son est **éteint tant que tu ne l'as pas allumé une fois** : un show d'avant joue comme avant.
+
+- Le son s'entend quand « Vidéo » est envoyée, et suit l'image : boucle, point d'entrée, pause, vidéo relancée par une scène.
+- **Volume du son**, dans la « Lecture » d'une vidéo (pour toutes ses surfaces) ou d'une surface (pour elle seule). Il glisse avec le fondu d'une scène et se prête aux effets au tempo et à la timeline, comme l'opacité.
+- Une surface cachée ou transparente ne s'entend pas : son opacité baisse aussi son son. Une même vidéo sur plusieurs surfaces ne s'entend qu'une fois, là où elle est la plus forte.
+- **Muet** : une vidéo en accéléré, au ralenti ou calée sur le tempo, un aller-retour, l'aperçu de l'inspecteur. 16 sons à la fois au plus.
+- **Le noir coupe la lumière et l'image, pas le son.**
+- Le menu dit sur quelle sortie ça joue, quelles vidéos s'entendent, et lesquelles n'ont pas de son. Une sortie débranchée est réessayée toutes les 5 secondes.
+- Il faut `ffmpeg`, même pour les vidéos HAP.
+- Avec « Suivre le son » sur « Son du PC », softlight entend aussi le son de ses propres vidéos.
+
 Les couleurs des images, vidéos et matériaux sont maintenant affichées telles que les shaders les calculent : elles étaient trop sombres jusqu'ici.
 
 ## Contrôleurs MIDI

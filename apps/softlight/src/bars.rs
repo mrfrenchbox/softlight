@@ -123,7 +123,7 @@ pub enum DmxState {
 /// switch asked; the other controls change `show` directly, and the search
 /// button opens the command palette (`palette_open`). `steps`: what the
 /// menu's « Annuler » and « Refaire » would do.
-pub fn top_bar(ui: &mut Ui, show: &mut Show, listen: &mut crate::listen::Listen, palette_open: &mut bool, dmx: DmxState, steps: Steps<'_>) -> Option<BarAction> {
+pub fn top_bar(ui: &mut Ui, show: &mut Show, (listen, sound): (&mut crate::listen::Listen, &mut crate::sound::Sound), palette_open: &mut bool, dmx: DmxState, steps: Steps<'_>) -> Option<BarAction> {
     let mut file = None;
     let mut toggle = false;
     ui.horizontal_centered(|ui| {
@@ -149,6 +149,7 @@ pub fn top_bar(ui: &mut Ui, show: &mut Show, listen: &mut crate::listen::Listen,
             ui.add_space(theme::UNIT);
             toggle = dmx_button(ui, dmx);
             ui.add_space(theme::UNIT * 0.5);
+            crate::sound_menu::menu_button(ui, sound, show.video_on);
             video_button(ui, show);
             ui.add_space(theme::UNIT * 2.0);
             tempo(ui, show, listen);

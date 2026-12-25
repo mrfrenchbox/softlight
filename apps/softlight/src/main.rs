@@ -138,6 +138,8 @@ mod scenes_ui;
 mod session;
 mod shell;
 mod sidebar;
+mod sound;
+mod sound_menu;
 mod state;
 mod surface_draw;
 mod tempo_menu;
@@ -240,6 +242,8 @@ struct DesignApp {
     /// « Source du tempo »: the tempo heard in the sound, listened to in
     /// the background.
     listen: listen::Listen,
+    /// The videos' sound, played in the background.
+    sound: sound::Sound,
     /// The real patch: fixture types, fixtures, addresses, destinations.
     patch: sl_show::Show,
     /// The DMX output: off at launch and whenever another show is put in
@@ -368,6 +372,7 @@ impl DesignApp {
         let pads = if capture.active() { pads::Pads::without_devices() } else { pads::Pads::start() };
         let remote = if capture.active() { remote::Remote::default() } else { remote::Remote::start(files.remote(), files.phones()) };
         let listen = if capture.active() { listen::Listen::without_devices() } else { listen::Listen::start(files.tempo_source().clone()) };
+        let sound = sound::Sound::start(if capture.active() { sound::Choice::default() } else { files.sound().clone() });
         Self {
             show,
             canvas: CanvasState::default(),
@@ -387,6 +392,7 @@ impl DesignApp {
             remote,
             remote_view: remote_window::RemoteView::default(),
             listen,
+            sound,
             patch,
             dmx: dmx_output::DmxOutput::default(),
             frames: sl_engine::Frames::default(),
@@ -620,7 +626,7 @@ impl DesignApp {
         egui::Panel::top("top")
             .exact_size(48.0)
             .frame(panel_frame())
-            .show(ui, |ui| bars::top_bar(ui, &mut self.show, &mut self.listen, &mut self.palette.open, dmx, steps))
+            .show(ui, |ui| bars::top_bar(ui, &mut self.show, (&mut self.listen, &mut self.sound), &mut self.palette.open, dmx, steps))
             .inner
     }
 
@@ -693,10 +699,10 @@ impl DesignApp {
 
     /// The frame's work before anything is drawn: the blackout key, the
     /// window's fit, the review scenario, file shortcuts and drops, the
-    /// patch's mirror, the show's output, then the pictures on the
-    /// graphics card. (The screens and the user's materials were looked up
+    /// patch's mirror, the show's output (`now`, on its clock, is the
+    /// instant `at`) and its sound, then the pictures on the graphics card. (The screens and the user's materials were looked up
     /// just before the frame, without the lock: `between_frames.rs`.)
-    fn prepare_frame(&mut self, ctx: &egui::Context, frame: &eframe::Frame, now: f64) {
+    fn prepare_frame(&mut self, ctx: &egui::Context, frame: &eframe::Frame, (now, at): (f64, std::time::Instant)) {
         // Safety first: before any field or question can take the keys,
         // and to the output at once, before the frame's long work.
         keys::safety_shortcuts(ctx, &mut self.show);
@@ -721,6 +727,7 @@ impl DesignApp {
         self.remote.input(&mut self.show, now);
         self.listen.input(&mut self.show, now, std::time::Instant::now());
         self.show.update(now);
+        self.sound.follow(&self.show, at);
         self.timings.lap(perf::Part::Prepare);
         if let Some(render_state) = frame.wgpu_render_state() {
             self.assets.videos.set_card(self.files.card_videos());
@@ -743,9 +750,10 @@ impl DesignApp {
     /// calls without the lock), then `end_frame`.
     fn frame(&mut self, ui: &mut egui::Ui, frame: &eframe::Frame, waited: std::time::Duration) {
         let ctx = ui.ctx().clone();
-        let now = self.clock(std::time::Instant::now());
+        let at = std::time::Instant::now();
+        let now = self.clock(at);
         self.timings.begin(waited, now);
-        self.prepare_frame(&ctx, frame, now);
+        self.prepare_frame(&ctx, frame, (now, at));
 
         // While a question is on screen, only its answer acts.
         let asking = self.files.asking() || fixture_delete::asking(&ctx) || tiles_ui::asking(&ctx);
@@ -775,6 +783,10 @@ impl DesignApp {
         self.follow_files(&ctx);
         // A new « Source du tempo » is a preference of this computer.
         self.files.remember_tempo_source(&self.listen.choice);
+        // So is the sound's; its volume once the slider is let go.
+        if !ctx.input(|i| i.pointer.any_down()) {
+            self.files.remember_sound(self.sound.choice());
+        }
         self.collect_asked(&ctx);
         self.send_dmx();
         self.timings.lap(perf::Part::FilesDmx);

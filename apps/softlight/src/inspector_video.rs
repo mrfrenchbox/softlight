@@ -17,7 +17,7 @@ use crate::state::{Setting, Value, VideoKey};
 use crate::theme;
 use crate::video_play::Viewer;
 use crate::video_settings::{self, MAX_BEATS, unit_of_beats, unit_of_speed};
-use crate::widgets::{LABEL_WIDTH, choice_button, choice_row, section_header, setting_row_with};
+use crate::widgets::{LABEL_WIDTH, choice_button, choice_row, section_header, setting_row, setting_row_with};
 
 /// Speeds offered as buttons, as factors.
 const SPEEDS: [(f32, &str); 4] = [(0.0, "0 %"), (0.5, "50 %"), (1.0, "100 %"), (2.0, "200 %")];
@@ -121,6 +121,12 @@ fn playback_rows(ui: &mut Ui, show: &mut Show, setting: &dyn Fn(VideoKey) -> Set
     }
     choice_row(ui, show, VideoKey::End.label(), setting(VideoKey::End), default(VideoKey::End), &video_settings::ENDS);
     choice_row(ui, show, VideoKey::Start.label(), setting(VideoKey::Start), default(VideoKey::Start), &video_settings::STARTS);
+    setting_row(ui, show, VideoKey::Volume.label(), setting(VideoKey::Volume), default(VideoKey::Volume));
+    if crate::sound::mute_by_playback(show, viewer) {
+        hint(ui, "Muette : le son ne s'entend qu'à 100 % de vitesse, en boucle ou une fois.");
+    } else {
+        hint(ui, "S'entend quand le haut-parleur en haut est allumé et que « Vidéo » est envoyée.");
+    }
     let settings = show.output.number(setting(VideoKey::Mode), default(VideoKey::Mode));
     let ping_pong = video_settings::choice_of(settings, video_settings::MODES.len()) == 2;
     let playback = crate::video_settings::VideoSettings::read(|key| show.output.number(setting(key), default(key))).playback;

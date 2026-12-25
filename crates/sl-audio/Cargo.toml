@@ -1,0 +1,26 @@
+[package]
+name = "sl-audio"
+description = "softlight's sound: the soundtracks of videos and plain sound files decoded by ffmpeg, mixed and played on a sound output, each held to a position given from outside (no interface)"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+cpal = "0.18.2"
+# The queue between a track's decoder and the sound card's callback, which
+# must never wait for a lock (MIT or Apache-2.0).
+rtrb = "0.4.1"
+sl-video = { path = "../sl-video" }
+
+# Linux: as `sl-beat`, PulseAudio's protocol, which PipeWire speaks too.
+[target.'cfg(target_os = "linux")'.dependencies]
+cpal = { version = "0.18.2", features = ["pulseaudio"] }
+
+[dev-dependencies]
+tempfile = "3.27.0"
+
+[lints]
+workspace = true

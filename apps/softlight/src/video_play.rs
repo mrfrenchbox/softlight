@@ -39,6 +39,14 @@ pub enum Viewer {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct HeadId(u64);
 
+impl HeadId {
+    /// The number itself: whose sound it is, for the speaker.
+    #[must_use]
+    pub const fn number(self) -> u64 {
+        self.0
+    }
+}
+
 #[cfg(test)]
 impl HeadId {
     /// A playhead's number, for tests made without playheads.

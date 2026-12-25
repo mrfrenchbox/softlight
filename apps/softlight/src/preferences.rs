@@ -37,6 +37,11 @@ const FAVOURITE_MEDIA: &str = "medias_favoris";
 const RECENT_MEDIA: &str = "medias_recents";
 /// The key of « La carte graphique décode les vidéos lourdes ».
 const CARD_VIDEOS: &str = "videos_par_la_carte";
+/// The keys of « Son des vidéos », of its output (absent or null: the
+/// system's) and of the general volume, 0 to 100.
+const SOUND: &str = "son_des_videos";
+const SOUND_DEVICE: &str = "sortie_son";
+const SOUND_VOLUME: &str = "volume_du_son";
 /// The keys of « Télécommande » and of its port.
 const REMOTE: &str = "telecommande";
 const REMOTE_PORT: &str = "port_telecommande";
@@ -93,6 +98,8 @@ pub struct Preferences {
     pub card_videos: bool,
     /// The phone remote. Off unless the file says so.
     pub remote: crate::remote::Choice,
+    /// The videos' sound. Off unless the file says so.
+    pub sound: crate::sound::Choice,
 }
 
 impl Default for Preferences {
@@ -106,6 +113,7 @@ impl Default for Preferences {
             media_marks: MediaMarks::default(),
             card_videos: true,
             remote: crate::remote::Choice::default(),
+            sound: crate::sound::Choice::default(),
         }
     }
 }
@@ -130,6 +138,7 @@ impl Preferences {
             media_marks: MediaMarks::read(texts_of(&value, FAVOURITE_MEDIA), texts_of(&value, RECENT_MEDIA)),
             card_videos: value.get(CARD_VIDEOS).and_then(Value::as_bool).unwrap_or(true),
             remote: remote_of(&value),
+            sound: sound_of(&value),
         }
     }
 
@@ -148,6 +157,9 @@ impl Preferences {
             CARD_VIDEOS: self.card_videos,
             REMOTE: self.remote.on,
             REMOTE_PORT: self.remote.port,
+            SOUND: self.sound.on,
+            SOUND_DEVICE: self.sound.device,
+            SOUND_VOLUME: self.sound.volume,
         });
         std::fs::write(folder.join(FILE), value.to_string())
     }
@@ -168,6 +180,17 @@ fn remote_of(value: &Value) -> crate::remote::Choice {
     crate::remote::Choice { on: value.get(REMOTE).and_then(Value::as_bool).unwrap_or(usual.on), port: port.unwrap_or(usual.port) }
 }
 
+/// The videos' sound a preferences file holds.
+fn sound_of(value: &Value) -> crate::sound::Choice {
+    let usual = crate::sound::Choice::default();
+    let volume = value.get(SOUND_VOLUME).and_then(Value::as_u64).and_then(|v| u8::try_from(v.min(100)).ok());
+    crate::sound::Choice {
+        on: value.get(SOUND).and_then(Value::as_bool).unwrap_or(usual.on),
+        device: value.get(SOUND_DEVICE).and_then(Value::as_str).map(str::to_owned),
+        volume: volume.unwrap_or(usual.volume),
+    }
+}
+
 /// The « Source du tempo » a preferences file holds; an unknown source is
 /// « Manuel ».
 fn tempo_of(value: &Value) -> sl_beat::Choice {
@@ -185,7 +208,7 @@ mod tests {
     fn preferences_read_back_and_bad_files_mean_nothing_remembered() {
         let dir = tempfile::tempdir().unwrap();
         assert_eq!(Preferences::load(dir.path()), Preferences::default());
-        let prefs = Preferences { last_show: Some(PathBuf::from("C:/shows/concert.softlight")), delete_without_asking: false, tempo: sl_beat::Choice::default(), guest_mode: false, guest_auto_resume_seconds: 30, media_marks: MediaMarks::default(), card_videos: false, remote: crate::remote::Choice { on: true, port: 9000 } };
+        let prefs = Preferences { last_show: Some(PathBuf::from("C:/shows/concert.softlight")), delete_without_asking: false, tempo: sl_beat::Choice::default(), guest_mode: false, guest_auto_resume_seconds: 30, media_marks: MediaMarks::default(), card_videos: false, remote: crate::remote::Choice { on: true, port: 9000 }, sound: crate::sound::Choice { on: true, device: Some("Table de mixage".to_owned()), volume: 70 } };
         prefs.save(dir.path()).unwrap();
         assert_eq!(Preferences::load(dir.path()), prefs);
         let quiet = Preferences { delete_without_asking: true, ..prefs };
