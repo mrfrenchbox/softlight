@@ -130,8 +130,8 @@ Pour tous :
 
 - Les familles (Dimmer, Position, Couleur, Gobo, Faisceau) se replient, et gardent leur état. Elles gardent l'intensité, le shutter, les couleurs, les presets de position et la ligne Palettes.
 - **Valeurs manuelles**, replié au départ : tous les autres canaux, valeur par valeur, rangés par famille (Position, Couleur, Gobo, Faisceau, Focus, Autres), avec leurs boutons nommés, leur MIDI et leur effet au tempo. C'est pour tester un canal ; pour jouer, le panneau **Palettes** en bas.
-- La ligne **Couleur** nomme le vrai système : RGB, RGBW, RGBA, RGBWA, CMY, CMY + roue, Roue de couleurs, Blanc, Pas de couleur. Les pastilles de couleur ne partent en DMX que vers le rouge, le vert, le bleu et le blanc. Une note le dit quand un projecteur ne peut pas les suivre (roue seule, CMY, pas de couleur) et quand l'ambre reste à sa valeur de repos.
-- **Autres canaux**, replié au départ, liste par leur nom GDTF les canaux que softlight ne sait pas encore régler (ambre, le rouge sans vert ni bleu, un neuvième canal « autre » et les suivants…).
+- La ligne **Couleur** nomme le vrai système : RGB, RGBW, RGBA, RGBWA, CMY, CMY + roue, Roue de couleurs, Blanc, Pas de couleur. Les pastilles de couleur partent en DMX vers le rouge, le vert, le bleu, le blanc, l'ambre et les drapeaux CMY. Le blanc que les trois couleurs partagent va à la LED blanche ; avec un ambre, le blanc reste sinon sur le rouge, le vert et le bleu, et l'ambre prend la part chaude de la couleur (un orange l'allume seul, un jaune avec la moitié du vert). Sur une lyre CMY, la couleur règle les drapeaux (le blanc les ouvre tous) et sa luminosité passe par le gradateur, avec l'intensité ; une lyre « CMY + roue » laisse sa roue ouverte. Un drapeau réglé à la main dans « Valeurs manuelles » passe devant la couleur. Une note le dit quand un projecteur ne peut pas suivre les pastilles (roue seule, pas de couleur) et quand un ambre reste à sa valeur de repos (sans rouge, vert et bleu à côté).
+- **Autres canaux**, replié au départ, liste par leur nom GDTF les canaux que softlight ne sait pas encore régler (un ambre sans rouge, vert et bleu, un rouge sans vert ni bleu, un neuvième canal « autre » et les suivants…).
 - Un réglage jamais touché part de la valeur de repos du projecteur : le zoom d'une « Lyre basique » affiche 50 %, sa vitesse P/T 0 %. L'intensité repose toujours à 0. Un réglage que plus aucune scène ni cue ne pilote revient à sa valeur de repos.
 - Sur le plan, un projecteur du patch clignote à la vraie vitesse de son strobe quand son fichier la donne, s'éteint quand son shutter est fermé, et ne montre ni prisme, ni frost, ni iris, ni gobo qu'il n'a pas. Les valeurs réglées avant restent dans le fichier. Un iris que rien ne règle est dessiné ouvert.
 - Dans une timeline, **Animer un réglage** propose les vrais réglages de chaque projecteur, pour les 8 premiers de la sélection seulement : le menu le dit. Une nouvelle cue ne garde aucun réglage qu'un projecteur ne peut pas utiliser.
@@ -259,9 +259,10 @@ Avec la case **Pixel mapping** de l'inspecteur (section Couleur), un projecteur 
 
 | Projecteur | En pixel mapping |
 |---|---|
-| RGB, RGBW (une lyre RGB comprise) | La couleur de l'image |
+| RGB, RGBW, RGBA, RGBWA (une lyre RGB comprise) | La couleur de l'image |
+| Lyre CMY, ou CMY + roue | La couleur de l'image sur ses drapeaux, sa luminosité sur le gradateur ; la roue reste ouverte |
 | Gradateur seul, blanc seul | La luminosité de l'image |
-| Lyre à roue de couleurs, ou CMY | Rien pour l'instant : elle garde sa couleur. Seul le plan montre l'image, et l'inspecteur le dit |
+| Lyre à roue de couleurs seule | Rien pour l'instant : elle garde sa couleur. Seul le plan montre l'image, et l'inspecteur le dit |
 
 - **Barres LED intégrées** : 8, 16 ou 32 pixels, en RGB ou RGBW. Quatre modes : « Pixels », « Gradateur + pixels » (un canal de gradateur pour toute la barre, en premier), « Une couleur », « Gradateur + une couleur ». Choisis celui qui est réglé sur ta barre.
 - **Barres en GDTF** : les modes « pixels » du fichier sont proposés, avec leur vrai nombre de canaux. Une lyre à plusieurs têtes est lue de la même façon. L'inspecteur écrit le nombre de pixels après le nombre de canaux. Un pixel qui dépasserait le canal 512 n'est pas pris, et une note le dit à l'ajout. Un mode dont un canal de tout le projecteur dépasse le canal 512, ou dont les cellules sont imbriquées avec des canaux à chaque niveau, est refusé, avec sa raison. Le pixel 1 d'une barre est celui de sa première adresse, quel que soit l'ordre du fichier.

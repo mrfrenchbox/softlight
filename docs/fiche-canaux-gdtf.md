@@ -106,6 +106,8 @@ Chaque lot s'utilise seul. Le lot 1 est le plus gros, parce qu'il porte tout le 
 
 ## 3. La couleur traduite (lot 3)
 
+Fait le 25 décembre 2026 (branche `suite/finitions`) : l'ambre et le CMY, pixel mapping compris. Le blanc d'un RGBA reste sur le rouge, le vert et le bleu ; l'ambre prend ce qui est plus chaud que ce blanc (un orange l'allume seul). Le CMY prend la teinte, le gradateur la luminosité ; un drapeau réglé à la main passe devant la couleur. Reste : la roue seule, le CTO en kelvins.
+
 - **RGB, RGBW** : comme aujourd'hui.
 - **Ambre** : il prend la part chaude de la couleur, au lieu de rester à sa valeur de repos.
 - **CMY** : cyan, magenta et jaune sont calculés depuis la couleur choisie. Une lyre « CMY + roue » mélange en CMY et laisse sa roue ouverte.

@@ -8,11 +8,18 @@
 //!   cell's, else in the colours (or the white). The channels it does not
 //!   act on are open;
 //! - red, green and blue take the colour; the white the three share goes
-//!   to the white emitter (all of it when there are no colours);
+//!   to the white emitter (all of it when there are no colours); with red,
+//!   green and blue, an amber emitter takes the warm part of what is left
+//!   beyond that white (`AMBER_GREEN`), so a white stays on red, green and
+//!   blue as before;
+//! - cyan, magenta and yellow flags, without red, green and blue, filter
+//!   a white light: they take the colour's hue (white: all open), and its
+//!   brightness, its strongest channel, goes with the intensity to the
+//!   dimmer (`filtered`);
 //! - with pixel mapping, a fixture that only has a dimmer or a white
 //!   emitter takes the picture's luminance instead of its colour; one with
-//!   a colour wheel or CMY flags follows neither yet (it keeps its own
-//!   colour, as without pixel mapping).
+//!   a colour wheel alone follows neither yet (it keeps its own colour, as
+//!   without pixel mapping).
 //!
 //! A fixture with cells: each takes the colour at its own point
 //! (`pixel_map::cell_point`); cells that only dim the one colour of the
@@ -22,7 +29,8 @@
 //! What a mode has (`Layout`) is worked out once per type, in the mirror of
 //! the patch (`real_types`). `light_values` runs under the application's
 //! lock, for each fixture of the canvas, at every tick: the window's
-//! frames and the playback thread's. It allocates nothing but the values.
+//! frames and the playback thread's. It allocates nothing but the values
+//! (and, for a CMY fixture, the names of its three flags).
 
 use egui::Color32;
 use sl_show::dimmers::Dimmers;
@@ -41,7 +49,7 @@ pub enum Follows {
     Color,
     /// A dimmer alone, or a white emitter: the picture's luminance.
     Luminance,
-    /// A colour wheel or CMY flags: neither, for now.
+    /// A colour wheel alone: neither, for now.
     Nothing,
 }
 
@@ -64,8 +72,7 @@ impl Layout {
     pub fn of(mode: &Mode) -> Self {
         let color = channels::color_system(mode);
         let follows = match color.mixing {
-            Mixing::Rgb { .. } => Follows::Color,
-            Mixing::Cmy => Follows::Nothing,
+            Mixing::Rgb { .. } | Mixing::Cmy => Follows::Color,
             Mixing::White | Mixing::None if color.wheel => Follows::Nothing,
             Mixing::White | Mixing::None => Follows::Luminance,
         };
@@ -82,10 +89,15 @@ impl Layout {
     /// them, or 0 when the cells only dim the one colour of the whole.
     #[must_use]
     pub fn distinct(&self) -> u16 {
-        let of_its_own = |cell: &Emitters| if self.follows == Follows::Color { cell.rgb || cell.white } else { cell.any() };
+        let of_its_own = |cell: &Emitters| if self.follows == Follows::Color { cell.rgb || cell.white || cell.cmy } else { cell.any() };
         if self.cells.iter().any(of_its_own) { self.pixels() } else { 0 }
     }
 }
+
+/// The green in an amber emitter's light, its red being 1: an orange
+/// (#FF8000), so an orange lights the amber alone and a yellow, the amber
+/// and half the green.
+const AMBER_GREEN: f32 = 0.5;
 
 /// The light of one cell whose channels are `emitters`, its dimmer at the
 /// first level and its colours at the second: its `color`, or that colour's
@@ -96,10 +108,13 @@ fn cell_light(emitters: Emitters, (dimmer, scale): (f32, f32), color: Color32, l
     if luminance {
         let brightness = pixel_map::luminance(channels);
         return if emitters.white {
-            CellLight { dimmer: emitters.dimmer.then_some(dimmer), white: Some(brightness * scale), rgb: None }
+            CellLight { dimmer: emitters.dimmer.then_some(dimmer), white: Some(brightness * scale), ..CellLight::default() }
         } else {
-            CellLight { dimmer: emitters.dimmer.then_some(dimmer * brightness), white: None, rgb: None }
+            CellLight { dimmer: emitters.dimmer.then_some(dimmer * brightness), ..CellLight::default() }
         };
+    }
+    if emitters.cmy && !emitters.rgb {
+        return filtered(emitters, (dimmer, scale), channels);
     }
     let dimmer = emitters.dimmer.then_some(dimmer);
     let [mut r, mut g, mut b] = channels.map(|c| c * scale);
@@ -109,7 +124,27 @@ fn cell_light(emitters: Emitters, (dimmer, scale): (f32, f32), color: Color32, l
     if let (Some(w), true) = (white, emitters.rgb) {
         [r, g, b] = [r - w, g - w, b - w];
     }
-    CellLight { dimmer, white, rgb: emitters.rgb.then_some([r, g, b]) }
+    // The amber takes the warm part beyond the white still in the colours
+    // (none once a white LED took it): as much amber as the red and the
+    // green left can make together.
+    let left = r.min(g).min(b);
+    let amber = (emitters.amber && emitters.rgb).then(|| (r - left).min((g - left) / AMBER_GREEN));
+    if let Some(a) = amber {
+        [r, g] = [r - a, g - a * AMBER_GREEN];
+    }
+    CellLight { dimmer, white, rgb: emitters.rgb.then_some([r, g, b]), amber, cmy: None }
+}
+
+/// The light of a cell that filters a white light through cyan, magenta
+/// and yellow flags, its dimmer at the first level and its colours at the
+/// second: the colour's hue goes to the flags (0 open), its brightness,
+/// its strongest channel, with the intensity to the dimmer; without one,
+/// to the white emitter if there is one. A black leaves the flags open.
+fn filtered(emitters: Emitters, (dimmer, scale): (f32, f32), channels: [f32; 3]) -> CellLight {
+    let peak = channels[0].max(channels[1]).max(channels[2]);
+    let flags = if peak > 0.0 { channels.map(|c| 1.0 - c / peak) } else { [0.0; 3] };
+    let (dimmer, white) = if emitters.dimmer { (Some(dimmer * peak), emitters.white.then_some(scale)) } else { (None, emitters.white.then_some(scale * peak)) };
+    CellLight { dimmer, white, cmy: Some(flags), ..CellLight::default() }
 }
 
 /// Gives the whole fixture its light.
@@ -125,6 +160,14 @@ fn give_whole(values: &mut Values, id: FixtureId, light: CellLight) {
         set(Real::Red, r);
         set(Real::Green, g);
         set(Real::Blue, b);
+    }
+    if let Some(level) = light.amber {
+        set(Real::Amber, level);
+    }
+    // The flags are named (`Other`): three short names made at every tick
+    // for a CMY fixture, as for its other channels (`live_values`).
+    for (name, level) in sl_show::CMY_FLAGS.iter().zip(light.cmy.into_iter().flatten()) {
+        set(Real::Other((*name).to_owned()), level);
     }
 }
 
@@ -174,9 +217,10 @@ mod tests {
     use sl_show::{Address, Fixture, Position};
     use std::path::Path;
 
-    const RGB: Emitters = Emitters { dimmer: false, white: false, rgb: true };
-    const DIMMER: Emitters = Emitters { dimmer: true, white: false, rgb: false };
-    const WHITE: Emitters = Emitters { dimmer: false, white: true, rgb: false };
+    const NONE: Emitters = Emitters { dimmer: false, white: false, rgb: false, amber: false, cmy: false };
+    const RGB: Emitters = Emitters { rgb: true, ..NONE };
+    const DIMMER: Emitters = Emitters { dimmer: true, ..NONE };
+    const WHITE: Emitters = Emitters { white: true, ..NONE };
 
     /// `CellLight` values as thousandths, for comparing.
     fn thousandths(light: CellLight) -> (Option<u16>, Option<u16>, Option<[u16; 3]>) {
@@ -201,6 +245,49 @@ mod tests {
         assert_eq!(luminance(Emitters { dimmer: true, ..WHITE }, (0.5, 1.0)), (Some(500), Some(538), None), "the dimmer keeps the intensity");
     }
 
+    /// A cell's red, green, blue, amber and flags as thousandths.
+    fn mixed(light: CellLight) -> (Option<[u16; 3]>, Option<u16>, Option<[u16; 3]>) {
+        #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)] // 0..=1000
+        let round = |v: f32| (v * 1000.0).round() as u16;
+        (light.rgb.map(|c| c.map(round)), light.amber.map(round), light.cmy.map(|c| c.map(round)))
+    }
+
+    #[test]
+    fn amber_takes_the_warm_part_beyond_the_white() {
+        let rgba = Emitters { amber: true, ..RGB };
+        let light = |e, (r, g, b)| mixed(cell_light(e, (1.0, 1.0), Color32::from_rgb(r, g, b), false));
+        assert_eq!(light(rgba, (255, 255, 255)), (Some([1000, 1000, 1000]), Some(0), None), "a white stays on red, green and blue");
+        assert_eq!(light(rgba, (255, 0, 0)), (Some([1000, 0, 0]), Some(0), None), "a red has no warm part");
+        assert_eq!(light(rgba, (255, 128, 0)), (Some([0, 2, 0]), Some(1000), None), "an orange: the amber alone");
+        assert_eq!(light(rgba, (255, 255, 0)), (Some([0, 500, 0]), Some(1000), None), "a yellow: the amber and half the green");
+        assert_eq!(light(rgba, (255, 200, 130)), (Some([510, 539, 510]), Some(490), None), "a warm white: the white on the colours, the warmth on the amber");
+        // With a white LED, the amber takes what the white leaves.
+        let rgbwa = cell_light(Emitters { white: true, ..rgba }, (1.0, 1.0), Color32::from_rgb(255, 200, 130), false);
+        assert_eq!((thousandths(rgbwa).1, mixed(rgbwa)), (Some(510), (Some([0, 29, 0]), Some(490), None)));
+        // The intensity in the colours: in the amber too.
+        let dimmed = |e| mixed(cell_light(e, (1.0, 0.5), Color32::from_rgb(255, 128, 0), false));
+        assert_eq!(dimmed(rgba), (Some([0, 1, 0]), Some(500), None));
+        assert_eq!(dimmed(Emitters { amber: true, ..NONE }), (None, None, None), "an amber without colours stays at rest");
+    }
+
+    #[test]
+    fn cmy_flags_take_the_hue_and_the_dimmer_the_brightness() {
+        let cmy = Emitters { dimmer: true, cmy: true, ..NONE };
+        let light = |e, levels, (r, g, b)| {
+            let light = cell_light(e, levels, Color32::from_rgb(r, g, b), false);
+            (thousandths(light), mixed(light).2)
+        };
+        assert_eq!(light(cmy, (0.5, 1.0), (255, 255, 255)), ((Some(500), None, None), Some([0, 0, 0])), "a white: all open");
+        assert_eq!(light(cmy, (0.5, 1.0), (255, 128, 0)), ((Some(500), None, None), Some([0, 498, 1000])));
+        assert_eq!(light(cmy, (0.5, 1.0), (128, 0, 0)), ((Some(251), None, None), Some([0, 1000, 1000])), "a dark red: a red, dimmed");
+        assert_eq!(light(cmy, (0.5, 1.0), (0, 0, 0)), ((Some(0), None, None), Some([0, 0, 0])), "a black: closed, the flags open");
+        // Without a dimmer, the white behind the flags takes the brightness.
+        let white = Emitters { white: true, cmy: true, ..NONE };
+        assert_eq!(light(white, (0.5, 0.5), (128, 0, 0)), ((None, Some(251), None), Some([0, 1000, 1000])));
+        // Red, green and blue mix the colour: flags beside them stay at rest.
+        assert_eq!(mixed(cell_light(Emitters { cmy: true, ..RGB }, (1.0, 1.0), Color32::RED, false)).2, None);
+    }
+
     #[test]
     fn pixel_mapping_follows_the_colour_system() {
         let follows = |ty: usize| Layout::of(&builtin::types()[ty].modes[0]).follows;
@@ -209,7 +296,7 @@ mod tests {
         assert_eq!(follows(builtin::MOVING_HEAD), Follows::Nothing, "a colour wheel");
         let bar = Layout::of(&builtin::types()[builtin::LED_BAR_RGBW_16].modes[1]);
         assert_eq!((bar.pixels(), bar.whole, bar.follows), (16, DIMMER, Follows::Color));
-        assert!(bar.cells.iter().all(|cell| *cell == Emitters { dimmer: false, white: true, rgb: true }));
+        assert!(bar.cells.iter().all(|cell| *cell == Emitters { white: true, rgb: true, ..NONE }));
         assert_eq!(bar.distinct(), 16);
         assert_eq!(Layout::of(&builtin::types()[builtin::LED_BAR_RGB_8].modes[2]).distinct(), 0, "« Une couleur »");
     }
@@ -406,6 +493,45 @@ mod tests {
         let (mut show, patch, sampled) = rig(builtin::RGB, 0, Kind::LedBar);
         map(&mut show, true);
         assert_eq!(sent(&show, &patch, &sampled, (1, 3)), [128, 0, 0], "halfway across");
+    }
+
+    #[test]
+    fn a_cmy_head_takes_the_colour_and_the_picture_and_a_flag_set_by_hand_wins() {
+        let [c, m, y] = sl_show::CMY_FLAGS.map(|name| Real::Other(name.to_owned()));
+        let (patch, ty) = patch_with(&[Real::Dimmer, c, m, y, Real::ColorWheel], &[], 0);
+        let (mut show, patch, sampled) = rig_in(patch, ty, 0, Kind::MovingHead);
+        assert_eq!(show.real_types.of(0).map(|t| (t.color.label(), t.color.takes_swatches(), t.light.follows)), Some(("CMY + roue".to_owned(), true, Follows::Color)));
+        assert!(show.real_types.of(0).is_some_and(|t| t.others.is_empty()), "the flags are not « Autres canaux »");
+        // Blue: cyan and magenta in, the wheel left open.
+        assert_eq!(sent(&show, &patch, &sampled, (1, 5)), [255, 255, 255, 0, 0]);
+        show.output.set(Setting::FixtureIntensity(0), Value::Number(0.5));
+        show.master = 0.5;
+        assert_eq!(sent(&show, &patch, &sampled, (1, 5)), [64, 255, 255, 0, 0], "the intensity and the master on the dimmer alone");
+        let frames = frames(&show, &patch, &sampled, &mut Buffers::default());
+        let u = frames.universe(1).unwrap();
+        assert!(u.intensities.contains(1) && !(2..=4).any(|c| u.intensities.contains(c)), "the blackout closes the dimmer, not the flags");
+        // Pixel mapping: red 128 at its centre, a dark red.
+        show.master = 1.0;
+        map(&mut show, true);
+        assert_eq!(sent(&show, &patch, &sampled, (1, 4)), [64, 0, 255, 255]);
+        // A flag set by hand (« Valeurs manuelles ») wins over the colour.
+        show.output.set(Setting::Attr(0, crate::fixtures::Attribute::Extra1), Value::Number(0.25));
+        assert_eq!(sent(&show, &patch, &sampled, (2, 2)), [64]);
+    }
+
+    #[test]
+    fn an_rgba_fixture_keeps_its_white_on_the_colours_and_an_orange_on_the_amber() {
+        let (patch, ty) = patch_with(&[Real::Red, Real::Green, Real::Blue, Real::Amber], &[], 0);
+        let (mut show, patch, sampled) = rig_in(patch, ty, 0, Kind::LedBar);
+        assert!(show.real_types.of(0).is_some_and(|t| t.others.is_empty()), "the amber is not « Autres canaux »");
+        let mut colour = |c: Color32| {
+            show.output.set(Setting::FixtureColor(0), Value::Color(c));
+            sent(&show, &patch, &sampled, (1, 4))
+        };
+        assert_eq!(colour(Color32::WHITE), [255, 255, 255, 0], "as before the amber took part");
+        assert_eq!(colour(Color32::from_rgb(254, 127, 0)), [0, 0, 0, 254]);
+        assert_eq!(colour(Color32::from_rgb(255, 255, 0)), [0, 128, 0, 255]);
+        assert_eq!(colour(Color32::from_rgb(0, 0, 255)), [0, 0, 255, 0]);
     }
 
     #[test]

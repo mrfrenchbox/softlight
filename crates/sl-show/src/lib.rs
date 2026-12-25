@@ -24,7 +24,7 @@ pub mod show;
 
 pub use cell_lights::{CellLight, CellLights};
 pub use command::Command;
-pub use fixture_type::{Attribute, FixtureType, Mode, Resolution};
+pub use fixture_type::{Attribute, CMY_FLAGS, FixtureType, Mode, Resolution};
 pub use lasers::Lasers;
 pub use outputs::OutputSettings;
 pub use patch::{Address, Fixture, FixtureId, Patch, PatchError, Position};

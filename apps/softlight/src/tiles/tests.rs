@@ -147,6 +147,21 @@ fn a_standard_colour_is_mixed_or_taken_from_the_nearest_slot() {
 }
 
 #[test]
+fn a_cmy_lyre_mixes_a_standard_colour_and_leaves_its_wheel() {
+    use sl_show::Attribute as Real;
+    use sl_show::fixture_type::{Home, Resolution::Coarse, mode};
+    let [c, m, y] = sl_show::CMY_FLAGS.map(|name| Real::Other(name.to_owned()));
+    let layout = [Real::Dimmer, c, m, y, Real::ColorWheel].map(|a| (a, Coarse, Home::ZERO));
+    let cmy = sl_show::FixtureType { manufacturer: "Test".to_owned(), name: "Lyre CMY".to_owned(), modes: vec![mode("Standard", &layout)], wheels: Vec::new() };
+    let (mut show, _) = rig_with(vec![cmy]);
+    let lyre = show.elements.len() - 1;
+    let red = find(&show, Family::Color, "Rouge");
+    click(&mut show, &[lyre], &red);
+    assert_eq!(show.live.color(Setting::FixtureColor(lyre), Color32::WHITE), Color32::from_rgb(255, 0, 0), "mixed with its flags");
+    assert!(!show.live.contains(Setting::Attr(lyre, Attribute::ColorWheel)), "its wheel stays where it is");
+}
+
+#[test]
 fn a_wheel_slot_gives_led_fixtures_its_colour() {
     let (mut show, _) = rig();
     let violet = tiles(&show).into_iter().find(|t| t.label == "Violet" && t.row.contains("Hero")).unwrap();

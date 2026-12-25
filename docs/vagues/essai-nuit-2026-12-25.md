@@ -107,6 +107,8 @@ Horloge « Timecode » d'une grande timeline, puis MIDI, réseau (Art-Net) ou en
 | Manette en mode invité : joue, lâche | le show reprend seul après le délai | |
 | Cue tenue à la manette | elle joue tant que le bouton est appuyé | |
 | Un contrôleur MIDI : assigner, jouer, débrancher pendant une cue tenue | la cue s'arrête au débranchement | |
+| Si tu as un projecteur RGBA ou RGBWA : pastille Blanc, puis Ambre, puis une palette « Jaune » | le blanc reste sur le rouge, le vert et le bleu ; l'ambre s'allume pour les couleurs chaudes ; dis-nous si la teinte ressemble au plan | |
+| Si tu as une lyre CMY (ou CMY + roue) : une pastille, puis le pixel mapping sur une vidéo | les drapeaux prennent la couleur, la roue reste ouverte, le gradateur suit la luminosité ; un drapeau réglé dans « Valeurs manuelles » garde sa valeur | |
 
 ## 7. Le laser
 

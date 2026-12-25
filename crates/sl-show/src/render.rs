@@ -361,6 +361,26 @@ mod tests {
     }
 
     #[test]
+    fn a_cell_s_amber_and_colour_flags_reach_their_channels() {
+        use crate::cell_lights::{CellLight, CellLights};
+        use crate::fixture_type::{CMY_FLAGS, FixtureType, Home, Resolution::Coarse, pixel_mode};
+        // Two cells of an amber and three flags, behind a dimmer of the
+        // whole fixture, at channel 1.
+        let flag = |i: usize| Attribute::Other(CMY_FLAGS[i].to_owned());
+        let cell = [(Attribute::Amber, Coarse, Home::ZERO), (flag(0), Coarse, Home::ZERO), (flag(1), Coarse, Home::ZERO), (flag(2), Coarse, Home::ZERO)];
+        let mode = pixel_mode("Cellules", &[(Attribute::Dimmer, Coarse, Home::ZERO)], &cell, 2);
+        let ty = FixtureType { manufacturer: String::new(), name: "Essai".to_owned(), modes: vec![mode], wheels: Vec::new() };
+        let p = Patch { types: vec![ty], fixtures: vec![Fixture { id: FixtureId(7), name: String::new(), fixture_type: 0, mode: 0, address: Some(Address { universe: 1, channel: 1 }), position: Position::default() }] };
+        let mut flat = CellLights::default();
+        flat.give(FixtureId(7), [CellLight { amber: Some(1.0), cmy: Some([0.0, 0.5, 1.0]), ..CellLight::default() }, CellLight::default()].into_iter());
+        let u = render_cells(&p, &Values::default(), &flat, &Lasers::default(), 0.5).universes.remove(0);
+        assert_eq!([2, 3, 4, 5].map(|c| u.levels.get(c)), [Ok(255), Ok(0), Ok(128), Ok(255)], "amber, cyan, magenta, yellow: the master is on the dimmer");
+        assert_eq!([6, 7, 8, 9].map(|c| u.levels.get(c)), [Ok(0); 4], "nothing given: at rest");
+        assert!(u.intensities.contains(2), "the blackout cuts the amber");
+        assert!(!(3..=5).any(|c| u.intensities.contains(c)), "not the flags: they give no light");
+    }
+
+    #[test]
     fn a_value_is_found_and_replaced_by_its_cell_and_attribute() {
         let mut values = Values::default();
         // In no order, unknown names among them.
