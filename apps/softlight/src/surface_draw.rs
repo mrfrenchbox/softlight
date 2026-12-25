@@ -18,10 +18,6 @@ use crate::state::Setting;
 use crate::surfaces::{Shape, Surface};
 use crate::theme;
 
-/// Colour of a surface with nothing to play, on the plan only: a hair above
-/// black so it stands out from the stage. Outputs draw such a surface pure
-/// black, so the projector sends no light there.
-const EMPTY: Color32 = Color32::from_rgb(0x08, 0x08, 0x0A);
 /// Colour of cut-out outlines and handles.
 pub const CUTOUT: Color32 = Color32::from_rgb(0xFF, 0x7A, 0x45);
 /// Colour of the fine warp grid.
@@ -58,11 +54,13 @@ fn draw_surface(painter: &Painter, scene: &Scene<'_>, index: usize) {
         // the master and the blackout: a trial is prepared, not played.
         Some(media) => {
             let picture = media.and_then(|_| scene.layers.trial_texture(surface.id).or_else(|| scene.layers.surface_texture(index)));
-            picture_mesh(scene, index, picture, (EMPTY, 1.0))
+            picture_mesh(scene, index, picture, 1.0)
         }
-        None => surface_mesh(scene, index, EMPTY),
+        None => surface_mesh(scene, index),
     };
-    painter.add(EguiShape::mesh(mesh));
+    if let Some(mesh) = mesh {
+        painter.add(EguiShape::mesh(mesh));
+    }
     let outline: Vec<Pos2> = surface.stage_outline().iter().map(|p| scene.t.to_screen(*p)).collect();
     if tried.is_some() {
         let mut closed = outline.clone();
@@ -76,24 +74,22 @@ fn draw_surface(painter: &Painter, scene: &Scene<'_>, index: usize) {
 /// The textured mesh of one surface on screen: its picture (or black for a
 /// mask), with master, opacity, blend and a picture spread over a group
 /// applied. The picture frame is already in the texture (the correction
-/// pass of `layers` lays it). A surface with nothing to play is drawn
-/// `empty`.
+/// pass of `layers` lays it). `None` for a surface with nothing to play: it
+/// hides nothing of what is below it, on the plan and on the outputs (only
+/// a mask is black for want of a picture).
 #[must_use]
-pub fn surface_mesh(scene: &Scene<'_>, index: usize, empty: Color32) -> Mesh {
+pub fn surface_mesh(scene: &Scene<'_>, index: usize) -> Option<Mesh> {
     let level = if scene.show.blackout { 0.0 } else { scene.show.master };
-    picture_mesh(scene, index, scene.layers.surface_texture(index), (empty, level))
+    picture_mesh(scene, index, scene.layers.surface_texture(index), level)
 }
 
 /// `surface_mesh` with this picture, at this level.
-fn picture_mesh(scene: &Scene<'_>, index: usize, picture: Option<TextureId>, (empty, level): (Color32, f32)) -> Mesh {
+fn picture_mesh(scene: &Scene<'_>, index: usize, picture: Option<TextureId>, level: f32) -> Option<Mesh> {
     let surface = &scene.show.surfaces[index];
     let (texture, color) = if surface.mask {
         (TextureId::default(), Color32::BLACK)
     } else {
-        match picture {
-            Some(texture) => (texture, theme::dim(Color32::WHITE, level)),
-            None => (TextureId::default(), empty),
-        }
+        (picture?, theme::dim(Color32::WHITE, level))
     };
     let opacity = scene.show.output.number(Setting::SurfaceOpacity(index), 1.0);
     let mut tint = if surface.mask { color } else { color.gamma_multiply(opacity.clamp(0.0, 1.0)) };
@@ -109,14 +105,14 @@ fn picture_mesh(scene: &Scene<'_>, index: usize, picture: Option<TextureId>, (em
     if scene.show.output.index(Setting::SurfaceSpan(index)).is_some() {
         spread_uv(&mut shape_mesh, scene.t, scene.show.picture_bounds(index));
     }
-    if texture == TextureId::default() {
-        // No picture (a mask, or nothing playing): a flat colour, so the
-        // surface really hides what is below it.
+    if surface.mask {
+        // No picture: a flat colour, so the mask really hides what is
+        // below it.
         for vertex in &mut shape_mesh.vertices {
             vertex.uv = egui::epaint::WHITE_UV;
         }
     }
-    shape_mesh
+    Some(shape_mesh)
 }
 
 /// Re-maps a mesh so the picture covers `bounds` (a whole group's area)

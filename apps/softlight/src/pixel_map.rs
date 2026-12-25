@@ -186,6 +186,26 @@ mod tests {
     }
 
     #[test]
+    fn a_surface_that_plays_nothing_hides_nothing() {
+        let (mut show, mut sampled) = show_and_picture((1, 1), &[red(200)]);
+        let below = show.surfaces[0].id;
+        show.add_surface(Surface::new("Vide", show.surfaces[0].shape.clone()));
+        let above = show.surfaces[1].id;
+        let pos = Pos2::new(2.0, 1.0);
+        let publish = |sampled: &mut Sampled, serial, above_plays: bool| {
+            let over = if above_plays { ReadBack::shown(above, serial, (1, 1), &[[0, 0, 90, 255]]) } else { ReadBack { surface: above, shown: false, copy: None } };
+            sampled.publish([ReadBack::shown(below, serial, (1, 1), &[red(200)]), over].into_iter());
+        };
+        publish(&mut sampled, 1, false);
+        assert_eq!(color_at(&show, &sampled, pos), Some(Color32::from_rgb(200, 0, 0)), "what is below shows");
+        publish(&mut sampled, 2, true);
+        assert_eq!(color_at(&show, &sampled, pos), Some(Color32::from_rgb(0, 0, 90)), "it plays: it is on top");
+        publish(&mut sampled, 3, false);
+        show.surfaces[1].mask = true;
+        assert_eq!(color_at(&show, &sampled, pos), Some(Color32::BLACK), "a mask still hides");
+    }
+
+    #[test]
     fn a_bar_s_cells_go_along_it_from_pixel_1() {
         let line = [Pos2::new(2.0, 1.1), Pos2::new(3.0, 1.1)];
         assert_eq!(cell_point(line, 4, 1), Pos2::new(2.125, 1.1));

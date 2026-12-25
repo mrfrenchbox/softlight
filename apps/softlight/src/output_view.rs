@@ -61,7 +61,9 @@ pub fn draw_on_black(painter: &Painter, scene: &Scene<'_>, output: &Output, targ
     let aids = scene.show.aids.on_outputs && scene.show.layout_editable();
     if s.pattern == Pattern::Off {
         for index in (0..scene.show.surfaces.len()).filter(|i| surface_visible(scene.show, *i)) {
-            sink.mesh(output_mesh(scene, &view, index));
+            if let Some(mesh) = output_mesh(scene, &view, index) {
+                sink.mesh(mesh);
+            }
         }
         // Never on the real projection during a show (Live mode).
         if aids {
@@ -117,12 +119,12 @@ pub fn draw_keystone_handles(painter: &Painter, output: &Output, target: Rect, a
         }
     }
 }
-/// One surface as the output sends it. A surface with nothing to play is
-/// pure black, so the projector sends no light there.
-fn output_mesh(scene: &Scene<'_>, view: &OutputMapping, index: usize) -> Mesh {
-    let mut mesh = surface_mesh(&Scene { t: view.t, ..*scene }, index, Color32::BLACK);
+/// One surface as the output sends it; `None` when it has nothing to play:
+/// what is below it shows, and nothing is sent where nothing plays.
+fn output_mesh(scene: &Scene<'_>, view: &OutputMapping, index: usize) -> Option<Mesh> {
+    let mut mesh = surface_mesh(&Scene { t: view.t, ..*scene }, index)?;
     view.orient_mesh(&mut mesh);
-    mesh
+    Some(mesh)
 }
 
 /// From stage metres to the output's pixels: the zone fitted into the
@@ -346,18 +348,21 @@ mod tests {
     }
 
     #[test]
-    fn a_surface_with_nothing_to_play_sends_pure_black_in_a_blackout() {
+    fn only_a_mask_hides_what_is_below_it_without_a_picture() {
         let mut show = Show::empty(Path::new("pas-de-materiaux"));
         show.add_surface(Surface::new("Mur", Shape::Quad([Pos2::new(2.0, 1.0), Pos2::new(8.0, 1.0), Pos2::new(8.0, 5.0), Pos2::new(2.0, 5.0)])));
-        show.blackout = true;
         // No graphics card here: no surface has a picture.
         let layers = Layers::default();
-        let scene = Scene { show: &show, layers: &layers, t: Transform { origin: Pos2::ZERO, zoom: 1.0 }, time: 0.0 };
         let target = Rect::from_min_size(Pos2::ZERO, Vec2::new(1600.0, 900.0));
-        let mesh = output_mesh(&scene, &OutputMapping::new(&output(), target), 0);
-        assert!(!mesh.vertices.is_empty());
-        for vertex in &mesh.vertices {
-            assert_eq!((vertex.color.r(), vertex.color.g(), vertex.color.b()), (0, 0, 0));
+        for blackout in [false, true] {
+            show.blackout = blackout;
+            show.surfaces[0].mask = false;
+            let mesh = |show: &Show| output_mesh(&Scene { show, layers: &layers, t: Transform { origin: Pos2::ZERO, zoom: 1.0 }, time: 0.0 }, &OutputMapping::new(&output(), target), 0);
+            assert!(mesh(&show).is_none(), "nothing to play: nothing drawn");
+            show.surfaces[0].mask = true;
+            let mask = mesh(&show).unwrap();
+            assert!(!mask.vertices.is_empty());
+            assert!(mask.vertices.iter().all(|v| v.color == Color32::BLACK), "a mask is pure black");
         }
     }
 }

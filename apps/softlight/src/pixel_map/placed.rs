@@ -18,7 +18,8 @@ use crate::model::Show;
 use crate::state::Setting;
 use crate::warp::Homography;
 
-/// The visible surfaces as pixel mapping reads them, topmost first.
+/// The surfaces seen (visible, and playing or masking) as pixel mapping
+/// reads them, topmost first.
 #[derive(Debug, Default)]
 pub struct Placements {
     surfaces: Vec<Placed>,
@@ -40,7 +41,7 @@ pub(super) struct Placed {
     spread: Option<Rect>,
     /// 0 to 1.
     pub opacity: f32,
-    /// Its picture in `Sampled`; `None` without one.
+    /// Its picture in `Sampled`; `None` for a mask without one.
     pub picture: Option<usize>,
 }
 
@@ -49,6 +50,12 @@ impl Placements {
     pub(super) fn read(&mut self, show: &Show, sampled: &Sampled) {
         self.surfaces.clear();
         for (index, surface) in show.surfaces.iter().enumerate().rev().filter(|(i, _)| surface_visible(show, *i)) {
+            let picture = sampled.picture_index(surface.id);
+            // Nothing to play: it hides nothing, as where it is drawn
+            // (`surface_draw::surface_mesh`).
+            if picture.is_none() && !surface.mask {
+                continue;
+            }
             self.surfaces.push(Placed {
                 index,
                 mask: surface.mask,
@@ -56,7 +63,7 @@ impl Placements {
                 inverse: surface.flat_corners().and_then(Homography::square_to_quad).and_then(|h| h.inverse()),
                 spread: show.output.index(Setting::SurfaceSpan(index)).map(|_| show.picture_bounds(index)),
                 opacity: show.output.number(Setting::SurfaceOpacity(index), 1.0).clamp(0.0, 1.0),
-                picture: sampled.picture_index(surface.id),
+                picture,
             });
         }
     }
@@ -135,11 +142,18 @@ mod tests {
         show
     }
 
+    /// Every surface of `show` plays something.
+    fn all_play(show: &Show) -> Sampled {
+        let mut sampled = Sampled::default();
+        sampled.publish(show.surfaces.iter().map(|s| crate::pixel_map::ReadBack::shown(s.id, 1, (1, 1), &[[9; 4]])));
+        sampled
+    }
+
     #[test]
     fn the_surface_found_is_the_one_the_plain_search_finds() {
         let show = varied();
         let mut placed_all = Placements::default();
-        placed_all.read(&show, &Sampled::default());
+        placed_all.read(&show, &all_play(&show));
         let mut found = 0;
         for (col, row) in (0..140u8).flat_map(|col| (0..100u8).map(move |row| (col, row))) {
             let pos = Pos2::new(f32::from(col) * 0.1 - 1.0, f32::from(row) * 0.1 - 1.0);
@@ -157,7 +171,7 @@ mod tests {
     fn it_is_read_again_in_the_same_memory() {
         let mut show = varied();
         let mut placed_all = Placements::default();
-        placed_all.read(&show, &Sampled::default());
+        placed_all.read(&show, &all_play(&show));
         let count = placed_all.surfaces.len();
         assert_eq!(count, show.surfaces.len() - 1, "the hidden one is left out");
         // Deleted, hidden: the next read no longer has them. (The state of
@@ -167,7 +181,7 @@ mod tests {
         for hidden in [0, show.surfaces.len() - 1] {
             show.output.set(Setting::SurfaceVisible(hidden), Value::Flag(false));
         }
-        placed_all.read(&show, &Sampled::default());
+        placed_all.read(&show, &all_play(&show));
         assert_eq!(placed_all.surfaces.len(), count - 2);
         assert!(placed_all.surfaces.iter().all(|p| p.index < show.surfaces.len()));
     }
@@ -180,7 +194,7 @@ mod tests {
         show.groups.push(crate::model::Group { name: "G".to_owned(), kind: None, members: vec![crate::model::Member::Surface(0), crate::model::Member::Surface(1)], locked: false });
         show.output.set(Setting::SurfaceSpan(0), Value::Index(Some(0)));
         let mut placed_all = Placements::default();
-        placed_all.read(&show, &Sampled::default());
+        placed_all.read(&show, &all_play(&show));
         let (placed, uv) = placed_all.find(&show, Pos2::new(1.0, 1.0)).unwrap();
         let in_picture = placed.in_picture(Pos2::new(1.0, 1.0), uv);
         assert!((in_picture.x - 0.125).abs() < 1e-5 && (in_picture.y - 0.5).abs() < 1e-5, "{in_picture:?}");
