@@ -81,6 +81,8 @@ pub struct Renumbering {
     pub scenes: Renumber,
     /// `Show::cues`.
     pub cues: Renumber,
+    /// `Show::timelines`.
+    pub timelines: Renumber,
     /// `Show::groups`.
     pub groups: Renumber,
     /// `Show::outputs`.
@@ -149,6 +151,8 @@ impl Show {
         }
         self.current_scene = self.current_scene.and_then(|i| places.scenes.place(i));
         self.active_cues = self.active_cues.iter().filter_map(|(i, started)| places.cues.place(*i).map(|i| (i, *started))).collect();
+        self.move_running(|i| places.timelines.place(i));
+        self.move_timeline_cues(|i| places.cues.place(i));
         self.renumber_shown(places);
     }
 

@@ -18,6 +18,7 @@ use super::midi_edit::{MidiEdit, midi_edit};
 use crate::model::{Cue, Element, Group, Mode, Renumber, Renumbering, Scene, Show, Stage};
 use crate::outputs::Output;
 use crate::state::{Setting, State, Value};
+use crate::show_timeline::ShowTimeline;
 use crate::surfaces::Surface;
 
 mod put;
@@ -90,6 +91,7 @@ pub struct Step {
     pub media: Vec<MediaChange>,
     pub scenes: Option<ListEdit<Scene>>,
     pub cues: Option<ListEdit<Cue>>,
+    pub timelines: Option<ListEdit<ShowTimeline>>,
     /// The banks' names.
     pub banks: Option<Pair<Vec<String>>>,
     pub midi: Option<MidiEdit>,
@@ -124,6 +126,7 @@ pub fn diff(base: &Snapshot, noted: (&State, &BTreeSet<Setting>), now: &Now<'_>,
         screens: screen_changes(&base.screens, &now.screens),
         scenes: list_edit(&base.scenes, now.scenes),
         cues: list_edit(&base.cues, now.cues),
+        timelines: list_edit(&base.timelines, now.timelines),
         banks: (base.banks != now.banks).then(|| Pair { before: base.banks.clone(), after: now.banks.to_vec() }),
         midi: midi_edit(&base.midi, now.midi),
         notes: (base.notes != now.notes).then(|| Pair { before: base.notes.clone(), after: now.notes.to_owned() }),
@@ -222,6 +225,7 @@ impl Step {
             && self.media.is_empty()
             && self.scenes.is_none()
             && self.cues.is_none()
+            && self.timelines.is_none()
             && self.banks.is_none()
             && self.midi.is_none()
             && self.notes.is_none()
@@ -256,6 +260,7 @@ impl Step {
             media,
             scenes: of(self.scenes.as_ref(), way),
             cues: of(self.cues.as_ref(), way),
+            timelines: of(self.timelines.as_ref(), way),
             groups: of(self.groups.as_ref(), way),
             outputs: of(self.outputs.as_ref(), way),
         }
@@ -281,6 +286,9 @@ impl Step {
             let name = show.cues.get(cue).map_or("?", |c| c.name.as_str());
             return Some(format!("La cue « {name} » joue : arrête-la avant de {verb} « {} »", self.label));
         }
+        if let Some(timeline) = show.running_timeline().filter(|r| places.timelines.place(r.index).is_none()).and_then(|r| show.timelines.get(r.index)) {
+            return Some(format!("La grande timeline « {} » joue : arrête-la avant de {verb} « {} »", timeline.name, self.label));
+        }
         if let Some(scene) = show.current_scene.filter(|i| places.scenes.place(*i).is_none()).and_then(|i| show.scenes.get(i)).filter(|s| !s.timeline.lanes.is_empty()) {
             return Some(format!("La scène « {} » joue son animation : lance-en une autre avant de {verb} « {} »", scene.name, self.label));
         }
@@ -296,6 +304,13 @@ impl Step {
         let forward = self.renumbering(Way::Redo);
         if let Some(scene) = show.current_scene.filter(|i| plays_changed(self.scenes.as_ref(), *i, way, |x| forward.scenes.place(x))) {
             return Some(format!("la scène « {} »", show.scenes.get(scene).map_or("?", |s| s.name.as_str())));
+        }
+        let timeline = show.running_timeline().map(|r| r.index).filter(|index| {
+            let after = if way == Way::Undo { Some(*index) } else { forward.timelines.place(*index) };
+            self.timelines.as_ref().is_some_and(|edit| edit.changed().iter().any(|(i, _)| Some(*i) == after))
+        });
+        if let Some(timeline) = timeline.and_then(|i| show.timelines.get(i)) {
+            return Some(format!("la grande timeline « {} »", timeline.name));
         }
         let cue = show.active_cues.iter().map(|(i, _)| *i).find(|i| plays_changed(self.cues.as_ref(), *i, way, |x| forward.cues.place(x)))?;
         Some(format!("la cue « {} »", show.cues.get(cue).map_or("?", |c| c.name.as_str())))
@@ -335,7 +350,7 @@ impl Step {
             edit.map_or(0, ListEdit::weight)
         }
         let live = (self.live.len() * 2 + self.gone.len()) * SETTING_BYTES;
-        let lists = list(self.groups.as_ref()) + list(self.elements.as_ref()) + list(self.surfaces.as_ref()) + list(self.outputs.as_ref()) + list(self.scenes.as_ref()) + list(self.cues.as_ref());
+        let lists = list(self.groups.as_ref()) + list(self.elements.as_ref()) + list(self.surfaces.as_ref()) + list(self.outputs.as_ref()) + list(self.scenes.as_ref()) + list(self.cues.as_ref()) + list(self.timelines.as_ref());
         let midi = self.midi.as_ref().map_or(0, |m| m.assignments.len() * SETTING_BYTES * 4);
         let notes = self.notes.as_ref().map_or(0, |n| n.before.len() + n.after.len()) + self.palettes.as_ref().map_or(0, |p| (p.before.len() + p.after.len()) * SETTING_BYTES * 8);
         let banks = self.banks.as_ref().map_or(0, |b| b.before.iter().chain(&b.after).map(String::len).sum());

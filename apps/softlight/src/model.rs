@@ -63,6 +63,7 @@ mod settings;
 mod stage;
 mod surface_ops;
 mod tempo;
+mod timelines;
 mod video;
 
 pub use banks::{BankView, COLUMNS as BANK_COLUMNS, Cell, first_bank, is_first_bank};
@@ -75,6 +76,7 @@ pub use stage::{Anchor, Stage, StageEdit};
 pub use hand_state::HandState;
 pub use auto_advance::{AutoAdvance, AutoSettings, BEATS_RANGE as AUTO_BEATS_RANGE, PAUSE_RANGE as AUTO_PAUSE_RANGE};
 pub use tempo::{BPM_RANGE, Tempo};
+pub use timelines::{Going, MAX_TIMELINES, Running};
 
 /// Default fade time when a scene is launched, in seconds.
 pub const DEFAULT_FADE: f32 = 1.5;
@@ -178,6 +180,8 @@ pub enum Origin {
     Modified,
     /// Animated by the running scene's timeline.
     Timeline,
+    /// A big timeline's curve or video, over the scene.
+    BigTimeline,
     /// Moved by a tempo effect.
     Effect,
     /// Set by a running cue, by its name.
@@ -389,6 +393,11 @@ pub struct Show {
     pub scenes: Vec<Scene>,
     /// Cues, started and stopped by hand: `active_cues` lists those running.
     pub cues: Vec<Cue>,
+    /// The big timelines, one per song (`crate::show_timeline`).
+    pub timelines: Vec<crate::show_timeline::ShowTimeline>,
+    /// The one in place, playing or not (`model/timelines.rs`, never
+    /// saved).
+    timeline_running: Option<Running>,
     /// The banks' names, at least one: scenes and cues say which is theirs
     /// (`Cell::bank`).
     pub banks: Vec<String>,
@@ -539,6 +548,8 @@ impl Show {
             base_output: State::default(),
             scenes: Vec::new(),
             cues: Vec::new(),
+            timelines: Vec::new(),
+            timeline_running: None,
             banks: banks::first_bank(),
             bank_view: BankView::default(),
             mouse_pressed_cues: HashSet::new(),

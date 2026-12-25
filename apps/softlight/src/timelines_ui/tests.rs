@@ -1,0 +1,90 @@
+//! The panel drawn without a window: it never changes a timeline by
+//! itself, and a click does what it says.
+
+use super::*;
+use crate::show_timeline::Plays;
+use crate::state::{Setting, Value};
+use std::path::Path;
+
+fn show() -> Show {
+    let mut show = Show::demo(Path::new("pas-de-medias"), Path::new("pas-de-materiaux"));
+    show.new_timeline();
+    let timeline = &mut show.timelines[0];
+    timeline.add_block(0.0, 16.0, 0, Plays::Scene(0));
+    timeline.add_block(8.0, 4.0, 1, Plays::Cue(0));
+    timeline.add_block(32.0, 200.0, 2, Plays::Clip { surface: 0, media: 0 });
+    timeline.set_key(Setting::FixtureIntensity(0), 4.0, Value::Number(0.123_456));
+    timeline.set_key(Setting::FixtureIntensity(0), 40.0, Value::Number(1.0));
+    timeline.add_marker(16.0, "Refrain".to_owned());
+    show
+}
+
+/// Draws one frame of 1200 × 400 with `events`.
+fn draw(ctx: &egui::Context, show: &mut Show, state: &mut TimelinesPanel, events: Vec<egui::Event>) {
+    let input = egui::RawInput { screen_rect: Some(Rect::from_min_size(Pos2::ZERO, Vec2::new(1200.0, 400.0))), events, ..Default::default() };
+    let mut output = ctx.run_ui(input, |ui| panel(ui, show, state));
+    output.textures_delta.clear();
+}
+
+fn click(at: Pos2, pressed: bool) -> egui::Event {
+    egui::Event::PointerButton { pos: at, button: egui::PointerButton::Primary, pressed, modifiers: egui::Modifiers::NONE }
+}
+
+#[test]
+fn drawing_it_changes_nothing() {
+    let ctx = egui::Context::default();
+    let (mut show, mut state) = (show(), TimelinesPanel::default());
+    let before = show.timelines.clone();
+    for _ in 0..3 {
+        draw(&ctx, &mut show, &mut state, Vec::new());
+    }
+    state.selected = Some(1);
+    show.start_timeline(0, 0.0);
+    draw(&ctx, &mut show, &mut state, Vec::new());
+    assert_eq!(show.timelines, before);
+}
+
+#[test]
+fn a_block_is_dragged_in_edit_and_stays_in_live() {
+    for (mode, moves) in [(crate::model::Mode::Edit, true), (crate::model::Mode::Live, false)] {
+        let ctx = egui::Context::default();
+        let (mut show, mut state) = (show(), TimelinesPanel::default());
+        show.mode = mode;
+        draw(&ctx, &mut show, &mut state, Vec::new());
+        // The middle of the cue, on the second row.
+        let scale = state.sight.scale(NAME_WIDTH, 1200.0 - 14.0 - NAME_WIDTH, 128.0);
+        let row = (0..400).step_by(4).map(|y| Pos2::new(scale.x(10.0), y as f32)).find(|p| {
+            draw(&ctx, &mut show, &mut state, vec![egui::Event::PointerMoved(*p)]);
+            draw(&ctx, &mut show, &mut state, vec![click(*p, true)]);
+            draw(&ctx, &mut show, &mut state, vec![click(*p, false)]);
+            state.selected == Some(2)
+        });
+        let from = row.expect("the cue is on the screen");
+        let to = Pos2::new(scale.x(26.0), from.y);
+        draw(&ctx, &mut show, &mut state, vec![click(from, true)]);
+        for step in 1..=4 {
+            draw(&ctx, &mut show, &mut state, vec![egui::Event::PointerMoved(from + (to - from) * (step as f32 / 4.0))]);
+        }
+        draw(&ctx, &mut show, &mut state, vec![click(to, false)]);
+        let start = show.timelines[0].block(2).unwrap().start;
+        assert_eq!(start, if moves { 24.0 } else { 8.0 });
+    }
+}
+
+#[test]
+fn a_new_block_goes_where_there_is_room() {
+    let show = show();
+    let timeline = &show.timelines[0];
+    assert_eq!(free_track(timeline, (0.0, 4.0), 0), 1);
+    assert_eq!(free_track(timeline, (20.0, 4.0), 0), 0);
+    assert_eq!(free_track(timeline, (8.0, 40.0), 0), 3);
+}
+
+#[test]
+fn images_of_the_big_timelines() {
+    let size = Vec2::new(1300.0, 330.0);
+    let (mut show, mut state) = (show(), TimelinesPanel::default());
+    crate::off_screen::picture("timeline", size, &[], |ui| panel(ui, &mut show, &mut state));
+    show.timelines.clear();
+    crate::off_screen::picture("timeline-vide", size, &[], |ui| panel(ui, &mut show, &mut state));
+}

@@ -98,6 +98,7 @@ pub fn origin_chip(ui: &mut Ui, show: &Show, setting: Setting) {
         Origin::Scene => ("Scène".to_owned(), theme::TEXT_MUTED, "Valeur mémorisée dans la scène en cours".to_owned()),
         Origin::Modified => ("Modifié".to_owned(), theme::ACCENT, "Changé depuis la scène : « Mettre à jour » pour l'enregistrer".to_owned()),
         Origin::Timeline => ("Timeline".to_owned(), TIMELINE_COLOR, "Animé par la timeline de la scène".to_owned()),
+        Origin::BigTimeline => ("Grande timeline".to_owned(), TIMELINE_COLOR, "Donné par la grande timeline en cours, par-dessus la scène".to_owned()),
         Origin::Effect => ("Tempo".to_owned(), FX_COLOR, "Un effet calé sur le tempo fait bouger ce réglage".to_owned()),
         Origin::Cue(name) => (format!("Cue {name}"), CUE_COLOR, "Une cue en cours passe par-dessus la scène".to_owned()),
         Origin::ByHand => ("À la main".to_owned(), theme::ACCENT, "Réglé à la main, ici ou au contrôleur MIDI : passe devant les cues et la timeline, jusqu'à la prochaine scène lancée ou « Revenir à la scène »".to_owned()),

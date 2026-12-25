@@ -350,6 +350,7 @@ impl Snapshot {
         part(step.outputs.is_some() || !step.screens.is_empty(), &mut self.outputs, now.outputs);
         part(step.scenes.is_some(), &mut self.scenes, now.scenes);
         part(step.cues.is_some(), &mut self.cues, now.cues);
+        part(step.timelines.is_some(), &mut self.timelines, now.timelines);
         self.screens.clone_from(&now.screens);
         if step.library.is_some() || !step.media.is_empty() {
             now.library.clone_into(&mut self.library);

@@ -11,6 +11,7 @@
 //! actions.
 
 use super::*;
+use crate::show_timeline::Plays;
 
 impl Show {
     // ------------------------------------------------------------ scenes
@@ -18,6 +19,7 @@ impl Show {
     /// Launches a scene by hand: fades from what is out now to the
     /// scene's state; the « Enchaînement auto » waits (`auto_advance.rs`).
     pub fn launch_scene(&mut self, index: usize) {
+        self.timeline_gives_way();
         if self.launch(index) {
             self.auto_taken_over();
         }
@@ -237,6 +239,12 @@ impl Show {
                 *i -= 1;
             }
         }
+        let place = |i: usize| (i != index).then(|| if i > index { i - 1 } else { i });
+        self.move_timeline_cues(place);
+        self.rebind_blocks(|plays| match plays {
+            Plays::Cue(i) => place(i).map(Plays::Cue),
+            other => Some(other),
+        });
         self.clip = match self.clip {
             Some(Clip::Cue(i)) if i == index => None,
             Some(Clip::Cue(i)) if i > index => Some(Clip::Cue(i - 1)),
@@ -252,6 +260,10 @@ impl Show {
         }
         self.scenes.remove(index);
         self.midi_map.scene_deleted(index);
+        self.rebind_blocks(|plays| match plays {
+            Plays::Scene(i) => (i != index).then(|| Plays::Scene(if i > index { i - 1 } else { i })),
+            other => Some(other),
+        });
         self.current_scene = match self.current_scene {
             Some(i) if i == index => None,
             Some(i) if i > index => Some(i - 1),
@@ -300,12 +312,14 @@ impl Show {
 
     /// Moves the beat clock on by the time since the previous frame, at the
     /// tempo now. A tempo that is not a number moves it no further.
-    fn advance_beat_clock(&mut self, now: f64) {
+    /// Returns the time gone by, in seconds and in beats.
+    fn advance_beat_clock(&mut self, now: f64) -> (f64, f64) {
         let bpm = if self.bpm.is_finite() { f64::from(self.bpm.max(0.0)) } else { 0.0 };
-        if let Some(before) = self.clock_time {
-            self.beat_clock += (now - before).max(0.0) * bpm / 60.0;
-        }
+        let seconds = self.clock_time.map_or(0.0, |before| (now - before).max(0.0));
+        let beats = seconds * bpm / 60.0;
+        self.beat_clock += beats;
         self.clock_time = Some(now);
+        (seconds, beats)
     }
 
     // ------------------------------------------------------------ output
@@ -316,7 +330,8 @@ impl Show {
     /// (`DesignApp::tick`) when the window has not for a while; always
     /// under the application's lock.
     /// In order, each over the one before: `live`; the current scene's
-    /// timeline at its beat; the fade from what was out; each running cue,
+    /// timeline at its beat; the fade from what was out; the big timeline
+    /// in place, its videos then its curves (`timelines.rs`); each running cue,
     /// oldest first (its state, then its timeline); what a controller
     /// holds (`by_hand.rs`); then tempo effects
     /// move their settings around the value found; the plan's simulated
@@ -328,8 +343,9 @@ impl Show {
     /// number) is taken as the previous one.
     pub fn update(&mut self, now: f64) {
         let now = now.max(self.now);
-        self.advance_beat_clock(now);
+        let (seconds, beats) = self.advance_beat_clock(now);
         self.now = now;
+        self.advance_timeline(seconds, beats);
         self.advance_auto();
         let mut out = self.live.clone();
         if let Some(scene) = self.current_scene.and_then(|i| self.scenes.get(i)) {
@@ -339,6 +355,7 @@ impl Show {
             out.apply(&scene.timeline.evaluate(beat));
         }
         out = self.apply_fade(out);
+        self.apply_timeline(&mut out);
         let mut finished = Vec::new();
         for (index, started) in &self.active_cues {
             let Some(cue) = self.cues.get(*index) else {

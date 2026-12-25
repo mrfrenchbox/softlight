@@ -123,6 +123,10 @@ struct Document {
     /// when they are the defaults (`AutoSettings::read`).
     #[serde(default)]
     auto: Option<serde_json::Value>,
+    /// The big timelines, read one by one (`show_timeline::read`); absent
+    /// before, and when there is none.
+    #[serde(default)]
+    timelines: Option<serde_json::Value>,
 }
 
 /// The stage size as read back, before it is checked (`Stage::repaired`):
@@ -168,6 +172,8 @@ struct DocumentRef<'a> {
     tiles: crate::tiles::Choices,
     #[serde(skip_serializing_if = "crate::model::AutoSettings::is_default")]
     auto: crate::model::AutoSettings,
+    #[serde(skip_serializing_if = "<[_]>::is_empty")]
+    timelines: &'a [crate::show_timeline::ShowTimeline],
 }
 
 /// An output as read back. Where it goes is not part of `Output` (the
@@ -251,6 +257,7 @@ fn text_of(show: &Show, monitors: &[Monitor], scenes: Vec<&RawValue>) -> Result<
         palettes: &show.palettes,
         tiles: show.tile_choices,
         auto: show.auto.settings,
+        timelines: &show.timelines,
     };
     serde_json::to_string(&document)
 }
@@ -325,6 +332,8 @@ pub fn from_text_with(text: &str, materials: &Path, monitors: &[Monitor], copies
     show.palettes = crate::fixture_palettes::read(document.palettes, &mut warnings);
     show.tile_choices = crate::tiles::Choices::read(document.tiles, &mut warnings);
     show.auto.settings = crate::model::AutoSettings::read(document.auto, &mut warnings);
+    let known = crate::show_timeline::Known { scenes: show.scenes.len(), cues: show.cues.len(), surfaces: show.surfaces.len(), fixtures: show.elements.len(), media: show.library.len() };
+    show.timelines = crate::show_timeline::read(document.timelines, &known, &mut warnings);
     add_missing_built_ins(&mut show.library);
     // New user materials since the save join the library (at the end).
     show.reload_user_materials();

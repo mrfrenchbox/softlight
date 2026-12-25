@@ -33,6 +33,9 @@ impl Show {
         {
             return Origin::Effect;
         }
+        if self.given_by_timeline(setting) {
+            return Origin::BigTimeline;
+        }
         let scene = self.current_scene.and_then(|i| self.scenes.get(i));
         if scene.is_some_and(|s| s.timeline.animates(setting)) {
             return Origin::Timeline;

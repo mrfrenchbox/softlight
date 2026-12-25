@@ -31,6 +31,7 @@ impl Step {
             && list(self.outputs.as_ref(), &show.outputs, way)
             && list(self.scenes.as_ref(), &show.scenes, way)
             && list(self.cues.as_ref(), &show.cues, way)
+            && list(self.timelines.as_ref(), &show.timelines, way)
             && self.media.iter().all(|m| m.index < show.library.len())
             && library
     }
@@ -75,6 +76,7 @@ impl Step {
         list(self.outputs.as_ref(), &mut show.outputs, way);
         list(self.scenes.as_ref(), &mut show.scenes, way);
         list(self.cues.as_ref(), &mut show.cues, way);
+        list(self.timelines.as_ref(), &mut show.timelines, way);
     }
 
     /// The live settings it changed, in the places they have going `way`,

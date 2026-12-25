@@ -205,6 +205,7 @@ impl Show {
         for (_, started) in &mut self.active_cues {
             *started += shift;
         }
+        self.shift_timeline(shift);
         self.videos.shift_beats(shift);
     }
 

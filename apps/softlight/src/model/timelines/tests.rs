@@ -1,0 +1,396 @@
+//! A big timeline played tick by tick: what it launches, holds and gives,
+//! its transport, and how it follows the show's lists.
+
+use super::*;
+use crate::history::{Answer, History};
+
+const LIGHT: Setting = Setting::FixtureIntensity(0);
+const OTHER: Setting = Setting::FixtureIntensity(1);
+
+/// Three scenes lighting fixture 0 at 10, 20 and 30 %, no fade, and a cue
+/// lighting fixture 1; 120 BPM. One timeline of `length` seconds.
+fn show(length: f64) -> Show {
+    let mut show = Show::empty(Path::new("pas-de-materiaux"));
+    let demo = Show::demo(Path::new("pas-de-medias"), Path::new("pas-de-materiaux"));
+    (show.elements, show.groups) = (demo.elements, demo.groups);
+    show.groups.iter_mut().for_each(|g| g.members.retain(|m| matches!(m, Member::Fixture(_))));
+    show.bpm = 120.0;
+    for level in [0.1, 0.2, 0.3] {
+        show.live.set(LIGHT, Value::Number(level));
+        show.store_scene();
+        show.scenes.last_mut().unwrap().fade = 0.0;
+    }
+    show.live = State::default();
+    show.current_scene = None;
+    let mut state = State::default();
+    state.set(OTHER, Value::Number(0.8));
+    show.cues.push(Cue { name: "Flash".to_owned(), state, timeline: Timeline::default(), trigger: TriggerMode::default(), cell: None });
+    show.new_timeline();
+    show.timelines[0].set_clock(Clock::Seconds { sound: None, volume: 1.0 }, 120.0);
+    show.timelines[0].length = length;
+    show.update(0.0);
+    show
+}
+
+/// Ticks every 20 ms from the show's time to `to`.
+fn play(show: &mut Show, to: f64) {
+    while show.now + 0.02 < to {
+        show.update(show.now + 0.02);
+    }
+    show.update(to);
+}
+
+fn number(show: &Show, setting: Setting) -> f32 {
+    show.output.number(setting, 0.0)
+}
+
+fn close(a: f32, b: f32) {
+    assert!((a - b).abs() < 0.02, "{a} instead of {b}");
+}
+
+fn at(show: &Show) -> f64 {
+    show.running_timeline().unwrap().at
+}
+
+#[test]
+fn nothing_plays_before_it_is_started() {
+    let mut show = show(10.0);
+    show.timelines[0].add_block(0.0, 4.0, 0, Plays::Scene(0));
+    show.timelines[0].set_key(OTHER, 0.0, Value::Number(1.0));
+    play(&mut show, 2.0);
+    assert!(show.running_timeline().is_none() && show.current_scene.is_none());
+    close(number(&show, OTHER), 0.0);
+}
+
+#[test]
+fn scenes_start_with_their_block_and_go_on_after_it() {
+    let mut show = show(10.0);
+    show.timelines[0].add_block(0.0, 1.0, 0, Plays::Scene(0));
+    show.timelines[0].add_block(4.0, 1.0, 0, Plays::Scene(2));
+    show.start_timeline(0, 0.0);
+    play(&mut show, 0.1);
+    assert_eq!(show.current_scene, Some(0));
+    play(&mut show, 3.9);
+    assert_eq!(show.current_scene, Some(0));
+    play(&mut show, 4.2);
+    assert_eq!(show.current_scene, Some(2));
+    close(number(&show, LIGHT), 0.3);
+}
+
+#[test]
+fn a_scene_launched_by_hand_stays_until_the_next_block() {
+    let mut show = show(10.0);
+    show.timelines[0].add_block(0.0, 1.0, 0, Plays::Scene(0));
+    show.timelines[0].add_block(4.0, 1.0, 0, Plays::Scene(2));
+    show.start_timeline(0, 0.0);
+    play(&mut show, 1.0);
+    show.launch_scene(1);
+    play(&mut show, 3.0);
+    assert_eq!(show.current_scene, Some(1));
+    play(&mut show, 4.2);
+    assert_eq!(show.current_scene, Some(2));
+}
+
+#[test]
+fn a_cue_is_held_from_the_start_to_the_end_of_its_block() {
+    let mut show = show(10.0);
+    show.timelines[0].add_block(2.0, 2.0, 0, Plays::Cue(0));
+    show.start_timeline(0, 0.0);
+    play(&mut show, 1.9);
+    assert!(!show.cue_running(0));
+    play(&mut show, 2.2);
+    assert!(show.cue_running(0));
+    close(number(&show, OTHER), 0.8);
+    play(&mut show, 4.2);
+    assert!(!show.cue_running(0));
+}
+
+#[test]
+fn a_cue_stopped_by_hand_is_not_started_again_and_one_started_by_hand_is_left() {
+    let mut show = show(10.0);
+    show.timelines[0].add_block(0.0, 4.0, 0, Plays::Cue(0));
+    show.start_timeline(0, 0.0);
+    play(&mut show, 1.0);
+    show.stop_cue(0);
+    play(&mut show, 2.0);
+    assert!(!show.cue_running(0), "the hand wins");
+    show.stop_timeline();
+    show.start_cue(0);
+    show.start_timeline(0, 0.0);
+    play(&mut show, 7.0);
+    assert!(show.cue_running(0), "not the timeline's to stop");
+}
+
+#[test]
+fn two_blocks_of_one_cue_that_overlap_hold_it_to_the_end_of_the_second() {
+    let mut show = show(10.0);
+    show.timelines[0].add_block(0.0, 2.0, 0, Plays::Cue(0));
+    show.timelines[0].add_block(1.0, 3.0, 1, Plays::Cue(0));
+    show.start_timeline(0, 0.0);
+    play(&mut show, 3.0);
+    assert!(show.cue_running(0));
+    play(&mut show, 4.2);
+    assert!(!show.cue_running(0));
+}
+
+#[test]
+fn curves_pass_over_the_scene_and_under_the_cues_and_the_hand() {
+    let mut show = show(10.0);
+    show.timelines[0].add_block(0.0, 10.0, 0, Plays::Scene(0));
+    show.timelines[0].set_key(LIGHT, 0.0, Value::Number(0.0));
+    show.timelines[0].set_key(LIGHT, 10.0, Value::Number(1.0));
+    show.timelines[0].set_key(OTHER, 0.0, Value::Number(0.4));
+    show.start_timeline(0, 0.0);
+    play(&mut show, 5.0);
+    close(number(&show, LIGHT), 0.5);
+    assert_eq!(show.origin(LIGHT), Origin::BigTimeline);
+    close(show.number_beneath(LIGHT, None), 0.5);
+    close(number(&show, OTHER), 0.4);
+    show.start_cue(0);
+    play(&mut show, 5.1);
+    close(number(&show, OTHER), 0.8);
+    show.set_by_hand(LIGHT, Value::Number(0.9));
+    play(&mut show, 5.2);
+    close(number(&show, LIGHT), 0.9);
+}
+
+#[test]
+fn paused_it_stays_where_it_is_and_goes_on_from_there() {
+    let mut show = show(10.0);
+    show.timelines[0].set_key(LIGHT, 0.0, Value::Number(0.0));
+    show.timelines[0].set_key(LIGHT, 10.0, Value::Number(1.0));
+    show.timelines[0].add_block(0.0, 10.0, 0, Plays::Cue(0));
+    show.toggle_timeline(0);
+    play(&mut show, 5.0);
+    show.toggle_timeline(0);
+    play(&mut show, 8.0);
+    close(number(&show, LIGHT), 0.5);
+    assert!(show.cue_running(0));
+    show.toggle_timeline(0);
+    play(&mut show, 9.0);
+    close(number(&show, LIGHT), 0.6);
+}
+
+#[test]
+fn stopped_it_leaves_the_scene_with_a_fade_and_its_cues_stop() {
+    let mut show = show(10.0);
+    show.timelines[0].add_block(0.0, 1.0, 0, Plays::Scene(0));
+    show.timelines[0].add_block(0.0, 9.0, 0, Plays::Cue(0));
+    show.timelines[0].set_key(LIGHT, 0.0, Value::Number(1.0));
+    show.start_timeline(0, 0.0);
+    play(&mut show, 2.0);
+    close(number(&show, LIGHT), 1.0);
+    show.stop_timeline();
+    assert!(!show.cue_running(0) && show.running_timeline().is_none());
+    play(&mut show, 2.5);
+    close(number(&show, LIGHT), 0.55);
+    play(&mut show, 3.2);
+    close(number(&show, LIGHT), 0.1);
+}
+
+#[test]
+fn moving_the_playhead_gives_the_light_of_that_place() {
+    let mut show = show(10.0);
+    show.timelines[0].add_block(0.0, 1.0, 0, Plays::Scene(0));
+    show.timelines[0].add_block(4.0, 2.0, 0, Plays::Scene(1));
+    show.timelines[0].add_block(4.0, 2.0, 1, Plays::Cue(0));
+    show.start_timeline(0, 0.0);
+    play(&mut show, 1.0);
+    show.seek_timeline(5.0);
+    play(&mut show, 1.1);
+    assert_eq!(show.current_scene, Some(1));
+    assert!(show.cue_running(0));
+    show.seek_timeline(0.5);
+    play(&mut show, 1.2);
+    assert_eq!(show.current_scene, Some(0));
+    assert!(!show.cue_running(0));
+}
+
+#[test]
+fn at_its_end_it_stays_on_its_last_state_until_a_scene_is_launched() {
+    let mut show = show(4.0);
+    show.timelines[0].set_key(LIGHT, 0.0, Value::Number(0.0));
+    show.timelines[0].set_key(LIGHT, 4.0, Value::Number(1.0));
+    show.timelines[0].add_block(3.0, 1.0, 0, Plays::Cue(0));
+    show.start_timeline(0, 0.0);
+    play(&mut show, 6.0);
+    assert_eq!(show.running_timeline().unwrap().going, Going::Ended);
+    close(number(&show, LIGHT), 1.0);
+    assert!(!show.cue_running(0), "its last cue ends with it");
+    show.launch_scene(1);
+    play(&mut show, 6.1);
+    assert!(show.running_timeline().is_none());
+    close(number(&show, LIGHT), 0.2);
+}
+
+#[test]
+fn it_loops_or_goes_on_with_the_next_one() {
+    let mut show = show(2.0);
+    show.timelines[0].add_block(0.0, 0.5, 0, Plays::Scene(0));
+    show.timelines[0].at_end = AtEnd::Loop;
+    show.start_timeline(0, 0.0);
+    play(&mut show, 1.0);
+    show.launch_scene(1);
+    play(&mut show, 3.0);
+    assert_eq!((show.current_scene, show.running_timeline().unwrap().index), (Some(0), 0), "its first scene again");
+    assert!((at(&show) - 1.0).abs() < 0.03, "{}", at(&show));
+    show.duplicate_timeline(0);
+    show.timelines[0].at_end = AtEnd::Next;
+    show.timelines[1].blocks[0].plays = Plays::Scene(2);
+    play(&mut show, 4.5);
+    assert_eq!((show.current_scene, show.running_timeline().unwrap().index), (Some(2), 1));
+}
+
+#[test]
+fn on_the_tempo_it_starts_with_the_bar_and_follows_a_tap() {
+    let mut show = show(10.0);
+    show.timelines[0] = ShowTimeline::new("Tempo".to_owned());
+    show.timelines[0].add_block(0.0, 4.0, 0, Plays::Scene(0));
+    show.timelines[0].add_block(8.0, 4.0, 0, Plays::Scene(1));
+    // 1.5 beats in the bar: 2.5 beats to wait, 1.25 s.
+    play(&mut show, 0.75);
+    show.start_timeline(0, 0.0);
+    play(&mut show, 1.9);
+    assert!(matches!(show.running_timeline().unwrap().going, Going::Waiting { .. }) && show.current_scene.is_none());
+    play(&mut show, 3.0);
+    assert!((at(&show) - 2.0).abs() < 1e-6, "{}", at(&show));
+    assert!(((show.beat_clock - at(&show)).rem_euclid(4.0)).abs() < 1e-6, "bar on bar");
+    // Just after the second scene, the music turns out to be behind.
+    play(&mut show, 6.1);
+    assert_eq!(show.current_scene, Some(1));
+    show.current_scene = None;
+    show.tempo.clock_followed = true;
+    show.tap(6.2);
+    play(&mut show, 6.2);
+    assert!(((show.beat_clock - at(&show)).rem_euclid(4.0)).abs() < 1e-6, "still bar on bar");
+    assert_eq!(show.current_scene, None, "no scene again for a tap");
+}
+
+#[test]
+fn on_the_tempo_a_jump_stays_on_the_beat() {
+    let mut show = show(10.0);
+    show.timelines[0] = ShowTimeline::new("Tempo".to_owned());
+    show.start_timeline(0, 0.0);
+    play(&mut show, 1.2);
+    show.seek_timeline(64.0);
+    assert!((at(&show) - 66.4).abs() < 1e-6, "{}", at(&show));
+}
+
+#[test]
+fn the_rotation_waits_while_a_timeline_is_in_place() {
+    let mut show = show(4.0);
+    show.auto.settings.beats = 1;
+    show.auto.settings.pause = 2.0;
+    show.start_timeline(0, 0.0);
+    show.set_auto(true);
+    play(&mut show, 5.0);
+    assert_eq!(show.current_scene, None);
+    show.stop_timeline();
+    play(&mut show, 6.5);
+    assert_eq!(show.current_scene, None, "then the usual pause");
+    play(&mut show, 8.0);
+    assert!(show.current_scene.is_some());
+}
+
+#[test]
+fn a_video_is_put_at_the_instant_of_the_playhead_and_stands_still_in_pause() {
+    let mut show = show(20.0);
+    let quad = crate::surfaces::Shape::Quad([Pos2::ZERO, Pos2::new(4.0, 0.0), Pos2::new(4.0, 3.0), Pos2::new(0.0, 3.0)]);
+    show.add_surface(Surface::new("Mur", quad));
+    show.library.push(media::from_file(Path::new("un.mov")).unwrap());
+    let media = show.library.len() - 1;
+    show.timelines[0].add_block(2.0, 10.0, 0, Plays::Clip { surface: 0, media });
+    let time = |show: &Show| show.videos.showing(Viewer::Surface(0)).map(|s| s.want.head.time);
+    show.start_timeline(0, 0.0);
+    play(&mut show, 1.0);
+    assert_eq!(time(&show), None);
+    play(&mut show, 5.0);
+    assert!((time(&show).unwrap() - (at(&show) - 2.0)).abs() < 1e-6, "{:?}", time(&show));
+    assert!((at(&show) - 5.0).abs() < 0.03);
+    show.seek_timeline(9.0);
+    play(&mut show, 6.0);
+    assert!((time(&show).unwrap() - (at(&show) - 2.0)).abs() < 1e-6, "{:?}", time(&show));
+    show.toggle_timeline(0);
+    let before = time(&show).unwrap();
+    play(&mut show, 9.0);
+    assert!((time(&show).unwrap() - before).abs() < 0.03, "still");
+    assert!(show.videos.showing(Viewer::Surface(0)).unwrap().still);
+    show.toggle_timeline(0);
+    play(&mut show, 10.0);
+    assert!((time(&show).unwrap() - before - 1.0).abs() < 0.05);
+    show.seek_timeline(13.0);
+    play(&mut show, 10.1);
+    assert_eq!(time(&show), None, "the surface goes back to its scene");
+}
+
+#[test]
+fn blocks_and_the_timeline_in_place_follow_the_lists() {
+    let mut show = show(10.0);
+    show.cues.push(Cue { name: "Autre".to_owned(), ..show.cues[0].clone() });
+    show.timelines[0].add_block(0.0, 9.0, 0, Plays::Scene(0));
+    show.timelines[0].add_block(5.0, 9.0, 0, Plays::Scene(2));
+    show.timelines[0].add_block(0.0, 9.0, 0, Plays::Cue(1));
+    show.start_timeline(0, 0.0);
+    play(&mut show, 1.0);
+    show.delete_scene(0);
+    show.delete_cue(0);
+    assert_eq!(show.timelines[0].blocks.iter().map(|b| b.plays).collect::<Vec<_>>(), [Plays::Scene(1), Plays::Cue(0)]);
+    play(&mut show, 2.0);
+    assert!(show.cue_running(0), "the same cue goes on");
+    show.stop_timeline();
+    assert!(!show.cue_running(0), "and it is still the timeline's");
+    show.duplicate_timeline(0);
+    show.start_timeline(1, 0.0);
+    show.delete_timeline(0);
+    assert_eq!(show.running_timeline().map(|r| r.index), Some(0));
+    show.delete_timeline(0);
+    assert!(show.running_timeline().is_none() && show.timelines.is_empty());
+}
+
+#[test]
+fn a_surface_deleted_or_moved_takes_its_blocks_and_curves_along() {
+    let mut show = Show::demo(Path::new("pas-de-medias"), Path::new("pas-de-materiaux"));
+    show.new_timeline();
+    show.timelines[0].add_block(0.0, 4.0, 0, Plays::Clip { surface: 0, media: 0 });
+    show.timelines[0].add_block(0.0, 4.0, 0, Plays::Clip { surface: 1, media: 0 });
+    show.timelines[0].set_key(Setting::SurfaceOpacity(1), 0.0, Value::Number(1.0));
+    show.delete_surface(0);
+    assert_eq!(show.timelines[0].blocks.iter().map(|b| b.plays).collect::<Vec<_>>(), [Plays::Clip { surface: 0, media: 0 }]);
+    assert_eq!(show.timelines[0].lanes[0].setting, Setting::SurfaceOpacity(0));
+}
+
+#[test]
+fn changes_are_undone_and_the_one_in_place_is_kept() {
+    let mut show = show(10.0);
+    let mut patch = sl_show::Show::default();
+    let mut history = History::new(&mut show, &patch, &[]);
+    show.new_timeline();
+    history.look(&mut show, &mut patch, &[]);
+    show.timelines[1].add_block(0.0, 4.0, 0, Plays::Scene(0));
+    history.look(&mut show, &mut patch, &[]);
+    show.start_timeline(1, 0.0);
+    play(&mut show, 0.5);
+    show.mode = Mode::Live;
+    assert!(matches!(history.undo(&mut show, &mut patch, &[]), Answer::Refused(_)), "it plays");
+    show.mode = Mode::Edit;
+    assert!(matches!(history.undo(&mut show, &mut patch, &[]), Answer::Done { .. }));
+    assert!(show.timelines[1].blocks.is_empty());
+    assert!(matches!(history.undo(&mut show, &mut patch, &[]), Answer::Refused(_)), "it would go");
+    show.stop_timeline();
+    assert!(matches!(history.undo(&mut show, &mut patch, &[]), Answer::Done { .. }));
+    assert_eq!(show.timelines.len(), 1);
+    assert!(matches!(history.redo(&mut show, &mut patch, &[]), Answer::Done { .. }));
+    assert_eq!(show.timelines.len(), 2);
+}
+
+#[test]
+fn timelines_are_saved_with_the_show_but_not_what_plays() {
+    let mut show = show(10.0);
+    show.timelines[0].add_block(0.0, 4.0, 0, Plays::Scene(0));
+    show.start_timeline(0, 0.0);
+    let text = crate::document::to_text(&show, &[]).unwrap();
+    let (back, warnings) = crate::document::from_text(&text, Path::new("pas-de-materiaux"), &[]).unwrap();
+    assert!(warnings.is_empty(), "{warnings:?}");
+    assert_eq!(back.timelines, show.timelines);
+    assert!(back.running_timeline().is_none());
+}

@@ -43,9 +43,8 @@ impl Show {
         for state in self.scenes.iter_mut().map(|s| &mut s.state).chain(self.cues.iter_mut().map(|c| &mut c.state)) {
             *state = state.rebound(setting);
         }
-        let timelines = self.scenes.iter_mut().map(|s| &mut s.timeline).chain(self.cues.iter_mut().map(|c| &mut c.timeline));
-        for timeline in timelines {
-            timeline.lanes.retain_mut(|lane| setting(lane.setting).map(|to| lane.setting = to).is_some());
+        for lanes in self.all_lanes_mut() {
+            lanes.retain_mut(|lane| setting(lane.setting).map(|to| lane.setting = to).is_some());
         }
         for group in &mut self.groups {
             group.members.retain_mut(|member| match member {

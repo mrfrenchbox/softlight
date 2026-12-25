@@ -8,6 +8,7 @@
 //! Called on the user's actions in the panels, on the window's thread.
 
 use super::*;
+use crate::show_timeline::Plays;
 
 impl Show {
     /// Adds a surface as the top layer, fully opaque, and opens it in the
@@ -40,13 +41,18 @@ impl Show {
                 _ => {}
             }
         }
-        for lane in self.timelines_mut().flat_map(|t| t.lanes.iter_mut()) {
+        for lane in self.all_lanes_mut().flatten() {
             match surface_of(lane.setting) {
                 Some(i) if i == a => lane.setting = rebind_surface(lane.setting, b),
                 Some(i) if i == b => lane.setting = rebind_surface(lane.setting, a),
                 _ => {}
             }
         }
+        self.rebind_blocks(|plays| match plays {
+            Plays::Clip { surface, media } if surface == a => Some(Plays::Clip { surface: b, media }),
+            Plays::Clip { surface, media } if surface == b => Some(Plays::Clip { surface: a, media }),
+            other => Some(other),
+        });
         if let Some(PenTarget::Cutout(i)) = &mut self.aids.pen {
             *i = if *i == a { b } else if *i == b { a } else { *i };
         }
@@ -58,11 +64,6 @@ impl Show {
         self.midi_map.rebind_settings(|s| Some(rebound(s)));
         self.rebind_by_hand(|s| Some(rebound(s)));
         self.videos.swap_surfaces(a, b);
-    }
-
-    /// Every scene and cue timeline.
-    fn timelines_mut(&mut self) -> impl Iterator<Item = &mut Timeline> {
-        self.scenes.iter_mut().map(|s| &mut s.timeline).chain(self.cues.iter_mut().map(|c| &mut c.timeline))
     }
 
     /// Deletes a surface. The layers above move down one place, carrying
@@ -88,9 +89,10 @@ impl Show {
         for group in &mut self.groups {
             group.members.retain(|m| *m != Member::Surface(last));
         }
-        for timeline in self.timelines_mut() {
-            timeline.lanes.retain(|lane| surface_of(lane.setting) != Some(last));
+        for lanes in self.all_lanes_mut() {
+            lanes.retain(|lane| surface_of(lane.setting) != Some(last));
         }
+        self.rebind_blocks(|plays| (!matches!(plays, Plays::Clip { surface, .. } if surface == last)).then_some(plays));
         self.midi_map.rebind_settings(|s| gone(s).then_some(s));
         self.rebind_by_hand(|s| gone(s).then_some(s));
         if matches!(self.aids.pen, Some(PenTarget::Cutout(_))) {

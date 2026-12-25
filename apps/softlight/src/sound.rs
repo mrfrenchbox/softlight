@@ -11,6 +11,7 @@
 //! - while « Vidéo » is off, as it is at launch and whenever a show is
 //!   opened;
 //! - from a video not at its normal speed, or there and back;
+//! - from a video that stands still, its big timeline paused;
 //! - from a surface hidden or see-through: its opacity counts too.
 //!
 //! The same file on several surfaces is heard once, where it is loudest.
@@ -138,7 +139,7 @@ fn voice(show: &Show, surface: usize, volume: f32) -> Option<Voice> {
     let showing = show.videos.showing(Viewer::Surface(surface))?;
     let want = showing.want;
     let normal = want.mode != Mode::PingPong && (want.rate - 1.0).abs() < NORMAL_SPEED;
-    if !normal || want.head.ended(want.span, want.mode) || !surface_visible(show, surface) {
+    if !normal || showing.still || want.head.ended(want.span, want.mode) || !surface_visible(show, surface) {
         return None;
     }
     let media = show.output.media(Setting::SurfaceMedia(surface))?;
@@ -277,6 +278,15 @@ mod tests {
         assert!(!voices(&show, 1.0)[0].looped);
         show.update(30.0);
         assert!(voices(&show, 1.0).is_empty());
+    }
+
+    #[test]
+    fn a_video_standing_still_is_silent() {
+        let (mut show, _, _) = show();
+        show.videos.hold([0, 1].map(Viewer::Surface).into());
+        assert!(voices(&show, 1.0).is_empty());
+        show.videos.hold([0].map(Viewer::Surface).into());
+        assert_eq!(voices(&show, 1.0).len(), 1, "the other surface still plays it");
     }
 
     #[test]

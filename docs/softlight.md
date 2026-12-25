@@ -553,6 +553,35 @@ Le panneau du bas : un seul tableau, 10 colonnes et autant de lignes que tu veux
 - En mode invité, les cues tenues sont permises comme n'importe quel autre lancement de cue.
 - Une cue tenue reste une cue au niveau de priorité 3 : elle passe après ce que tu règles à la main et après le noir d'urgence.
 
+## Grandes timelines
+
+Une grande timeline par morceau : la ligne de temps de toute la chanson, sur laquelle tu poses des scènes, des cues et des vidéos, et où tu dessines des courbes. À ne pas confondre avec la petite timeline **dans** une scène ou une cue. Onglet **Grandes timelines** du panneau du bas.
+
+**Créer et régler**
+
+- **+** ajoute une timeline ; le menu à son nom sert à choisir, renommer, dupliquer, supprimer. Il y en a autant que tu veux dans le show.
+- **Son horloge** : « Suit le tempo » (la ligne est en mesures, et suit le BPM quand il change) ou « Secondes ». Changer d'horloge garde chaque chose à son moment.
+- **Sa durée** : glisse le nombre ou double-clique pour le taper (en mesures, ou « 3:25 »).
+- **À la fin** : s'arrêter (elle reste sur son dernier état jusqu'à ce que tu l'arrêtes ou que tu lances une scène), passer à la timeline suivante de la liste, ou recommencer.
+
+**Poser des choses**
+
+- **Clic droit sur une piste** (ou « Ajouter à… », à l'endroit de la tête de lecture) : une scène, une cue, une vidéo ou une image sur une surface, un marqueur. Un média se glisse aussi depuis la médiathèque : il va sur la surface sélectionnée.
+- Un bloc se glisse le long du temps et d'une piste à l'autre, s'étire par ses bords, et s'accroche à la grille et aux autres blocs (l'aimant du haut coupe l'accroche).
+- **Une scène** se lance au début de son bloc, avec son fondu, et continue après lui jusqu'à la suivante (le trait fin). **Une cue** est tenue du début à la fin de son bloc. **Une vidéo** joue sur sa surface du début à la fin de son bloc, puis la surface revient à ce que dit la scène.
+- **Animer un réglage** ajoute une courbe : double-clic pour une clé, glisse-la, clic droit pour l'effacer ou changer sa forme.
+- **Marqueurs** : « Refrain », « Drop »… Un clic dessus y va ; clic droit pour le renommer ou l'enlever.
+- Ctrl + molette pour zoomer, molette pour se déplacer, clic ou glissé sur la règle pour déplacer la tête de lecture. Ctrl+Z annule.
+
+**Jouer**
+
+- Lecture, pause, retour au début, arrêt. **En Live on peut jouer, rien modifier.**
+- Sur le tempo, elle attend le premier temps de la mesure pour partir, et suit le Tap.
+- **Qui gagne** : le noir et le master, puis ta main, puis les cues, puis la grande timeline, puis la scène. Tu peux donc lancer une cue ou bouger un curseur par-dessus sans l'arrêter.
+- Une scène lancée à la main pendant qu'elle joue reste jusqu'au prochain bloc de scène.
+- En **pause**, tout reste en place et ses vidéos s'arrêtent sur l'image. **Arrêtée**, ses courbes et ses vidéos s'effacent en une seconde vers la scène, et ses cues s'arrêtent.
+- L'**enchaînement auto** attend tant qu'une timeline est là, puis reprend.
+
 ## Tempo
 
 - **Tap** (bouton du haut, touche **T**, ou un pad MIDI) : le tempo est la moyenne de tes 8 derniers appuis. Une pause de plus de 2 s recommence ; un appui très décalé est ignoré ; s'il était juste un temps manqué, l'appui suivant reprend au même tempo sans perdre la moyenne ; deux appuis décalés qui s'accordent sur un autre tempo en font un nouveau. Le dernier appui cale le premier temps de la mesure : les effets suivent, les timelines en cours ne sautent pas.

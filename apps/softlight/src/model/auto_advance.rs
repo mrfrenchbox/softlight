@@ -11,7 +11,8 @@
 //!   a scene launched by hand (a click, Go, a key, MIDI, a pad, the AI
 //!   bridge) or a setting held by a controller or the inspector
 //!   (`by_hand.rs`), each new gesture starting the wait again. It then
-//!   goes on from the scene the hand left.
+//!   goes on from the scene the hand left. A big timeline in place
+//!   (`timelines.rs`) keeps it waiting the same way.
 //! - Always off when a show is opened (like the DMX output and the
 //!   video): a show never starts changing scenes before the user asks.
 //!   The number of beats and the pause are saved with the show (canvas
@@ -144,6 +145,12 @@ impl Show {
     /// Launches the next scene when its beat has come. Called by `update`.
     pub(super) fn advance_auto(&mut self) {
         if !self.auto.on {
+            return;
+        }
+        if self.running_timeline().is_some() {
+            // A big timeline leads: the scenes wait for its end, then for
+            // the pause.
+            self.auto_taken_over();
             return;
         }
         if let Some(until) = self.auto.paused_until {
