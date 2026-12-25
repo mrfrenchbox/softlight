@@ -45,8 +45,9 @@ pub fn asking(ctx: &egui::Context) -> bool {
 
 /// The switch of the top bar, when the show has a laser: « Laser coupé »
 /// (a click asks before turning it on) or, orange, « Laser allumé » (a
-/// click cuts it).
-pub fn top_button(ui: &mut Ui, show: &mut Show) {
+/// click cuts it). `short`: « Laser » alone, its icon and colour saying
+/// which.
+pub fn top_button(ui: &mut Ui, show: &mut Show, short: bool) {
     if !show.has_laser() {
         return;
     }
@@ -58,9 +59,9 @@ pub fn top_button(ui: &mut Ui, show: &mut Show) {
         } else {
             ""
         };
-        (format!("{} Laser allumé", icon::SPARKLE), theme::WARN, theme::BG_CANVAS, format!("Les lasers s'allument dès que les scènes, les cues ou les timelines le demandent.{held}\nCliquer pour les couper, tout de suite."))
+        (format!("{} {}", icon::SPARKLE, if short { "Laser" } else { "Laser allumé" }), theme::WARN, theme::BG_CANVAS, format!("Les lasers s'allument dès que les scènes, les cues ou les timelines le demandent.{held}\nCliquer pour les couper, tout de suite."))
     } else {
-        (format!("{} Laser coupé", icon::PROHIBIT), theme::BG_CARD, theme::TEXT, "Les lasers sont coupés : rien ne sort, quoi que demande le show. Cliquer pour les allumer (une question est posée avant).".to_owned())
+        (format!("{} {}", icon::PROHIBIT, if short { "Laser" } else { "Laser coupé" }), theme::BG_CARD, theme::TEXT, "Les lasers sont coupés : rien ne sort, quoi que demande le show. Cliquer pour les allumer (une question est posée avant).".to_owned())
     };
     if ui.add(egui::Button::new(RichText::new(text).color(color)).fill(fill)).on_hover_text(hint).clicked() {
         if show.laser_on {

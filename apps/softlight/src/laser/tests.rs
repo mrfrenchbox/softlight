@@ -205,10 +205,11 @@ fn images_of_the_lasers() {
             crate::bars::top_bar(ui, show, (&mut listen, &mut sound), &mut palette, crate::bars::DmxState::Off, crate::bars::Steps::default());
         });
     };
-    bar(&mut show, "laser-barre-1280", 1280.0);
-    bar(&mut show, "laser-barre-1600", 1600.0);
+    bar(&mut show, "laser-barre-1900", 1900.0);
+    bar(&mut show, "laser-barre-1680", 1680.0);
     show.light_lasers();
-    bar(&mut show, "laser-barre-1280-allume", 1280.0);
+    bar(&mut show, "laser-barre-1900-allume", 1900.0);
+    bar(&mut show, "laser-barre-1680-allume", 1680.0);
     show.cut_lasers();
     crate::off_screen::picture("laser-question", Vec2::new(700.0, 320.0), &[], |ui| {
         crate::laser_ui::ask(ui.ctx());

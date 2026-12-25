@@ -1,7 +1,8 @@
 //! Top bar (file menu, mode, views, search, tempo with its source and the
 //! « Auto » rotation (`tempo_menu.rs`), the Vidéo and DMX
 //! switches, the « Laser » one when the show has a laser (`laser_ui.rs`),
-//! master, blackout) and status bar (the graphics card's warning
+//! master, blackout), with short labels when the window is too narrow for
+//! the full ones (`bar_fit.rs`), and status bar (the graphics card's warning
 //! when the processor draws alone, DMX output, Art-Net nodes, USB boxes,
 //! MIDI learning, frame rate and its cap, save state, selection).
 //! Live-critical controls are large and always visible; status is passive
@@ -27,6 +28,8 @@ use crate::widgets::icon_button;
 const MASTER_WIDTH: f32 = 120.0;
 /// Size of the blackout button: big, it is a safety control.
 const BLACKOUT_SIZE: Vec2 = Vec2::new(96.0, 30.0);
+/// Least room between the views' tabs and the controls on the right.
+const MIDDLE_GAP: f32 = theme::UNIT * 2.0;
 
 /// What the file menu (or its keys, `files.rs`) asks the application to
 /// do. Carried out by `DesignApp::file_action`.
@@ -123,39 +126,49 @@ pub enum DmxState {
 /// The top bar of the main window. Returns what the ☰ menu or the DMX
 /// switch asked; the other controls change `show` directly, and the search
 /// button opens the command palette (`palette_open`). `steps`: what the
-/// menu's « Annuler » and « Refaire » would do.
+/// menu's « Annuler » and « Refaire » would do. Its width is measured at
+/// each frame: too narrow, the next frame takes the short labels
+/// (`bar_fit.rs`).
 pub fn top_bar(ui: &mut Ui, show: &mut Show, (listen, sound): (&mut crate::listen::Listen, &mut crate::sound::Sound), palette_open: &mut bool, dmx: DmxState, steps: Steps<'_>) -> Option<BarAction> {
     let mut file = None;
     let mut toggle = false;
+    let fit_id = ui.id().with("longueur-des-libelles");
+    let fit = crate::bar_fit::read(ui.ctx(), fit_id);
+    let short = fit.short;
+    let gap = if short { theme::UNIT } else { theme::UNIT * 2.0 };
     ui.horizontal_centered(|ui| {
+        let (left, room) = (ui.max_rect().left(), ui.max_rect().width());
         let allowed = show.file_actions_allowed();
         ui.menu_button(icon::LIST, |ui| {
             let step = history_entries(ui, steps);
             file = step.or(file_menu(ui, allowed).map(BarAction::File)).or(ask_entry(ui, steps.ask_before_deleting)).or(ai_entry(ui, steps.ai_allowed)).or(remote_entry(ui, steps.remote_on));
         });
-        ui.label(
-            RichText::new("softlight")
-                .strong()
-                .size(15.0)
-                .color(theme::TEXT),
-        );
-        ui.add_space(theme::UNIT * 2.0);
+        if !short {
+            ui.label(
+                RichText::new("softlight")
+                    .strong()
+                    .size(15.0)
+                    .color(theme::TEXT),
+            );
+        }
+        ui.add_space(gap);
         mode_switch(ui, show);
-        ui.add_space(theme::UNIT * 2.0);
+        ui.add_space(gap);
         view_tabs(ui, show);
-        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+        let tabs_end = ui.min_rect().right();
+        let right = ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
             blackout_button(ui, show);
             ui.add_space(theme::UNIT);
-            master_fader(ui, show);
+            master_fader(ui, show, short);
             ui.add_space(theme::UNIT);
-            toggle = dmx_button(ui, dmx);
+            toggle = dmx_button(ui, dmx, short);
             ui.add_space(theme::UNIT * 0.5);
-            crate::laser_ui::top_button(ui, show);
+            crate::laser_ui::top_button(ui, show, short);
             crate::sound_menu::menu_button(ui, sound, show.video_on);
-            video_button(ui, show);
-            ui.add_space(theme::UNIT * 2.0);
-            tempo(ui, show, listen);
-            ui.add_space(theme::UNIT * 2.0);
+            video_button(ui, show, short);
+            ui.add_space(gap);
+            tempo(ui, show, listen, short);
+            ui.add_space(gap);
             if show.guest_mode {
                 ui.menu_button(
                     RichText::new("Mode invité").color(theme::WARN).strong(),
@@ -166,7 +179,7 @@ pub fn top_bar(ui: &mut Ui, show: &mut Show, (listen, sound): (&mut crate::liste
                 .response
                 .on_hover_text("Mode invité actif : la manette est restreinte. Cliquer pour régler ou désactiver.");
             }
-            ui.add_space(theme::UNIT * 2.0);
+            ui.add_space(gap);
             if icon_button(
                 ui,
                 icon::MAGNIFYING_GLASS,
@@ -178,6 +191,9 @@ pub fn top_bar(ui: &mut Ui, show: &mut Show, (listen, sound): (&mut crate::liste
                 *palette_open = true;
             }
         });
+        // Past the room, the controls on the right run over the tabs.
+        let controls = ui.max_rect().right() - right.response.rect.left();
+        crate::bar_fit::keep(ui.ctx(), fit_id, fit, tabs_end - left + MIDDLE_GAP + controls, room);
     });
     crate::laser_ui::serve(ui.ctx(), show);
     if toggle { Some(BarAction::ToggleDmx) } else { file }
@@ -247,11 +263,13 @@ fn remote_entry(ui: &mut Ui, on: bool) -> Option<BarAction> {
 const AI_HINT: &str = "Laisse une IA (Claude Code ou Claude Desktop, branchée par sl-mcp) jouer le show : couleurs, positions, effets, palettes, médias, scènes et cues. Jamais le patch ni le plan. Elle peut déclencher le noir d'urgence, jamais le lever. Chaque réglage s'annule par Ctrl+Z. Décoché à chaque lancement.";
 
 /// The DMX output's switch: off at launch, green while sending, red if a
-/// part is down. A click always switches it on or off.
-fn dmx_button(ui: &mut Ui, state: DmxState) -> bool {
+/// part is down. A click always switches it on or off. `short`: « DMX »
+/// alone, its icon and colour saying the state; a part down always says
+/// « EN PANNE ».
+fn dmx_button(ui: &mut Ui, state: DmxState, short: bool) -> bool {
     let (text, fill, color, hint) = match state {
-        DmxState::Off => (format!("{} DMX arrêté", icon::PAUSE), theme::BG_CARD, theme::TEXT, "Rien n'est envoyé aux projecteurs. Cliquer pour démarrer la sortie DMX (destinations : vue Interfaces)."),
-        DmxState::Sending => (format!("{} DMX envoyé", icon::BROADCAST), theme::OK, theme::BG_CANVAS, "La sortie DMX est active. Cliquer pour l'arrêter : la lumière est coupée, les lyres restent en place."),
+        DmxState::Off => (format!("{} {}", icon::PAUSE, if short { "DMX" } else { "DMX arrêté" }), theme::BG_CARD, theme::TEXT, "Rien n'est envoyé aux projecteurs. Cliquer pour démarrer la sortie DMX (destinations : vue Interfaces)."),
+        DmxState::Sending => (format!("{} {}", icon::BROADCAST, if short { "DMX" } else { "DMX envoyé" }), theme::OK, theme::BG_CANVAS, "La sortie DMX est active. Cliquer pour l'arrêter : la lumière est coupée, les lyres restent en place."),
         DmxState::Failed => (
             format!("{} DMX EN PANNE", icon::WARNING),
             theme::DANGER,
@@ -265,12 +283,14 @@ fn dmx_button(ui: &mut Ui, state: DmxState) -> bool {
 /// The video outputs' switch, next to the DMX one: off at launch (no
 /// output takes over a screen by surprise), green while outputs are shown
 /// on their screens, orange when on but no output has a screen yet.
-fn video_button(ui: &mut Ui, show: &mut Show) {
+/// `short`: « Vidéo » alone, its icon and colour saying the state.
+fn video_button(ui: &mut Ui, show: &mut Show, short: bool) {
     let shown = crate::outputs::outputs_on_screens(show);
+    let said = |full: &str| if short { "Vidéo".to_owned() } else { full.to_owned() };
     let (text, fill, color, hint) = match (show.video_on, shown) {
-        (false, _) => (format!("{} Vidéo arrêtée", icon::PAUSE), theme::BG_CARD, theme::TEXT, "Aucune sortie n'est affichée sur les écrans. Cliquer pour envoyer chaque sortie sur son écran (écran choisi dans l'inspecteur de la sortie, onglet Sorties)."),
-        (true, 0) => (format!("{} Vidéo : aucun écran", icon::WARNING), theme::WARN, theme::BG_CANVAS, "La vidéo est envoyée, mais aucune sortie n'a d'écran : choisis-en un dans l'inspecteur d'une sortie (onglet Sorties). Cliquer pour arrêter."),
-        (true, _) => (format!("{} Vidéo envoyée", icon::PROJECTOR_SCREEN), theme::OK, theme::BG_CANVAS, "Les sorties sont affichées sur leurs écrans. Cliquer pour les retirer des écrans (Échap sur une sortie retire celle-ci seulement)."),
+        (false, _) => (format!("{} {}", icon::PAUSE, said("Vidéo arrêtée")), theme::BG_CARD, theme::TEXT, "Aucune sortie n'est affichée sur les écrans. Cliquer pour envoyer chaque sortie sur son écran (écran choisi dans l'inspecteur de la sortie, onglet Sorties)."),
+        (true, 0) => (format!("{} {}", icon::WARNING, said("Vidéo : aucun écran")), theme::WARN, theme::BG_CANVAS, "La vidéo est envoyée, mais aucune sortie n'a d'écran : choisis-en un dans l'inspecteur d'une sortie (onglet Sorties). Cliquer pour arrêter."),
+        (true, _) => (format!("{} {}", icon::PROJECTOR_SCREEN, said("Vidéo envoyée")), theme::OK, theme::BG_CANVAS, "Les sorties sont affichées sur leurs écrans. Cliquer pour les retirer des écrans (Échap sur une sortie retire celle-ci seulement)."),
     };
     let hint = if show.video_on && shown > 0 { format!("{hint}\n{shown} sortie(s) affichée(s).") } else { hint.to_owned() };
     let button = ui.add(egui::Button::new(RichText::new(text).color(color)).fill(fill)).on_hover_text(hint);
@@ -357,7 +377,8 @@ fn segmented<T: Copy + PartialEq>(ui: &mut Ui, current: &mut T, options: &[(T, &
 /// The tempo: Tap (also the T key, or a MIDI pad), four beat dots, the
 /// BPM, typed or dragged (20 to 300), read-only while a MIDI clock or the
 /// sound sets it; then the source's menu and the « Auto » button.
-fn tempo(ui: &mut Ui, show: &mut Show, listen: &mut crate::listen::Listen) {
+/// `short`: the source's name alone, the rest on hover.
+fn tempo(ui: &mut Ui, show: &mut Show, listen: &mut crate::listen::Listen, short: bool) {
     let tap = ui
         .button("Tap")
         .on_hover_text("Tape en rythme (touche T) : le tempo suit tes 8 derniers appuis, le dernier est le premier temps de la mesure. Clic droit : l'assigner à un pad MIDI.");
@@ -401,7 +422,11 @@ fn tempo(ui: &mut Ui, show: &mut Show, listen: &mut crate::listen::Listen) {
     };
     let device_part = listen.choice.device.as_ref()
         .map_or_else(|| "".to_owned(), |d| format!(" · {}", d));
-    ui.label(RichText::new(format!("Tempo : {}{}", source_label, device_part)).small().color(theme::TEXT_MUTED));
+    let full = format!("Tempo : {source_label}{device_part}");
+    let label = ui.label(RichText::new(if short { source_label } else { &full }).small().color(theme::TEXT_MUTED));
+    if short {
+        label.on_hover_text(full);
+    }
     ui.separator();
     crate::tempo_menu::menu_button(ui, show, listen);
     crate::tempo_menu::auto_button(ui, show);
@@ -430,7 +455,8 @@ fn beat_index(beats: f64) -> usize {
     usize::try_from(index).unwrap_or(0)
 }
 
-fn master_fader(ui: &mut Ui, show: &mut Show) {
+/// The master: its level, its fader, and « Master » unless `short`.
+fn master_fader(ui: &mut Ui, show: &mut Show, short: bool) {
     ui.label(
         RichText::new(format!("{:.0} %", show.master * 100.0))
             .monospace()
@@ -441,7 +467,9 @@ fn master_fader(ui: &mut Ui, show: &mut Show) {
         .add(egui::Slider::new(&mut show.master, 0.0..=1.0).show_value(false))
         .on_hover_text(show.midi_for("master").map_or_else(|| "Master général (clic droit : l'assigner au MIDI)".to_owned(), |c| format!("Master général · {c}")));
     assign_menu(&fader, show, MidiTarget::master);
-    ui.label(RichText::new("Master").color(theme::TEXT_MUTED));
+    if !short {
+        ui.label(RichText::new("Master").color(theme::TEXT_MUTED));
+    }
 }
 
 fn blackout_button(ui: &mut Ui, show: &mut Show) {
@@ -660,6 +688,19 @@ mod tests {
         let (slowed, hint) = frame_rate_text(15.2, true);
         assert!(slowed.text().ends_with("15 img/s · arrière-plan"), "{}", slowed.text());
         assert_eq!(hint, crate::perf_window::BEHIND_ADVICE, "the reason and what to do, on hover");
+    }
+
+    /// The top bar of an empty show, full and short (`bar_fit.rs`): the
+    /// designed window is 1680 points wide, a 14-inch laptop's about 1470.
+    #[test]
+    fn images_of_the_top_bar() {
+        let mut show = Show::empty(std::path::Path::new("pas-de-materiaux"));
+        let (mut listen, mut sound, mut palette) = (crate::listen::Listen::without_devices(), crate::sound::Sound::default(), false);
+        for width in [1900.0, 1680.0, 1470.0, 1280.0] {
+            crate::off_screen::picture(&format!("barre-{width}"), Vec2::new(width, 44.0), &[], |ui| {
+                top_bar(ui, &mut show, (&mut listen, &mut sound), &mut palette, DmxState::Off, Steps::default());
+            });
+        }
     }
 
     #[test]
