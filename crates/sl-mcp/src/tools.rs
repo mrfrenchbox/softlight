@@ -145,6 +145,16 @@ fn computer_tools() -> Vec<Tool> {
         tool("set_tempo_source", "Choisit d'où vient le tempo, sur cet ordinateur : Manuel (tap, BPM saisi, horloge MIDI), Son du PC (ce que joue l'ordinateur) ou Entrée son (une entrée ligne ou un micro), avec l'appareil par défaut du système. Le son est seulement écouté pour trouver le tempo, ni enregistré ni envoyé. Ctrl+Z ne l'annule pas.", vec![text("source", "Manuel, Son du PC ou Entrée son")]),
         tool("set_video_sound", "Allume (true) ou coupe (false) le son des vidéos sur cet ordinateur. Il s'entend quand la vidéo est envoyée aux écrans ; le morceau d'une grande timeline s'entend de toute façon. Ctrl+Z ne l'annule pas.", vec![switch("true : allumer, false : couper")]),
         tool("set_sound_volume", "Règle le volume général du son de cet ordinateur (vidéos et morceaux des grandes timelines), 0 à 1. Ctrl+Z ne l'annule pas.", vec![unit("level", "0 à 1")]),
+        tool(
+            "set_osc_link",
+            "Règle le lien OSC de cet ordinateur avec MadMapper ou un autre softlight : allumé ou non, où il envoie, qui mène, ce qui est partagé (tempo, premier temps de la mesure, scènes lancées, couleur donnée à la main). Chaque paramètre est obligatoire : null le laisse tel qu'il est. L'IA n'envoie qu'à une adresse du réseau local ; le port écouté (8011 au départ) se règle à l'écran. Ctrl+Z ne l'annule pas.",
+            vec![
+                ("on", json!({ "type": ["boolean", "null"], "description": "true : allumer, false : éteindre, null : tel quel" })),
+                ("send_to", json!({ "type": ["string", "null"], "description": "adresse du réseau local, avec ou sans port : 127.0.0.1:8010 pour MadMapper sur cet ordinateur, 192.168.1.20:8011 pour un autre softlight, en .255 pour tout le réseau ; null : tel quel" })),
+                ("lead", json!({ "type": ["string", "null"], "description": "qui mène : softlight (il envoie, ce qui arrive ne change rien), l'autre (softlight suit et n'envoie rien), les deux ; null : tel quel" })),
+                ("share", json!({ "type": ["array", "null"], "items": { "type": "string" }, "description": "ce qui passe, parmi tempo, premier temps, scènes, couleur ; [] : rien ; null : tel quel" })),
+            ],
+        ),
         tool("save_show", "Enregistre le show dans son propre fichier, comme Ctrl+S. Jamais de fenêtre de choix de fichier : un show qui n'a jamais été enregistré est refusé, l'utilisateur doit l'enregistrer une première fois lui-même.", vec![]),
     ]
 }
@@ -207,6 +217,7 @@ mod tests {
             "set_auto" | "set_video_sound" => json!({ "on": true }),
             "set_tempo_source" => json!({ "source": "Son du PC" }),
             "set_sound_volume" => json!({ "level": 0.8 }),
+            "set_osc_link" => json!({ "on": true, "send_to": "127.0.0.1:8010", "lead": null, "share": ["tempo", "scènes"] }),
             _ => json!({}),
         }
     }
@@ -215,7 +226,7 @@ mod tests {
     fn every_tool_is_a_request_softlight_knows() {
         let definitions = definitions();
         let tools = definitions["tools"].as_array().unwrap();
-        assert_eq!(tools.len(), 46);
+        assert_eq!(tools.len(), 47);
         for tool in tools {
             let name = tool["name"].as_str().unwrap();
             assert!(parse_request(name, example(name)).is_ok(), "{name}: {:?}", parse_request(name, example(name)));

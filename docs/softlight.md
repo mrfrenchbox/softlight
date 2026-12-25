@@ -596,6 +596,8 @@ softlight partage par le réseau (OSC) le tempo, le premier temps de la mesure, 
 
 La fenêtre compte ce qui arrive et ce qui part, montre le dernier message suivi, et dit pourquoi un message a été laissé de côté (« Scène 12 reçue : le show en a 9 »).
 
+L'IA peut aussi régler le lien, si tu l'as autorisée (section « Contrôle par IA ») : elle n'envoie qu'à une adresse du réseau local et ne change jamais le port écouté.
+
 Si rien n'arrive, le pare-feu bloque sans doute le port (UDP) :
 - Sous CachyOS : `sudo ufw allow 8011/udp`.
 - Sous Windows : réponds « Autoriser » à la question du pare-feu, pour les réseaux privés.
@@ -863,6 +865,7 @@ L'IA lit l'état du show et envoie des ordres, exactement comme le ferait une ma
 - Lancer le Go, passer à la scène suivante, arrêter toutes les cues.
 - Régler le master, le tempo (20 à 300 BPM), activer/désactiver la vidéo.
 - Sur cet ordinateur : choisir la source du tempo (Manuel, Son du PC, Entrée son, avec l'appareil par défaut), allumer ou couper le son des vidéos, régler le volume général. Le son écouté pour le tempo sert seulement à trouver le tempo : il n'est ni enregistré ni envoyé.
+- Sur cet ordinateur aussi : allumer ou éteindre le lien OSC, choisir où il envoie (une adresse du réseau local seulement : cet ordinateur, 192.168…, 10…, Tailscale), qui mène et ce qui est partagé. La fenêtre « Lien OSC » montre aussitôt ce qu'elle a choisi.
 - Enregistrer le show dans son fichier, comme Ctrl+S, s'il a déjà été enregistré une fois.
 - Déclencher le noir d'urgence (qui coupe aussi les lasers), couper les lasers.
 - Annuler ou refaire (Ctrl+Z / Ctrl+Y), depuis l'historique.
@@ -873,11 +876,11 @@ L'IA lit l'état du show et envoie des ordres, exactement comme le ferait une ma
 - Lever le noir d'urgence : seul un humain le relève.
 - Allumer les lasers : seul un humain allume l'interrupteur « Laser », depuis l'écran.
 - Ouvrir une fenêtre de fichier, choisir où enregistrer un show neuf, changer de show, ou quitter softlight.
-- Régler le lien OSC : pas encore (il se règle à l'écran, fenêtre « Lien OSC »).
+- Envoyer le lien OSC hors du réseau local, ni changer le port qu'il écoute : seulement toi, à l'écran, fenêtre « Lien OSC ».
 
 ### Sécurité
 
-- Chaque changement de l'IA devient une étape de l'historique, annulable avec Ctrl+Z. Ce qu'elle joue (scènes, cues, grandes timelines, auto, master, tempo, noir, lasers) et les réglages de l'ordinateur (source du tempo, son) n'en sont pas, comme à la main.
+- Chaque changement de l'IA devient une étape de l'historique, annulable avec Ctrl+Z. Ce qu'elle joue (scènes, cues, grandes timelines, auto, master, tempo, noir, lasers) et les réglages de l'ordinateur (source du tempo, son, lien OSC) n'en sont pas, comme à la main.
 - Une commande non prise à temps (boîte de dialogue ouverte, geste à l'écran) reçoit une réponse « occupé » : rien n'est fait en retard.
 - Le fil de lecture de la lumière n'attend jamais l'IA : la lumière continue, même si la fenêtre est occupée.
 - Toutes les valeurs sont vérifiées avant d'être appliquées (niveau 0 à 1, tempo 20 à 300, noms qui existent).

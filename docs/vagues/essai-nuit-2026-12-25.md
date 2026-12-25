@@ -158,6 +158,7 @@ Coche **« Autoriser l'IA »** dans le menu ☰ (personne d'autre ne peut le fai
 | « Lance l'enchaînement auto » | il part (sans la question du menu : la demande en tient lieu) | |
 | « Prends le tempo au son du PC », « allume le son des vidéos » | c'est fait ; ce ne sont pas des étapes de Ctrl+Z | |
 | « Enregistre le show » | enregistré dans son fichier, sans fenêtre ; refusé pour un show jamais enregistré | |
+| « Allume le lien OSC vers 127.0.0.1 », fenêtre « Lien OSC » ouverte ; puis « envoie-le à 8.8.8.8 » | allumé, la fenêtre montre l'adresse tout de suite ; la seconde est refusée (pas le réseau local), rien ne change | |
 | « Coupe les lasers », puis « rallume-les » | coupés ; rallumer est refusé : seul toi, à l'écran | |
 
 ## 9. À la fin

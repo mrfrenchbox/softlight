@@ -146,6 +146,21 @@ pub enum Request {
     /// The general volume of this computer's sound (the videos and the big
     /// timelines' songs), 0 to 1.
     SetSoundVolume { level: f32 },
+    /// « Lien OSC » of this computer (MadMapper, other computers): on or
+    /// off, where it sends (an address of the local network, with or
+    /// without its port), who leads (softlight, l'autre, les deux) and
+    /// what is shared (tempo, premier temps, scènes, couleur). Each field
+    /// must be given, `null` to keep it as it is.
+    SetOscLink {
+        #[serde(deserialize_with = "given")]
+        on: Option<bool>,
+        #[serde(deserialize_with = "given")]
+        send_to: Option<String>,
+        #[serde(deserialize_with = "given")]
+        lead: Option<String>,
+        #[serde(deserialize_with = "given")]
+        share: Option<Vec<String>>,
+    },
     /// Ctrl+S: the show written to its own file. Never a file dialog: a
     /// show never saved is refused.
     SaveShow,
@@ -159,7 +174,7 @@ pub enum Request {
 
 /// An optional value that must still be given (`null` for none): serde
 /// would otherwise take a forgotten one for « none ».
-fn given<'de, D: serde::Deserializer<'de>>(deserializer: D) -> Result<Option<String>, D::Error> {
+fn given<'de, D: serde::Deserializer<'de>, T: Deserialize<'de>>(deserializer: D) -> Result<Option<T>, D::Error> {
     Option::deserialize(deserializer)
 }
 

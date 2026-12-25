@@ -108,7 +108,7 @@ pub const fn kind(request: &Request) -> Kind {
         | Request::CutLasers => Kind::Playing,
         Request::Undo => Kind::History(Way::Undo),
         Request::Redo => Kind::History(Way::Redo),
-        Request::SetTempoSource { .. } | Request::SetVideoSound { .. } | Request::SetSoundVolume { .. } | Request::SaveShow => Kind::Computer,
+        Request::SetTempoSource { .. } | Request::SetVideoSound { .. } | Request::SetSoundVolume { .. } | Request::SetOscLink { .. } | Request::SaveShow => Kind::Computer,
     }
 }
 
@@ -227,7 +227,7 @@ fn answer(show: &mut Show, history: &History, request: Request) -> Result<String
         Request::SetAuto { on } => Ok(set_auto(show, on)),
         Request::CutLasers => Ok(cut_lasers(show)),
         Request::Undo | Request::Redo => Err("annuler et refaire passent par l'historique de la fenêtre".to_owned()),
-        Request::SetTempoSource { .. } | Request::SetVideoSound { .. } | Request::SetSoundVolume { .. } | Request::SaveShow => Err("ce réglage de l'ordinateur passe par la fenêtre".to_owned()),
+        Request::SetTempoSource { .. } | Request::SetVideoSound { .. } | Request::SetSoundVolume { .. } | Request::SetOscLink { .. } | Request::SaveShow => Err("ce réglage de l'ordinateur passe par la fenêtre".to_owned()),
     }
 }
 

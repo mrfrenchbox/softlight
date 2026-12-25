@@ -197,8 +197,10 @@ fn a_scene_launched_on_one_computer_is_launched_on_the_other() {
     here.set_bpm(133.0);
     here.launch_scene(3);
     leader.exchange(&mut here, 10.0);
+    // The scene goes first and the tempo last, each in its own packet: the
+    // tempo may be followed a frame after the scene.
     let started = Instant::now();
-    while there.current_scene != Some(3) && started.elapsed() < LONG {
+    while (there.current_scene, there.bpm) != (Some(3), 133.0) && started.elapsed() < LONG {
         follower.exchange(&mut there, 10.0);
         std::thread::sleep(Duration::from_millis(2));
     }

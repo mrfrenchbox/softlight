@@ -18,8 +18,8 @@ use crate::theme;
 #[derive(Debug, Default)]
 pub struct OscView {
     pub open: bool,
-    /// The address being typed, until it is taken (Enter, or a click
-    /// elsewhere).
+    /// The address being typed: kept while the field is typed in, or while
+    /// it is not an address yet; otherwise the field shows the link's.
     typed: Option<String>,
 }
 
@@ -87,13 +87,14 @@ fn destination(ui: &mut Ui, choice: Choice, next: &mut Choice, typed: &mut Optio
         let edit = ui.add(egui::TextEdit::singleline(text).desired_width(140.0).hint_text("127.0.0.1"));
         let address = text.trim().parse::<Ipv4Addr>();
         wrong = address.is_err();
-        if edit.lost_focus() {
-            if let Ok(ip) = address {
-                next.to.set_ip(ip);
-            }
-            if !wrong {
-                *typed = None;
-            }
+        if let (true, Ok(ip)) = (edit.lost_focus(), address) {
+            next.to.set_ip(ip);
+        }
+        // Not being typed, the field shows the link's address, even one the
+        // AI has just chosen; a text that is not an address yet stays, with
+        // its warning.
+        if !edit.has_focus() && !wrong {
+            *typed = None;
         }
         ui.label("port");
         let mut port = choice.to.port();
@@ -171,13 +172,30 @@ mod tests {
             let mut output = ctx.run_ui(egui::RawInput::default(), |ui| asked = window_body(ui, choice, &status, &mut typed));
             output.textures_delta.clear();
             assert_eq!(asked, None, "nothing is clicked");
-            assert_eq!(typed.as_deref(), Some("127.0.0.1"), "the address shown");
+            assert!(drawn(&output, "127.0.0.1"), "the address shown");
         }
+        let elsewhere = Choice { to: "192.168.1.20:8010".parse().unwrap(), ..Choice::default() };
+        let mut typed = Some("127.0.0.1".to_owned());
+        let frame = |typed: &mut Option<String>| {
+            let mut output = ctx.run_ui(egui::RawInput::default(), |ui| {
+                let _ = window_body(ui, elsewhere, &status, typed);
+            });
+            output.textures_delta.clear();
+            output
+        };
+        let _ = frame(&mut typed);
+        let output = frame(&mut typed);
+        assert!(drawn(&output, "192.168.1.20") && !drawn(&output, "127.0.0.1"), "an address chosen elsewhere (the AI) is shown at the next frame");
         let mut typed = Some("192.168.1.".to_owned());
         let mut output = ctx.run_ui(egui::RawInput::default(), |ui| {
             let _ = window_body(ui, Choice::default(), &status, &mut typed);
         });
         output.textures_delta.clear();
         assert_eq!(typed.as_deref(), Some("192.168.1."), "kept while it is typed");
+    }
+
+    /// Whether `text` is drawn in `output`.
+    fn drawn(output: &egui::FullOutput, text: &str) -> bool {
+        output.shapes.iter().any(|s| matches!(&s.shape, egui::Shape::Text(t) if t.galley.text().contains(text)))
     }
 }

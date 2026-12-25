@@ -1,12 +1,19 @@
 //! What the AI changes on this computer, and the show's file: the tempo's
 //! source and the videos' sound, preferences of this computer that the top
-//! bar's menus set (`tempo_menu.rs`, `sound_menu.rs`), and Ctrl+S. None of
-//! them is a step of the history, as by hand. The window writes the
-//! preferences at its next frame, as after a click in a menu (`main.rs`).
+//! bar's menus set (`tempo_menu.rs`, `sound_menu.rs`), the OSC link that
+//! its window sets (`osc_window.rs`), and Ctrl+S. None of them is a step
+//! of the history, as by hand. The window writes the tempo's and the
+//! sound's preferences at its next frame, as after a click in a menu
+//! (`main.rs`); the OSC link's are written at once, as by its window.
 //!
 //! - A tempo source is taken from the system's default device, as a click
 //!   on the menu's choice; the sound it hears is only analysed for the
 //!   tempo, never recorded nor sent.
+//! - The OSC link sends only to an address of the local network when the
+//!   AI chooses it (loopback, private, link-local, Tailscale's 100.64/10,
+//!   or a broadcast): nothing goes further without the user, who may
+//!   choose any address on the screen. The port listened on is set on the
+//!   screen only.
 //! - Saving never opens a dialog: a show never saved is refused (its
 //!   first file is the user's choice), and so is a save while a question
 //!   waits on screen. The file is written once the frame is drawn, as for
@@ -18,6 +25,7 @@
 //! `ai_bridge.rs` on the window's thread, under the application's lock.
 
 use std::fmt::Write as _;
+use std::net::{Ipv4Addr, SocketAddrV4};
 use std::path::Path;
 
 use sl_beat::Source;
@@ -26,6 +34,7 @@ use sl_mcp::protocol::Request;
 use super::names::fold;
 use super::orders::unit;
 use crate::listen::{self, Listen};
+use crate::osc::{self, Lead, Share};
 use crate::sound;
 use crate::tempo_menu::SOURCES;
 
@@ -57,6 +66,97 @@ pub fn sound_at(now: &sound::Choice, level: f32) -> Result<sound::Choice, String
     #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)] // checked 0..1, so 0..=100
     let volume = (level * 100.0).round() as u8;
     Ok(sound::Choice { volume, ..now.clone() })
+}
+
+/// What the AI asks of the OSC link (`null` fields keep what is set), all
+/// checked before anything changes.
+#[derive(Debug, Clone, Copy)]
+pub struct OscAsked<'a> {
+    pub on: Option<bool>,
+    pub send_to: Option<&'a str>,
+    pub lead: Option<&'a str>,
+    pub share: Option<&'a [String]>,
+}
+
+/// The OSC link as the AI asks it, from what is set now.
+pub fn osc_link(now: osc::Choice, asked: OscAsked<'_>) -> Result<osc::Choice, String> {
+    let mut next = now;
+    if let Some(on) = asked.on {
+        next.on = on;
+    }
+    if let Some(text) = asked.send_to {
+        next.to = destination(text, now.to.port())?;
+    }
+    if let Some(lead) = asked.lead {
+        next.lead = match fold(lead).replace(['\'', '’', ' '], "").as_str() {
+            "softlight" => Lead::Softlight,
+            "lautre" | "autre" | "other" => Lead::Other,
+            "lesdeux" | "deux" | "both" => Lead::Both,
+            _ => return Err(format!("« {lead} » : qui mène est softlight, l'autre ou les deux. Rien n'a été fait.")),
+        };
+    }
+    if let Some(names) = asked.share {
+        let mut share = Share { tempo: false, downbeat: false, scenes: false, color: false };
+        for name in names {
+            match fold(name).as_str() {
+                "tempo" | "bpm" => share.tempo = true,
+                "premier temps" | "premiertemps" | "downbeat" => share.downbeat = true,
+                "scenes" | "scene" => share.scenes = true,
+                "couleur" | "couleurs" | "color" => share.color = true,
+                _ => return Err(format!("« {name} » ne se partage pas : tempo, premier temps, scènes ou couleur. Rien n'a été fait.")),
+            }
+        }
+        next.share = share;
+    }
+    Ok(next)
+}
+
+/// Where the AI may send: an address of the local network, with its port
+/// or with `port`.
+fn destination(text: &str, port: u16) -> Result<SocketAddrV4, String> {
+    let text = text.trim();
+    let address = text.parse::<SocketAddrV4>().or_else(|_| text.parse::<Ipv4Addr>().map(|ip| SocketAddrV4::new(ip, port)));
+    let Ok(address) = address else {
+        return Err(format!("« {text} » n'est pas une adresse : par exemple 127.0.0.1:8010 ou 192.168.1.20. Rien n'a été fait."));
+    };
+    if address.port() == 0 {
+        return Err("le port 0 ne mène nulle part. Rien n'a été fait.".to_owned());
+    }
+    if !local(*address.ip()) {
+        return Err(format!("{} n'est pas une adresse du réseau local : l'IA n'envoie qu'à ce réseau (192.168…, 10…, 127.0.0.1) ; une autre adresse se règle à l'écran, fenêtre « Lien OSC ». Rien n'a été fait.", address.ip()));
+    }
+    Ok(address)
+}
+
+/// Whether `ip` stays on the local network: this computer, a private or
+/// link-local network, Tailscale's (100.64/10), or a broadcast.
+fn local(ip: Ipv4Addr) -> bool {
+    let [first, second, ..] = ip.octets();
+    let shared = first == 100 && (second & 0xC0) == 64;
+    ip.is_loopback() || ip.is_private() || ip.is_link_local() || ip.is_broadcast() || shared
+}
+
+/// What the OSC link is, in a line, and what came and went.
+#[must_use]
+pub fn osc_line(choice: osc::Choice, status: &osc::Status<'_>) -> String {
+    if !choice.on {
+        return "Lien OSC : éteint".to_owned();
+    }
+    let lead = match choice.lead {
+        Lead::Softlight => "softlight mène",
+        Lead::Other => "softlight suit l'autre",
+        Lead::Both => "les deux mènent",
+    };
+    let share = choice.share;
+    let shared: Vec<&str> = [(share.tempo, "tempo"), (share.downbeat, "premier temps"), (share.scenes, "scènes"), (share.color, "couleur")].into_iter().filter(|(on, _)| *on).map(|(_, name)| name).collect();
+    let shared = if shared.is_empty() { "rien".to_owned() } else { shared.join(", ") };
+    let listening = status.listening.map_or_else(|| format!("le port {} n'écoute pas", choice.listen), |port| format!("écoute sur le port {port}"));
+    let counts = status.counts;
+    let mut line = format!("Lien OSC : allumé, {listening}, envoie à {}, {lead}, partagés : {shared} ; {} reçu(s), {} suivi(s), {} envoyé(s)", choice.to, counts.received, counts.applied, counts.sent);
+    if let Some(error) = status.error {
+        let _ = write!(line, " ; {error}");
+    }
+    line
 }
 
 /// The name of the file a save writes, or why the AI may not save now.
@@ -113,6 +213,13 @@ impl crate::DesignApp {
                 self.sound.choose(choice);
                 Ok(format!("volume général du son à {volume} %"))
             }
+            Request::SetOscLink { on, send_to, lead, share } => {
+                let asked = OscAsked { on, send_to: send_to.as_deref(), lead: lead.as_deref(), share: share.as_deref() };
+                let choice = osc_link(self.files.osc(), asked)?;
+                self.files.set_osc(choice);
+                self.osc.set(choice, &self.show);
+                Ok(osc_line(choice, &self.osc.status()))
+            }
             Request::SaveShow => {
                 let name = may_save(self.files.show_file(), self.files.asking())?;
                 self.save_to_own_file();
@@ -124,7 +231,8 @@ impl crate::DesignApp {
 
     /// The lines of `get_show_state` about this computer and the file.
     pub(super) fn computer_state(&self) -> String {
-        state_lines(&self.listen, self.sound.choice(), self.files.show_file(), self.files.modified())
+        let osc = osc_line(self.files.osc(), &self.osc.status());
+        state_lines(&self.listen, self.sound.choice(), self.files.show_file(), self.files.modified()) + &osc + "\n"
     }
 }
 
@@ -150,6 +258,40 @@ mod tests {
         assert_eq!(sound_at(&now, 0.8).unwrap().device.as_deref(), Some("Casque"));
         assert!(sound_at(&now, 1.2).is_err());
         assert!(sound_at(&now, f32::NAN).is_err());
+    }
+
+    #[test]
+    fn the_osc_link_takes_a_local_address_a_lead_and_what_is_shared() {
+        let now = osc::Choice::default();
+        let keep = OscAsked { on: None, send_to: None, lead: None, share: None };
+        assert_eq!(osc_link(now, keep).unwrap(), now, "null keeps it all");
+        let share = ["Tempo".to_owned(), "Scènes".to_owned()];
+        let asked = OscAsked { on: Some(true), send_to: Some("192.168.1.20"), lead: Some("L’autre"), share: Some(&share) };
+        let next = osc_link(now, asked).unwrap();
+        assert_eq!(next.to, "192.168.1.20:8010".parse().unwrap(), "the port kept");
+        assert_eq!((next.on, next.lead), (true, Lead::Other));
+        assert_eq!(next.share, Share { tempo: true, downbeat: false, scenes: true, color: false });
+        for address in ["127.0.0.1:8011", "10.0.0.255:9000", "100.101.102.103", "169.254.3.4", "255.255.255.255"] {
+            assert!(osc_link(now, OscAsked { send_to: Some(address), ..keep }).is_ok(), "{address}");
+        }
+        for address in ["8.8.8.8:53", "100.200.1.1", "mon-pc:8010", "192.168.1.20:0"] {
+            assert!(osc_link(now, OscAsked { send_to: Some(address), ..keep }).unwrap_err().contains("Rien n'a été fait"), "{address}");
+        }
+        assert!(osc_link(now, OscAsked { lead: Some("personne"), ..keep }).is_err());
+        let wrong = ["tempo".to_owned(), "lasers".to_owned()];
+        assert!(osc_link(now, OscAsked { on: Some(true), share: Some(&wrong), ..keep }).unwrap_err().contains("lasers"));
+        let nothing: [String; 0] = [];
+        assert_eq!(osc_link(now, OscAsked { share: Some(&nothing), ..keep }).unwrap().share, Share { tempo: false, downbeat: false, scenes: false, color: false });
+    }
+
+    #[test]
+    fn the_osc_line_says_what_the_link_does() {
+        let status = osc::Status { listening: Some(8011), error: None, counts: osc::Counts { received: 2, applied: 1, left: 1, sent: 7 }, garbled: 0, dropped: 0, last: None, note: None };
+        assert_eq!(osc_line(osc::Choice::default(), &status), "Lien OSC : éteint");
+        let on = osc::Choice { on: true, ..osc::Choice::default() };
+        assert_eq!(osc_line(on, &status), "Lien OSC : allumé, écoute sur le port 8011, envoie à 127.0.0.1:8010, softlight mène, partagés : tempo, premier temps, scènes, couleur ; 2 reçu(s), 1 suivi(s), 7 envoyé(s)");
+        let taken = osc::Status { listening: None, error: Some("Le port 8011 est déjà pris"), ..status };
+        assert!(osc_line(on, &taken).contains("le port 8011 n'écoute pas, ") && osc_line(on, &taken).ends_with("déjà pris"));
     }
 
     #[test]
