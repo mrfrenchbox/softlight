@@ -22,7 +22,7 @@ use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use sl_video::{ClipInfo, Decoder, Failure, Mode, Options, Picture, Player, Playhead, Prober, Span, Status, Want};
+use sl_video::{ClipInfo, Decoder, Failure, Mode, Options, Picture, Player, Playhead, Prober, Span, Status, WantedDevice, Want};
 
 use crate::media::{Category, Media, Source};
 use crate::video_play::HeadId;
@@ -51,7 +51,8 @@ impl Default for Opener {
     }
 }
 
-/// What a player plays for.
+/// What a player plays for, or the camera a picture comes from: whose
+/// textures a picture is sent to (`layers/video.rs`).
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub enum Stream {
     /// A playhead, shared by every surface that plays alike.
@@ -60,6 +61,8 @@ pub enum Stream {
     Thumbnail(PathBuf),
     /// The media grid's picture under the pointer, which moves.
     Hovered(PathBuf),
+    /// A camera (`cameras.rs`): never a player of this module.
+    Camera(Arc<WantedDevice>),
 }
 
 /// A player and what it gave.

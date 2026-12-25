@@ -161,6 +161,12 @@ write_info_plist() {
     <string>softlight envoie le DMX aux nodes Art-Net et sACN du réseau lumière.</string>
     <key>NSInputMonitoringUsageDescription</key>
     <string>softlight lit les manettes et les boîtiers DMX USB.</string>
+    <key>NSMicrophoneUsageDescription</key>
+    <string>softlight écoute le son pour trouver le tempo ou suivre un timecode.</string>
+    <key>NSAudioCaptureUsageDescription</key>
+    <string>softlight écoute le son du Mac pour trouver le tempo.</string>
+    <key>NSCameraUsageDescription</key>
+    <string>softlight montre une caméra ou une carte de capture sur les surfaces choisies.</string>
 </dict>
 </plist>
 PLIST

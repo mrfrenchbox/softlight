@@ -15,6 +15,7 @@ use super::*;
 use crate::gpu_programs::Clock;
 use crate::model::Kind;
 use crate::patch_bridge::{self, GroupChoice};
+use crate::pixel_map::{SAMPLE_H, SAMPLE_W};
 use crate::state::ParamKey;
 use crate::surfaces::{Shape, Surface};
 

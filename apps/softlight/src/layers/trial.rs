@@ -10,7 +10,7 @@ use eframe::wgpu;
 use egui::TextureId;
 
 use super::passes::{Painted, record_picture};
-use super::video::{Shot, shot};
+use super::video::{Shot, media_shot};
 use super::{Frame, Gpu, image_file};
 use crate::assets::Assets;
 use crate::gpu_programs::Target;
@@ -62,7 +62,7 @@ impl Gpu {
                 self.trials.push(TrialPicture::new(rs, id, size));
                 self.trials.len() - 1
             });
-            let shot = show.video_file(media_index).map(|_| shot(assets, show, Viewer::Trial(index), frame.lead));
+            let shot = media_shot(show, assets, media_index, Viewer::Trial(index), frame.lead);
             if matches!(shot, Some(Shot::Waiting)) || image_file(media).is_some_and(|path| assets.image_waits(path)) {
                 continue;
             }

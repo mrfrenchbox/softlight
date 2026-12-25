@@ -32,6 +32,7 @@ pub use scene_texts::SceneTexts;
 
 use media_restore::{Lost, restored_media};
 
+use crate::camera::SavedCamera;
 use crate::material_copies::Copies;
 use crate::media::{Media, Origin, Params, ShaderSource, Source};
 use crate::missing_files::Missing;
@@ -209,6 +210,10 @@ struct SavedMedia {
     origin: SavedOrigin,
     /// Its default settings, as set in the inspector.
     defaults: Params,
+    /// The camera it shows; `origin` is then for older softlights only
+    /// (`camera::stand_in`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    camera: Option<SavedCamera>,
 }
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -468,6 +473,7 @@ pub fn media_text(media: &Media, materials: &Path) -> String {
 fn saved_media(media: &Media, materials: &Path) -> SavedMedia {
     let origin = match &media.source {
         Source::File(path) => SavedOrigin::File(path.clone()),
+        Source::Camera(input) => SavedOrigin::File(crate::camera::stand_in(input)),
         Source::Shader(shader) => match &shader.origin {
             Origin::BuiltIn(name) => SavedOrigin::BuiltIn((*name).to_owned()),
             // By its path in the materials folder: the show then finds it
@@ -475,7 +481,7 @@ fn saved_media(media: &Media, materials: &Path) -> SavedMedia {
             Origin::File(path) => SavedOrigin::UserMaterial(path.strip_prefix(materials).unwrap_or(path.as_path()).to_path_buf()),
         },
     };
-    SavedMedia { name: media.name.clone(), origin, defaults: media.defaults }
+    SavedMedia { name: media.name.clone(), origin, defaults: media.defaults, camera: media.camera().map(SavedCamera::from) }
 }
 
 /// Built-in materials added to softlight after the show was saved.

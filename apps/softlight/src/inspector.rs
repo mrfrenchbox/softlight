@@ -64,8 +64,9 @@ fn media_panel(ui: &mut Ui, show: &mut Show, index: usize, layers: &Layers) {
     }
     ui.label(RichText::new(media.explanation()).color(theme::TEXT_MUTED));
     crate::inspector_library::user_file_actions(ui, &media);
-    if matches!(media.source, crate::media::Source::File(_)) {
-        hint(ui, "Une image ou une vidéo se règle sur la surface qui la joue : cadrage, couleur, fusion, effets.");
+    crate::camera_ui::camera_section(ui, show, index, layers);
+    if !matches!(media.source, crate::media::Source::Shader(_)) {
+        hint(ui, "Une image, une vidéo ou une caméra se règle sur la surface qui la joue : cadrage, couleur, fusion, effets.");
     }
     let hap = show.video_file(index).and_then(|path| show.videos.clip(path)).is_some_and(|clip| clip.reader == sl_video::Reader::Hap);
     if media.category == Category::Video && !hap && crate::assets::ffmpeg_missing() {

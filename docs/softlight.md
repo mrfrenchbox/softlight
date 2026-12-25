@@ -413,6 +413,20 @@ Le bouton haut-parleur, à côté de « Vidéo », ouvre le menu du son : l'inte
 
 Les couleurs des images, vidéos et matériaux sont maintenant affichées telles que les shaders les calculent : elles étaient trop sombres jusqu'ici.
 
+### Caméras et cartes de capture
+
+Une webcam, une carte de capture (HDMI, SDI), ou la caméra virtuelle d'un téléphone ou d'un autre logiciel (OBS…) se joue comme une vidéo : sur une surface, dans une scène ou une cue, avec les effets, le cadrage et le pixel mapping.
+
+- **L'ajouter** : onglet Médias, partie « Flux live », bouton « Ajouter une caméra ». Le même bouton est dans la grille des médias quand « Flux live » est choisi ; la caméra se joue alors tout de suite sur la surface choisie. La liste est refaite chaque fois que tu l'ouvres.
+- **Ses réglages** (clique sur la caméra dans l'onglet Médias) : l'appareil, la taille (« Automatique » demande 1280 × 720 ; au plus 1920 × 1080), et ce qui se voit **si elle se coupe** : sa dernière image, ou rien (ce qui est dessous). La première ligne dit si elle est en direct, avec sa taille et ses images par seconde, ou pourquoi elle n'a pas d'image.
+- **Une caméra débranchée revient toute seule** : softlight la cherche toutes les 2 secondes. La ligne du bas annonce la coupure et le retour.
+- La même caméra sur plusieurs surfaces n'est lue qu'une fois. Pour deux réglages différents, « Dupliquer (variante) ».
+- **Quand s'allume-t-elle ?** Dès qu'elle se voit (sur une surface, ou dans l'inspecteur), et tant que « Vidéo » est envoyée pour les 4 premières caméras du show, pour qu'une scène l'affiche sans attendre. Elle s'éteint 10 secondes après. Ouvrir l'onglet Médias n'allume rien : sa vignette est sa dernière image, ou une icône.
+- Le show garde le **nom** de la caméra : sur un autre ordinateur, choisis « Appareil » si le nom n'est pas le même. Un softlight d'avant cette version ouvre quand même le show et dit que ce média manque.
+- Il faut `ffmpeg`. Le son de la caméra n'est pas repris. Une caméra déjà prise par un autre logiciel est refusée, avec le message.
+- Sur Mac, le système demande une fois l'autorisation d'utiliser la caméra.
+- « Caméra USB », « NDI · Caméra scène », « Spout · TouchDesigner » et « Silhouette caméra », marqués « simulée », sont des dessins qui imitent une caméra, pour préparer un show sans elle. NDI, Spout, Syphon et les caméras réseau par adresse ne sont pas encore lus ; en attendant, un logiciel qui en fait une caméra virtuelle (OBS par exemple) les met dans la liste.
+
 ## Contrôleurs MIDI
 
 Rien n'a encore été essayé sur un vrai contrôleur : les messages viennent des documents des fabricants. Note ce que fait le tien.

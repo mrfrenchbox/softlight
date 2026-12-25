@@ -1,21 +1,24 @@
-//! Image files and video players of the show. An image is read and decoded
-//! once, in the background (`images.rs`), as RGBA bytes ready for the
-//! graphics card. A video is played by `sl-video` (softlight itself for HAP,
-//! `ffmpeg` for the rest), one player per playhead (`video_play`): `videos.rs` keeps them, stops those nobody
-//! asked for lately, and learns what each file is.
+//! Image files, video players and cameras of the show. An image is read and
+//! decoded once, in the background (`images.rs`), as RGBA bytes ready for
+//! the graphics card. A video is played by `sl-video` (softlight itself for
+//! HAP, `ffmpeg` for the rest), one player per playhead (`video_play`):
+//! `videos.rs` keeps them, stops those nobody asked for lately, and learns
+//! what each file is. A camera is read once for all (`cameras.rs`).
 //!
 //! Asked by `layers` inside `Layers::update`, on the window's thread, for
 //! each picture it draws every frame. Neither blocks it: an image comes
 //! once its file is decoded, then is kept for the show; a video's player
-//! works on threads of its own and gives the best picture it has.
-//! `DesignApp::replace_show` puts a fresh `Assets` in place when another
-//! show is opened, which stops every player.
+//! works on threads of its own and gives the best picture it has, and so
+//! does a camera's reader. `DesignApp::replace_show` puts a fresh `Assets`
+//! in place when another show is opened, which stops every one of them.
 
+pub mod cameras;
 mod images;
 mod videos;
 
 use std::path::{Path, PathBuf};
 
+use cameras::Cameras;
 use images::Images;
 pub use videos::{Stream, Videos};
 
@@ -38,6 +41,8 @@ pub struct Assets {
     images: Images,
     /// The video players.
     pub videos: Videos,
+    /// The cameras being read.
+    pub cameras: Cameras,
 }
 
 impl Assets {
@@ -64,18 +69,19 @@ impl Assets {
     }
 
     /// Notes this frame's time, takes the images read since the last call
-    /// and stops the video players nobody asked for lately
-    /// (`Videos::retire_idle`). Call once per frame, before asking for any
-    /// picture.
+    /// and stops the video players and the cameras nobody asked for lately
+    /// (`Videos::retire_idle`, `Cameras::retire_idle`). Call once per
+    /// frame, before asking for any picture.
     pub fn retire_idle(&mut self, now: f64) {
         self.images.collect(now);
         self.videos.retire_idle(now);
+        self.cameras.retire_idle(now);
     }
 
-    /// Video players running now, for the Performances window.
+    /// Video players and cameras running now, for the Performances window.
     #[must_use]
     pub fn players(&self) -> usize {
-        self.videos.players()
+        self.videos.players() + self.cameras.count()
     }
 
     /// Why a video asked for lately cannot play, in a few French words

@@ -132,7 +132,7 @@ Faire une branche à la fois, dans cet ordre, sauf si l'utilisateur en décide a
 | 4.3 | `nuit/telecommande` | moyenne | ☑ écrite dans la nuit du 25 décembre, à essayer sur un téléphone |
 | 4.4 | `nuit/son` | moyenne | ☑ écrit dans la nuit du 25 décembre, à écouter |
 | 4.5 | `nuit/timeline` (étapes T1 à T7) | très grosse | ☑ écrite dans la nuit du 25 décembre, à essayer à l'écran, à écouter, et avec un vrai timecode |
-| 4.6 | `vague3/entrees-video` | grosse | ☐ |
+| 4.6 | `vague3/entrees-video` (branche `nuit/entrees-video`) | grosse | ☑ caméras et cartes de capture ; NDI, Spout, Syphon, RTSP proposés |
 | 4.7 | `vague3/laser-dmx` | moyenne | ☐ |
 | 4.8 | `vague3/telecommande-android` | moyenne | ☐ |
 | 4.9 | `vague3/laser-ilda` | très grosse | ☐ |
@@ -234,7 +234,7 @@ Décidé par l'utilisateur :
 
 ### 4.6 `vague3/entrees-video` : caméra, NDI et autres flux en direct
 
-Aujourd'hui la catégorie « Flux live » existe dans les médias (`media.rs`, `Category::Live`), mais les flux sont **simulés** par des shaders.
+**Fait (nuit du 25 décembre)** : le point 1, par `ffmpeg`, sans bibliothèque nouvelle ; jamais essayé avec une vraie caméra. Les flux simulés par des shaders restent, marqués « simulée ». Les points 2 à 4 attendent une réponse de l'utilisateur (`docs/vagues/nuit-2026-12-25.md`).
 
 Ordre proposé (à confirmer avec l'utilisateur) :
 1. **Webcam et carte de capture USB** (Windows, Mac, Linux).

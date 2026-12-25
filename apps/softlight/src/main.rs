@@ -54,6 +54,8 @@ mod bank_cells;
 mod bars;
 mod between_frames;
 mod builtin_shaders;
+mod camera;
+mod camera_ui;
 mod canvas;
 mod canvas_bar;
 mod canvas_draw;
@@ -768,6 +770,9 @@ impl DesignApp {
         if let Some(render_state) = frame.wgpu_render_state() {
             self.assets.videos.set_card(self.files.card_videos());
             self.layers.update(render_state, &self.show, &mut self.assets, now);
+        }
+        for (text, bad) in self.assets.cameras.news() {
+            files::notify(ctx, text, bad);
         }
         // What is known of the videos, for their playheads.
         self.assets.videos.learn_library(&self.show.library);

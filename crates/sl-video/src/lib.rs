@@ -36,6 +36,11 @@
 //! ahead; short parts are kept in memory; the way back of a ping-pong
 //! needs memory (`can_ping_pong`).
 //!
+//! # Cameras
+//!
+//! A camera or a capture card has no playhead: a `LiveReader` gives its
+//! newest picture, and finds it again when it was unplugged (`live`).
+//!
 //! # Limits
 //!
 //! Files, and what `ffmpeg` says of them, are outside data: every size,
@@ -48,6 +53,7 @@ mod colors;
 mod decoder;
 mod ffmpeg;
 mod hap;
+mod live;
 mod picture;
 mod playhead;
 mod prober;
@@ -59,6 +65,7 @@ pub use decoder::{Decoder, Failure, Options, Player, Status, Want};
 pub use ffmpeg::can_ping_pong;
 pub use ffmpeg::convert;
 pub use ffmpeg::program::{self, find_ffmpeg};
+pub use live::{Device as LiveDevice, LiveReader, LiveStatus, Wanted as WantedDevice, devices as live_devices};
 pub use picture::{Picture, Pixels, Pool, yuv420_bytes};
 pub use playhead::{MAX_SPEED, Mode, Pace, Playhead, Span};
 pub use prober::{Found, Prober};

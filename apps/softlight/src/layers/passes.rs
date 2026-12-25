@@ -67,8 +67,8 @@ pub(super) struct Sources {
 }
 
 /// Draws a media (shader, image or video) into `target`. Returns the
-/// picture's own width per height when something was drawn. A video is
-/// drawn from `shot`, what it gives this frame.
+/// picture's own width per height when something was drawn. A video or a
+/// camera is drawn from `shot`, what it gives this frame.
 #[allow(clippy::too_many_arguments)] // the pieces of one frame, passed apart to satisfy the borrow checker
 pub(super) fn draw_media(
     programs: &mut Programs,
@@ -94,14 +94,7 @@ pub(super) fn draw_media(
             let pass = Pass { source, params, images: &[], target, mix: 1.0 };
             drawn(programs.record(frame.device, encoder, &pass, &frame.clock), target_aspect)
         }
-        Source::File(_) if media.category == Category::Video => {
-            let drawn = shot.and_then(|shot| sources.videos.draw(programs, &internal.video, frame, encoder, shot, target));
-            if drawn.is_none() {
-                crate::gpu_programs::clear(encoder, &target.view);
-            }
-            drawn
-        }
-        Source::File(path) => {
+        Source::File(path) if media.category != Category::Video => {
             let Some(picture) = assets.image(path) else {
                 crate::gpu_programs::clear(encoder, &target.view);
                 return None;
@@ -123,6 +116,13 @@ pub(super) fn draw_media(
             let aspect = aspect_of(entry.0.size);
             let pass = Pass { source: &internal.copy, params: &Params::default(), images: &[&entry.0.view], target, mix: 1.0 };
             drawn(programs.record(frame.device, encoder, &pass, &frame.clock), aspect)
+        }
+        Source::File(_) | Source::Camera(_) => {
+            let drawn = shot.and_then(|shot| sources.videos.draw(programs, &internal.video, frame, encoder, shot, target));
+            if drawn.is_none() {
+                crate::gpu_programs::clear(encoder, &target.view);
+            }
+            drawn
         }
     }
 }
