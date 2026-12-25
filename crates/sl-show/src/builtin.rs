@@ -1,6 +1,6 @@
 //! Built-in fixture types for fixtures without a GDTF file: a dimmer,
-//! colour fixtures, a basic moving head and LED bars driven pixel by
-//! pixel. Real fixtures come from their GDTF files (`sl-gdtf`, the add
+//! colour fixtures, a basic moving head, LED bars driven pixel by pixel
+//! and party lasers (`laser.rs`). Real fixtures come from their GDTF files (`sl-gdtf`, the add
 //! dialog's GDTF button).
 //!
 //! `Show::new` puts these types first in every new show, so the constants
@@ -31,6 +31,12 @@ pub const LED_BAR_RGBW_8: usize = 7;
 pub const LED_BAR_RGBW_16: usize = 8;
 /// "Barre LED RGBW 32 pixels".
 pub const LED_BAR_RGBW_32: usize = 9;
+
+/// "Laser DMX générique": party lasers, one mode per table of channels.
+pub const LASER: usize = 10;
+
+/// « Laser DMX générique ».
+mod laser;
 
 /// The pixel counts of the built-in LED bars, in the order of the
 /// constants above (RGB bars, then RGBW bars).
@@ -77,6 +83,7 @@ pub fn types() -> Vec<FixtureType> {
     for white in [false, true] {
         types.extend(BAR_PIXELS.map(|pixels| led_bar(pixels, white)));
     }
+    types.push(laser::generic());
     types
 }
 
@@ -136,5 +143,6 @@ mod tests {
         assert_eq!(t[RGB].modes[0].footprint(), 3);
         assert_eq!(t[RGBW].modes[1].footprint(), 5);
         assert_eq!(t[MOVING_HEAD].modes[0].footprint(), 11);
+        assert_eq!((t[LASER].name.as_str(), t.len()), ("Laser DMX générique", LASER + 1));
     }
 }
