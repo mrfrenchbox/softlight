@@ -5,7 +5,7 @@ software, written in Rust, for Windows, macOS (Apple Silicon) and Linux.
 
 *[En français](#en-français)*
 
-![The softlight interface: stage plan, scenes, timeline and settings](docs/images/maquette-regie.png)
+![The softlight interface: stage plan, scenes, timeline and settings](docs/images/softlight.png)
 
 > **Early version.** softlight has run at real parties, but it is young. Test
 > your whole show before relying on it. The interface and the manual are in
