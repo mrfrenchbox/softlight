@@ -136,7 +136,11 @@ impl crate::DesignApp {
             .size_range(INSPECTOR_WIDTH..=INSPECTOR_WIDTH * 1.6)
             .frame(panel_frame())
             .show(ui, |ui| {
-                inspector::inspector(ui, &mut self.show, &self.layers, &self.monitors);
+                // What is pinned is this computer's: a right-click that
+                // changed it is kept at once (`inspector_fixtures/pins.rs`).
+                let mut pins = self.files.pins().clone();
+                inspector::inspector(ui, &mut self.show, &mut pins, &self.layers, &self.monitors);
+                self.files.remember_pins(&pins);
             });
         egui::Panel::bottom("bottom").resizable(true).default_size(BOTTOM_HEIGHT).frame(panel_frame()).show(ui, |ui| {
             self.panels.timelines.songs.hear(self.sound.song_trouble(&self.show));

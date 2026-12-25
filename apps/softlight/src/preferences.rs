@@ -1,8 +1,9 @@
 //! What softlight remembers between launches on this computer (the last
 //! show, whether to ask before deleting fixtures, where the tempo comes
 //! from and which sound device, the OSC link's ports: devices and
-//! networks belong to a computer, not to a show), in a small JSON file in
-//! the user's settings folder. A missing or unreadable file simply means
+//! networks belong to a computer, not to a show; and the operator's
+//! habits, such as what is pinned at the top of the fixtures' inspector),
+//! in a small JSON file in the user's settings folder. A missing or unreadable file simply means
 //! "nothing remembered".
 //!
 //! Read once at launch (`Files::new`) and written each time a show is
@@ -56,6 +57,10 @@ const OSC_TO_ADDRESS: &str = "osc_envoi_adresse";
 const OSC_TO_PORT: &str = "osc_envoi_port";
 const OSC_LEAD: &str = "osc_qui_mene";
 const OSC_SHARE: &str = "osc_partage";
+/// The keys of what is pinned at the top of the fixtures' inspector
+/// (`inspector_fixtures/pins.rs`): the rows' attributes, the sections.
+const PINNED_ROWS: &str = "epingles_reglages";
+const PINNED_SECTIONS: &str = "epingles_sections";
 /// Who leads, in that file.
 const LEADS: [(crate::osc::Lead, &str); 3] = [(crate::osc::Lead::Softlight, "softlight"), (crate::osc::Lead::Other, "l_autre"), (crate::osc::Lead::Both, "les_deux")];
 /// Ports below need special rights on most systems.
@@ -117,6 +122,9 @@ pub struct Preferences {
     pub sound: crate::sound::Choice,
     /// The sound input a timecode comes by; `None`: the system's.
     pub timecode_input: Option<String>,
+    /// What is pinned at the top of the fixtures' inspector: the
+    /// intensity unless the file says otherwise.
+    pub pins: crate::inspector_fixtures::pins::Pins,
 }
 
 impl Default for Preferences {
@@ -133,6 +141,7 @@ impl Default for Preferences {
             osc: crate::osc::Choice::default(),
             sound: crate::sound::Choice::default(),
             timecode_input: None,
+            pins: crate::inspector_fixtures::pins::Pins::default(),
         }
     }
 }
@@ -160,6 +169,7 @@ impl Preferences {
             osc: osc_of(&value),
             sound: sound_of(&value),
             timecode_input: value.get(TIMECODE_INPUT).and_then(Value::as_str).map(str::to_owned),
+            pins: crate::inspector_fixtures::pins::Pins::read(value.get(PINNED_ROWS), value.get(PINNED_SECTIONS)),
         }
     }
 
@@ -167,6 +177,7 @@ impl Preferences {
     pub fn save(&self, folder: &Path) -> std::io::Result<()> {
         std::fs::create_dir_all(folder)?;
         let share = self.osc.share;
+        let (pinned_rows, pinned_sections) = self.pins.written();
         let value = json!({
             LAST_SHOW: self.last_show.as_ref().map(|p| p.to_string_lossy().into_owned()),
             DELETE_WITHOUT_ASKING: self.delete_without_asking,
@@ -189,6 +200,8 @@ impl Preferences {
             SOUND_DEVICE: self.sound.device,
             SOUND_VOLUME: self.sound.volume,
             TIMECODE_INPUT: self.timecode_input,
+            PINNED_ROWS: pinned_rows,
+            PINNED_SECTIONS: pinned_sections,
         });
         std::fs::write(folder.join(FILE), value.to_string())
     }
@@ -254,7 +267,7 @@ mod tests {
     fn preferences_read_back_and_bad_files_mean_nothing_remembered() {
         let dir = tempfile::tempdir().unwrap();
         assert_eq!(Preferences::load(dir.path()), Preferences::default());
-        let prefs = Preferences { last_show: Some(PathBuf::from("C:/shows/concert.softlight")), delete_without_asking: false, tempo: sl_beat::Choice::default(), guest_mode: false, guest_auto_resume_seconds: 30, media_marks: MediaMarks::default(), card_videos: false, remote: crate::remote::Choice { on: true, port: 9000 }, osc: crate::osc::Choice::default(), sound: crate::sound::Choice { on: true, device: Some("Table de mixage".to_owned()), volume: 70 }, timecode_input: Some("Entrée ligne".to_owned()) };
+        let prefs = Preferences { last_show: Some(PathBuf::from("C:/shows/concert.softlight")), delete_without_asking: false, tempo: sl_beat::Choice::default(), guest_mode: false, guest_auto_resume_seconds: 30, media_marks: MediaMarks::default(), card_videos: false, remote: crate::remote::Choice { on: true, port: 9000 }, osc: crate::osc::Choice::default(), sound: crate::sound::Choice { on: true, device: Some("Table de mixage".to_owned()), volume: 70 }, timecode_input: Some("Entrée ligne".to_owned()), pins: crate::inspector_fixtures::pins::Pins::default().with_row_toggled(crate::fixtures::Attribute::Zoom) };
         prefs.save(dir.path()).unwrap();
         assert_eq!(Preferences::load(dir.path()), prefs);
         let quiet = Preferences { delete_without_asking: true, ..prefs };

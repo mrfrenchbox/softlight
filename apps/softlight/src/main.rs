@@ -150,6 +150,7 @@ mod osc_window;
 mod remote;
 mod remote_window;
 mod right_click;
+mod row_menu;
 mod scenes_ui;
 mod session;
 mod shell;

@@ -112,6 +112,20 @@ impl Files {
         self.remember(|p| p.osc = choice);
     }
 
+    /// What is pinned at the top of the fixtures' inspector, as this
+    /// computer remembers it.
+    #[must_use]
+    pub const fn pins(&self) -> &crate::inspector_fixtures::pins::Pins {
+        &self.preferences.pins
+    }
+
+    /// Keeps what is pinned in the preferences, when it changed.
+    pub fn remember_pins(&mut self, pins: &crate::inspector_fixtures::pins::Pins) {
+        if self.preferences.pins != *pins {
+            self.remember(|p| p.pins = pins.clone());
+        }
+    }
+
     /// The videos' sound, as this computer remembers it.
     #[must_use]
     pub const fn sound(&self) -> &crate::sound::Choice {

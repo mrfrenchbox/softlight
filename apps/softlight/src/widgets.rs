@@ -1,7 +1,7 @@
 //! Shared building blocks, so every panel looks and behaves the same:
 //! section headers, icon buttons, option buttons, chips, the "where does
-//! this value come from" chip, and the setting row with its MIDI and tempo
-//! buttons.
+//! this value come from" chip, and the setting row, whose right-click
+//! assigns it to MIDI and starts its tempo effect (`row_menu.rs`).
 //!
 //! Used by the bars, the sidebar, the inspector, the canvas toolbar and
 //! the bottom panels, every frame they are drawn, on the window's thread.
@@ -13,6 +13,7 @@ use egui_phosphor::regular as icon;
 
 use crate::fixtures::{AttributeEffect, Wave};
 use crate::model::{Origin, Show, effect_setting};
+use crate::row_menu::{self, Offer};
 use crate::state::{Setting, Value};
 use crate::theme;
 
@@ -24,8 +25,9 @@ const ICON_BUTTON: f32 = 26.0;
 const TIMELINE_COLOR: Color32 = Color32::from_rgb(0x4C, 0xB4, 0xE6);
 /// Colour of the "cue" origin chip.
 const CUE_COLOR: Color32 = Color32::from_rgb(0x8B, 0x7C, 0xF6);
-/// Colour of the "effect / tempo" origin chip.
-const FX_COLOR: Color32 = Color32::from_rgb(0x3F, 0xB9, 0x50);
+/// Colour of the "effect / tempo" origin chip, and of the metronome in
+/// front of a row's name (`row_menu::name`).
+pub const FX_COLOR: Color32 = Color32::from_rgb(0x3F, 0xB9, 0x50);
 /// Cycle lengths offered for tempo effects, in bars.
 const BARS: [(f32, &str); 5] = [(0.25, "1/4"), (0.5, "1/2"), (1.0, "1"), (2.0, "2"), (4.0, "4")];
 
@@ -106,10 +108,10 @@ pub fn origin_chip(ui: &mut Ui, show: &Show, setting: Setting) {
     chip(ui, &text, color).on_hover_text(tip);
 }
 
-/// One number setting: label, slider, value, origin chip, then a MIDI
-/// button (learn) and a tempo button (make it move with the BPM). Edits go
-/// to the live state, by hand (over the cues until released), so "Mettre
-/// à jour" stores them in the scene.
+/// One number setting: label (after the marks of what drives it), slider,
+/// value, origin chip; its right-click assigns it to MIDI and makes it move
+/// with the BPM (`row_menu.rs`). Edits go to the live state, by hand (over
+/// the cues until released), so "Mettre à jour" stores them in the scene.
 pub fn setting_row(ui: &mut Ui, show: &mut Show, label: &str, setting: Setting, default: f32) {
     setting_row_with(ui, show, label, setting, default, &|v| format!("{:>3.0} %", v * 100.0));
 }
@@ -118,32 +120,34 @@ pub fn setting_row(ui: &mut Ui, show: &mut Show, label: &str, setting: Setting, 
 /// setting's own unit) instead of a percentage.
 pub fn setting_row_with(ui: &mut Ui, show: &mut Show, label: &str, setting: Setting, default: f32, format: &dyn Fn(f32) -> String) {
     let target = crate::model::MidiTarget::of(setting);
-    let key = target.key.clone();
-    let learning = show.midi_learning(&key);
+    let learning = show.midi_learning(&target.key);
     let mut value = show.live.number(setting, default);
     // The slider edits the live value; the number shows what is out now,
     // which a cue, the timeline or a tempo effect may change.
     let shown = show.output.number(setting, value);
     let fx_setting = effect_setting(setting);
     let fx = fx_setting.and_then(|s| show.live.effect(s));
+    let offer = Offer { tempo: fx_setting.map(|_| fx.is_some()), pin: None };
     let row = ui.horizontal(|ui| {
-        ui.add_sized([LABEL_WIDTH, theme::ROW_HEIGHT], egui::Label::new(egui::RichText::new(label).color(theme::TEXT_MUTED)).truncate());
+        let name = row_menu::name(ui, show, label, &target, offer);
         ui.spacing_mut().slider_width = 110.0;
-        let changed = ui.add(egui::Slider::new(&mut value, 0.0..=1.0).show_value(false)).changed();
+        let slider = ui.add(egui::Slider::new(&mut value, 0.0..=1.0).show_value(false));
         ui.label(egui::RichText::new(format(shown)).monospace().color(theme::TEXT));
         origin_chip(ui, show, setting);
-        let midi = show.midi_for(&key);
-        let midi_tip = midi.as_ref().map_or_else(|| "Assigner à un contrôle MIDI (apprendre)".to_owned(), |c| format!("Assigné à {c} · clic pour réassigner"));
-        if icon_button(ui, icon::PIANO_KEYS, &midi_tip, midi.is_some() || learning).clicked() {
-            show.midi_learn = Some(target.clone());
-        }
-        let tempo = fx_setting.is_some() && icon_button(ui, icon::METRONOME, "Faire bouger ce réglage avec le tempo", fx.is_some()).clicked();
-        (changed, tempo)
+        (slider.changed(), name | slider)
     });
-    let (changed, tempo) = row.inner;
+    let (changed, line) = row.inner;
     // By hand: over the cues until released (`model/by_hand.rs`).
     if changed {
         show.set_by_hand(setting, Value::Number(value));
+    }
+    let mut tempo = row_menu::menu(&line, show, &target, offer).tempo;
+    if learning {
+        draw_learning_outline(ui, row.response.rect);
+    }
+    if let (Some(fx_setting), Some(fx)) = (fx_setting, fx) {
+        tempo_editor(ui, show, fx_setting, fx);
+        tempo |= stop_effect_button(ui, setting);
     }
     if tempo && let Some(fx_setting) = fx_setting {
         match fx {
@@ -151,42 +155,45 @@ pub fn setting_row_with(ui: &mut Ui, show: &mut Show, label: &str, setting: Sett
             None => show.set_by_hand(fx_setting, Value::Effect(default_effect())),
         }
     }
-    if learning {
-        draw_learning_outline(ui, row.response.rect);
-    }
-    if let (Some(fx_setting), Some(fx)) = (fx_setting, fx) {
-        tempo_editor(ui, show, fx_setting, fx);
-    }
+}
+
+/// « Arrêter l'effet », under a running effect's settings: a click, where
+/// the effect shows. Returns whether it was clicked.
+pub fn stop_effect_button(ui: &mut Ui, id: impl std::hash::Hash + std::fmt::Debug) -> bool {
+    let stop = ui.indent(("stop-effect", id), |ui| ui.small_button(format!("{}  Arrêter l'effet", icon::STOP_CIRCLE)).on_hover_text("Le réglage reprend ce que la scène, une cue ou la timeline lui donnent").clicked()).inner;
+    ui.add_space(theme::UNIT * 0.5);
+    stop
 }
 
 /// A setting that is one of a few choices (`names`), stored as a number
-/// from 0 to 1 like every other (the first 0, the last 1): label, a
-/// button per choice, origin chip, then the MIDI button, as in
-/// `setting_row` (a fader picks a choice by its position, a pad
-/// switches between the first and the last). Edits go to the live state.
+/// from 0 to 1 like every other (the first 0, the last 1): label (after
+/// the piano when a control drives it), a button per choice, origin chip,
+/// and the right-click to assign it, as in `setting_row` (a fader picks a
+/// choice by its position, a pad switches between the first and the
+/// last). Edits go to the live state.
 pub fn choice_row(ui: &mut Ui, show: &mut Show, label: &str, setting: Setting, default: f32, names: &[&str]) {
     let target = crate::model::MidiTarget::of(setting);
     let learning = show.midi_learning(&target.key);
     let current = crate::video_settings::choice_of(show.output.number(setting, show.live.number(setting, default)), names.len());
+    let offer = Offer::default();
     let row = ui.horizontal_wrapped(|ui| {
-        ui.add_sized([LABEL_WIDTH, theme::ROW_HEIGHT], egui::Label::new(egui::RichText::new(label).color(theme::TEXT_MUTED)).truncate());
+        let mut line = row_menu::name(ui, show, label, &target, offer);
         let mut picked = None;
         for (index, name) in names.iter().enumerate() {
-            if ui.add(choice_button(index == current, name)).clicked() {
+            let button = ui.add(choice_button(index == current, name));
+            if button.clicked() {
                 picked = Some(index);
             }
+            line |= button;
         }
         origin_chip(ui, show, setting);
-        let midi = show.midi_for(&target.key);
-        let midi_tip = midi.as_ref().map_or_else(|| "Assigner à un contrôle MIDI (apprendre)".to_owned(), |c| format!("Assigné à {c} · clic pour réassigner"));
-        if icon_button(ui, icon::PIANO_KEYS, &midi_tip, midi.is_some() || learning).clicked() {
-            show.midi_learn = Some(target.clone());
-        }
-        picked
+        (picked, line)
     });
-    if let Some(index) = row.inner {
+    let (picked, line) = row.inner;
+    if let Some(index) = picked {
         show.set_by_hand(setting, Value::Number(crate::video_settings::unit_of_choice(index, names.len())));
     }
+    row_menu::menu(&line, show, &target, offer);
     if learning {
         draw_learning_outline(ui, row.response.rect);
     }
@@ -248,18 +255,21 @@ pub fn effect_editor(ui: &mut Ui, id: impl std::hash::Hash + std::fmt::Debug, fx
 }
 
 /// The pulsing outline and hint around a row waiting for a MIDI control.
-fn draw_learning_outline(ui: &Ui, rect: Rect) {
+/// The hint sits on the outline's top edge, on a background so it reads
+/// over what is above, and inside the panel (the whole sentence is in the
+/// row name's hover).
+pub fn draw_learning_outline(ui: &Ui, rect: Rect) {
     let pulse = (ui.input(|i| i.time) * 4.0).sin().abs();
     #[allow(clippy::cast_possible_truncation)] // a 0..1 animation factor
     let color = theme::dim(theme::ACCENT, 0.4 + 0.6 * pulse as f32);
-    ui.painter().rect_stroke(rect.expand(3.0), CornerRadius::same(theme::RADIUS), Stroke::new(1.5, color), StrokeKind::Outside);
-    ui.painter().text(
-        rect.right_top() + Vec2::new(0.0, -2.0),
-        Align2::RIGHT_BOTTOM,
-        "Bouge un fader, un bouton ou un pad du contrôleur… (Échap : annuler)",
-        theme::small_font(),
-        theme::ACCENT,
-    );
+    let painter = ui.painter();
+    painter.rect_stroke(rect.expand(3.0), CornerRadius::same(theme::RADIUS), Stroke::new(1.5, color), StrokeKind::Outside);
+    let galley = painter.layout_no_wrap("Bouge un contrôle… (Échap : annuler)".to_owned(), theme::small_font(), theme::ACCENT);
+    let right = rect.right().min(ui.clip_rect().right() - 4.0);
+    let left = (right - galley.size().x).max(ui.clip_rect().left() + 4.0);
+    let at = egui::pos2(left, rect.top() - 3.0 - galley.size().y / 2.0);
+    painter.rect_filled(Rect::from_min_size(at, galley.size()).expand(2.0), CornerRadius::same(theme::RADIUS), theme::BG_PANEL);
+    painter.galley(at, galley, theme::ACCENT);
 }
 
 /// A large, centred message for views or panels that are empty.
@@ -271,4 +281,68 @@ pub fn empty_state(ui: &mut Ui, glyph: &str, title: &str, hint: &str) {
         ui.label(egui::RichText::new(title).heading().color(theme::TEXT));
         ui.label(egui::RichText::new(hint).color(theme::TEXT_MUTED));
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::model::MidiTarget;
+
+    /// A row of the first surface's opacity, frame after frame.
+    struct Row {
+        ctx: egui::Context,
+        show: Show,
+        time: f64,
+    }
+
+    impl Row {
+        fn frame(&mut self, events: Vec<egui::Event>) -> egui::FullOutput {
+            self.time += 0.03;
+            let screen = Rect::from_min_size(egui::Pos2::ZERO, Vec2::new(340.0, 300.0));
+            let input = egui::RawInput { time: Some(self.time), events, screen_rect: Some(screen), ..Default::default() };
+            let show = &mut self.show;
+            let mut output = self.ctx.run_ui(input, |ui| setting_row(ui, show, "Opacité", Setting::SurfaceOpacity(0), 1.0));
+            output.textures_delta.clear();
+            output
+        }
+
+        fn drawn(&mut self, text: &str) -> usize {
+            let output = self.frame(Vec::new());
+            crate::off_screen::places_in(&output, text).len()
+        }
+
+        fn click(&mut self, text: &str, button: egui::PointerButton) {
+            let output = self.frame(Vec::new());
+            let at = crate::off_screen::places_in(&output, text)[0];
+            let press = |pressed| egui::Event::PointerButton { pos: at, button, pressed, modifiers: egui::Modifiers::NONE };
+            self.frame(vec![egui::Event::PointerMoved(at)]);
+            self.frame(vec![press(true)]);
+            self.frame(vec![press(false)]);
+        }
+    }
+
+    #[test]
+    fn a_setting_row_keeps_midi_and_tempo_in_its_right_click_and_shows_what_drives_it() {
+        let ctx = egui::Context::default();
+        crate::theme::apply(&ctx);
+        let show = Show::demo(std::path::Path::new("pas-de-medias"), std::path::Path::new("pas-de-materiaux"));
+        let mut row = Row { ctx, show, time: 0.0 };
+        assert_eq!((row.drawn(icon::PIANO_KEYS), row.drawn(icon::METRONOME)), (0, 0), "nothing drives it: no mark");
+        row.click("Opacité", egui::PointerButton::Secondary);
+        assert_eq!(row.drawn("Épingler"), 0, "only the fixtures' rows are pinned");
+        row.click("Effet au tempo", egui::PointerButton::Primary);
+        assert!(row.show.live.effect(Setting::SurfaceOpacityFx(0)).is_some(), "the effect runs");
+        assert_eq!(row.drawn(&format!("{} Opacité", icon::METRONOME)), 1, "the metronome in front of the name");
+        row.click("Arrêter l'effet", egui::PointerButton::Primary);
+        assert!(row.show.live.effect(Setting::SurfaceOpacityFx(0)).is_none(), "stopped from under its settings");
+        row.click("Opacité", egui::PointerButton::Secondary);
+        row.click("Effet au tempo", egui::PointerButton::Primary);
+        row.click("Opacité", egui::PointerButton::Secondary);
+        row.click("Arrêter l'effet au tempo", egui::PointerButton::Primary);
+        assert!(row.show.live.effect(Setting::SurfaceOpacityFx(0)).is_none(), "or from its right-click");
+        row.click("Opacité", egui::PointerButton::Secondary);
+        row.click("Assigner au MIDI", egui::PointerButton::Primary);
+        assert_eq!(row.show.midi_learn.as_ref().map(|t| t.key.clone()), Some(MidiTarget::of(Setting::SurfaceOpacity(0)).key));
+        assert_eq!(row.drawn(&format!("{} Opacité", icon::PIANO_KEYS)), 1, "awaiting a control, the piano in front of the name");
+    }
 }

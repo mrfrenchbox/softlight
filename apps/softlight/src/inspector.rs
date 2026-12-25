@@ -6,7 +6,7 @@
 //! scene.
 //! Shapes, cut-outs and calibration are shared by every scene instead.
 //!
-//! `inspector` is drawn by `DesignApp::side_panels` (`main.rs`) every
+//! `inspector` is drawn by `DesignApp::side_panels` (`main_panels.rs`) every
 //! frame, on the window's thread; `show.focus` picks the panel. Fixtures,
 //! groups, outputs and parts of the surface panel live in the
 //! `inspector_*` modules. Costly views: a media's preview is computed on
@@ -26,8 +26,10 @@ use crate::theme;
 use crate::widgets::{chip, origin_chip, section_header, setting_row};
 
 /// The inspector: the panel for `show.focus`, in a scroll area.
+/// `pins`: what is pinned at the top of the fixtures' panel, a preference
+/// of this computer that its right-clicks change (`inspector_fixtures/pins.rs`).
 /// `monitors`: the displays, offered as an output's destination.
-pub fn inspector(ui: &mut Ui, show: &mut Show, layers: &Layers, monitors: &[Monitor]) {
+pub fn inspector(ui: &mut Ui, show: &mut Show, pins: &mut crate::inspector_fixtures::pins::Pins, layers: &Layers, monitors: &[Monitor]) {
     egui::ScrollArea::vertical()
         .auto_shrink(false)
         .show(ui, |ui| match show.focus {
@@ -37,7 +39,7 @@ pub fn inspector(ui: &mut Ui, show: &mut Show, layers: &Layers, monitors: &[Moni
             Focus::Group(index) => crate::inspector_groups::group_panel(ui, show, index),
             Focus::Scene(index) => scene_panel(ui, show, index),
             Focus::Cue(index) => cue_panel(ui, show, index),
-            Focus::Fixtures => crate::inspector_fixtures::fixtures_panel(ui, show),
+            Focus::Fixtures => crate::inspector_fixtures::fixtures_panel(ui, show, pins),
         });
 }
 

@@ -367,7 +367,7 @@ const IDEAS: [(&str, &str, &str); 5] = [
     (
         icon::PIANO_KEYS,
         "Tout est assignable.",
-        "Clique le piano à droite d'un réglage, puis bouge un bouton du contrôleur ; le métronome le fait bouger au tempo.",
+        "Clic droit sur un réglage : « Assigner au MIDI », puis bouge un bouton du contrôleur ; « Effet au tempo » le fait bouger au tempo ; « Épingler en haut » le garde en tête de l'inspecteur.",
     ),
     (
         icon::FILM_SLATE,

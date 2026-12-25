@@ -235,7 +235,7 @@ fn images_of_the_lasers() {
     // The inspector of the laser, the scene asking for its light.
     lit(&mut show);
     show.selection = std::iter::once(0).collect();
-    crate::off_screen::picture("laser-inspecteur", Vec2::new(380.0, 640.0), &[], |ui| crate::inspector_fixtures::fixtures_panel(ui, &mut show));
+    crate::off_screen::picture("laser-inspecteur", Vec2::new(380.0, 640.0), &[], |ui| crate::inspector_fixtures::fixtures_panel(ui, &mut show, &mut crate::inspector_fixtures::pins::Pins::default()));
     // The plan: the two lasers, cut then lit.
     show.output.set(Setting::FixtureIntensity(2), Value::Number(1.0));
     show.output.set(Setting::Attr(2, Attribute::Pan), Value::Number(0.3));

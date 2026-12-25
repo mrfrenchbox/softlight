@@ -36,7 +36,7 @@ pub fn midi_section(ui: &mut Ui, show: &mut Show, midi: &Midi) {
     clock(ui, show, midi);
     hint(
         ui,
-        "Assigner : le piano à droite d'un réglage, ou clic droit « Assigner au MIDI », puis bouge un fader, un bouton ou un pad. Toutes les assignations : « Liste de contrôle » (panneau du bas). Sous Windows, un contrôleur ouvert ici n'est plus visible des autres logiciels : éteins-le ici pour le leur laisser.",
+        "Assigner : clic droit sur un réglage ou un bouton, « Assigner au MIDI », puis bouge un fader, un bouton ou un pad. Toutes les assignations : « Liste de contrôle » (panneau du bas). Sous Windows, un contrôleur ouvert ici n'est plus visible des autres logiciels : éteins-le ici pour le leur laisser.",
     );
 }
 

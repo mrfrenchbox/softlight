@@ -39,6 +39,18 @@ Pour chaque point : **fais**, puis regarde si tu vois ce qui est écrit. Dis à 
 | Bouton rouge (en Édition), joue quelques scènes, rebouton rouge | des blocs apparaissent ; un seul Ctrl+Z enlève tout | |
 | Passe en Live (touche E) | on peut jouer la timeline, rien modifier | |
 
+**Colonne de droite** (des lyres sélectionnées, la colonne à sa largeur de départ) :
+
+| Fais | Tu dois voir | Vu |
+|---|---|---|
+| Regarde la colonne | en haut « Épinglés » avec l'intensité ; en dessous des sections repliées (Position, Couleur…) ; rien n'est coupé au bord droit | |
+| Un clic sur le titre « Couleur », puis un autre | elle s'ouvre, puis se replie | |
+| Clic droit sur le nom « Zoom » (dans « Valeurs manuelles » ou « Faisceau »), « Épingler en haut » | le zoom passe dans les épinglés, et n'est plus en double plus bas | |
+| Clic droit sur le titre « Couleur », « Épingler en haut » | les pastilles restent ouvertes en haut ; « Ne plus épingler » au même endroit les remet en bas, repliées | |
+| Un clic droit en bougeant un peu la souris pendant l'appui | le menu s'ouvre quand même, pour le réglage où l'appui a commencé | |
+| Clic droit sur un réglage, « Effet au tempo » | un métronome devant son nom, les réglages de l'effet dessous et « Arrêter l'effet », qui l'arrête | |
+| Ferme softlight, rouvre-le, ou ouvre un autre show | les épinglés sont toujours là (ce sont ceux de cet ordinateur), le show n'est pas marqué modifié | |
+
 **Fait avant la nuit, jamais confirmé** :
 
 | Fais | Tu dois voir | Vu |
@@ -124,6 +136,7 @@ Horloge « Timecode » d'une grande timeline, puis MIDI, réseau (Art-Net) ou en
 | Manette en mode invité : joue, lâche | le show reprend seul après le délai | |
 | Cue tenue à la manette | elle joue tant que le bouton est appuyé | |
 | Un contrôleur MIDI : assigner, jouer, débrancher pendant une cue tenue | la cue s'arrête au débranchement | |
+| Clic droit sur un réglage de la colonne de droite, « Assigner au MIDI », puis bouge un fader | un piano devant son nom ; son survol dit quel contrôle ; le clic droit propose de retirer l'assignation | |
 | Si tu as un projecteur RGBA ou RGBWA : pastille Blanc, puis Ambre, puis une palette « Jaune » | le blanc reste sur le rouge, le vert et le bleu ; l'ambre s'allume pour les couleurs chaudes ; dis-nous si la teinte ressemble au plan | |
 | Si tu as une lyre CMY (ou CMY + roue) : une pastille, puis le pixel mapping sur une vidéo | les drapeaux prennent la couleur, la roue reste ouverte, le gradateur suit la luminosité ; un drapeau réglé dans « Valeurs manuelles » garde sa valeur | |
 | Deux sorties côte à côte sur la même vidéo, « Retard » à 200 ms sur l'une (section Calage) | l'une suit l'autre avec un temps de retard, sans saccade ; Ctrl+B les coupe toutes les deux au même instant ; avec un processeur LED, cherche la valeur qui les remet ensemble | |

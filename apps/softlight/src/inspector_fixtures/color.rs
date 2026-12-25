@@ -105,7 +105,7 @@ pub fn other_channels(ui: &mut Ui, show: &Show, selected: &[usize]) {
     if others.is_empty() {
         return;
     }
-    folding_section(ui, "Autres canaux", &format!("Autres canaux ({})", others.len()), false, |ui| {
+    folding_section(ui, "Autres canaux", &format!("Autres canaux ({})", others.len()), None, |ui| {
         faint(ui, "Pas encore réglables ici : ils restent à leur valeur de repos.");
         for (name, count) in &others {
             let text = if *count < selected.len() { format!("{name} · {count}/{}", selected.len()) } else { name.clone() };

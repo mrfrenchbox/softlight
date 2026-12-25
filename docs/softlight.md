@@ -112,6 +112,15 @@ Ctrl+Z remet l'ancienne taille et tout ce qui avait bougé (voir « Annuler et r
 
 ## L'inspecteur des projecteurs
 
+### Épinglés en haut, le reste replié
+
+- En haut, **Épinglés** : les réglages que tu touches le plus. Au départ, l'intensité.
+- Clic droit sur un réglage (son nom ou son curseur), **Épingler en haut** : il passe dans les épinglés, dans l'ordre où tu les épingles. Clic droit sur le titre d'une section (Dimmer, Position, Couleur, Gobo, Faisceau, Laser), **Épingler en haut** : la section entière reste ouverte en haut, par exemple les pastilles de couleur ou le joystick. **Ne plus épingler** au même endroit.
+- Ce sont des réglages de cet ordinateur, gardés d'un lancement à l'autre et pour tous les shows ; un épinglé que la sélection n'a pas ne s'affiche pas. Les autres canaux d'un fichier GDTF (shows automatiques, programmes…) ne s'épinglent pas : ils changent d'un modèle à l'autre.
+- Les autres sections sont repliées au départ. Un clic sur leur titre les ouvre ou les replie ; softlight s'en souvient jusqu'à ce que tu le fermes.
+- Le clic droit d'un réglage propose aussi **Assigner au MIDI** (ou à la manette) et **Effet au tempo** (**Arrêter l'effet au tempo** quand il tourne). Il s'ouvre au relâché du bouton, même si la souris a un peu bougé.
+- Devant le nom d'un réglage, un piano dit qu'un contrôle le pilote (son survol dit lequel, et la touche de la manette) ; un métronome, qu'un effet au tempo le fait bouger. Sous un effet en cours, **Arrêter l'effet** l'arrête d'un clic.
+
 Avec un seul projecteur :
 
 - Un projecteur du patch : l'en-tête donne son vrai type, « fabricant · modèle · mode · N canaux », par exemple « Générique · Lyre basique · Standard · 11 canaux ». Hors patch : « Profil type Spot hybride · hors patch ».
@@ -128,8 +137,8 @@ Avec des projecteurs de modèles différents :
 
 Pour tous :
 
-- Les familles (Dimmer, Position, Couleur, Gobo, Faisceau) se replient, et gardent leur état. Elles gardent l'intensité, le shutter, les couleurs, les presets de position et la ligne Palettes.
-- **Valeurs manuelles**, replié au départ : tous les autres canaux, valeur par valeur, rangés par famille (Position, Couleur, Gobo, Faisceau, Focus, Autres), avec leurs boutons nommés, leur MIDI et leur effet au tempo. C'est pour tester un canal ; pour jouer, le panneau **Palettes** en bas.
+- Les familles (Dimmer, Position, Couleur, Gobo, Faisceau) sont repliées au départ, sauf celles que tu épingles. Elles gardent l'intensité (quand elle n'est pas épinglée), le shutter, les couleurs, les presets de position et la ligne Palettes.
+- **Valeurs manuelles**, replié au départ : tous les autres canaux qui ne sont pas épinglés, valeur par valeur, rangés par famille (Position, Couleur, Gobo, Faisceau, Focus, Autres), avec leurs boutons nommés, et leur MIDI et leur effet au tempo par le clic droit. C'est pour tester un canal ; pour jouer, le panneau **Palettes** en bas.
 - La ligne **Couleur** nomme le vrai système : RGB, RGBW, RGBA, RGBWA, CMY, CMY + roue, Roue de couleurs, Blanc, Pas de couleur. Les pastilles de couleur partent en DMX vers le rouge, le vert, le bleu, le blanc, l'ambre et les drapeaux CMY. Le blanc que les trois couleurs partagent va à la LED blanche ; avec un ambre, le blanc reste sinon sur le rouge, le vert et le bleu, et l'ambre prend la part chaude de la couleur (un orange l'allume seul, un jaune avec la moitié du vert). Sur une lyre CMY, la couleur règle les drapeaux (le blanc les ouvre tous) et sa luminosité passe par le gradateur, avec l'intensité ; une lyre « CMY + roue » laisse sa roue ouverte. Un drapeau réglé à la main dans « Valeurs manuelles » passe devant la couleur. Une note le dit quand un projecteur ne peut pas suivre les pastilles (roue seule, pas de couleur) et quand un ambre reste à sa valeur de repos (sans rouge, vert et bleu à côté).
 - **Autres canaux**, replié au départ, liste par leur nom GDTF les canaux que softlight ne sait pas encore régler (un ambre sans rouge, vert et bleu, un rouge sans vert ni bleu, un neuvième canal « autre » et les suivants…).
 - Un réglage jamais touché part de la valeur de repos du projecteur : le zoom d'une « Lyre basique » affiche 50 %, sa vitesse P/T 0 %. L'intensité repose toujours à 0. Un réglage que plus aucune scène ni cue ne pilote revient à sa valeur de repos.
@@ -280,7 +289,7 @@ Un laser de soirée piloté en DMX (motifs, couleurs, taille, rotation, position
 - **L'interrupteur « Laser »**, en haut à côté de « DMX », n'apparaît que si le show a un laser. Il est **coupé au lancement, à l'ouverture de chaque show**, et dès que le dernier laser est enlevé ; il n'est jamais enregistré. Coupé, rien ne sort des lasers, quoi que demandent les scènes : leur obturateur reste fermé et leurs autres canaux à 0, sauf la position (pan, tilt et leur vitesse), qui ne fait pas de lumière. Pour l'allumer : un clic, puis « Allumer les lasers » dans la question (la touche Entrée n'y répond pas). Allumé, le bouton est orange ; un clic le coupe aussitôt. « Couper les lasers » est aussi dans la recherche d'actions (Ctrl+K).
 - **Le noir d'urgence coupe les lasers pour de bon** : il coupe aussi l'interrupteur. Une fois le noir levé, les lasers restent éteints tant que tu ne les rallumes pas (un clic, puis la question) ; pendant le noir, la question ne permet pas de les allumer. Quel que soit celui qui déclenche le noir : clavier, bouton, manette, MIDI, téléphone ou IA.
 - **Le master à 0 les retient** comme le reste de la lumière : l'interrupteur reste allumé, ils reviennent quand tu remontes le master.
-- **L'inspecteur** d'un laser dit s'il est coupé ou allumé. L'intensité ouvre ou ferme son obturateur (à 0 : fermé). La partie « Laser » réunit motif, rotation, taille, couleur et position. Pas de stroboscope.
+- **L'inspecteur** d'un laser dit s'il est coupé ou allumé. L'intensité ouvre ou ferme son obturateur (à 0 : fermé). La partie « Laser » réunit motif, rotation, taille, couleur et position ; repliée au départ comme les autres, elle reste ouverte une fois épinglée (clic droit sur son titre). Pas de stroboscope.
 - **Sur le plan**, un laser qui sort dessine ses faisceaux ; une scène qui le demande alors qu'il est coupé le montre en pointillés gris.
 - Dans la vue Patch, son mode se lit « … · laser ». Un laser du patch qui n'est sur aucun plan est coupé lui aussi, si le nom de son type contient « laser ».
 - L'IA voit si les lasers sont allumés et règle un laser comme les autres projecteurs, mais elle ne peut jamais allumer l'interrupteur.
@@ -403,7 +412,7 @@ Tous les autres formats (H.264, H.265, ProRes, VP9…) passent par le programme 
 
 ffmpeg, version 4.3 ou plus récente (celui de Homebrew sur Mac convient), est cherché une fois : d'abord celui qu'impose la variable `SOFTLIGHT_FFMPEG`, puis un `ffmpeg.exe` (`ffmpeg` sur Mac) posé à côté du programme softlight (pratique pour une copie portable), puis le PATH, puis sur Mac les dossiers de Homebrew (`/opt/homebrew/bin`, `/usr/local/bin`) et de MacPorts (`/opt/local/bin`). S'il manque, l'inspecteur d'une vidéo non HAP le dit ; les vidéos HAP jouent quand même.
 
-**Les réglages de lecture**, dans l'inspecteur de la vidéo (pour toutes les surfaces qui la jouent) et dans celui d'une surface (« Lecture ici », pour elle seule), comme les réglages des matériaux : chacun a sa pastille d'origine et son bouton MIDI, la vitesse et les points ont aussi leur métronome. Ils sont mémorisés dans la scène (« Mettre à jour ») et s'animent dans les timelines (« Animer un réglage »).
+**Les réglages de lecture**, dans l'inspecteur de la vidéo (pour toutes les surfaces qui la jouent) et dans celui d'une surface (« Lecture ici », pour elle seule), comme les réglages des matériaux : chacun a sa pastille d'origine et s'assigne au MIDI par son clic droit ; celui de la vitesse et des points propose aussi « Effet au tempo ». Ils sont mémorisés dans la scène (« Mettre à jour ») et s'animent dans les timelines (« Animer un réglage »).
 
 - **Lecture** : Boucle, Une fois, ou Aller-retour.
 - **Vitesse** : de 0 à 400 %, avec des boutons 0, 50, 100 et 200 %. Changer la vitesse ne fait jamais sauter l'image : la vidéo repart de là où elle est.
@@ -474,7 +483,7 @@ Rien n'a encore été essayé sur un vrai contrôleur : les messages viennent de
 
 ### Assigner
 
-- Le piano à droite d'un réglage, puis bouge un fader, tourne un encodeur ou appuie sur un pad. Échap annule. Pour ce qui n'a pas de piano : clic droit, **Assigner au MIDI** : le master, le noir, Go, le Tap, la vidéo, chaque scène, chaque cue, le temps de fondu d'une scène (dans son inspecteur).
+- Clic droit sur un réglage de l'inspecteur (son nom ou son curseur), **Assigner au MIDI**, puis bouge un fader, tourne un encodeur ou appuie sur un pad. Échap annule. Pareil, clic droit, pour le master, le noir, Go, le Tap, la vidéo, chaque scène, chaque cue, le temps de fondu d'une scène (dans son inspecteur). Le menu s'ouvre au relâché du bouton, même si la souris a un peu bougé. Devant le nom d'un réglage assigné, un piano : son survol dit sur quel contrôle il est.
 - Un fader qui tremble sur place n'est pas pris pour un geste. Un bouton qui envoie un « control change » s'apprend quand tu le relâches.
 - Un même contrôle peut piloter plusieurs réglages ; un réglage n'a qu'un contrôle. Réassigner un réglage le déplace, et la barre d'état dit d'où vers où, et ce que le contrôle pilote aussi.
 - **Liste de contrôle** (panneau du bas) : chaque assignation, son contrôleur, son message, son effet (modifiable) et une corbeille. « Importer les assignations d'un autre show… » reprend celles d'un fichier de show (pas en Live) ; ce que ce show n'a pas est laissé de côté et compté. Une scène ou une cue est retrouvée par son nom, jamais par son numéro : s'il n'y en a aucune de ce nom ici (ou plusieurs), son assignation n'est pas reprise et la barre d'état dit laquelle.
@@ -496,7 +505,7 @@ Rien n'a encore été essayé sur un vrai contrôleur : les messages viennent de
 - **Flash** : relâché, tout redevient exactement comme avant l'appui : la valeur de la cue ou de la scène revient, ou celle que tenait un fader ; jamais un 0 posé par-dessus. Un noir en flash rend le noir tel qu'il était.
 - **Bascule** : le deuxième appui rend ce qu'il y avait avant le premier quand c'est du côté demandé (80 % éteint puis rallumé : 80 %, pas 100 %). Sinon il tient le côté demandé : « éteint » reste éteint même si une cue allumée a démarré dessous entre-temps.
 - Rien n'est rendu si autre chose a changé le réglage entre-temps (une scène lancée, un autre contrôle, la souris) : le plus récent gagne.
-- Un bouton tenu est relâché tout seul si son contrôleur est débranché, décoché, change de profil ou tombe en panne, si tu cliques sur un piano pour assigner, ou si son assignation est supprimée : un flash ne reste jamais allumé.
+- Un bouton tenu est relâché tout seul si son contrôleur est débranché, décoché, change de profil ou tombe en panne, si tu choisis « Assigner au MIDI » pour assigner, ou si son assignation est supprimée : un flash ne reste jamais allumé.
 - Le MIDI agit aussi quand la fenêtre est cachée ou derrière un autre programme.
 
 ### Le retour
@@ -549,7 +558,7 @@ Une manette de jeu pilote les lyres : PlayStation 5 (DualSense) et PlayStation 4
 ### Changer les assignations
 
 - Vue Interfaces > Manettes > **Assignations des manettes** : chaque bouton, stick et gâchette, avec un menu de ce qu'il peut faire. Le titre dit « Lyres (modifié) » dès que tu changes quelque chose ; **Revenir au préréglage « Lyres »** remet tout comme à l'origine. Les assignations sont les mêmes pour toutes les manettes, et sont enregistrées dans le show (seulement si elles diffèrent du préréglage). Ctrl+Z défait un changement.
-- **Assigner un réglage** : le piano à droite d'un réglage de l'inspecteur (comme pour le MIDI), puis appuie sur un bouton ou enfonce une gâchette : le premier contrôle touché, MIDI ou manette, prend le réglage, et la barre d'état dit ce qu'il remplace. Un bouton sur un réglage bascule (comme un bouton MIDI), sur une scène, une cue, Go ou le Tap il déclenche ; une gâchette sur un réglage le suit (à moitié enfoncée : 50 %). Les sticks ne s'assignent pas : ils tournent les lyres. Le survol du piano dit sur quel bouton de la manette est le réglage.
+- **Assigner un réglage** : clic droit sur un réglage de l'inspecteur, **Assigner au MIDI** (comme pour le MIDI), puis appuie sur un bouton ou enfonce une gâchette : le premier contrôle touché, MIDI ou manette, prend le réglage, et la barre d'état dit ce qu'il remplace. Un bouton sur un réglage bascule (comme un bouton MIDI), sur une scène, une cue, Go ou le Tap il déclenche ; une gâchette sur un réglage le suit (à moitié enfoncée : 50 %). Les sticks ne s'assignent pas : ils tournent les lyres. Le survol du nom du réglage, ou son clic droit, dit sur quel bouton de la manette il est.
 - Pas de vibration ni de couleur de la barre lumineuse pour l'instant.
 
 ## Télécommande sur téléphone

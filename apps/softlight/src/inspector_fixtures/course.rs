@@ -24,11 +24,13 @@ use sl_show::functions::{Function, Unit};
 
 use super::course_rules::{self, ShutterChoice, Within};
 use super::rules::{self, Row};
+use super::pins::Pins;
 use super::{row_tools, tempo_and_effect, thumbnails};
 use crate::model::{Show, attr_setting};
+use crate::row_menu;
 use crate::real_types::courses::{Course, Rotation, Shutter, ShutterState, Way, raw};
 use crate::theme;
-use crate::widgets::{LABEL_WIDTH, choice_button};
+use crate::widgets::choice_button;
 
 /// Side of a wheel slot's tile (swatch or thumbnail).
 const TILE: f32 = 34.0;
@@ -40,8 +42,9 @@ const SLIDER_WIDTH: f32 = 140.0;
 const EDITS: egui::SliderClamping = egui::SliderClamping::Edits;
 
 /// A described channel's row for the fixtures of `row`, read through the
-/// first one's `course`.
-pub fn course_row(ui: &mut Ui, show: &mut Show, total: usize, row: &Row, course: &Course) {
+/// first one's `course`; its name and state answer the right-click (MIDI,
+/// tempo, pin), as a slider's row.
+pub fn course_row(ui: &mut Ui, show: &mut Show, pins: &mut Pins, total: usize, row: &Row, course: &Course) {
     let Some(first) = row.first() else { return };
     let attribute = row.attribute;
     let setting = attr_setting(first, attribute);
@@ -53,14 +56,16 @@ pub fn course_row(ui: &mut Ui, show: &mut Show, total: usize, row: &Row, course:
     // How many a move reaches: for a plain function, those with a matching one.
     let current = (shutter.is_none() && rotation.is_none()).then(|| course.functions.at(raw(value)).map(|(_, f)| f)).flatten();
     let reached = current.map_or(row.having.len(), |f| course_rules::reach(show, row, f));
-    let tempo = ui
-        .horizontal(|ui| {
-            ui.add_sized([LABEL_WIDTH, theme::ROW_HEIGHT], egui::Label::new(RichText::new(label).color(theme::TEXT_MUTED)).truncate());
-            ui.label(RichText::new(state).color(theme::TEXT)).on_hover_text("Ce que le canal fait en ce moment");
-            ui.label(RichText::new(format!("DMX {}", course.dmx(value))).small().monospace().color(theme::TEXT_FAINT)).on_hover_text("La valeur envoyée, à comparer avec la notice du projecteur");
-            row_tools(ui, show, (reached, total), row)
-        })
-        .inner;
+    let target = rules::midi_target(show, row);
+    let offer = super::offer(show, pins, row);
+    let line = ui.horizontal(|ui| {
+        let name = row_menu::name(ui, show, &label, &target, offer);
+        let state = ui.label(RichText::new(state).color(theme::TEXT)).on_hover_text("Ce que le canal fait en ce moment");
+        ui.label(RichText::new(format!("DMX {}", course.dmx(value))).small().monospace().color(theme::TEXT_FAINT)).on_hover_text("La valeur envoyée, à comparer avec la notice du projecteur");
+        row_tools(ui, show, (reached, total), row);
+        name | state
+    });
+    let tempo = super::after_line(ui, show, pins, (row, &target, offer), (&line.inner, line.response.rect));
     let values = ui
         .indent(("course", attribute, first), |ui| match (shutter, rotation) {
             (Some(parts), _) => shutter_body(ui, show, row, (course, &parts), value),

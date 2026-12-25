@@ -1,7 +1,8 @@
 //! Pictures of the panels, drawn on the graphics card without any window:
 //! to look at a panel nobody has on the screen. A test calls `picture`,
 //! which writes `<name>.png` in the folder `SOFTLIGHT_IMAGES` names, and
-//! does nothing without it:
+//! does nothing without it; `place_of` says where a text is drawn, to
+//! click on it in the picture's events:
 //!
 //! `SOFTLIGHT_IMAGES=/tmp/images cargo test -p softlight images_of`
 //!
@@ -31,16 +32,8 @@ pub fn picture(name: &str, size: Vec2, events: &[Vec<egui::Event>], mut draw: im
     let mut shown = None;
     // As many frames after the events: a menu opens, then finds its size.
     for frame in 0..2 * FRAMES + events.len() {
-        let mut input = egui::RawInput {
-            screen_rect: Some(Rect::from_min_size(Pos2::ZERO, size)),
-            time: Some(frame as f64 * 0.5),
-            events: frame.checked_sub(FRAMES).and_then(|i| events.get(i)).cloned().unwrap_or_default(),
-            ..Default::default()
-        };
-        input.viewports.entry(egui::ViewportId::ROOT).or_default().native_pixels_per_point = Some(SHARP);
-        let mut output = ctx.run_ui(input, |ui| {
-            egui::CentralPanel::default().frame(egui::Frame::new().fill(theme::BG_PANEL).inner_margin(10.0)).show(ui, &mut draw);
-        });
+        let events = frame.checked_sub(FRAMES).and_then(|i| events.get(i)).cloned().unwrap_or_default();
+        let mut output = ctx.run_ui(input(size, frame, events), |ui| panel(ui, &mut draw));
         let mut renderer = rs.renderer.write();
         for (id, deltas) in &output.textures_delta.set {
             deltas.iter().for_each(|delta| renderer.update_texture(&rs.device, &rs.queue, *id, delta));
@@ -78,4 +71,48 @@ pub fn picture(name: &str, size: Vec2, events: &[Vec<egui::Event>], mut draw: im
     let read = card.read_back(&texture).concat();
     std::fs::create_dir_all(&folder).unwrap();
     image::save_buffer(folder.join(format!("{name}.png")), &read, width, height, image::ColorType::Rgba8).unwrap();
+}
+
+/// Where a text holding `text` is drawn when `draw` fills a panel of
+/// `size` points, as `picture` lays it out before its events; without a
+/// graphics card. `draw` should be given a copy of what the picture
+/// draws: these frames may change it.
+pub fn place_of(size: Vec2, text: &str, mut draw: impl FnMut(&mut egui::Ui)) -> Option<Pos2> {
+    let ctx = egui::Context::default();
+    theme::apply(&ctx);
+    let mut place = None;
+    for frame in 0..FRAMES {
+        let mut output = ctx.run_ui(input(size, frame, Vec::new()), |ui| panel(ui, &mut draw));
+        output.textures_delta.clear();
+        place = places_in(&output, text).first().copied();
+    }
+    place
+}
+
+/// Where the texts holding `text` are drawn in `output`, top to bottom
+/// (menus included): for a test to click on them, or to count them.
+pub fn places_in(output: &egui::FullOutput, text: &str) -> Vec<Pos2> {
+    fn find(shape: &egui::Shape, text: &str, places: &mut Vec<Pos2>) {
+        match shape {
+            egui::Shape::Text(t) if t.galley.text().contains(text) => places.push(t.visual_bounding_rect().center()),
+            egui::Shape::Vec(list) => list.iter().for_each(|s| find(s, text, places)),
+            _ => {}
+        }
+    }
+    let mut places = Vec::new();
+    output.shapes.iter().for_each(|s| find(&s.shape, text, &mut places));
+    places.sort_by(|a, b| a.y.total_cmp(&b.y));
+    places
+}
+
+/// The input of a picture's `frame`: its size, its time, its `events`.
+fn input(size: Vec2, frame: usize, events: Vec<egui::Event>) -> egui::RawInput {
+    let mut input = egui::RawInput { screen_rect: Some(Rect::from_min_size(Pos2::ZERO, size)), time: Some(frame as f64 * 0.5), events, ..Default::default() };
+    input.viewports.entry(egui::ViewportId::ROOT).or_default().native_pixels_per_point = Some(SHARP);
+    input
+}
+
+/// The panel a picture draws in: the inspector's background and margin.
+fn panel(ui: &mut egui::Ui, draw: &mut impl FnMut(&mut egui::Ui)) {
+    egui::CentralPanel::default().frame(egui::Frame::new().fill(theme::BG_PANEL).inner_margin(10.0)).show(ui, draw);
 }
