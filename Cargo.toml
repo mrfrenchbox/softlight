@@ -9,6 +9,8 @@ version = "0.1.0"
 edition = "2024"
 rust-version = "1.100"
 publish = false
+license = "GPL-3.0-or-later"
+repository = "https://github.com/mrfrenchbox/softlight"
 
 # Debug builds: softlight's own crates stay quick to build and easy to step
 # through, while every dependency (egui tessellation, wgpu, naga, image
