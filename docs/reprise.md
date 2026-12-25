@@ -1,10 +1,18 @@
 # Reprendre le projet
 
-État au 25 décembre 2026. À lire au début d'une nouvelle discussion, après `CLAUDE.md`. À mettre à jour (ou à effacer) quand ce n'est plus vrai.
+État au 25 décembre 2026, fin de matinée. À lire au début d'une nouvelle discussion, après `CLAUDE.md`. À mettre à jour (ou à effacer) quand ce n'est plus vrai.
+
+## Suite du 25 décembre 2026 : finie, à essayer
+
+**Lire d'abord `docs/vagues/suite-2026-12-25.md`** (décisions de l'utilisateur, onze étapes, choix faits sans lui à relire). Branche `suite/finitions`, empilée après `nuit/ia-suite` et envoyée sur GitHub, pas dans `main`. Dernier contrôle complet : 2 116 tests réussis, 0 échec, `clippy` sans avertissement, la version Windows compile.
+
+- Fait : finitions (noir et laser, show qui se croyait modifié, barre du haut sur deux lignes, fusions Produit et Écran, quatre gros fichiers découpés, CMY et ambre, retard d'une sortie, vidéos prêtes d'avance), lien OSC avec MadMapper et entre PC et sa commande pour l'IA, colonne de droite en croquis B (épinglés, MIDI et tempo au clic droit), coupure des lasers d'une touche MIDI, de la manette ou du téléphone.
+- Programmes compilés depuis cette branche le 25 décembre à 11 h 15 : `~/softlight-wt/nuit/target/release/` (`softlight`, `sl-mcp`, `sl-test`), avec le lien `materiaux` décrit plus bas.
+- Attend l'utilisateur : l'essai (`docs/vagues/essai-nuit-2026-12-25.md`, dont les parties « Colonne de droite » et laser) ; ses réponses au croquis « Lumières et patch » et aux petites idées (`docs/vagues/propositions-2026-12-25.md`, sections 6 et 7). Rien de nouveau ne se code avant (`CLAUDE.md`).
 
 ## Nuit du 25 décembre 2026 : finie, à essayer
 
-**Lire d'abord `docs/vagues/nuit-2026-12-25.md`.** La feuille de route est codée d'une traite dans `~/softlight-wt/nuit`, sur des branches `nuit/…` empilées, ni fusionnées ni envoyées en ligne. Toutes sont finies ; la dernière, `nuit/ia-suite`, contient les autres. Dernier contrôle complet : 2 045 tests réussis, 0 échec, `clippy` sans avertissement, la version Windows compile.
+**Lire d'abord `docs/vagues/nuit-2026-12-25.md`.** La feuille de route est codée d'une traite dans `~/softlight-wt/nuit`, sur des branches `nuit/…` empilées, pas fusionnées dans `main` ; envoyées sur GitHub le 25 décembre (décision de l'utilisateur), comme `suite/finitions` qui les contient. Toutes sont finies ; la dernière, `nuit/ia-suite`, contient les autres. Dernier contrôle complet : 2 045 tests réussis, 0 échec, `clippy` sans avertissement, la version Windows compile.
 
 - Programmes compilés depuis cette branche : `~/softlight-wt/nuit/target/release/` (`softlight`, `sl-mcp`, `sl-test`). Un lien `materiaux` posé à côté d'eux le 25 décembre mène aux matériaux de l'utilisateur (`~/softlight/materiaux`). Sans lui, softlight prend le dossier `materiaux` de la copie de travail, vide, et joue les copies rangées dans le show, parfois anciennes. Le lien n'est pas dans Git : le refaire si le dossier `target` est effacé.
 - Suite : la procédure d'essai avec l'utilisateur, `docs/vagues/essai-nuit-2026-12-25.md`.
