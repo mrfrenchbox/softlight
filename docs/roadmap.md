@@ -112,7 +112,7 @@ Tous retenus par l'utilisateur. **Dessin et calage d'abord** (choisi le 24 déce
   - double-clic sur un bord : ajouter un point ; clic droit sur un point : l'enlever (découpes comprises) ;
   - loupe à côté du point pendant qu'il bouge ;
   - sur le vrai mur, avec « Curseur sur les sorties » (C) : la croix sur le point et le contour de la forme.
-- **Panneau de réglages** : la colonne de droite.
+- **Panneau de réglages** : la colonne de droite. Deux croquis et les questions : `vagues/propositions-2026-12-25.md`, section 4.
 - **Lumières et patch** : ajouter, adresser et régler les projecteurs, faire bouger les lyres.
 
 ## 3. Autres corrections venues de la soirée du 20 décembre

@@ -242,6 +242,8 @@ Ordre proposé (à confirmer avec l'utilisateur) :
 3. **Spout** (Windows) et **Syphon** (Mac) : partage d'image avec MadMapper ou Resolume sur le même ordinateur.
 4. Caméras IP (RTSP), plus tard.
 
+Fait : webcams et cartes de capture. Pour le reste, **proposition écrite** le 25 décembre : `docs/vagues/propositions-2026-12-25.md`, section 5.
+
 Règles : chaque source dans son propre fil ; une source débranchée garde sa dernière image ou passe au noir (au choix de l'utilisateur) avec un message, sans plantage ; une source qui revient reprend seule. Un flux s'utilise partout où un média s'utilise (surface, effet, pixel mapping). Les blocs réactifs à la caméra viendront plus tard.
 
 ### 4.7 `vague3/laser-dmx` : laser de soirée en DMX
@@ -263,15 +265,15 @@ Après la page web (4.3). Une appli Android qui :
 - affiche la télécommande de la page web (vue web dans l'appli) ;
 - garde l'appairage.
 
-Le logiciel complet sur Android viendra plus tard : pas dans cette branche. Outils de fabrication de l'appli et signature : proposer à l'utilisateur avant de commencer.
+Le logiciel complet sur Android viendra plus tard : pas dans cette branche. Outils de fabrication de l'appli et signature : proposer à l'utilisateur avant de commencer. **Proposition écrite** (25 décembre) : `docs/vagues/propositions-2026-12-25.md`, section 1, avec les questions.
 
 ### 4.9 `vague3/laser-ilda` : laser de dessin (ILDA)
 
-À détailler avec l'utilisateur avant de commencer. Base : cahier des charges, section 6, point 5. Interfaces Ether Dream, Helios, LaserCube, IDN ; fichiers ILDA ; onglet Laser, surfaces laser, dessin point par point, **zones interdites** (au-dessus du public) qui suivent la surface, curseur visible pour caler les formes. Sécurité : armement séparé, coupure immédiate au noir et à toute erreur, jamais de point fixe à pleine puissance.
+À détailler avec l'utilisateur avant de commencer (**proposition écrite** le 25 décembre : `docs/vagues/propositions-2026-12-25.md`, section 2). Base : cahier des charges, section 6, point 5. Interfaces Ether Dream, Helios, LaserCube, IDN ; fichiers ILDA ; onglet Laser, surfaces laser, dessin point par point, **zones interdites** (au-dessus du public) qui suivent la surface, curseur visible pour caler les formes. Sécurité : armement séparé, coupure immédiate au noir et à toute erreur, jamais de point fixe à pleine puissance.
 
 ### 4.10 `vague3/visualiseur-3d` : le visualiseur 3D
 
-À détailler avec l'utilisateur avant de commencer. Base : cahier des charges, section 6, point 3. Un **programme séparé** qui reçoit l'état du show (faisceaux, gobos, couleurs, brouillard), pour préparer un show sans les projecteurs. Calibrage des lyres dans l'espace et positions « point du plateau » ensuite.
+À détailler avec l'utilisateur avant de commencer (**proposition écrite** le 25 décembre : `docs/vagues/propositions-2026-12-25.md`, section 3). Base : cahier des charges, section 6, point 3. Un **programme séparé** qui reçoit l'état du show (faisceaux, gobos, couleurs, brouillard), pour préparer un show sans les projecteurs. Calibrage des lyres dans l'espace et positions « point du plateau » ensuite.
 
 ---
 
