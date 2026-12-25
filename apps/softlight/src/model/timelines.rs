@@ -21,13 +21,16 @@
 //! the rest on the user's actions.
 
 use super::*;
-use crate::show_timeline::{AtEnd, BAR, Clock, Plays, ShowTimeline, Unit};
+use crate::show_timeline::{AtEnd, BAR, Clock, Plays, ShowTimeline, Song, Unit};
 use crate::video_play::Viewer;
 
 /// Seconds the curves take to leave when a timeline is stopped.
 const RELEASE: f32 = 1.0;
 /// A start this close to its beat does not wait.
 const ON_THE_BAR: f64 = 1e-6;
+/// A timeline and its song as long as each other, in seconds: it loops
+/// without a gap.
+const SAME_LENGTH: f64 = 1e-3;
 /// The timelines a show can hold.
 pub const MAX_TIMELINES: usize = 200;
 
@@ -107,6 +110,17 @@ impl Show {
     pub(super) fn timeline_out(&self) -> Option<(&ShowTimeline, f64)> {
         let running = self.timeline_running.as_ref().filter(|r| r.begun)?;
         Some((self.timelines.get(running.index)?, running.at))
+    }
+
+    /// The song heard now: its file, its volume (0 to 1), where it is, and
+    /// whether it goes round with its timeline.
+    #[must_use]
+    pub fn song_heard(&self) -> Option<(&Song, f32, f64, bool)> {
+        let running = self.timeline_running.as_ref().filter(|r| r.begun && r.going == Going::Playing)?;
+        let timeline = self.timelines.get(running.index)?;
+        let Clock::Seconds { song: Some(song), volume } = &timeline.clock else { return None };
+        let round = timeline.at_end == AtEnd::Loop && (timeline.length - song.seconds).abs() < SAME_LENGTH;
+        (running.at < song.seconds).then_some((song, *volume, running.at, round))
     }
 
     // -------------------------------------------------------- transport

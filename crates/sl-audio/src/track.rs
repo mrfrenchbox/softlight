@@ -28,7 +28,7 @@ const ROOM_EVERY: Duration = Duration::from_millis(15);
 /// Frames copied at once.
 const PIECE: usize = 1024;
 /// Bytes of a frame down the pipe.
-const FRAME_BYTES: usize = CHANNELS * size_of::<f32>();
+pub const FRAME_BYTES: usize = CHANNELS * size_of::<f32>();
 /// Bytes of `ffmpeg`'s messages looked at.
 const MESSAGES: u64 = 4096;
 
@@ -194,7 +194,7 @@ impl Out {
 }
 
 /// Samples of a file, and why they stopped short.
-trait Source: Read + Send {
+pub trait Source: Read + Send {
     /// What went wrong, asked once nothing more comes.
     fn trouble(&mut self) -> Option<Failure>;
 }
@@ -270,7 +270,7 @@ fn pass<R: Source>(source: &mut R, frames: Option<u64>, out: &mut Out, mut kept:
 }
 
 /// Fills `bytes` as far as the source goes; gives the whole frames read.
-fn read_frames(source: &mut impl Read, bytes: &mut [u8]) -> usize {
+pub fn read_frames(source: &mut impl Read, bytes: &mut [u8]) -> usize {
     let mut filled = 0;
     while filled < bytes.len() {
         match source.read(&mut bytes[filled..]) {
@@ -284,7 +284,8 @@ fn read_frames(source: &mut impl Read, bytes: &mut [u8]) -> usize {
 }
 
 /// A running `ffmpeg` and its samples; dropping it ends the process.
-struct Process {
+#[derive(Debug)]
+pub struct Process {
     child: std::process::Child,
     samples: BufReader<std::process::ChildStdout>,
 }
@@ -325,7 +326,7 @@ fn reason(said: &str) -> Option<Failure> {
 }
 
 /// Starts `ffmpeg` on the sound of `path`, from `at` for `length` seconds.
-fn open(ffmpeg: &Path, path: &Path, at: f64, length: Option<f64>, rate: u32) -> Result<Process, Failure> {
+pub fn open(ffmpeg: &Path, path: &Path, at: f64, length: Option<f64>, rate: u32) -> Result<Process, Failure> {
     let args = args(path, at, length, rate).map_err(Failure::Because)?;
     let not_started = |e: &dyn std::fmt::Display| Failure::Because(format!("ffmpeg n'a pas démarré ({e})"));
     let mut child = program::command(ffmpeg).args(args).spawn().map_err(|e| not_started(&e))?;

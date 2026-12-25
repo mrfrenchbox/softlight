@@ -561,6 +561,7 @@ Une grande timeline par morceau : la ligne de temps de toute la chanson, sur laq
 
 - **+** ajoute une timeline ; le menu à son nom sert à choisir, renommer, dupliquer, supprimer. Il y en a autant que tu veux dans le show.
 - **Son horloge** : « Suit le tempo » (la ligne est en mesures, et suit le BPM quand il change) ou « Secondes ». Changer d'horloge garde chaque chose à son moment.
+- **Avec un morceau** : en « Secondes », « Choisir un morceau… » (mp3, wav, flac, ogg, m4a…). La timeline prend sa durée, dessine sa forme d'onde, et le joue quand elle joue. Plus rapide encore : **glisse un ou plusieurs fichiers son sur la fenêtre**, chacun devient une timeline à son nom. Le fichier reste où il est : si tu changes d'ordinateur, prends-le avec toi (softlight dit à l'ouverture quels fichiers manquent, et la timeline joue sans son).
 - **Sa durée** : glisse le nombre ou double-clique pour le taper (en mesures, ou « 3:25 »).
 - **À la fin** : s'arrêter (elle reste sur son dernier état jusqu'à ce que tu l'arrêtes ou que tu lances une scène), passer à la timeline suivante de la liste, ou recommencer.
 
@@ -576,6 +577,7 @@ Une grande timeline par morceau : la ligne de temps de toute la chanson, sur laq
 **Jouer**
 
 - Lecture, pause, retour au début, arrêt. **En Live on peut jouer, rien modifier.**
+- **Le morceau** s'entend même si « Son des vidéos » est décoché et même au noir. Son volume est dans le menu à son nom ; le volume général et la sortie sont dans le menu du haut-parleur, en haut. Il faut `ffmpeg`.
 - Sur le tempo, elle attend le premier temps de la mesure pour partir, et suit le Tap.
 - **Qui gagne** : le noir et le master, puis ta main, puis les cues, puis la grande timeline, puis la scène. Tu peux donc lancer une cue ou bouger un curseur par-dessus sans l'arrêter.
 - Une scène lancée à la main pendant qu'elle joue reste jusqu'au prochain bloc de scène.

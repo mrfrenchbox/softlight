@@ -1,10 +1,10 @@
-//! The videos' sound: `Sound`, owned by `DesignApp`, between the show and
+//! The videos' sound and the big timelines' songs: `Sound`, owned by `DesignApp`, between the show and
 //! the speaker (`sl_audio::Speaker`, threads of its own).
 //!
 //! `follow` runs at the end of every tick, right after the show was played
 //! (`tick.rs`, `DesignApp::prepare_frame`), so the sound goes on with the
 //! window hidden. It says what is to be heard: for each video sent to the
-//! outputs, where its playhead is and how loud (`voices`). Nothing is
+//! outputs, where its playhead is and how loud (`voices`). No video is
 //! heard:
 //! - while « Son » is off: a preference of this computer, off until the
 //!   user switches it on, so a show from before plays as it did;
@@ -17,13 +17,17 @@
 //! The same file on several surfaces is heard once, where it is loudest.
 //! The blackout cuts the light and the pictures, not the sound.
 //!
+//! The song of the big timeline in place is heard while it plays, whatever
+//! « Son » and « Vidéo » say: it is the timeline's clock. The general
+//! volume and the output are the same.
+//!
 //! The menu of the top bar (`sound_menu.rs`) switches it, chooses the
 //! output and the general volume, and shows what the speaker says.
 
 use std::path::Path;
 use std::time::Instant;
 
-use sl_audio::{Said, Speaker, Voice, Wanted};
+use sl_audio::{FileSound, Said, Speaker, Voice, Wanted};
 use sl_video::Mode;
 
 use crate::layers::surface_visible;
@@ -36,6 +40,8 @@ use crate::video_play::Viewer;
 const NORMAL_SPEED: f64 = 0.002;
 /// Below this volume, nothing is worth decoding.
 const SILENT: f32 = 0.001;
+/// The song's number among the voices; the videos count from 1.
+const SONG: u64 = u64::MAX;
 
 /// What the user chose for this computer (`preferences.rs`).
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -82,19 +88,35 @@ impl Sound {
     /// Changes the switch, the output or the volume.
     pub fn choose(&mut self, choice: Choice) {
         self.choice = choice;
-        if self.choice.on && self.speaker.is_none() {
-            match Speaker::start(crate::assets::ffmpeg().map(Path::to_path_buf)) {
-                Ok(speaker) => (self.speaker, self.failed) = (Some(speaker), None),
-                Err(e) => self.failed = Some(format!("son impossible à démarrer ({e})")),
-            }
+        self.failed = None;
+        if self.choice.on {
+            self.begin();
+        }
+    }
+
+    /// Starts the speaker, once.
+    fn begin(&mut self) {
+        if self.speaker.is_some() || self.failed.is_some() {
+            return;
+        }
+        match Speaker::start(crate::assets::ffmpeg().map(Path::to_path_buf)) {
+            Ok(speaker) => self.speaker = Some(speaker),
+            Err(e) => self.failed = Some(format!("son impossible à démarrer ({e})")),
         }
     }
 
     /// Says what is to be heard of `show`, just played for the instant
     /// `at`. Never waits.
     pub fn follow(&mut self, show: &Show, at: Instant) {
+        let volume = f32::from(self.choice.volume) / 100.0;
+        let song = song(show, volume);
+        if song.is_some() {
+            self.begin();
+        }
         let Some(speaker) = &self.speaker else { return };
-        let voices = if self.choice.on && show.video_on { voices(show, f32::from(self.choice.volume) / 100.0) } else { Vec::new() };
+        let videos = if self.choice.on && show.video_on { voices(show, volume) } else { Vec::new() };
+        // The song first: were there too many sounds, a video goes.
+        let voices: Vec<Voice> = song.into_iter().chain(videos).collect();
         if voices.is_empty() && self.quiet {
             return;
         }
@@ -110,12 +132,32 @@ impl Sound {
         Said { trouble: self.failed.clone().or(said.trouble), ..said }
     }
 
+    /// Why the song in place is not heard, if it should be.
+    #[must_use]
+    pub fn song_trouble(&self, show: &Show) -> Option<String> {
+        let (song, ..) = show.song_heard()?;
+        let said = self.said();
+        said.trouble.or_else(|| match said.files.get(&song.path) {
+            Some(FileSound::Unreadable(why)) => Some(why.clone()),
+            Some(FileSound::None) => Some("pas de son dans ce fichier".to_owned()),
+            Some(FileSound::Playing) | None => None,
+        })
+    }
+
     /// Asks for this computer's outputs; they come in a moment (`said`).
-    pub fn list_devices(&self) {
+    pub fn list_devices(&mut self) {
+        self.begin();
         if let Some(speaker) = &self.speaker {
             speaker.list_devices();
         }
     }
+}
+
+/// The song of the big timeline in place.
+fn song(show: &Show, volume: f32) -> Option<Voice> {
+    let (song, own, position, looped) = show.song_heard()?;
+    // Silent, it still plays: its volume may come back.
+    Some(Voice { id: SONG, path: song.path.clone(), start: 0.0, end: song.seconds, looped, position, gain: volume * loudness(own) })
 }
 
 /// The sounds of the videos on the surfaces, the loudest first, one per
@@ -287,6 +329,30 @@ mod tests {
         assert!(voices(&show, 1.0).is_empty());
         show.videos.hold([0].map(Viewer::Surface).into());
         assert_eq!(voices(&show, 1.0).len(), 1, "the other surface still plays it");
+    }
+
+    #[test]
+    fn a_song_is_heard_where_its_timeline_is_while_it_plays() {
+        let (mut show, _, _) = show();
+        show.new_timeline();
+        show.timelines[0].set_song(crate::show_timeline::Song { path: "tube.mp3".into(), seconds: 60.0 }, 120.0);
+        assert!(song(&show, 1.0).is_none());
+        show.start_timeline(0, 5.0);
+        show.update(10.0);
+        show.update(12.0);
+        let heard = song(&show, 0.5).unwrap();
+        assert!((heard.position - 7.0).abs() < 1e-6);
+        assert_eq!((heard.start, heard.end, heard.gain, heard.looped), (0.0, 60.0, 0.5, false));
+        show.toggle_timeline(0);
+        assert!(song(&show, 1.0).is_none(), "paused");
+        show.toggle_timeline(0);
+        show.timelines[0].at_end = crate::show_timeline::AtEnd::Loop;
+        show.update(13.0);
+        assert!(song(&show, 1.0).unwrap().looped, "as long as its timeline: no gap");
+        show.timelines[0].length = 100.0;
+        show.seek_timeline(80.0);
+        show.update(14.0);
+        assert!(song(&show, 1.0).is_none(), "over before its timeline");
     }
 
     #[test]

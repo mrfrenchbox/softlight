@@ -334,6 +334,10 @@ pub fn from_text_with(text: &str, materials: &Path, monitors: &[Monitor], copies
     show.auto.settings = crate::model::AutoSettings::read(document.auto, &mut warnings);
     let known = crate::show_timeline::Known { scenes: show.scenes.len(), cues: show.cues.len(), surfaces: show.surfaces.len(), fixtures: show.elements.len(), media: show.library.len() };
     show.timelines = crate::show_timeline::read(document.timelines, &known, &mut warnings);
+    for song in show.timelines.iter().filter_map(|t| t.clock.song()).filter(|s| !s.path.exists()) {
+        warnings.push(format!("morceau introuvable : {}", song.path.display()));
+        missing.add_media(&song.path);
+    }
     add_missing_built_ins(&mut show.library);
     // New user materials since the save join the library (at the end).
     show.reload_user_materials();

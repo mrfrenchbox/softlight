@@ -15,18 +15,22 @@
 //! - `mix`: the tracks put together, pure maths called by the sound card's
 //!   callback, which never waits nor allocates;
 //! - `output`: the sound devices (cpal);
-//! - `speaker`: the thread that starts and stops all of it.
+//! - `speaker`: the thread that starts and stops all of it;
+//! - `overview`: apart from all this, a file looked at as a whole, for its
+//!   length and its waveform.
 //!
 //! Neither the light nor the pictures ever wait for the sound: `play` and
 //! `said` copy a few values under a lock nobody holds for long.
 
 mod mix;
 mod output;
+mod overview;
 mod speaker;
 mod track;
 
 use std::path::PathBuf;
 
+pub use overview::{Overview, PEAKS_PER_SECOND, overview};
 pub use speaker::{FileSound, Said, Speaker};
 
 /// Most sounds heard at once; the first ones asked for win.

@@ -7,12 +7,15 @@
 use egui::{RichText, Ui};
 use egui_phosphor::regular as icon;
 
+use super::songs::{self, Songs};
+use super::TimelinesPanel;
 use crate::model::{MAX_TIMELINES, Show};
 use crate::show_timeline::{AtEnd, BAR, Clock, MAX_LENGTH, MIN_LENGTH, Unit};
 use crate::theme;
 
 /// The name of the one looked at, and the list of all.
-pub fn list_menu(ui: &mut Ui, show: &mut Show, open: &mut usize, editable: bool) {
+pub fn list_menu(ui: &mut Ui, show: &mut Show, state: &mut TimelinesPanel, editable: bool) {
+    let TimelinesPanel { open, songs, .. } = state;
     let title = format!("{}  {}  {}", icon::CHART_LINE_UP, show.timelines.get(*open).map_or("?", |t| t.name.as_str()), icon::CARET_DOWN);
     // Typing the name must not close it.
     let config = egui::containers::menu::MenuConfig::new().close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside);
@@ -37,6 +40,10 @@ pub fn list_menu(ui: &mut Ui, show: &mut Show, open: &mut usize, editable: bool)
                 ui.add(egui::TextEdit::singleline(&mut timeline.name).desired_width(160.0));
             });
         }
+        if ui.button(format!("{}  Nouvelle avec un morceau…", icon::MUSIC_NOTES)).clicked() {
+            songs.choose(ui.ctx(), None);
+            ui.close();
+        }
         if ui.button(format!("{}  Dupliquer", icon::COPY)).clicked() {
             show.duplicate_timeline(*open);
             *open = (*open + 1).min(show.timelines.len() - 1);
@@ -55,7 +62,7 @@ pub fn list_menu(ui: &mut Ui, show: &mut Show, open: &mut usize, editable: bool)
 }
 
 /// Its clock, its length and its end.
-pub fn settings(ui: &mut Ui, show: &mut Show, index: usize, editable: bool) {
+pub fn settings(ui: &mut Ui, show: &mut Show, songs: &mut Songs, index: usize, editable: bool) {
     let bpm = show.bpm;
     let has_next = index + 1 < show.timelines.len();
     // Another clock under a timeline that plays would make it jump.
@@ -65,7 +72,7 @@ pub fn settings(ui: &mut Ui, show: &mut Show, index: usize, editable: bool) {
         ui.add_enabled_ui(!running, |ui| {
             let mut clock = None;
             egui::ComboBox::from_id_salt("horloge").selected_text(clock_name(&timeline.clock)).show_ui(ui, |ui| {
-                for choice in [Clock::Tempo, Clock::Seconds { sound: None, volume: 1.0 }] {
+                for choice in [Clock::Tempo, Clock::seconds()] {
                     let current = std::mem::discriminant(&choice) == std::mem::discriminant(&timeline.clock);
                     if ui.selectable_label(current, clock_name(&choice)).clicked() && !current {
                         clock = Some(choice);
@@ -79,6 +86,7 @@ pub fn settings(ui: &mut Ui, show: &mut Show, index: usize, editable: bool) {
                 timeline.set_clock(clock, bpm);
             }
         });
+        songs::button(ui, songs, timeline, (index, running));
         length_field(ui, &mut timeline.length, timeline.clock.unit());
         egui::ComboBox::from_id_salt("fin").selected_text(format!("À la fin : {}", end_name(timeline.at_end))).width(170.0).show_ui(ui, |ui| {
             for end in [AtEnd::Stop, AtEnd::Next, AtEnd::Loop] {

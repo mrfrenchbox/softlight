@@ -68,6 +68,7 @@ fn a_block_is_dragged_in_edit_and_stays_in_live() {
         draw(&ctx, &mut show, &mut state, vec![click(to, false)]);
         let start = show.timelines[0].block(2).unwrap().start;
         assert_eq!(start, if moves { 24.0 } else { 8.0 });
+        assert_eq!(show.timelines[0].block(2).unwrap().track, 1, "on its row");
     }
 }
 
@@ -85,6 +86,11 @@ fn images_of_the_big_timelines() {
     let size = Vec2::new(1300.0, 330.0);
     let (mut show, mut state) = (show(), TimelinesPanel::default());
     crate::off_screen::picture("timeline", size, &[], |ui| panel(ui, &mut show, &mut state));
+    // A song, its waveform, and the block chosen.
+    let peaks = (0..20_500_u32).map(|i| u8::try_from((i * 7919 % 97) + if i % 4000 > 2000 { 150 } else { 40 }).unwrap_or(255)).collect();
+    show.timelines[0].set_song(crate::show_timeline::Song { path: "/musique/Le tube de l'été (version longue).mp3".into(), seconds: 205.0 }, 120.0);
+    let mut state = TimelinesPanel { songs: Songs::knowing("/musique/Le tube de l'été (version longue).mp3", sl_audio::Overview { seconds: 205.0, peaks }), selected: Some(2), ..Default::default() };
+    crate::off_screen::picture("timeline-morceau", size, &[], |ui| panel(ui, &mut show, &mut state));
     show.timelines.clear();
     crate::off_screen::picture("timeline-vide", size, &[], |ui| panel(ui, &mut show, &mut state));
 }

@@ -26,7 +26,7 @@ fn show(length: f64) -> Show {
     state.set(OTHER, Value::Number(0.8));
     show.cues.push(Cue { name: "Flash".to_owned(), state, timeline: Timeline::default(), trigger: TriggerMode::default(), cell: None });
     show.new_timeline();
-    show.timelines[0].set_clock(Clock::Seconds { sound: None, volume: 1.0 }, 120.0);
+    show.timelines[0].set_clock(Clock::seconds(), 120.0);
     show.timelines[0].length = length;
     show.update(0.0);
     show

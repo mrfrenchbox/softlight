@@ -66,7 +66,7 @@ pub enum Clock {
     /// Seconds, with the song it plays, if any.
     Seconds {
         #[serde(default, skip_serializing_if = "Option::is_none")]
-        sound: Option<PathBuf>,
+        song: Option<Song>,
         /// The song's volume, 0..1.
         #[serde(default = "full")]
         volume: f32,
@@ -84,7 +84,27 @@ const fn full() -> f32 {
     1.0
 }
 
+/// The sound file a timeline plays from its start.
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct Song {
+    pub path: PathBuf,
+    /// How long it is, measured when it was chosen.
+    pub seconds: f64,
+}
+
 impl Clock {
+    /// Seconds, without a song.
+    #[must_use]
+    pub const fn seconds() -> Self {
+        Self::Seconds { song: None, volume: 1.0 }
+    }
+
+    /// Its song, if it plays one.
+    #[must_use]
+    pub const fn song(&self) -> Option<&Song> {
+        if let Self::Seconds { song, .. } = self { song.as_ref() } else { None }
+    }
+
     #[must_use]
     pub const fn unit(&self) -> Unit {
         match self {
@@ -278,6 +298,16 @@ impl ShowTimeline {
         }
     }
 
+    /// Plays `song`, in seconds from now on, and lasts as long as it, or as
+    /// its last block.
+    pub fn set_song(&mut self, song: Song, bpm: f32) {
+        let volume = if let Clock::Seconds { volume, .. } = self.clock { volume } else { full() };
+        let seconds = song.seconds;
+        self.set_clock(Clock::Seconds { song: Some(song), volume }, bpm);
+        let last = self.blocks.iter().map(Block::end).fold(seconds, f64::max);
+        self.length = last.clamp(MIN_LENGTH, MAX_LENGTH);
+    }
+
     /// The blocks follow the lists they point into: `plays` says where each
     /// goes, `None` when what it plays is gone.
     pub fn rebind_blocks(&mut self, plays: impl Fn(Plays) -> Option<Plays>) {
@@ -353,13 +383,24 @@ mod tests {
         t.add_block(8.0, 4.0, 0, Plays::Scene(0));
         t.add_marker(16.0, "Refrain".to_owned());
         t.set_key(LIGHT, 32.0, Value::Number(1.0));
-        t.set_clock(Clock::Seconds { sound: None, volume: 1.0 }, 120.0);
+        t.set_clock(Clock::seconds(), 120.0);
         assert_eq!((t.blocks[0].start, t.blocks[0].length, t.markers[0].at, t.length), (4.0, 2.0, 8.0, 64.0));
         assert!((t.lanes[0].keys[0].beat - 16.0).abs() < 1e-6);
         t.set_clock(Clock::Timecode { source: TimecodeSource::Midi, offset: 0.0 }, 90.0);
         assert_eq!(t.blocks[0].start, 4.0, "seconds stay seconds");
         t.set_clock(Clock::Tempo, 120.0);
         assert_eq!((t.blocks[0].start, t.length), (8.0, 128.0));
+    }
+
+    #[test]
+    fn a_timeline_lasts_as_long_as_its_song_or_as_its_last_block() {
+        let song = |seconds| Song { path: "morceau.mp3".into(), seconds };
+        let mut t = timeline();
+        t.set_song(song(205.5), 120.0);
+        assert_eq!((t.length, t.clock.unit()), (205.5, Unit::Seconds));
+        t.add_block(200.0, 30.0, 0, Plays::Scene(0));
+        t.set_song(song(180.0), 120.0);
+        assert_eq!((t.length, t.clock.song().map(|s| s.seconds)), (230.0, Some(180.0)));
     }
 
     #[test]

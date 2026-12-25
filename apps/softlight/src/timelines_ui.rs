@@ -23,9 +23,11 @@ mod blocks;
 mod curves;
 mod ground;
 mod settings;
+pub mod songs;
 
 use blocks::{Asked, Grab};
 use ground::Sight;
+use songs::Songs;
 
 /// Width of the column of names.
 const NAME_WIDTH: f32 = 150.0;
@@ -50,6 +52,7 @@ pub struct TimelinesPanel {
     grab: Option<Grab>,
     /// Where the playhead was at the last frame.
     before: f64,
+    pub songs: Songs,
 }
 
 /// The timeline looked at, this frame: where things are, and the rules.
@@ -117,6 +120,11 @@ impl Frame {
 
 /// The whole panel.
 pub fn panel(ui: &mut Ui, show: &mut Show, state: &mut TimelinesPanel) {
+    let (given, wrong) = state.songs.settle(show);
+    state.open = given.unwrap_or(state.open);
+    if let Some(why) = wrong {
+        crate::files::notify(ui.ctx(), format!("Morceau : {why}"), true);
+    }
     if show.timelines.is_empty() {
         first_one(ui, show, state);
         return;
@@ -124,11 +132,11 @@ pub fn panel(ui: &mut Ui, show: &mut Show, state: &mut TimelinesPanel) {
     state.open = state.open.min(show.timelines.len() - 1);
     let editable = show.layout_editable();
     ui.horizontal_wrapped(|ui| {
-        settings::list_menu(ui, show, &mut state.open, editable);
+        settings::list_menu(ui, show, state, editable);
         ui.separator();
         transport(ui, show, state);
         ui.separator();
-        settings::settings(ui, show, state.open, editable);
+        settings::settings(ui, show, &mut state.songs, state.open, editable);
         ui.separator();
         view_buttons(ui, state);
     });
@@ -145,7 +153,9 @@ pub fn panel(ui: &mut Ui, show: &mut Show, state: &mut TimelinesPanel) {
     let frame = Frame::of(timeline, state.open, state, at, editable, sides);
     let top = ui.cursor().top();
     let mut asked = ruler(ui, show, state, &frame);
-    chosen_block(ui, show, state, &frame);
+    if let Some(at) = songs::row(ui, show, &mut state.songs, &frame) {
+        go_to(show, state, at);
+    }
     egui::ScrollArea::vertical().id_salt("grande timeline").auto_shrink(false).show(ui, |ui| {
         ui.spacing_mut().item_spacing.y = 1.0;
         let used = show.timelines.get(frame.index).map_or(0, |t| t.blocks.iter().map(|b| b.track + 1).max().unwrap_or(0));
@@ -158,8 +168,12 @@ pub fn panel(ui: &mut Ui, show: &mut Show, state: &mut TimelinesPanel) {
             ui.add_space(NAME_WIDTH);
             if editable {
                 asked = asked.take().or_else(|| add_menu(ui, show, &frame, at));
-                let help = "Clic droit sur une piste : poser une scène, une cue, une vidéo · Glisser un média ici · Ctrl + molette : zoom";
-                ui.label(RichText::new(help).small().color(theme::TEXT_FAINT));
+                // Here, so that nothing moves under the pointer when a
+                // block is taken.
+                if !chosen_block(ui, show, state, &frame) {
+                    let help = "Clic droit sur une piste : poser une scène, une cue, une vidéo · Glisser un média ici · Ctrl + molette : zoom";
+                    ui.label(RichText::new(help).small().color(theme::TEXT_FAINT));
+                }
             } else {
                 ui.label(RichText::new("Live : la timeline joue, elle ne se modifie qu'en Édition (touche E)").small().color(theme::TEXT_FAINT));
             }
@@ -182,6 +196,10 @@ fn first_one(ui: &mut Ui, show: &mut Show, state: &mut TimelinesPanel) {
     ui.vertical_centered(|ui| {
         if ui.add_enabled(show.layout_editable(), egui::Button::new(format!("{}  Nouvelle grande timeline", icon::PLUS))).on_disabled_hover_text("En Édition seulement (touche E)").clicked() {
             state.open = show.new_timeline().unwrap_or(0);
+        }
+        let with_song = egui::Button::new(format!("{}  Avec un morceau…", icon::MUSIC_NOTES));
+        if ui.add_enabled(show.layout_editable(), with_song).on_hover_text("Choisir un fichier son : la timeline prend son nom et sa durée. Tu peux aussi en glisser plusieurs sur la fenêtre.").clicked() {
+            state.songs.choose(ui.ctx(), None);
         }
     });
 }
@@ -343,28 +361,25 @@ fn marker_menu(response: &Response, marker: &mut Marker) -> bool {
     delete
 }
 
-/// The chosen block's start and length, to type them.
-fn chosen_block(ui: &mut Ui, show: &mut Show, state: &mut TimelinesPanel, frame: &Frame) {
+/// The chosen block's start and length, to type them; whether there is one.
+fn chosen_block(ui: &mut Ui, show: &mut Show, state: &mut TimelinesPanel, frame: &Frame) -> bool {
     let Some(block) = state.selected.and_then(|id| show.timelines.get_mut(frame.index)?.block_mut(id)) else {
         state.selected = None;
-        return;
+        return false;
     };
-    let mut delete = false;
-    ui.horizontal(|ui| {
-        ui.add_space(NAME_WIDTH);
-        ui.add_enabled_ui(frame.editable, |ui| {
-            // Beats, or seconds: as the timeline counts.
-            let suffix = if frame.unit == Unit::Beats { " temps" } else { " s" };
-            ui.label(RichText::new("Bloc choisi : début").small());
-            ui.add(egui::DragValue::new(&mut block.start).speed(0.05).range(0.0..=frame.length).max_decimals(2).suffix(suffix));
-            ui.label(RichText::new("durée").small());
-            ui.add(egui::DragValue::new(&mut block.length).speed(0.05).range(crate::show_timeline::MIN_BLOCK..=frame.length).max_decimals(2).suffix(suffix));
-            delete = icon_button(ui, icon::TRASH, "Supprimer ce bloc", false).clicked();
-        });
-    });
-    if delete && let Some(id) = state.selected.take() {
+    ui.separator();
+    // Beats, or seconds: as the timeline counts.
+    let suffix = if frame.unit == Unit::Beats { " temps" } else { " s" };
+    ui.label(RichText::new("Bloc choisi : début").small());
+    ui.add(egui::DragValue::new(&mut block.start).speed(0.05).range(0.0..=frame.length).max_decimals(2).suffix(suffix));
+    ui.label(RichText::new("durée").small());
+    ui.add(egui::DragValue::new(&mut block.length).speed(0.05).range(crate::show_timeline::MIN_BLOCK..=frame.length).max_decimals(2).suffix(suffix));
+    if icon_button(ui, icon::TRASH, "Supprimer ce bloc", false).clicked()
+        && let Some(id) = state.selected.take()
+    {
         answer(show, state, Asked::Delete(id));
     }
+    true
 }
 
 /// « Ajouter »: a block at the playhead, or a curve.

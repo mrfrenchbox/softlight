@@ -522,7 +522,8 @@ impl DesignApp {
 
     /// Files dropped on the window: a show file opens (asking first about
     /// unsaved changes; the rest of the drop is ignored), images and videos
-    /// join the library, SVG files become surfaces (in Edit mode).
+    /// join the library; in Edit mode, SVG files become surfaces and sound
+    /// files big timelines, one each.
     fn import_dropped(&mut self, ctx: &egui::Context) {
         let paths: Vec<PathBuf> = ctx.input(|i| {
             i.raw
@@ -550,6 +551,9 @@ impl DesignApp {
                 self.show.library.push(media);
                 self.show.focus = Focus::Media(self.show.library.len() - 1);
                 self.show.tab = Tab::Media;
+            } else if timelines_ui::songs::is_sound(&path) && self.show.layout_editable() {
+                self.panels.timelines.songs.dropped(path);
+                self.panels.current = panels::BottomPanel::Timelines;
             }
         }
     }
@@ -656,6 +660,7 @@ impl DesignApp {
                 inspector::inspector(ui, &mut self.show, &self.layers, &self.monitors);
             });
         egui::Panel::bottom("bottom").resizable(true).default_size(BOTTOM_HEIGHT).frame(panel_frame()).show(ui, |ui| {
+            self.panels.timelines.songs.hear(self.sound.song_trouble(&self.show));
             panels::bottom_panel(ui, &mut self.show, &mut self.panels, &self.frames);
         });
     }

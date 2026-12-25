@@ -103,7 +103,7 @@ pub struct PanelState {
     /// first universe computed when it is not one of them.
     universe: u16,
     /// The big timelines' panel.
-    timelines: crate::timelines_ui::TimelinesPanel,
+    pub timelines: crate::timelines_ui::TimelinesPanel,
 }
 
 impl Default for PanelState {

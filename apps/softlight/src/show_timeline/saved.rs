@@ -66,7 +66,13 @@ fn repair(timeline: &mut ShowTimeline, known: &Known) -> Option<String> {
         wrong += 1;
     }
     match &mut timeline.clock {
-        Clock::Seconds { volume, .. } => *volume = sl_show::render::unit(*volume),
+        Clock::Seconds { volume, song } => {
+            *volume = sl_show::render::unit(*volume);
+            if song.as_ref().is_some_and(|s| !(0.0..=MAX_LENGTH).contains(&s.seconds)) {
+                *song = None;
+                wrong += 1;
+            }
+        }
         Clock::Timecode { offset, .. } if !(0.0..=MAX_OFFSET).contains(offset) => *offset = 0.0,
         _ => {}
     }
@@ -115,7 +121,7 @@ fn repair_curves(timeline: &mut ShowTimeline, known: &Known) -> usize {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::show_timeline::{AtEnd, TimecodeSource};
+    use crate::show_timeline::{AtEnd, Song, TimecodeSource};
     use crate::state::Value;
 
     const KNOWN: Known = Known { scenes: 2, cues: 1, surfaces: 1, fixtures: 1, media: 3 };
@@ -137,7 +143,7 @@ mod tests {
         let mut other = t.clone();
         other.set_clock(Clock::Timecode { source: TimecodeSource::ArtNet, offset: 3600.0 }, 120.0);
         let mut song = t.clone();
-        song.set_clock(Clock::Seconds { sound: Some("morceau.mp3".into()), volume: 0.5 }, 120.0);
+        song.set_clock(Clock::Seconds { song: Some(Song { path: "morceau.mp3".into(), seconds: 200.0 }), volume: 0.5 }, 120.0);
         let all = [t, other, song];
         assert_eq!(back(&all), (all.to_vec(), Vec::new()));
         assert_eq!(read(None, &KNOWN, &mut Vec::new()), Vec::new(), "a show from before");
