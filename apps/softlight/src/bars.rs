@@ -1,6 +1,7 @@
 //! Top bar (file menu, mode, views, search, tempo with its source and the
 //! « Auto » rotation (`tempo_menu.rs`), the Vidéo and DMX
-//! switches, master, blackout) and status bar (the graphics card's warning
+//! switches, the « Laser » one when the show has a laser (`laser_ui.rs`),
+//! master, blackout) and status bar (the graphics card's warning
 //! when the processor draws alone, DMX output, Art-Net nodes, USB boxes,
 //! MIDI learning, frame rate and its cap, save state, selection).
 //! Live-critical controls are large and always visible; status is passive
@@ -149,6 +150,7 @@ pub fn top_bar(ui: &mut Ui, show: &mut Show, (listen, sound): (&mut crate::liste
             ui.add_space(theme::UNIT);
             toggle = dmx_button(ui, dmx);
             ui.add_space(theme::UNIT * 0.5);
+            crate::laser_ui::top_button(ui, show);
             crate::sound_menu::menu_button(ui, sound, show.video_on);
             video_button(ui, show);
             ui.add_space(theme::UNIT * 2.0);
@@ -177,6 +179,7 @@ pub fn top_bar(ui: &mut Ui, show: &mut Show, (listen, sound): (&mut crate::liste
             }
         });
     });
+    crate::laser_ui::serve(ui.ctx(), show);
     if toggle { Some(BarAction::ToggleDmx) } else { file }
 }
 

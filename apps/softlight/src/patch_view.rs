@@ -186,7 +186,7 @@ fn table(ui: &mut Ui, show: &Show, patch: &mut sl_show::Show, state: &mut PatchV
         let read = patch.patch();
         for fixture in &read.fixtures {
             select_cells(ui, state, fixture);
-            let footprint = type_cells(ui, read, fixture);
+            let footprint = type_cells(ui, read, fixture, show.real_types.drives_laser(fixture.id.0));
             let row = Row { fixture, footprint, editable, warning: warnings.get(&fixture.id).map(String::as_str) };
             if let Some(change) = address_cells(ui, read, state, &row) {
                 asked = Some(change);
@@ -219,12 +219,17 @@ fn select_cells(ui: &mut Ui, state: &mut PatchViewState, fixture: &sl_show::Fixt
     }
 }
 
-/// Type and mode (warned when its light cannot be set). Returns how many
-/// channels the fixture takes (1 when its type is unknown).
-fn type_cells(ui: &mut Ui, patch: &sl_show::Patch, fixture: &sl_show::Fixture) -> u16 {
+/// Type and mode (warned when its light cannot be set; a laser's is, by
+/// its shutter and the « Laser » switch). Returns how many channels the
+/// fixture takes (1 when its type is unknown).
+fn type_cells(ui: &mut Ui, patch: &sl_show::Patch, fixture: &sl_show::Fixture, laser: bool) -> u16 {
     let kind = patch.types.get(fixture.fixture_type);
     ui.label(kind.map_or_else(|| "type inconnu".to_owned(), |t| format!("{} {}", t.manufacturer, t.name)));
     match kind.and_then(|t| t.modes.get(fixture.mode)) {
+        Some(mode) if laser => {
+            ui.label(format!("{} · laser", mode.name)).on_hover_text("Coupé tant que le bouton « Laser » de la barre du haut n'est pas allumé ; son obturateur suit son intensité.");
+            mode.footprint()
+        }
         Some(mode) if !crate::patch_bridge::light_controllable(mode) => {
             ui.label(RichText::new(format!("{} {}", icon::WARNING, mode.name)).color(theme::WARN))
                 .on_hover_text("Ni gradateur, ni couleur, ni blanc dans ce mode : softlight ne peut pas régler sa lumière (ni le master ni le noir n'agissent). Choisis un autre mode si le projecteur en a un.");

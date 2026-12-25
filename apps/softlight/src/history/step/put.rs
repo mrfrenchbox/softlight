@@ -58,8 +58,10 @@ impl Step {
         self.put_parts(show, patch, way);
         let mut notes = self.put_library(show, way);
         notes.extend(self.put_screens(show, monitors, way));
+        // Fixtures put back with the labels and laser marks they had then:
+        // the mirror of the patch is built again, whatever the patch says.
         if self.elements.is_some() || self.patch.is_some() {
-            show.real_types.addresses_outdated();
+            show.real_types.outdated();
         }
         notes
     }

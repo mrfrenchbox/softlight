@@ -279,7 +279,7 @@ Résultats et décisions : voir [essais-techniques.md](essais-techniques.md).
 - Les retours d'utilisateurs étudiés viennent surtout des forums officiels MA et garageCube ; Reddit n'a pas pu être consulté.
 - Protocoles fermés, non réalisables : MA-Net, Pangolin FB4 en natif.
 - Les bibliothèques de fixtures MA ne sont pas réutilisables.
-- Le laser impose des règles de sécurité matérielles et réglementaires qui restent à étudier avant ce bloc.
+- Le laser impose des règles de sécurité matérielles et réglementaires qui restent à étudier avant ce bloc. Le laser DMX (décembre 2026, `plan-vague3.md` 4.7) pose la règle de base : un interrupteur « Laser » coupé au lancement et à chaque show ouvert, allumé seulement par un humain après une question ; coupé, au noir ou au master à 0, tous les canaux d'un laser passent à 0 sauf sa position. softlight n'est pas un dispositif de sécurité : la clé ou l'arrêt d'urgence du laser reste la vraie coupure.
 - Les performances du futur visualiseur 3D sont une estimation, pas une mesure.
 - Reddit, les groupes Facebook privés et Discord restent inaccessibles aux outils de recherche comme au navigateur.
 

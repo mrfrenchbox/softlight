@@ -28,6 +28,9 @@ pub fn show_state(show: &Show) -> String {
     let _ = writeln!(text, "Master : {:.0} %", show.master * 100.0);
     let _ = writeln!(text, "Tempo : {:.1} BPM", show.bpm);
     let _ = writeln!(text, "Vidéo envoyée aux écrans : {}", if show.video_on { "oui" } else { "non" });
+    if show.has_laser() {
+        let _ = writeln!(text, "Lasers : {}", if show.laser_on { "allumés (bouton « Laser » de la barre du haut)" } else { "coupés (seul un humain peut les allumer, depuis l'écran)" });
+    }
     let _ = writeln!(text, "Scène en cours : {scene}");
     let _ = writeln!(text, "Cues qui jouent : {}", if cues.is_empty() { "aucune".to_owned() } else { cues.join(", ") });
     let _ = writeln!(
@@ -59,7 +62,8 @@ pub fn fixtures(show: &Show) -> String {
             can.push("couleur");
         }
         can.extend(Attribute::ALL.iter().filter(|a| !is_spare(**a) && show.has_attribute(i, **a)).map(|a| a.label()));
-        let _ = writeln!(text, "{}. {} — groupe(s) : {} — {patched} — sait : {}", i + 1, element.name, if groups.is_empty() { "aucun".to_owned() } else { groups.join(", ") }, can.join(", "));
+        let laser = if show.is_laser(i) { " — LASER" } else { "" };
+        let _ = writeln!(text, "{}. {} — groupe(s) : {} — {patched}{laser} — sait : {}", i + 1, element.name, if groups.is_empty() { "aucun".to_owned() } else { groups.join(", ") }, can.join(", "));
     }
     text
 }

@@ -17,7 +17,10 @@
 //! alone gets « Sur le plan » (`plan_shape.rs`: angle, length, pixel order). Since the Palettes panel
 //! (`tiles_ui.rs`) plays the looks, the rows of every channel but the
 //! intensity and the shutter are kept under « Valeurs manuelles », folded
-//! by default, for channel tests.
+//! by default, for channel tests. A selection of lasers has them in a
+//! « Laser » section instead, open (pattern, rotation, size, the other
+//! channels of its table: what a laser plays with), under a line saying
+//! whether the « Laser » switch lets them light up (`laser_ui.rs`).
 //!
 //! With nothing selected it shows the stage's « Plateau » section instead
 //! (`inspector_stage.rs`).
@@ -82,12 +85,15 @@ pub fn fixtures_panel(ui: &mut Ui, show: &mut Show) {
     if selected.is_empty() {
         return;
     }
+    crate::laser_ui::state_line(ui, show, &selected);
+    let lasers = selected.iter().all(|i| show.is_laser(*i));
     let rows = rules::rows(show, &selected);
     for family in Family::ALL {
         let family_rows: Vec<&Row> = rows.iter().filter(|r| r.attribute.family() == family).collect();
         // Couleur stays: the swatches colour the plan whatever the type.
         // Focus and Autres have only raw values: under « Valeurs manuelles ».
-        if (family_rows.is_empty() && family != Family::Color) || matches!(family, Family::Focus | Family::Other) {
+        // A laser's gobo and beam rows are in « Laser ».
+        if (family_rows.is_empty() && family != Family::Color) || matches!(family, Family::Focus | Family::Other) || (lasers && LASER_FAMILIES.contains(&family)) {
             continue;
         }
         folding_section(ui, family.label(), family.label(), true, |ui| {
@@ -113,7 +119,11 @@ pub fn fixtures_panel(ui: &mut Ui, show: &mut Show) {
             }
         });
     }
-    manual_values(ui, show, &rows, selected.len());
+    if lasers {
+        laser_section(ui, show, &rows, selected.len());
+    } else {
+        manual_values(ui, show, &rows, selected.len());
+    }
     controls::controls_section(ui, show, &selected);
     color::other_channels(ui, show, &selected);
     if let [index] = selected[..] {
@@ -127,6 +137,24 @@ pub fn fixtures_panel(ui: &mut Ui, show: &mut Show) {
     {
         show.new_cue_from_selection();
     }
+}
+
+/// The families whose rows a selection of lasers has in « Laser ».
+const LASER_FAMILIES: [Family; 4] = [Family::Gobo, Family::Beam, Family::Focus, Family::Other];
+
+/// « Laser », open by default, for a selection of lasers: pattern,
+/// rotation, size and the other channels of their table, in channel
+/// family order.
+fn laser_section(ui: &mut Ui, show: &mut Show, rows: &[Row], total: usize) {
+    let laser: Vec<&Row> = rows.iter().filter(|r| LASER_FAMILIES.contains(&r.attribute.family())).collect();
+    if laser.is_empty() {
+        return;
+    }
+    folding_section(ui, "laser", "Laser", true, |ui| {
+        for row in laser {
+            attr_row(ui, show, total, row);
+        }
+    });
 }
 
 /// « Valeurs manuelles », folded by default: every channel but the
@@ -196,12 +224,14 @@ fn attr_row(ui: &mut Ui, show: &mut Show, total: usize, row: &Row) {
 
 /// A row's name: the attribute's, except on a patched fixture its strobe,
 /// which is its shutter channel (« Shutter »), and its other channels,
-/// named by their file (`RealType::extra_label`).
+/// named by their file (`RealType::extra_label`); a laser's pattern,
+/// rotation, size and colour by those names (`laser_ui::row_name`).
 fn row_label(show: &Show, row: &Row) -> String {
     let Some(real) = row.first().and_then(|i| show.real_types.of(i)) else { return row.attribute.label().to_owned() };
     match (row.attribute, row.attribute.extra_index()) {
         (crate::fixtures::Attribute::Strobe, _) => "Shutter".to_owned(),
         (_, Some(k)) => real.extra_label(k).unwrap_or_else(|| row.attribute.label().to_owned()),
+        (attribute, None) if real.laser => crate::laser_ui::row_name(attribute).unwrap_or_else(|| attribute.label()).to_owned(),
         _ => row.attribute.label().to_owned(),
     }
 }

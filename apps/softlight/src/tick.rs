@@ -112,6 +112,7 @@ impl Ticking<'_> {
         // nothing changed).
         real_types::sync(show, self.patch);
         patch_bridge::sync_addresses(show, self.patch);
+        show.follow_lasers();
         *self.frames = patch_bridge::frames(show, self.patch, self.sampled, self.buffers);
         self.dmx.set_blackout(show.blackout);
         if self.dmx.is_on() {

@@ -133,7 +133,7 @@ Faire une branche à la fois, dans cet ordre, sauf si l'utilisateur en décide a
 | 4.4 | `nuit/son` | moyenne | ☑ écrit dans la nuit du 25 décembre, à écouter |
 | 4.5 | `nuit/timeline` (étapes T1 à T7) | très grosse | ☑ écrite dans la nuit du 25 décembre, à essayer à l'écran, à écouter, et avec un vrai timecode |
 | 4.6 | `vague3/entrees-video` (branche `nuit/entrees-video`) | grosse | ☑ caméras et cartes de capture ; NDI, Spout, Syphon, RTSP proposés |
-| 4.7 | `vague3/laser-dmx` (branche `nuit/laser-dmx`) | moyenne | ☐ commencé, en pause : voir `docs/vagues/nuit-2026-12-25.md` |
+| 4.7 | `vague3/laser-dmx` (branche `nuit/laser-dmx`) | moyenne | ☑ écrit dans la nuit du 25 décembre, jamais essayé avec un vrai laser ; onglet ou filtre « Laser » à décider |
 | 4.8 | `vague3/telecommande-android` | moyenne | ☐ |
 | 4.9 | `vague3/laser-ilda` | très grosse | ☐ |
 | 4.10 | `vague3/visualiseur-3d` | très grosse | ☐ |
@@ -253,6 +253,8 @@ Décidé : **laser DMX d'abord**, ILDA ensuite (4.9).
 - **Le noir d'urgence coupe le laser immédiatement.**
 - Il se règle dans les scènes, les cues et les timelines comme les autres projecteurs.
 - Onglet ou filtre « Laser » dans la liste des projecteurs, à confirmer avec l'utilisateur.
+
+Fait dans la nuit du 25 décembre (détail : `docs/softlight.md`, section « Lasers ») : type intégré « Laser DMX générique » (4 modes) ; un laser est reconnu à son nom, à son fichier GDTF ou à la coche « C'est un laser » (dialogue d'ajout, clic droit) ; interrupteur « Laser » en haut, coupé au lancement et à chaque show ouvert, allumé seulement après une question, jamais enregistré ; coupé, noir ou master à 0 : tous les canaux d'un laser à 0 sauf pan, tilt et leur vitesse, obturateur fermé ; le noir coupe aussi dans la sortie elle-même ; l'IA ne peut pas l'allumer. Pas fait : l'onglet ou le filtre « Laser » (les lasers vont dans Fixes, en attendant l'avis de l'utilisateur).
 
 ### 4.8 `vague3/telecommande-android` : l'appli Android
 

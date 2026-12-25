@@ -234,6 +234,12 @@ impl AttrSet {
         Self(self.0 | 1 << attribute.index())
     }
 
+    /// The same set, without `attribute`.
+    #[must_use]
+    pub const fn without(self, attribute: Attribute) -> Self {
+        Self(self.0 & !(1 << attribute.index()))
+    }
+
     /// Whether it holds `attribute`.
     #[must_use]
     pub const fn has(self, attribute: Attribute) -> bool {

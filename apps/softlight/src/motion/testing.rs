@@ -13,7 +13,7 @@ pub fn show_of(profiles: &[Profile]) -> Show {
     for (i, profile) in profiles.iter().enumerate() {
         #[allow(clippy::cast_precision_loss)] // a few fixtures
         let x = i as f32;
-        show.elements.push(Element { name: format!("Lyre {}", i + 1), kind: Kind::MovingHead, profile: *profile, group: None, pos: egui::Pos2::new(x, 1.0), address: String::new(), locked: false, fixture: None, bar: crate::model::Bar::DEFAULT });
+        show.elements.push(Element { name: format!("Lyre {}", i + 1), kind: Kind::MovingHead, profile: *profile, group: None, pos: egui::Pos2::new(x, 1.0), address: String::new(), locked: false, fixture: None, bar: crate::model::Bar::DEFAULT, laser: None });
     }
     show.bpm = 120.0;
     show

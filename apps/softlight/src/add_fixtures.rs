@@ -5,7 +5,11 @@
 //! one named like them, one of the tab's groups, or none).
 //! They are addressed one after the other, moving to the next universe
 //! when one is full, and placed in a row on the canvas. One undo step in
-//! the patch. Opened from a fixture tab or the Patch view; drawn by the
+//! the patch. « C'est un laser » is ticked for a type named so or whose
+//! GDTF file describes a laser; ticked, the dialog lists the mode's
+//! channels in order, to compare with the laser's manual
+//! (`laser_ui::channel_table`), and the fixtures are added as lasers,
+//! marked only when the type's name does not say so (`laser.rs`). Opened from a fixture tab or the Patch view; drawn by the
 //! window every frame while open.
 //!
 //! A fixture tab asks with `request`, which `DesignApp::draw_panels`
@@ -29,6 +33,9 @@ use crate::theme;
 
 /// Most fixtures added at once.
 const MAX_COUNT: u32 = 512;
+
+/// How a laser added to Fixes lies on the plan: a box of 40 by 30 cm.
+const LASER_BOX: crate::model::Bar = crate::model::Bar { length: 0.4, width: 0.3, ..crate::model::Bar::DEFAULT };
 
 /// The choices of an open add dialog, kept between frames.
 #[derive(Debug, Clone)]
@@ -58,6 +65,9 @@ pub struct AddDialog {
     group: Option<GroupChoice>,
     /// What the last GDTF import had to say.
     warnings: Vec<String>,
+    /// « C'est un laser »: follows the type chosen (its name, its GDTF
+    /// file), and can be changed by hand.
+    laser: bool,
 }
 
 impl AddDialog {
@@ -83,7 +93,7 @@ impl AddDialog {
             Kind::LedBar => sl_show::builtin::RGB,
         };
         let start = Address { universe: 1, channel: 1 };
-        let mut dialog = Self { fixture_type: 0, mode: 0, count: 1, first_id: next_id, name: String::new(), patched: true, start, kind, tab_chosen: false, group: None, warnings: Vec::new() };
+        let mut dialog = Self { fixture_type: 0, mode: 0, count: 1, first_id: next_id, name: String::new(), patched: true, start, kind, tab_chosen: false, group: None, warnings: Vec::new(), laser: false };
         dialog.choose_type(patch, fixture_type);
         dialog
     }
@@ -118,13 +128,35 @@ impl AddDialog {
         self.group.clone().unwrap_or_else(|| default_group(show, self.kind, &self.name))
     }
 
-    /// Takes another type: its first mode, its name, and room for it.
+    /// Takes another type: its first mode, its name, whether its name says
+    /// it is a laser, and room for it.
     fn choose_type(&mut self, patch: &sl_show::Show, index: usize) {
         self.fixture_type = index;
         self.mode = 0;
         self.name = patch.patch().types.get(index).map(|t| t.name.clone()).unwrap_or_default();
+        self.laser = self.named_laser(patch);
         self.find_room(patch);
         self.follow_type(patch);
+    }
+
+    /// Whether the chosen type's name says it is a laser.
+    fn named_laser(&self, patch: &sl_show::Show) -> bool {
+        patch.patch().types.get(self.fixture_type).is_some_and(|t| crate::laser::named(&t.manufacturer, &t.name))
+    }
+
+    /// The fixtures just added (`made`), lasers or not as ticked: marked
+    /// only against what the type's name says, so a show stays as it was
+    /// for a type named « laser ». A laser in Fixes is drawn as a box, not
+    /// as a bar.
+    fn mark(&self, show: &mut Show, patch: &sl_show::Show, made: &[usize]) {
+        if self.laser != self.named_laser(patch) {
+            show.set_laser(made, self.laser);
+        }
+        if self.laser {
+            for element in show.elements.iter_mut().enumerate().filter(|(i, e)| made.contains(i) && e.kind == Kind::LedBar).map(|(_, e)| e) {
+                element.bar = LASER_BOX;
+            }
+        }
     }
 
     /// DMX channels one fixture takes in the chosen mode (1 if unknown).
@@ -231,6 +263,11 @@ pub fn add_dialog(ctx: &Context, dialog: &mut Option<AddDialog>, show: &mut Show
 fn contents(ui: &mut Ui, dialog: &mut AddDialog, show: &mut Show, patch: &mut sl_show::Show) -> (Option<(String, bool)>, bool) {
     let (mut message, mut added) = (choose_type(ui, dialog, patch), false);
     settings(ui, dialog, show, patch);
+    if dialog.laser
+        && let Some(mode) = patch.patch().types.get(dialog.fixture_type).and_then(|t| t.modes.get(dialog.mode))
+    {
+        crate::laser_ui::channel_table(ui, mode);
+    }
     let group = dialog.group_choice(show);
     let joined = group_text(show, dialog.kind, &group);
     ui.label(RichText::new(format!("{} · {joined}", dialog.summary(patch))).color(theme::TEXT_MUTED));
@@ -244,9 +281,11 @@ fn contents(ui: &mut Ui, dialog: &mut AddDialog, show: &mut Show, patch: &mut sl
         let fixtures = dialog.fixtures(patch);
         let count = fixtures.len();
         message = Some(match crate::patch_bridge::add(show, patch, fixtures, dialog.kind, &group) {
-            Ok(_) => {
+            Ok(made) => {
                 added = true;
-                (format!("{count} projecteur(s) ajouté(s) à l'onglet {}, {joined}", crate::patch_bridge::kind_label(dialog.kind)), false)
+                dialog.mark(show, patch, &made);
+                let laser = if dialog.laser { " ; laser coupé tant que « Laser » n'est pas allumé en haut" } else { "" };
+                (format!("{count} projecteur(s) ajouté(s) à l'onglet {}, {joined}{laser}", crate::patch_bridge::kind_label(dialog.kind)), false)
             }
             Err(e) => (e, true),
         });
@@ -300,6 +339,9 @@ fn settings(ui: &mut Ui, dialog: &mut AddDialog, show: &Show, patch: &sl_show::S
         ui.end_row();
         ui.label("Nom");
         ui.text_edit_singleline(&mut dialog.name);
+        ui.end_row();
+        ui.label("Laser");
+        ui.checkbox(&mut dialog.laser, "C'est un laser").on_hover_text("Un laser reste coupé tant que le bouton « Laser » de la barre du haut n'est pas allumé. Coché tout seul pour un type nommé « laser » ou un fichier GDTF de laser.");
         ui.end_row();
         address_rows(ui, dialog, patch);
     });
@@ -428,9 +470,11 @@ pub fn gdtf_read(path: &Path, read: Result<sl_gdtf::Description, String>, dialog
         Err(e) => return (format!("{} : {e}", path.display()), true),
     };
     let name = description.fixture_type.name.clone();
+    let laser = description.laser;
     match patch.apply(Command::AddType(description.fixture_type)) {
         Ok(()) => {
             dialog.choose_type(patch, patch.patch().types.len().saturating_sub(1));
+            dialog.laser |= laser;
             dialog.warnings = description.warnings;
             (format!("« {name} » lu depuis {}", path.display()), false)
         }
@@ -491,6 +535,45 @@ mod tests {
         assert_eq!(missing_built_ins(&patch).len(), missing.len() - 1, "not offered twice");
         patch.apply(Command::RemoveLastType).unwrap();
         assert_eq!(patch.patch().types.len(), 4);
+    }
+
+    #[test]
+    fn a_laser_is_ticked_by_its_name_and_marked_only_against_it() {
+        use sl_show::builtin;
+        let mut show = Show::empty(Path::new("pas-de-materiaux"));
+        let mut patch = sl_show::Show::new();
+        let mut dialog = AddDialog::new(&patch, Kind::LedBar);
+        assert!(!dialog.laser);
+        dialog.choose_type(&patch, builtin::LASER);
+        assert!(dialog.laser, "« Laser DMX générique »");
+        dialog.choose_type(&patch, builtin::RGB);
+        assert!(!dialog.laser);
+        // A type whose name does not say it, ticked by hand: marked.
+        dialog.laser = true;
+        let fixtures = dialog.fixtures(&patch);
+        let made = crate::patch_bridge::add(&mut show, &mut patch, fixtures, dialog.kind, &GroupChoice::Without).unwrap();
+        dialog.mark(&mut show, &patch, &made);
+        assert_eq!(show.elements[0].laser, Some(true));
+        // The built-in laser, left ticked: nothing to mark.
+        dialog.choose_type(&patch, builtin::LASER);
+        dialog.first_id = 900;
+        let fixtures = dialog.fixtures(&patch);
+        let made = crate::patch_bridge::add(&mut show, &mut patch, fixtures, dialog.kind, &GroupChoice::Without).unwrap();
+        dialog.mark(&mut show, &patch, &made);
+        assert_eq!(show.elements[1].laser, None);
+        assert_eq!(show.elements[1].bar, LASER_BOX, "a box in Fixes, not a bar");
+    }
+
+    #[test]
+    fn images_of_the_add_dialog_for_a_laser() {
+        let mut show = Show::empty(Path::new("pas-de-materiaux"));
+        let mut patch = sl_show::Show::new();
+        let mut dialog = AddDialog::new(&patch, Kind::LedBar);
+        dialog.choose_type(&patch, sl_show::builtin::LASER);
+        let mut open = Some(dialog);
+        crate::off_screen::picture("laser-ajout", egui::Vec2::new(760.0, 820.0), &[], |ui| {
+            add_dialog(ui.ctx(), &mut open, &mut show, &mut patch);
+        });
     }
 
     #[test]

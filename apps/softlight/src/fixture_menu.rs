@@ -2,7 +2,8 @@
 //! (`canvas/menus.rs`) and in the Lyres and Fixes lists'
 //! (`sidebar/fixture_list.rs`): its whole group, every fixture of its
 //! model, locate it on the plan, back to the scene, a new cue from the
-//! selection, and last « Supprimer (N) » (`fixture_delete`).
+//! selection, « C'est un laser » (`laser_ui.rs`), and last « Supprimer
+//! (N) » (`fixture_delete`).
 //!
 //! Built only while a menu is open, on the window's thread.
 
@@ -83,6 +84,8 @@ pub fn fixture_menu(ui: &mut Ui, show: &mut Show, index: usize) {
         show.new_cue_from_selection();
         ui.close();
     }
+    let targets = deleted_by_menu(show, index);
+    crate::laser_ui::menu_entry(ui, show, index, &targets);
     ui.separator();
     delete_entry(ui, show, index);
 }
@@ -110,7 +113,7 @@ mod tests {
     use egui::Pos2;
 
     fn spot(group: Option<usize>) -> Element {
-        Element { name: "Lyre".to_owned(), kind: Kind::MovingHead, profile: crate::fixtures::SPOT, group, pos: Pos2::new(1.0, 1.0), address: "—".to_owned(), locked: false, fixture: None, bar: crate::model::Bar::DEFAULT }
+        Element { name: "Lyre".to_owned(), kind: Kind::MovingHead, profile: crate::fixtures::SPOT, group, pos: Pos2::new(1.0, 1.0), address: "—".to_owned(), locked: false, fixture: None, bar: crate::model::Bar::DEFAULT, laser: None }
     }
 
     fn group(name: &str, fixtures: &[usize]) -> Group {

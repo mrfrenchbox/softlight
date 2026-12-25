@@ -8,6 +8,8 @@
 //! inspector shows it through the shutter's functions: closed, open,
 //! strobe in flashes per second). Left alone, a shutter whose GDTF file
 //! says where it is open is held open, whatever the file's resting value.
+//! A laser's shutter follows its intensity instead (`laser::shutter`), and
+//! the lasers are cut last while they may not light up (`laser::gather`).
 //! Control commands (reset…) are held a few seconds, never stored
 //! (`control_hold.rs`).
 //!
@@ -215,7 +217,8 @@ fn live_values(map: &PixelMap<'_>, values: &mut Values, cells: &mut CellLights) 
             // fixture's own resting value (from its GDTF file), so patching
             // a moving head never makes it move or close its iris.
             if canvas == Canvas::Strobe {
-                if let Some(shutter) = shutter_value(show, index, real) {
+                let shutter = if real.laser { crate::laser::shutter(show, index, real) } else { shutter_value(show, index, real) };
+                if let Some(shutter) = shutter {
                     values.set(id, attribute, Some(shutter));
                 }
             } else if real.attributes.has(canvas) && show.output.contains(crate::model::attr_setting(index, canvas)) {
@@ -264,6 +267,7 @@ fn shutter_value(show: &Show, index: usize, real: &crate::real_types::RealType) 
 pub fn frames(show: &Show, patch: &sl_show::Show, sampled: &Sampled, buffers: &mut Buffers) -> Frames {
     let Buffers { placed, values, cells, lasers } = buffers;
     live_values(&PixelMap::new(show, sampled, placed), values, cells);
+    crate::laser::gather(show, lasers);
     sl_show::render::render_cells(patch.patch(), values, cells, lasers, show.master)
 }
 
@@ -428,6 +432,7 @@ pub fn add(show: &mut Show, patch: &mut sl_show::Show, fixtures: Vec<Fixture>, k
             locked: false,
             fixture: Some(fixture.id.0),
             bar: crate::model::Bar::DEFAULT,
+            laser: None,
         });
     }
     // What their GDTF file said of the movement, now that the type is used.

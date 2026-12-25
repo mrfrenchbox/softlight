@@ -46,7 +46,7 @@ Au lancement, softlight rouvre le dernier show. **Rien ne part tant que tu ne le
 ## Ajouter des projecteurs
 
 1. Dans l'onglet Lyres ou Fixes : **Ajouter des projecteurs** (ou vue Patch → Ajouter).
-2. Le type : intégré (gradateur, LED RGB, RGBW, lyre basique, barres LED de 8, 16 ou 32 pixels) ou **Fichier GDTF…** (le fichier du fabricant, sur gdtf-share.com). Dans un show enregistré avant les barres LED, elles sont à la fin de la liste : en choisir une l'ajoute au patch.
+2. Le type : intégré (gradateur, LED RGB, RGBW, lyre basique, barres LED de 8, 16 ou 32 pixels, laser DMX générique : voir « Lasers ») ou **Fichier GDTF…** (le fichier du fabricant, sur gdtf-share.com). Dans un show enregistré avant les barres LED ou le laser, ces types sont à la fin de la liste : en choisir un l'ajoute au patch.
 3. Mode, onglet du canevas, nombre, premier numéro, nom, puis l'adresse : **Patcher** (décoché, ils arrivent sans adresse), **Univers** et **Adresse de départ** (de 1 à 512), avec à côté les canaux pris (« 1 → 11, 11 canaux chacun ») ; « Première libre » trouve la place. Ils sont adressés à la suite et passent à l'univers suivant quand l'un est plein.
 4. **Onglet du canevas** (« Lyres » ou « Fixes ») suit le type choisi : un type avec pan ou tilt va dans Lyres ; sans pan ni tilt (PAR LED, gradateur, blinder, strobe), dans Fixes. Un clic sur l'autre bouton le fixe. Depuis la vue Patch aussi.
 5. **Groupe** : par défaut un nouveau groupe portant le nom des projecteurs. Si l'onglet a déjà un groupe de ce nom, ils le rejoignent. Tu peux aussi choisir un autre groupe de l'onglet, ou « Aucun groupe ». La ligne sous le formulaire dit où ils iront avant que tu cliques.
@@ -269,6 +269,21 @@ Avec la case **Pixel mapping** de l'inspecteur (section Couleur), un projecteur 
 - Sans pixel mapping, tous les pixels prennent la couleur du projecteur.
 - Quand la fenêtre de softlight est **réduite**, la carte graphique ne dessine plus : les couleurs lues dans l'image restent celles de la dernière image. La lumière continue, avec ces couleurs. Les fondus d'intensité, eux, continuent.
 - Le pixel mapping lit la surface du dessus seulement, sans tenir compte des bords adoucis, de la fusion Addition ni du mélange avec la surface du dessous.
+
+## Lasers
+
+Un laser de soirée piloté en DMX (motifs, couleurs, taille, rotation, position) s'ajoute comme un projecteur et se règle dans les scènes, les cues et les timelines comme les autres. **softlight n'est pas un dispositif de sécurité** : garde la clé ou l'arrêt d'urgence du laser à portée de main, suis sa notice et les règles du lieu, et ne vise jamais le public ni les yeux.
+
+- **L'ajouter** : Ajouter des projecteurs, puis le type intégré « Laser DMX générique » ou **Fichier GDTF…**. Le type intégré a 4 modes : compare le tableau des canaux affiché sous le formulaire avec la notice du laser (même ordre, mêmes valeurs) ; sinon, choisis un autre mode. « C'est un laser » se coche tout seul quand le nom du type contient « laser » ou que le fichier GDTF décrit un laser ; sinon, coche-le toi-même. Un laser arrive dans Fixes, dans une petite boîte sur le plan.
+- **Le marquer après coup** : clic droit sur le projecteur, « C'est un laser » (en Édition). Ctrl+Z l'enlève. La marque est enregistrée avec le show.
+- **L'interrupteur « Laser »**, en haut à côté de « DMX », n'apparaît que si le show a un laser. Il est **coupé au lancement, à l'ouverture de chaque show**, et dès que le dernier laser est enlevé ; il n'est jamais enregistré. Coupé, rien ne sort des lasers, quoi que demandent les scènes : leur obturateur reste fermé et leurs autres canaux à 0, sauf la position (pan, tilt et leur vitesse), qui ne fait pas de lumière. Pour l'allumer : un clic, puis « Allumer les lasers » dans la question (la touche Entrée n'y répond pas). Allumé, le bouton est orange ; un clic le coupe aussitôt. « Couper les lasers » est aussi dans la recherche d'actions (Ctrl+K).
+- **Le noir d'urgence et le master à 0 coupent les lasers tout de suite**, comme le reste. L'interrupteur reste allumé : les lasers reviennent quand le noir est levé ou le master remonté.
+- **L'inspecteur** d'un laser dit s'il est coupé ou allumé. L'intensité ouvre ou ferme son obturateur (à 0 : fermé). La partie « Laser » réunit motif, rotation, taille, couleur et position. Pas de stroboscope.
+- **Sur le plan**, un laser qui sort dessine ses faisceaux ; une scène qui le demande alors qu'il est coupé le montre en pointillés gris.
+- Dans la vue Patch, son mode se lit « … · laser ». Un laser du patch qui n'est sur aucun plan est coupé lui aussi, si le nom de son type contient « laser ».
+- L'IA voit si les lasers sont allumés et règle un laser comme les autres projecteurs, mais elle ne peut jamais allumer l'interrupteur.
+
+**Le premier essai** : laser posé, faisceau vers un mur ou le plafond, personne devant, clé à portée de main. Vérifie que rien ne sort tant que l'interrupteur est coupé, puis que le laser s'éteint au noir et au master à 0. Après un plantage de softlight ou de l'ordinateur, un boîtier réseau peut garder la dernière trame : c'est la clé du laser qui l'éteint à coup sûr.
 
 ## Envoyer le DMX
 
@@ -663,7 +678,7 @@ La règle de priorité du cahier des charges (4.9) : ce que tu règles à la mai
 
 ## Noir d'urgence
 
-**Noir** (ou Ctrl+B, ⌘B sur Mac) coupe toutes les intensités immédiatement, lyres en place ; un deuxième appui rallume. Le raccourci marche pendant la saisie d'un nom, quand une question est ouverte, et depuis une fenêtre de sortie. Une seule exception : tant qu'une fenêtre de fichier du système est ouverte (« Ouvrir… », « Enregistrer sous… », fichier GDTF, import ou export SVG), softlight ne lit plus le clavier. C'est pourquoi ces fenêtres ne s'ouvrent pas en Live (voir « Enregistrer »).
+**Noir** (ou Ctrl+B, ⌘B sur Mac) coupe toutes les intensités immédiatement, lyres en place, et les lasers (voir « Lasers ») ; un deuxième appui rallume. Le raccourci marche pendant la saisie d'un nom, quand une question est ouverte, et depuis une fenêtre de sortie. Une seule exception : tant qu'une fenêtre de fichier du système est ouverte (« Ouvrir… », « Enregistrer sous… », fichier GDTF, import ou export SVG), softlight ne lit plus le clavier. C'est pourquoi ces fenêtres ne s'ouvrent pas en Live (voir « Enregistrer »).
 
 ## Clavier
 
@@ -769,7 +784,7 @@ Quand « Autoriser l'IA » est décoché, ou que softlight se ferme, la porte se
 L'IA lit l'état du show et envoie des ordres, exactement comme le ferait une main à l'écran. Elle joue par les mêmes règles que toi.
 
 **Elle peut :**
-- Lire l'état du show (scènes, cues, projecteurs, surfaces, groupes, médias, tempo, master, noir, vidéo).
+- Lire l'état du show (scènes, cues, projecteurs, surfaces, groupes, médias, tempo, master, noir, vidéo, lasers).
 - Créer, mettre à jour et lancer des scènes.
 - Créer, lancer et arrêter des cues.
 - Régler la couleur, l'intensité et les attributs des projecteurs (pan, tilt, couleur, gobo, prisme, etc.).
@@ -785,6 +800,7 @@ L'IA lit l'état du show et envoie des ordres, exactement comme le ferait une ma
 - Toucher au patch (adresses, univers, ajout ou retrait de projecteurs).
 - Toucher au plan (déplacer, étirer, tourner des surfaces ou des barres).
 - Lever le noir d'urgence : seul un humain le relève.
+- Allumer les lasers : seul un humain allume l'interrupteur « Laser », depuis l'écran.
 - Ouvrir une fenêtre de fichier, changer de show, ou quitter softlight.
 
 ### Sécurité

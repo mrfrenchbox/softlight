@@ -682,7 +682,7 @@ mod tests {
 
     #[test]
     fn an_element_s_address_label_is_not_a_change_and_stays() {
-        let before = Element { name: "Lyre".to_owned(), kind: crate::model::Kind::MovingHead, profile: crate::fixtures::SPOT, group: None, pos: egui::Pos2::ZERO, address: "U1.001".to_owned(), locked: false, fixture: Some(1), bar: crate::model::Bar::DEFAULT };
+        let before = Element { name: "Lyre".to_owned(), kind: crate::model::Kind::MovingHead, profile: crate::fixtures::SPOT, group: None, pos: egui::Pos2::ZERO, address: "U1.001".to_owned(), locked: false, fixture: Some(1), bar: crate::model::Bar::DEFAULT, laser: None };
         let mut relabelled = before.clone();
         relabelled.address = "U2.001".to_owned();
         assert!(Element::edit(&before, &relabelled).is_none());

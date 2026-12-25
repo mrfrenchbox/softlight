@@ -60,6 +60,7 @@ mod canvas;
 mod canvas_bar;
 mod canvas_draw;
 mod canvas_grab;
+mod canvas_laser;
 mod capture;
 mod curve_editor;
 mod data_paths;
@@ -101,6 +102,8 @@ mod interfaces_view;
 mod isf;
 mod joystick;
 mod keys;
+mod laser;
+mod laser_ui;
 mod layers;
 mod listen;
 mod main_window;
@@ -493,6 +496,7 @@ impl DesignApp {
             Action::Tap => show.tap(show.now),
             Action::ToggleBlackout => show.blackout = !show.blackout,
             Action::ToggleVideo => show.video_on = !show.video_on,
+            Action::CutLasers => show.cut_lasers(),
             Action::SetMode(mode) => show.mode = mode,
             Action::SelectGroup(group) => show.select_group(group),
             Action::SelectModel(fixture) => {
@@ -797,7 +801,7 @@ impl DesignApp {
         self.prepare_frame(&ctx, frame, (now, at));
 
         // While a question is on screen, only its answer acts.
-        let asking = self.files.asking() || fixture_delete::asking(&ctx) || tiles_ui::asking(&ctx);
+        let asking = self.files.asking() || fixture_delete::asking(&ctx) || tiles_ui::asking(&ctx) || laser_ui::asking(&ctx);
         let mut actions: Vec<Action> = if asking { Vec::new() } else { self.shortcuts(&ctx).into_iter().collect() };
         actions.extend(palette::palette(&ctx, &self.show, &mut self.palette));
         palette::help(&ctx, &self.show, &mut self.palette);

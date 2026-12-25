@@ -37,6 +37,9 @@ pub struct Description {
     /// How far and how fast it turns, as far as the file says
     /// (`motion.rs`).
     pub motion: crate::motion::Motion,
+    /// The file describes a laser (a `<Laser>` geometry): the add dialog
+    /// ticks « C'est un laser » for it.
+    pub laser: bool,
 }
 
 /// Reads the text of a `description.xml`, without the archive: wheels keep
@@ -72,7 +75,8 @@ pub fn parse_with_media(xml: &str, media: &mut dyn FnMut(&str) -> Option<Vec<u8>
     }
     warnings.extend(refused);
     let motion = crate::motion::read(fixture);
-    Ok(Description { fixture_type: FixtureType { manufacturer, name, modes, wheels }, warnings, motion })
+    let laser = fixture.descendants().any(|n| n.has_tag_name("Laser"));
+    Ok(Description { fixture_type: FixtureType { manufacturer, name, modes, wheels }, warnings, motion, laser })
 }
 
 /// A mode read, if softlight can offer it; otherwise why not.
@@ -239,6 +243,13 @@ mod tests {
         </DMXChannel>
       </DMXChannels></DMXMode></DMXModes>
     </FixtureType></GDTF>"#;
+
+    #[test]
+    fn a_laser_geometry_makes_it_a_laser() {
+        assert!(!parse(MOVING_HEAD).unwrap().laser);
+        let laser = MOVING_HEAD.replace("<DMXModes>", r#"<Geometries><Geometry Name="Corps"><Laser Name="Laser" ColorType="RGB"/></Geometry></Geometries><DMXModes>"#);
+        assert!(parse(&laser).unwrap().laser);
+    }
 
     #[test]
     fn modes_channels_and_resolutions_are_read() {

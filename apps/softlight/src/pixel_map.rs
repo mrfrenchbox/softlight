@@ -170,7 +170,7 @@ mod tests {
     fn only_a_picture_shown_now_colours_a_fixture() {
         let (mut show, mut sampled) = show_and_picture((1, 1), &[red(200)]);
         let pos = Pos2::new(2.0, 1.0);
-        show.elements.push(crate::model::Element { name: "Barre".to_owned(), kind: crate::model::Kind::LedBar, profile: crate::fixtures::BAR, group: None, pos, address: "—".to_owned(), locked: false, fixture: None, bar: crate::model::Bar::DEFAULT });
+        show.elements.push(crate::model::Element { name: "Barre".to_owned(), kind: crate::model::Kind::LedBar, profile: crate::fixtures::BAR, group: None, pos, address: "—".to_owned(), locked: false, fixture: None, bar: crate::model::Bar::DEFAULT, laser: None });
         show.output.set(Setting::FixtureColor(0), Value::Color(Color32::from_rgb(10, 20, 30)));
         assert_eq!(fixture_color(&show, &sampled, 0, pos), Color32::from_rgb(10, 20, 30), "pixel mapping off: its own colour");
         show.output.set(Setting::FixturePixelMap(0), Value::Flag(true));

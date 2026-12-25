@@ -30,6 +30,9 @@ pub enum Action {
     ToggleVideo,
     /// The "DMX" button: light sent to the fixtures, or not.
     ToggleDmx,
+    /// The « Laser » switch off: every laser cut. Offered only while it is
+    /// on; nothing here turns it on (`laser_ui.rs`).
+    CutLasers,
     /// Edit (E) or Live (L) mode.
     SetMode(Mode),
     /// Selects a group's fixtures: index in `show.groups`.
@@ -184,6 +187,9 @@ fn show_actions(show: &Show, list: &mut Vec<(Action, String, &'static str)>) {
         }
     }
     list.extend(crate::outputs::ops::palette_entries(show).into_iter().map(|(action, label)| (Action::Output(action), label, "")));
+    if show.laser_on {
+        list.push((Action::CutLasers, "Couper les lasers".to_owned(), ""));
+    }
     // Like the Delete key: the plan's selection, shown on the plan.
     if crate::keys::deletes_fixtures(show) {
         list.push((Action::DeleteFixtures, format!("Supprimer les projecteurs sélectionnés ({})", show.selection.len()), "Suppr"));
