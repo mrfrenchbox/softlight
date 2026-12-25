@@ -21,11 +21,17 @@ use crate::right_click::{Button, menu, menu_command};
 
 /// Right-click: on the press, selects what is under the pointer and
 /// keeps it as the menu's target; on the release, shows its menu
-/// (fixture, surface, output, or the canvas itself).
+/// (fixture, surface, output, or the canvas itself). On a point of the
+/// selected surface it takes the point out instead.
 pub(super) fn context_menu(ui: &Ui, response: &egui::Response, show: &mut Show, state: &mut CanvasState, hit: Hit, layers: &Layers) {
     let button = Button::read(ui.ctx());
     let pressed_here = button.pressed && response.hovered();
     if pressed_here {
+        if super::grab_of(hit).is_some_and(|grab| super::points::remove(ui.ctx(), show, grab)) {
+            // The points after it changed numbers.
+            state.active = None;
+            return;
+        }
         select_for_menu(show, hit);
     }
     let opened = state.right.follow(button, || response.hovered().then_some(hit));

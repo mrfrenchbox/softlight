@@ -108,7 +108,10 @@ Règles : GO et l'enchaînement auto restent dans la banque de la scène qui jou
 
 Tous retenus par l'utilisateur. **Dessin et calage d'abord** (choisi le 24 décembre), l'ordre des deux autres reste à fixer :
 
-- **Dessin et calage** : placer, déformer et découper les surfaces, caler sur la déco.
+- **Dessin et calage** : placer, déformer et découper les surfaces, caler sur la déco. Choisi par l'utilisateur sur maquette (24 décembre), codé sur la branche `ergonomie/calage`, à essayer :
+  - double-clic sur un bord : ajouter un point ; clic droit sur un point : l'enlever (découpes comprises) ;
+  - loupe à côté du point pendant qu'il bouge ;
+  - sur le vrai mur, avec « Curseur sur les sorties » (C) : la croix sur le point et le contour de la forme.
 - **Panneau de réglages** : la colonne de droite.
 - **Lumières et patch** : ajouter, adresser et régler les projecteurs, faire bouger les lyres.
 

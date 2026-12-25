@@ -329,3 +329,22 @@ fn a_bent_black_level_lights_nothing_outside_the_picture() {
         }
     }
 }
+
+#[test]
+fn the_cross_is_on_the_point_being_placed_not_on_the_pointer() {
+    let mut show = Show::empty(Path::new("pas-de-materiaux"));
+    show.aids.on_outputs = true;
+    let o = projector();
+    let at = |x: f32, y: f32| o.region.min + o.region.size() * Vec2::new(x, y);
+    show.aids.pointer = Some(at(0.75, 0.5));
+    // One quarter of the width, or three.
+    let white = |p: &Picture, quarters: u32| p.at(SIZE.0 * quarters / 4, SIZE.1 / 2).iter().all(|v| *v > 200);
+    let Some(moving) = draw_output_of(&show, &o) else { return };
+    assert!(white(&moving, 3) && !white(&moving, 1));
+    show.aids.placing = Some(at(0.25, 0.5));
+    let Some(placing) = draw_output_of(&show, &o) else { return };
+    assert!(white(&placing, 1) && !white(&placing, 3));
+    show.mode = crate::model::Mode::Live;
+    let Some(live) = draw_output_of(&show, &o) else { return };
+    assert!(!white(&live, 1), "never during a show");
+}

@@ -225,17 +225,22 @@ fn draw_aids(sink: &Sink, scene: &Scene<'_>, view: &OutputMapping) {
             sink.circle_filled(*p, 4.0, AID);
         }
     }
-    if let Some(pointer) = show.aids.pointer {
-        draw_crosshair(sink, view.stage_to_output(pointer));
+    // The point being placed itself, larger, rather than the pointer.
+    if let Some(point) = show.aids.placing {
+        draw_crosshair(sink, view.stage_to_output(point), (view.picture.height() / 18.0).max(ARM));
+    } else if let Some(pointer) = show.aids.pointer {
+        draw_crosshair(sink, view.stage_to_output(pointer), ARM);
     }
 }
 
-fn draw_crosshair(sink: &Sink, at: Pos2) {
-    const ARM: f32 = 22.0;
+/// Length of the cross' arms on the outputs, in points.
+const ARM: f32 = 22.0;
+
+fn draw_crosshair(sink: &Sink, at: Pos2, arm: f32) {
     for stroke in [Stroke::new(4.0, Color32::BLACK), Stroke::new(2.0, Color32::WHITE)] {
-        sink.line(&[at - Vec2::X * ARM, at + Vec2::X * ARM], stroke);
-        sink.line(&[at - Vec2::Y * ARM, at + Vec2::Y * ARM], stroke);
-        sink.circle_stroke(at, ARM * 0.45, stroke);
+        sink.line(&[at - Vec2::X * arm, at + Vec2::X * arm], stroke);
+        sink.line(&[at - Vec2::Y * arm, at + Vec2::Y * arm], stroke);
+        sink.circle_stroke(at, arm * 0.45, stroke);
     }
 }
 

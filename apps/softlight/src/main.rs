@@ -140,6 +140,7 @@ mod surface_draw;
 mod tempo_menu;
 mod surface_fit_ui;
 mod surface_id;
+mod surface_points;
 mod surfaces;
 mod svg;
 mod theme;
