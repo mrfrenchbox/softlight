@@ -165,7 +165,7 @@ Modèle MadMapper, avec deux améliorations : la géométrie partagée et des ti
 **Le conducteur.**
 - La liste ordonnée des scènes et cues du show, déroulée au bouton Go, avec enchaînements automatiques.
 - Les lyres éteintes se prépositionnent pour l'étape suivante.
-- Plus tard, il se cale sur le timecode et la grande timeline audio (section 6).
+- Une scène du conducteur peut lancer la grande timeline d'un morceau (25 décembre 2026) : Go passe d'un morceau à l'autre, et une timeline peut lancer elle-même la scène suivante à sa fin.
 
 **La règle de priorité**, quand un réglage est piloté par plusieurs sources :
 1. Le noir d'urgence et le master général passent avant tout.
@@ -198,7 +198,7 @@ Chaque étape se termine par une soirée de test avant de passer à la suivante.
 
 Les boîtiers USB de marque (annexe A) s'ajoutent un par un à partir de l'étape 2.
 
-Jusqu'à l'arrivée de la grande timeline audio, les shows timecodés se font avec le conducteur et le bouton Go.
+La grande timeline (morceau, tempo ou timecode) est arrivée le 25 décembre 2026.
 
 ## 6. Après les bases
 

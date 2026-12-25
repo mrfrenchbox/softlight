@@ -14,7 +14,8 @@ use egui::{Align2, Color32, CornerRadius, Pos2, Rect, Response, RichText, Sense,
 use egui_phosphor::regular as icon;
 
 use crate::curve_editor::Scale;
-use crate::model::{Going, Show};
+use crate::midi_list::assign_menu;
+use crate::model::{Going, MidiTarget, Show};
 use crate::show_timeline::{MAX_TRACKS, Marker, ShowTimeline, Unit};
 use crate::theme;
 use crate::widgets::icon_button;
@@ -173,7 +174,10 @@ pub fn panel(ui: &mut Ui, show: &mut Show, state: &mut TimelinesPanel) {
                 asked = asked.take().or_else(|| add_menu(ui, show, &frame, at));
                 // Here, so that nothing moves under the pointer when a
                 // block is taken.
-                if !chosen_block(ui, show, state, &frame) {
+                if show.records(frame.index) {
+                    let help = "Enregistre ce que tu joues : scènes, cues, médias posés, réglages à la main · le bouton rouge finit, Ctrl+Z enlève tout";
+                    ui.label(RichText::new(help).small().color(theme::DANGER));
+                } else if !chosen_block(ui, show, state, &frame) {
                     let help = "Clic droit sur une piste : poser une scène, une cue, une vidéo · Glisser un média ici · Ctrl + molette : zoom";
                     ui.label(RichText::new(help).small().color(theme::TEXT_FAINT));
                 }
@@ -216,41 +220,68 @@ fn transport(ui: &mut Ui, show: &mut Show, state: &mut TimelinesPanel) {
     }
     let plays = show.running_at(index).is_some_and(crate::model::Running::plays);
     let (glyph, tip) = if plays { (icon::PAUSE, "Pause : la lumière reste comme elle est") } else { (icon::PLAY, "Jouer") };
-    if icon_button(ui, glyph, tip, plays).clicked() {
+    let play = icon_button(ui, glyph, &format!("{tip} · clic droit : l'assigner au MIDI"), plays);
+    assign_menu(&play, show, MidiTarget::timeline_play);
+    if play.clicked() {
         if going.is_some() {
             show.toggle_timeline(index);
         } else {
             show.start_timeline(index, state.cursor);
         }
     }
-    if ui.add_enabled_ui(going.is_some(), |ui| icon_button(ui, icon::STOP, "Arrêter : la timeline laisse la place à la scène", false)).inner.clicked() {
+    let stop = ui.add_enabled_ui(going.is_some(), |ui| icon_button(ui, icon::STOP, "Arrêter : la timeline laisse la place à la scène", false)).inner;
+    assign_menu(&stop, show, MidiTarget::timeline_stop);
+    if stop.clicked() {
         show.stop_timeline();
         state.cursor = 0.0;
     }
+    record_button(ui, show, state);
     let Some(timeline) = show.timelines.get(index) else { return };
     let at = show.running_at(index).map_or(state.cursor.min(timeline.length), |r| r.at);
     let unit = timeline.clock.unit();
     ui.label(RichText::new(ground::moment(unit, at)).monospace().strong()).on_hover_text(if unit == Unit::Beats { "Mesure . temps" } else { "Minutes : secondes" });
+    // Short: a bar on two lines would push the rows down.
     let note = match going {
-        Some(Going::Waiting { .. }) => Some("part sur la mesure…"),
-        Some(Going::Paused) => Some("en pause"),
-        Some(Going::Ended) => Some("finie, garde son dernier état"),
+        Some(Going::Waiting { .. }) => Some(("à la mesure…", "Elle part sur la prochaine mesure")),
+        Some(Going::Paused) => Some(("en pause", "Tout reste comme c'est")),
+        Some(Going::Ended) => Some(("finie", "Elle garde son dernier état, jusqu'à la prochaine scène ou « Arrêter »")),
         // Told by its timecode.
         Some(Going::Playing) => show.running_at(index).and_then(|r| match (r.is_out(), r.is_halted()) {
             (_, false) => None,
-            (false, true) => Some("attend le timecode"),
-            (true, true) => Some("le timecode ne tourne pas"),
+            (false, true) => Some(("attend le timecode", "Elle part quand il arrive")),
+            (true, true) => Some(("timecode arrêté", "Tout reste comme c'est, jusqu'à ce qu'il reparte")),
         }),
         None => None,
     };
-    if let Some(note) = note {
-        ui.label(RichText::new(note).small().color(theme::ACCENT));
+    if let Some((note, tip)) = note {
+        ui.label(RichText::new(note).small().color(theme::ACCENT)).on_hover_text(tip);
     }
     // Another one plays: say it, and how to see it.
     if let Some(other) = show.running_timeline().map(|r| r.index).filter(|i| *i != index) {
         let name = show.timelines.get(other).map_or("?", |t| t.name.as_str());
         if ui.button(RichText::new(format!("{} {name}", icon::PLAY)).color(theme::OK)).on_hover_text("Cette timeline joue : la montrer").clicked() {
             state.open = other;
+        }
+    }
+}
+
+/// Recording what is played by hand: starts the timeline if needed.
+fn record_button(ui: &mut Ui, show: &mut Show, state: &TimelinesPanel) {
+    let index = state.open;
+    let on = show.records(index);
+    let tip = if on {
+        "Finir l'enregistrement : il est écrit dans la timeline (Ctrl+Z l'enlève)"
+    } else {
+        "Enregistrer ce que tu joues : scènes, cues, médias posés, et réglages à la main (contrôleur, manette, téléphone, inspecteur)"
+    };
+    let color = if on { Color32::WHITE } else { theme::DANGER };
+    let button = egui::Button::new(RichText::new(icon::RECORD).color(color)).fill(if on { theme::DANGER } else { theme::BG_CARD });
+    let response = ui.add_enabled(on || show.layout_editable(), button).on_hover_text(tip).on_disabled_hover_text("En Édition seulement (touche E)");
+    if response.clicked() {
+        if on {
+            show.stop_recording();
+        } else {
+            show.start_recording(index, state.cursor);
         }
     }
 }
@@ -409,7 +440,7 @@ fn answer(show: &mut Show, state: &mut TimelinesPanel, asked: Asked) {
             let Some(unit) = show.timelines.get(state.open).map(|t| t.clock.unit()) else { return };
             let length = blocks::usual_length(show, unit, plays);
             if let Some(timeline) = show.timelines.get_mut(state.open) {
-                state.selected = Some(timeline.add_block(at, length, free_track(timeline, (at, length), track), plays));
+                state.selected = Some(timeline.add_block(at, length, timeline.free_track((at, length), track), plays));
             }
         }
         Asked::Marker(at) => {
@@ -427,12 +458,6 @@ fn answer(show: &mut Show, state: &mut TimelinesPanel, asked: Asked) {
             show.start_timeline(state.open, at);
         }
     }
-}
-
-/// The first row from `track` on where nothing is during (start, length).
-fn free_track(timeline: &ShowTimeline, (start, length): (f64, f64), track: usize) -> usize {
-    let busy = |row: usize| timeline.blocks.iter().any(|b| b.track == row && b.start < start + length && start < b.end());
-    (track..MAX_TRACKS).find(|row| !busy(*row)).unwrap_or(track)
 }
 
 /// The line of now, from the markers down to the last row.

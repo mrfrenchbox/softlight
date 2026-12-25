@@ -72,6 +72,13 @@ pub enum Action {
     UpdateScene,
     /// Starts or stops a cue: index in `show.cues`.
     ToggleCue(usize),
+    /// Starts a big timeline: index in `show.timelines`.
+    StartTimeline(usize),
+    /// Pauses the big timeline in place, or goes on
+    /// (`Show::play_or_pause`).
+    PlayTimeline,
+    /// Takes it out.
+    StopTimeline,
     /// Duplicates, deletes or changes an output (`outputs::ops`); offered
     /// for the output open in the inspector.
     Output(crate::outputs::ops::OutputAction),
@@ -154,6 +161,13 @@ fn show_actions(show: &Show, list: &mut Vec<(Action, String, &'static str)>) {
             format!("Lancer / arrêter la cue {}", cue.name),
             "",
         ));
+    }
+    for (index, timeline) in show.timelines.iter().enumerate() {
+        list.push((Action::StartTimeline(index), format!("Lancer la grande timeline {}", timeline.name), ""));
+    }
+    if show.running_timeline().is_some() {
+        list.push((Action::PlayTimeline, "Grande timeline : pause / reprendre".to_owned(), ""));
+        list.push((Action::StopTimeline, "Grande timeline : arrêter".to_owned(), ""));
     }
     for (index, group) in show.groups.iter().enumerate() {
         list.push((

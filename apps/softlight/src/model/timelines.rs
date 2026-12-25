@@ -14,6 +14,9 @@
 //! - Paused, it keeps its curves and its cues on, its videos still. At its
 //!   end, unless it goes on with the next one or loops, it stays on its
 //!   last state until it is stopped, or a scene is launched by hand.
+//! - A scene may start one (`ShowTimeline::launched_by`): it is then at
+//!   its place in the running order. Go, and « Go » at its end, launch the
+//!   scene after that one, and launching any other scene takes it out.
 //! - Stopped, its curves and videos fade out to the scene.
 //! - While one is in place, « Enchaînement auto » waits.
 //!
@@ -76,11 +79,22 @@ pub struct Running {
     halted: bool,
     /// The place it was brought to when the timecode stopped.
     halted_at: Option<f64>,
+    /// The scene that started it (`ShowTimeline::launched_by`): it goes
+    /// when another one is launched.
+    launched_by: Option<usize>,
+    /// How many times the playhead went elsewhere than on.
+    jumps: u32,
 }
 
 impl Running {
     const fn new(index: usize, at: f64, going: Going) -> Self {
-        Self { index, at, going, begun: false, reached: at, scene: None, cues: Vec::new(), clips: BTreeSet::new(), halted: false, halted_at: None }
+        Self { index, at, going, begun: false, reached: at, scene: None, cues: Vec::new(), clips: BTreeSet::new(), halted: false, halted_at: None, launched_by: None, jumps: 0 }
+    }
+
+    /// The scene that started it, if one did.
+    #[must_use]
+    pub const fn launched_by(&self) -> Option<usize> {
+        self.launched_by
     }
 
     /// The playhead is put at `at`: what is there is entered again.
@@ -89,6 +103,18 @@ impl Running {
         self.reached = at;
         self.scene = None;
         self.clips.clear();
+        self.jumps = self.jumps.wrapping_add(1);
+    }
+
+    #[must_use]
+    pub(super) const fn jumps(&self) -> u32 {
+        self.jumps
+    }
+
+    /// Whether it started cue `cue` itself.
+    #[must_use]
+    pub(super) fn holds(&self, cue: usize) -> bool {
+        self.cues.iter().any(|(_, c, started)| *c == cue && *started)
     }
 
     /// Whether its curves and its blocks are on.
@@ -203,8 +229,16 @@ impl Show {
         let Some(running) = self.running_at(index) else { return self.start_timeline(index, 0.0) };
         let at = running.at;
         let begun = running.begun;
+        let launched_by = running.launched_by;
         let going = match running.going {
-            Going::Ended => return self.start_timeline(index, 0.0),
+            Going::Ended => {
+                self.start_timeline(index, 0.0);
+                // Still the show of the scene that started it.
+                if let Some(running) = &mut self.timeline_running {
+                    running.launched_by = launched_by;
+                }
+                return;
+            }
             // Never begun: nothing to keep in place.
             Going::Waiting { .. } if !begun => return self.stop_timeline(),
             Going::Waiting { .. } | Going::Playing => Going::Paused,
@@ -213,6 +247,14 @@ impl Show {
         if let Some(running) = &mut self.timeline_running {
             running.going = going;
         }
+    }
+
+    /// Play or pause, for a button that does not say which timeline: the one
+    /// in place, or the current scene's, or the first of the list.
+    pub fn play_or_pause(&mut self) {
+        let own = || self.current_scene.and_then(|scene| self.timeline_of_scene(scene));
+        let index = self.running_timeline().map(|r| r.index).or_else(own).unwrap_or(0);
+        self.toggle_timeline(index);
     }
 
     /// Takes the timeline out: its cues stop, its curves fade out to the
@@ -225,6 +267,7 @@ impl Show {
 
     /// The timeline goes, with the cues it started; whether it was out.
     fn leave_timeline(&mut self) -> bool {
+        self.stop_recording();
         let Some(running) = self.timeline_running.take() else { return false };
         for (_, cue, _) in running.cues.iter().filter(|(_, _, started)| *started) {
             self.stop_cue(*cue);
@@ -252,12 +295,53 @@ impl Show {
         }
     }
 
-    /// A scene was launched by hand: a timeline that is over leaves it the
-    /// stage. The fade of the scene takes its curves out.
-    pub(super) fn timeline_gives_way(&mut self) {
-        if self.timeline_running.as_ref().is_some_and(|r| r.going == Going::Ended) {
+    /// The timeline scene `index` starts when it is launched.
+    #[must_use]
+    pub fn timeline_of_scene(&self, index: usize) -> Option<usize> {
+        self.timelines.iter().position(|t| t.launched_by == Some(index))
+    }
+
+    /// Scene `scene` starts timeline `timeline` from now on, and no other;
+    /// `None`: none.
+    pub fn set_timeline_of_scene(&mut self, scene: usize, timeline: Option<usize>) {
+        for (index, t) in self.timelines.iter_mut().enumerate() {
+            if Some(index) == timeline {
+                t.launched_by = Some(scene);
+            } else if t.launched_by == Some(scene) {
+                t.launched_by = None;
+            }
+        }
+    }
+
+    /// A new scene that starts timeline `index`, named after it, with the
+    /// light of now: its place in the running order.
+    pub fn new_scene_for_timeline(&mut self, index: usize) {
+        let Some(name) = self.timelines.get(index).map(|t| t.name.clone()) else { return };
+        self.store_scene();
+        let scene = self.scenes.len() - 1;
+        self.scenes[scene].name = name;
+        self.set_timeline_of_scene(scene, Some(index));
+    }
+
+    /// Launches a scene, by hand, by the rotation or by Go, with the
+    /// timeline it starts. The one in place leaves when it is over, when a
+    /// scene had started it, or when the scene brings its own; otherwise it
+    /// goes on over the scene. The fade of the scene takes its curves out.
+    pub(super) fn launch_with_timeline(&mut self, index: usize) -> bool {
+        if index >= self.scenes.len() {
+            return false;
+        }
+        if self.record_scene(index) {
+            return self.launch(index);
+        }
+        let own = self.timeline_of_scene(index).and_then(|i| Some((i, self.timelines.get(i)?)));
+        let begins = own.map(|(i, timeline)| Running { launched_by: Some(index), ..Running::new(i, 0.0, self.start_going(timeline, 0.0)) });
+        if begins.is_some() || self.timeline_running.as_ref().is_some_and(|r| r.going == Going::Ended || r.launched_by.is_some()) {
             self.leave_timeline();
         }
+        let launched = self.launch(index);
+        self.timeline_running = begins.or(self.timeline_running.take());
+        launched
     }
 
     // ------------------------------------------------------------- tick
@@ -282,13 +366,25 @@ impl Show {
                     running.at += if unit == Unit::Beats { beats } else { seconds };
                 }
                 running.begun = true;
+                // An undo may have taken its timecode away.
+                running.halted = false;
             }
             Going::Waiting { .. } | Going::Paused | Going::Ended => {}
         }
         // A timecode may come back from the end: only the next timeline
         // takes the place.
-        let stays = timecode.is_some() && !(at_end == AtEnd::Next && running.index + 1 < self.timelines.len());
-        if running.going == Going::Playing && running.at >= length && !stays {
+        let after = match at_end {
+            AtEnd::Next => running.index + 1 < self.timelines.len(),
+            AtEnd::Go => self.scene_after(running.launched_by).is_some(),
+            AtEnd::Loop | AtEnd::Stop => false,
+        };
+        let over = running.going == Going::Playing && running.at >= length;
+        if over && at_end == AtEnd::Go && let Some(scene) = self.scene_after(running.launched_by) {
+            self.timeline_running = Some(Running { launched_by: running.launched_by.or(self.current_scene), ..running });
+            self.launch_with_timeline(scene);
+            return;
+        }
+        if over && (timecode.is_none() || after) {
             running = self.at_the_end(running, length, at_end);
         }
         running.reached = running.reached.max(running.at);
@@ -296,6 +392,15 @@ impl Show {
             self.enter_blocks(&mut running);
         }
         self.timeline_running = Some(running);
+    }
+
+    /// The scene after `scene` (or the one that plays) in its bank; none
+    /// after the last: a show does not start again by itself.
+    fn scene_after(&self, scene: Option<usize>) -> Option<usize> {
+        let scene = scene.or(self.current_scene)?;
+        let scenes = self.bank_scenes(self.scenes.get(scene)?.cell.map_or(0, |c| c.bank));
+        let at = scenes.iter().position(|i| *i == scene)?;
+        scenes.get(at + 1).copied()
     }
 
     /// What comes after the last instant.
@@ -312,9 +417,9 @@ impl Show {
             AtEnd::Next if next < self.timelines.len() => {
                 self.end_cues(&mut running, &[]);
                 self.fade = Some((self.base_output.clone(), self.now, RELEASE));
-                running = Running { begun: true, ..Running::new(next, 0.0, Going::Playing) };
+                running = Running { begun: true, launched_by: running.launched_by, ..Running::new(next, 0.0, Going::Playing) };
             }
-            AtEnd::Next | AtEnd::Stop => {
+            AtEnd::Next | AtEnd::Go | AtEnd::Stop => {
                 running.at = length;
                 running.going = Going::Ended;
             }
@@ -417,6 +522,8 @@ impl Show {
     pub fn duplicate_timeline(&mut self, index: usize) {
         let Some(mut copy) = self.timelines.get(index).filter(|_| self.timelines.len() < MAX_TIMELINES).cloned() else { return };
         copy.name = format!("{} (copie)", copy.name);
+        copy.launched_by = None;
+        self.stop_recording();
         self.timelines.insert(index + 1, copy);
         self.move_running(|i| Some(if i > index { i + 1 } else { i }));
     }
@@ -425,6 +532,7 @@ impl Show {
         if index >= self.timelines.len() {
             return;
         }
+        self.stop_recording();
         if self.running_at(index).is_some() {
             self.stop_timeline();
         }
@@ -439,6 +547,13 @@ impl Show {
         match to(running.index) {
             Some(index) => running.index = index,
             None => self.stop_timeline(),
+        }
+    }
+
+    /// The scene that started the timeline in place follows the scenes.
+    pub(super) fn move_timeline_scene(&mut self, to: impl Fn(usize) -> Option<usize>) {
+        if let Some(running) = &mut self.timeline_running {
+            running.launched_by = running.launched_by.and_then(to);
         }
     }
 

@@ -15,6 +15,7 @@ impl Show {
     /// Forgets every setting `gone` says, everywhere (see the module's
     /// header).
     pub fn forget_settings(&mut self, gone: impl Fn(Setting) -> bool) {
+        self.stop_recording();
         let keep = |s: Setting| (!gone(s)).then_some(s);
         for state in [&mut self.live, &mut self.output, &mut self.base_output] {
             *state = state.rebound(keep);

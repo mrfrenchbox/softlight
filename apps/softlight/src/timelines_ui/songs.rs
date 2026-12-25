@@ -237,7 +237,7 @@ pub fn button(ui: &mut Ui, songs: &mut Songs, timeline: &mut ShowTimeline, (inde
     }
 }
 
-fn shortened(name: &str) -> String {
+pub(super) fn shortened(name: &str) -> String {
     const MOST: usize = 26;
     if name.chars().count() <= MOST { name.to_owned() } else { name.chars().take(MOST - 1).chain(['…']).collect() }
 }

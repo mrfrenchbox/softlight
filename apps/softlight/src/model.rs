@@ -58,6 +58,7 @@ mod forget;
 mod noted;
 mod hand_state;
 mod playback;
+mod recording;
 mod renumber;
 mod settings;
 mod stage;
@@ -398,6 +399,8 @@ pub struct Show {
     /// The one in place, playing or not (`model/timelines.rs`, never
     /// saved).
     timeline_running: Option<Running>,
+    /// What is being recorded into it (`model/recording.rs`, never saved).
+    recording: Option<recording::Recording>,
     /// Where the timecodes received are, told at each tick
     /// (`crate::timecode`).
     pub timecode: crate::timecode::Current,
@@ -553,6 +556,7 @@ impl Show {
             cues: Vec::new(),
             timelines: Vec::new(),
             timeline_running: None,
+            recording: None,
             timecode: crate::timecode::Current::default(),
             banks: banks::first_bank(),
             bank_view: BankView::default(),

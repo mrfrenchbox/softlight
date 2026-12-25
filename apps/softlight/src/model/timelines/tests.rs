@@ -454,6 +454,20 @@ fn a_timecode_that_stops_leaves_everything_in_place() {
 }
 
 #[test]
+fn given_back_a_clock_of_its_own_nothing_holds_it_any_more() {
+    let mut show = on_timecode();
+    follow(&mut show, 3606.0, 0.5, false);
+    assert!(show.running_timeline().unwrap().is_halted());
+    // What an undo does while it plays.
+    let before = at(&show);
+    show.timelines[0].set_clock(Clock::seconds(), 120.0);
+    let now = show.now;
+    play(&mut show, now + 1.0);
+    assert!((at(&show) - before - 1.0).abs() < 0.03, "{}", at(&show));
+    assert!(!show.running_timeline().unwrap().is_halted());
+}
+
+#[test]
 fn a_small_gap_is_made_up_for_without_a_jump() {
     let mut show = on_timecode();
     follow(&mut show, 3600.0, 1.0, true);
@@ -485,4 +499,108 @@ fn at_the_end_of_its_song_a_timecode_goes_to_the_next_timeline_or_may_come_back(
     assert_eq!(show.running_timeline().unwrap().index, 1);
     follow(&mut show, 3701.0, 1.0, true);
     assert!((at(&show) - 2.0).abs() < 0.03, "{}", at(&show));
+}
+
+/// Three songs, each started by a scene, the bank in their order; the
+/// first one plays the scene `Plus tard` as a block.
+fn running_order() -> Show {
+    let mut show = show(4.0);
+    show.new_timeline();
+    show.timelines[1].set_clock(Clock::seconds(), 120.0);
+    show.timelines[1].length = 4.0;
+    show.set_timeline_of_scene(0, Some(0));
+    show.set_timeline_of_scene(1, Some(1));
+    show.timelines[0].add_block(1.0, 2.0, 0, Plays::Scene(2));
+    show.timelines[0].set_key(OTHER, 0.0, Value::Number(0.6));
+    show
+}
+
+#[test]
+fn a_scene_starts_its_timeline_and_go_takes_the_next_one() {
+    let mut show = running_order();
+    show.go();
+    play(&mut show, 0.5);
+    assert_eq!(show.running_timeline().map(|r| (r.index, r.launched_by())), Some((0, Some(0))));
+    close(number(&show, OTHER), 0.6);
+    // The timeline plays another scene: the order stays where it was.
+    play(&mut show, 2.0);
+    assert_eq!((show.current_scene, show.scene_in_order(), show.next_scene()), (Some(2), Some(0), Some(1)));
+    show.go();
+    play(&mut show, 2.5);
+    assert_eq!(show.running_timeline().map(|r| (r.index, r.launched_by())), Some((1, Some(1))));
+    // The third scene has none: it plays alone, the curves gone.
+    show.go();
+    play(&mut show, 3.0);
+    assert_eq!((show.current_scene, show.running_timeline()), (Some(2), None));
+    close(number(&show, LIGHT), 0.3);
+}
+
+#[test]
+fn a_timeline_started_by_hand_stays_under_the_scenes_launched() {
+    let mut show = running_order();
+    show.set_timeline_of_scene(0, None);
+    show.start_timeline(0, 0.0);
+    play(&mut show, 0.5);
+    show.launch_scene(2);
+    play(&mut show, 0.7);
+    assert!(show.running_at(0).is_some(), "as before");
+    show.launch_scene(1);
+    assert!(show.running_at(1).is_some(), "the scene brings its own");
+}
+
+#[test]
+fn go_at_its_end_launches_the_next_scene_but_never_starts_the_show_again() {
+    let mut show = running_order();
+    show.timelines.iter_mut().for_each(|t| t.at_end = AtEnd::Go);
+    show.launch_scene(0);
+    play(&mut show, 4.1);
+    assert_eq!(show.running_timeline().map(|r| r.index), Some(1), "the second song");
+    play(&mut show, 8.3);
+    assert_eq!((show.current_scene, show.running_timeline()), (Some(2), None), "the last scene, alone");
+    // Its own scene the last one: it stays at its end.
+    show.set_timeline_of_scene(2, Some(1));
+    show.launch_scene(2);
+    play(&mut show, 14.0);
+    assert_eq!(show.running_timeline().map(|r| r.going), Some(Going::Ended));
+}
+
+#[test]
+fn the_rotation_goes_on_after_the_timeline_of_a_scene() {
+    let mut show = running_order();
+    show.auto.settings.pause = 1.0;
+    show.set_auto(true);
+    show.launch_scene(0);
+    play(&mut show, 4.5);
+    assert_eq!(show.running_timeline().map(|r| r.index), Some(0), "waiting for the pause");
+    play(&mut show, 6.0);
+    assert_eq!(show.running_timeline().map(|r| (r.index, r.launched_by())), Some((1, Some(1))), "the scene after the one that started it");
+}
+
+#[test]
+fn the_scene_that_starts_a_timeline_follows_the_list_and_the_file() {
+    let mut show = running_order();
+    show.go();
+    show.go();
+    show.delete_scene(0);
+    assert_eq!((show.timelines[0].launched_by, show.timelines[1].launched_by), (None, Some(0)));
+    assert_eq!(show.running_timeline().and_then(Running::launched_by), Some(0));
+    show.new_scene_for_timeline(0);
+    let scene = show.timelines[0].launched_by.unwrap();
+    assert_eq!(show.scenes[scene].name, show.timelines[0].name);
+    assert_eq!(show.timeline_of_scene(scene), Some(0));
+    show.duplicate_timeline(0);
+    assert_eq!(show.timelines[1].launched_by, None, "a scene starts one");
+}
+
+#[test]
+fn played_again_from_its_end_it_is_still_the_show_of_its_scene() {
+    let mut show = running_order();
+    show.launch_scene(0);
+    play(&mut show, 4.5);
+    assert_eq!(show.running_timeline().map(|r| r.going), Some(Going::Ended));
+    show.toggle_timeline(0);
+    play(&mut show, 5.0);
+    assert_eq!(show.running_timeline().map(|r| (r.going, r.launched_by())), Some((Going::Playing, Some(0))));
+    show.launch_scene(2);
+    assert!(show.running_timeline().is_none(), "another scene takes it out");
 }

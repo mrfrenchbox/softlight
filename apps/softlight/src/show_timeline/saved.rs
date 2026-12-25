@@ -78,6 +78,10 @@ fn repair(timeline: &mut ShowTimeline, known: &Known) -> Option<String> {
     }
     wrong += repair_blocks(timeline, known);
     wrong += repair_curves(timeline, known);
+    if timeline.launched_by.is_some_and(|scene| scene >= known.scenes) {
+        timeline.launched_by = None;
+        wrong += 1;
+    }
     let before = timeline.markers.len();
     timeline.markers.retain(|m| m.at.is_finite() && m.at >= 0.0);
     timeline.markers.truncate(MAX_MARKERS);

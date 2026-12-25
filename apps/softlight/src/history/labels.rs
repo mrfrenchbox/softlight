@@ -207,6 +207,7 @@ fn timelines(edit: &ListEdit<ShowTimeline>) -> &'static str {
                         ("Blocs de la grande timeline", |a, b| a.blocks != b.blocks),
                         ("Courbes de la grande timeline", |a, b| a.lanes != b.lanes),
                         ("Marqueurs de la grande timeline", |a, b| a.markers != b.markers),
+                        ("Scène qui lance la grande timeline", |a, b| a.launched_by != b.launched_by),
                     ],
                 )
             })

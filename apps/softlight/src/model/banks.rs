@@ -107,12 +107,20 @@ impl Show {
         scenes.chain(cues).filter_map(|(cell, clip)| cell.filter(|c| c.bank == bank).map(|c| ((c.column, c.row), clip))).collect()
     }
 
+    /// Where the running order is: the scene that launched the big timeline
+    /// in place, whatever the scenes that one plays; otherwise the scene
+    /// that plays.
+    #[must_use]
+    pub fn scene_in_order(&self) -> Option<usize> {
+        self.running_timeline().and_then(Running::launched_by).or(self.current_scene)
+    }
+
     /// The scenes Go and the rotation go through: the bank of the scene
     /// that plays; with none playing the bank looked at, or the first
     /// bank that has scenes.
     #[must_use]
     pub fn playing_scenes(&self) -> Vec<usize> {
-        if let Some(scene) = self.current_scene.and_then(|i| self.scenes.get(i)) {
+        if let Some(scene) = self.scene_in_order().and_then(|i| self.scenes.get(i)) {
             return self.bank_scenes(scene.cell.map_or(0, |c| c.bank));
         }
         std::iter::once(self.viewed_bank()).chain(0..self.banks.len()).map(|bank| self.bank_scenes(bank)).find(|scenes| !scenes.is_empty()).unwrap_or_default()

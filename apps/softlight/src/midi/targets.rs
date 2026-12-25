@@ -44,6 +44,10 @@ pub enum Drives {
     Cue(usize),
     /// A scene's fade time, by its index.
     SceneFade(usize),
+    /// The big timeline in place: play or pause.
+    TimelinePlay,
+    /// Taking it out.
+    TimelineStop,
 }
 
 /// What a MIDI control drives. The key stays the same when things are
@@ -111,6 +115,18 @@ impl MidiTarget {
         Self::named("video", "Vidéo", Drives::Video)
     }
 
+    /// Play or pause of the big timeline.
+    #[must_use]
+    pub fn timeline_play() -> Self {
+        Self::named("timeline:play", "Grande timeline : lecture / pause", Drives::TimelinePlay)
+    }
+
+    /// Stopping it.
+    #[must_use]
+    pub fn timeline_stop() -> Self {
+        Self::named("timeline:stop", "Grande timeline : arrêter", Drives::TimelineStop)
+    }
+
     /// Scene number `index`.
     #[must_use]
     pub fn scene(index: usize) -> Self {
@@ -138,7 +154,7 @@ impl MidiTarget {
             Drives::Scene(index) => format!("scene:{index}"),
             Drives::Cue(index) => format!("cue:{index}"),
             Drives::SceneFade(index) => format!("fade:{index}"),
-            Drives::Master | Drives::Blackout | Drives::Go | Drives::Tap | Drives::Video => self.key,
+            Drives::Master | Drives::Blackout | Drives::Go | Drives::Tap | Drives::Video | Drives::TimelinePlay | Drives::TimelineStop => self.key,
         };
         self.drives = drives;
         self
@@ -164,11 +180,11 @@ impl MidiTarget {
 }
 
 impl Drives {
-    /// Whether it is a moment (a scene, a cue, Go, Tap) rather than a
+    /// Whether it is a moment (a scene, a cue, Go, Tap, a timeline) rather than a
     /// value that stays.
     #[must_use]
     pub const fn fires(&self) -> bool {
-        matches!(self, Self::Go | Self::Tap | Self::Scene(_) | Self::Cue(_))
+        matches!(self, Self::Go | Self::Tap | Self::Scene(_) | Self::Cue(_) | Self::TimelinePlay | Self::TimelineStop)
     }
 
     /// Whether it is on or off, nothing between (the blackout, the
@@ -185,7 +201,7 @@ impl Drives {
         match self {
             Self::Setting(setting) => setting_exists(show, *setting),
             Self::Attribute { fixtures, .. } => !fixtures.is_empty() && fixtures.iter().all(|f| *f < show.elements.len()),
-            Self::Master | Self::Blackout | Self::Go | Self::Tap | Self::Video => true,
+            Self::Master | Self::Blackout | Self::Go | Self::Tap | Self::Video | Self::TimelinePlay | Self::TimelineStop => true,
             Self::Scene(index) | Self::SceneFade(index) => *index < show.scenes.len(),
             Self::Cue(index) => *index < show.cues.len(),
         }
@@ -202,7 +218,7 @@ impl Drives {
             Self::Blackout => Some(f32::from(u8::from(show.blackout))),
             Self::Video => Some(f32::from(u8::from(show.video_on))),
             Self::SceneFade(index) => show.scenes.get(*index).map(|s| (s.fade / MAX_FADE).clamp(0.0, 1.0)),
-            Self::Go | Self::Tap | Self::Scene(_) | Self::Cue(_) => None,
+            Self::Go | Self::Tap | Self::Scene(_) | Self::Cue(_) | Self::TimelinePlay | Self::TimelineStop => None,
         }
     }
 
@@ -233,7 +249,7 @@ impl Drives {
             Self::Blackout => show.blackout = unit >= 0.5,
             Self::Video => show.video_on = unit >= 0.5,
             Self::SceneFade(index) => show.set_fade_from_controller(*index, unit * MAX_FADE),
-            Self::Go | Self::Tap | Self::Scene(_) | Self::Cue(_) => {}
+            Self::Go | Self::Tap | Self::Scene(_) | Self::Cue(_) | Self::TimelinePlay | Self::TimelineStop => {}
         }
     }
 
@@ -260,6 +276,8 @@ impl Drives {
             }
             Self::Go if !show.scenes.is_empty() => show.go(),
             Self::Tap => show.tap(at),
+            Self::TimelinePlay => show.play_or_pause(),
+            Self::TimelineStop => show.stop_timeline(),
             _ => {}
         }
     }
@@ -291,6 +309,14 @@ impl Drives {
                 (false, true) => Led::Fading,
                 (false, false) => Led::Available,
             },
+            Self::TimelinePlay => match show.running_timeline() {
+                Some(running) if running.plays() => Led::Running,
+                _ if show.timelines.is_empty() => Led::Off,
+                _ => Led::Available,
+            },
+            Self::TimelineStop => {
+                if show.running_timeline().is_some() { Led::Available } else { Led::Off }
+            }
             Self::Tap => {
                 if show.beat_clock.rem_euclid(1.0) < TAP_LIGHT { Led::On } else { Led::Off }
             }

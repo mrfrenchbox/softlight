@@ -563,7 +563,24 @@ Une grande timeline par morceau : la ligne de temps de toute la chanson, sur laq
 - **Son horloge** : « Suit le tempo » (la ligne est en mesures, et suit le BPM quand il change), « Secondes », ou « Timecode ». Changer d'horloge garde chaque chose à son moment.
 - **Avec un morceau** : en « Secondes », « Choisir un morceau… » (mp3, wav, flac, ogg, m4a…). La timeline prend sa durée, dessine sa forme d'onde, et le joue quand elle joue. Plus rapide encore : **glisse un ou plusieurs fichiers son sur la fenêtre**, chacun devient une timeline à son nom. Le fichier reste où il est : si tu changes d'ordinateur, prends-le avec toi (softlight dit à l'ouverture quels fichiers manquent, et la timeline joue sans son).
 - **Sa durée** : glisse le nombre ou double-clique pour le taper (en mesures, ou « 3:25 »).
-- **À la fin** : s'arrêter (elle reste sur son dernier état jusqu'à ce que tu l'arrêtes ou que tu lances une scène), passer à la timeline suivante de la liste, ou recommencer.
+- **À la fin** : s'arrêter (elle reste sur son dernier état jusqu'à ce que tu l'arrêtes ou que tu lances une scène), « Go » (lancer la scène suivante, voir plus bas), passer à la timeline suivante de la liste, ou recommencer.
+
+**Enchaîner un concert avec Go**
+
+- Le bouton « Lancée à la main » choisit la **scène qui lance la timeline** : « Lancée par « Intro » ». Lancer cette scène (clic, Go, MIDI, manette, téléphone, enchaînement auto) fait partir la timeline avec elle. « Nouvelle scène à son nom » en crée une, avec la lumière de maintenant.
+- L'inverse se règle aussi depuis la scène : « Grande timeline » dans l'inspecteur. Sa case porte un petit signe de courbe.
+- Une scène par morceau, dans l'ordre de la banque : **Go** passe au morceau suivant, et la timeline d'avant s'en va avec le fondu de la scène.
+- Avec « À la fin : Go », les morceaux s'enchaînent seuls. Après la dernière scène de la banque, rien ne recommence tout seul.
+- Les scènes que la timeline joue elle-même ne changent pas l'ordre : Go part toujours de la scène qui l'a lancée.
+- Une timeline lancée à la main (bouton Lecture) reste en place quand tu lances des scènes par-dessus.
+
+**Enregistrer ce que tu joues**
+
+- Le **bouton rouge**, en Édition. La timeline part de la tête de lecture, avec son morceau si elle en a un, et tu joues : scènes, cues, médias posés sur une surface, réglages bougés à la main (souris, MIDI, manette, téléphone).
+- Un deuxième clic sur le bouton rouge finit : les scènes, les cues et les vidéos deviennent des blocs, les réglages des courbes. **Ctrl+Z enlève tout d'un coup.**
+- Rien n'est effacé : les nouveaux blocs vont sur une piste libre. Une courbe rejouée ne remplace que la partie rejouée. Tu peux donc enregistrer en plusieurs passes : les scènes d'abord, les couleurs ensuite.
+- Les réglages enregistrés sont relâchés à la fin, pour que tu voies leur courbe jouer.
+- L'enregistrement finit aussi tout seul à la fin de la timeline, quand elle s'arrête, ou quand la tête de lecture saute.
 
 **Suivre le timecode d'une autre machine** (table de mixage, lecteur, autre console)
 
@@ -584,7 +601,7 @@ Une grande timeline par morceau : la ligne de temps de toute la chanson, sur laq
 
 **Jouer**
 
-- Lecture, pause, retour au début, arrêt. **En Live on peut jouer, rien modifier.**
+- Lecture, pause, retour au début, arrêt. **En Live on peut jouer, rien modifier.** Clic droit sur Lecture ou Arrêter : l'assigner à une touche MIDI. Dans la palette (Ctrl+K) : « Lancer la grande timeline… », pause / reprendre, arrêter.
 - **Le morceau** s'entend même si « Son des vidéos » est décoché et même au noir. Son volume est dans le menu à son nom ; le volume général et la sortie sont dans le menu du haut-parleur, en haut. Il faut `ffmpeg`.
 - Sur le tempo, elle attend le premier temps de la mesure pour partir, et suit le Tap.
 - **Qui gagne** : le noir et le master, puis ta main, puis les cues, puis la grande timeline, puis la scène. Tu peux donc lancer une cue ou bouger un curseur par-dessus sans l'arrêter.

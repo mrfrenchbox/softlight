@@ -316,6 +316,29 @@ pub fn surface_actions(ui: &mut Ui, show: &mut Show, index: usize) {
 
 // ---------------------------------------------------------------- scene and cue
 
+/// The big timeline that starts with scene `index`.
+fn big_timeline_of(ui: &mut Ui, show: &mut Show, index: usize) {
+    if show.timelines.is_empty() {
+        return;
+    }
+    let current = show.timeline_of_scene(index);
+    let mut wanted = current;
+    ui.horizontal(|ui| {
+        ui.label("Grande timeline :");
+        let name = |i: Option<usize>| i.and_then(|i| show.timelines.get(i)).map_or("Aucune", |t| t.name.as_str());
+        egui::ComboBox::from_id_salt("timeline of the scene").selected_text(name(current)).show_ui(ui, |ui| {
+            for choice in std::iter::once(None).chain((0..show.timelines.len()).map(Some)) {
+                ui.selectable_value(&mut wanted, choice, name(choice));
+            }
+        });
+    })
+    .response
+    .on_hover_text("Elle part quand la scène est lancée");
+    if wanted != current {
+        show.set_timeline_of_scene(index, wanted);
+    }
+}
+
 /// A scene (`index` in `show.scenes`): name, fade, launch, update (when it
 /// is the current one), delete.
 fn scene_panel(ui: &mut Ui, show: &mut Show, index: usize) {
@@ -347,6 +370,7 @@ fn scene_panel(ui: &mut Ui, show: &mut Show, index: usize) {
         ),
     );
     crate::midi_list::assign_menu(&fade, show, || crate::model::MidiTarget::scene_fade(index));
+    big_timeline_of(ui, show, index);
     crate::bank_cells::settings(ui, show, Clip::Scene(index));
     crate::midi_list::entries(ui, show, &crate::model::MidiTarget::scene(index));
     ui.horizontal(|ui| {

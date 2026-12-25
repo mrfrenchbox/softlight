@@ -76,9 +76,9 @@ fn a_block_is_dragged_in_edit_and_stays_in_live() {
 fn a_new_block_goes_where_there_is_room() {
     let show = show();
     let timeline = &show.timelines[0];
-    assert_eq!(free_track(timeline, (0.0, 4.0), 0), 1);
-    assert_eq!(free_track(timeline, (20.0, 4.0), 0), 0);
-    assert_eq!(free_track(timeline, (8.0, 40.0), 0), 3);
+    assert_eq!(timeline.free_track((0.0, 4.0), 0), 1);
+    assert_eq!(timeline.free_track((20.0, 4.0), 0), 0);
+    assert_eq!(timeline.free_track((8.0, 40.0), 0), 3);
 }
 
 #[test]
@@ -110,6 +110,18 @@ fn images_of_the_big_timelines() {
     let mut state = TimelinesPanel::default();
     let on_key = Pos2::new(NAME_WIDTH + 10.0 + state.sight.scale(0.0, 1300.0 - 20.0 - NAME_WIDTH, show.timelines[0].length).x(24.0), 149.0);
     crate::off_screen::picture("timeline-places", size, &[vec![egui::Event::PointerMoved(on_key)], vec![right(on_key, true)], vec![right(on_key, false)]], |ui| panel(ui, &mut show, &mut state));
+    // Recording what is played, then the menu of the scene that starts it.
+    show.timelines[0] = ShowTimeline::new("Le grand final".to_owned());
+    show.timelines[0].set_clock(crate::show_timeline::Clock::seconds(), 120.0);
+    show.start_recording(0, 0.0);
+    show.update(2.0);
+    show.update(2.02);
+    let mut state = TimelinesPanel::default();
+    crate::off_screen::picture("timeline-enregistre", size, &[], |ui| panel(ui, &mut show, &mut state));
+    show.stop_timeline();
+    show.set_timeline_of_scene(0, Some(0));
+    let on_menu = Pos2::new(1030.0, 24.0);
+    crate::off_screen::picture("timeline-lancee", size, &[vec![egui::Event::PointerMoved(on_menu)], vec![click(on_menu, true)], vec![click(on_menu, false)]], |ui| panel(ui, &mut show, &mut state));
     show.timelines.clear();
     crate::off_screen::picture("timeline-vide", size, &[], |ui| panel(ui, &mut show, &mut state));
 }

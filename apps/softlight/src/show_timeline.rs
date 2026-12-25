@@ -124,6 +124,9 @@ pub enum AtEnd {
     Next,
     /// It starts again.
     Loop,
+    /// Go: the bank's scene after the one that launched it, if there is
+    /// one.
+    Go,
 }
 
 /// What a block plays.
@@ -189,13 +192,25 @@ pub struct ShowTimeline {
     /// In order of time.
     #[serde(default)]
     pub markers: Vec<Marker>,
+    /// The scene that starts it when it is launched (Go, a click, MIDI, a
+    /// pad, a phone), by index into `Show::scenes`: its place in the
+    /// running order.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub launched_by: Option<usize>,
 }
 
 impl ShowTimeline {
     /// An empty one that follows the tempo.
     #[must_use]
     pub fn new(name: String) -> Self {
-        Self { name, clock: Clock::default(), length: NEW_BEATS, at_end: AtEnd::default(), blocks: Vec::new(), lanes: Vec::new(), markers: Vec::new() }
+        Self { name, clock: Clock::default(), length: NEW_BEATS, at_end: AtEnd::default(), blocks: Vec::new(), lanes: Vec::new(), markers: Vec::new(), launched_by: None }
+    }
+
+    /// The first row from `track` on where nothing is during (start, length).
+    #[must_use]
+    pub fn free_track(&self, (start, length): (f64, f64), track: usize) -> usize {
+        let busy = |row: usize| self.blocks.iter().any(|b| b.track == row && b.start < start + length && start < b.end());
+        (track..MAX_TRACKS).find(|row| !busy(*row)).unwrap_or(track)
     }
 
     /// Lays a block, and returns its number.
@@ -312,6 +327,10 @@ impl ShowTimeline {
     /// goes, `None` when what it plays is gone.
     pub fn rebind_blocks(&mut self, plays: impl Fn(Plays) -> Option<Plays>) {
         self.blocks.retain_mut(|b| plays(b.plays).map(|to| b.plays = to).is_some());
+        self.launched_by = self.launched_by.and_then(|scene| match plays(Plays::Scene(scene)) {
+            Some(Plays::Scene(to)) => Some(to),
+            _ => None,
+        });
     }
 }
 
@@ -408,11 +427,15 @@ mod tests {
         let mut t = timeline();
         t.add_block(0.0, 1.0, 0, Plays::Scene(0));
         t.add_block(1.0, 1.0, 0, Plays::Scene(2));
+        t.launched_by = Some(3);
         t.rebind_blocks(|p| match p {
             Plays::Scene(0) => None,
             Plays::Scene(i) => Some(Plays::Scene(i - 1)),
             other => Some(other),
         });
         assert_eq!(t.blocks.iter().map(|b| b.plays).collect::<Vec<_>>(), [Plays::Scene(1)]);
+        assert_eq!(t.launched_by, Some(2));
+        t.rebind_blocks(|_| None);
+        assert_eq!(t.launched_by, None, "gone with its scene");
     }
 }

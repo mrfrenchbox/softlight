@@ -25,6 +25,7 @@ impl Show {
 
     /// Swaps two surfaces' layers, moving their settings everywhere with them.
     pub fn swap_surfaces(&mut self, a: usize, b: usize) {
+        self.stop_recording();
         self.surfaces.swap(a, b);
         let swap = |state: &mut State| swap_surface_settings(state, a, b);
         swap(&mut self.live);
@@ -73,6 +74,7 @@ impl Show {
         if index >= self.surfaces.len() {
             return;
         }
+        self.stop_recording();
         let last = self.surfaces.len() - 1;
         for i in index..last {
             self.swap_surfaces(i, i + 1);

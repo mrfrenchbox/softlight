@@ -147,9 +147,10 @@ impl Show {
         if !self.auto.on {
             return;
         }
-        if self.running_timeline().is_some() {
+        if self.running_timeline().is_some_and(|r| r.going != Going::Ended || r.launched_by().is_none()) {
             // A big timeline leads: the scenes wait for its end, then for
-            // the pause.
+            // the pause. One that a scene started does not keep the stage
+            // once it is over.
             self.auto_taken_over();
             return;
         }
@@ -164,7 +165,7 @@ impl Show {
             return;
         }
         if let Some(index) = self.next_auto_scene() {
-            self.launch(index);
+            self.launch_with_timeline(index);
         }
         // The following change, N beats on; after a long stall (a sleeping
         // computer) the first whole N beats still to come.
@@ -178,8 +179,8 @@ impl Show {
     /// none, or only the one playing.
     fn next_auto_scene(&self) -> Option<usize> {
         let scenes = self.playing_scenes();
-        let at = scenes.iter().position(|i| Some(*i) == self.current_scene).unwrap_or(scenes.len().saturating_sub(1));
-        (1..=scenes.len()).map(|step| scenes[(at + step) % scenes.len()]).find(|&index| !self.scenes[index].skip_auto && Some(index) != self.current_scene)
+        let at = scenes.iter().position(|i| Some(*i) == self.scene_in_order()).unwrap_or(scenes.len().saturating_sub(1));
+        (1..=scenes.len()).map(|step| scenes[(at + step) % scenes.len()]).find(|&index| !self.scenes[index].skip_auto && Some(index) != self.scene_in_order())
     }
 }
 

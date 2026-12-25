@@ -30,6 +30,7 @@ impl Show {
         if gone.is_empty() {
             return gone;
         }
+        self.stop_recording();
         let places = Renumbering { fixtures: Renumber::Removed(gone.clone()), ..Renumbering::default() };
         let mut index = 0;
         self.elements.retain(|_| {

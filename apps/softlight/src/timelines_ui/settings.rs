@@ -91,12 +91,52 @@ pub fn settings(ui: &mut Ui, show: &mut Show, state: &mut TimelinesPanel, editab
         timecode_menu::button(ui, timecode, timeline, current);
         length_field(ui, &mut timeline.length, timeline.clock.unit());
         egui::ComboBox::from_id_salt("fin").selected_text(format!("À la fin : {}", end_name(timeline.at_end))).width(170.0).show_ui(ui, |ui| {
-            for end in [AtEnd::Stop, AtEnd::Next, AtEnd::Loop] {
+            for end in [AtEnd::Stop, AtEnd::Go, AtEnd::Next, AtEnd::Loop] {
                 let note = if end == AtEnd::Next && !has_next { " (aucune après)" } else { "" };
                 ui.selectable_value(&mut timeline.at_end, end, format!("{}{note}", end_name(end)));
             }
         });
     });
+    ui.add_enabled_ui(editable, |ui| launcher(ui, show, index));
+}
+
+/// The scene that starts it: its place in the running order.
+fn launcher(ui: &mut Ui, show: &mut Show, index: usize) {
+    let Some(timeline) = show.timelines.get(index) else { return };
+    let current = timeline.launched_by;
+    let text = current.and_then(|i| show.scenes.get(i)).map_or_else(|| "Lancée à la main".to_owned(), |s| format!("Lancée par « {} »", songs::shortened(&s.name)));
+    let mut chosen = None;
+    let menu = ui.menu_button(format!("{}  {text}  {}", icon::FILM_SLATE, icon::CARET_DOWN), |ui| {
+        ui.set_min_width(220.0);
+        if ui.selectable_label(current.is_none(), "À la main seulement").clicked() {
+            chosen = Some(None);
+        }
+        if ui.button(format!("{}  Nouvelle scène à son nom", icon::PLUS)).on_hover_text("Dans la banque affichée, avec la lumière de maintenant").clicked() {
+            show.new_scene_for_timeline(index);
+            ui.close();
+        }
+        ui.separator();
+        egui::ScrollArea::vertical().max_height(260.0).show(ui, |ui| {
+            for (scene, name) in show.scenes.iter().map(|s| s.name.as_str()).enumerate() {
+                if ui.selectable_label(current == Some(scene), name).clicked() {
+                    chosen = Some(Some(scene));
+                }
+            }
+        });
+        if chosen.is_some() {
+            ui.close();
+        }
+    });
+    menu.response.on_hover_text("Le conducteur : quand cette scène est lancée (Go, clic, MIDI, manette, téléphone), la timeline part avec elle. Lancer une autre scène l'arrête.");
+    match chosen {
+        Some(Some(scene)) => show.set_timeline_of_scene(scene, Some(index)),
+        Some(None) => {
+            if let Some(timeline) = show.timelines.get_mut(index) {
+                timeline.launched_by = None;
+            }
+        }
+        None => {}
+    }
 }
 
 /// The length: in bars, or in minutes and seconds.
@@ -139,6 +179,7 @@ const fn end_name(end: AtEnd) -> &'static str {
     match end {
         AtEnd::Stop => "s'arrêter",
         AtEnd::Next => "timeline suivante",
+        AtEnd::Go => "Go (scène suivante)",
         AtEnd::Loop => "recommencer",
     }
 }

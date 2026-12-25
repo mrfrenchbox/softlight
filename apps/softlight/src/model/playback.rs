@@ -18,9 +18,9 @@ impl Show {
 
     /// Launches a scene by hand: fades from what is out now to the
     /// scene's state; the « Enchaînement auto » waits (`auto_advance.rs`).
+    /// The big timeline it starts, if any, takes the place of the one there.
     pub fn launch_scene(&mut self, index: usize) {
-        self.timeline_gives_way();
-        if self.launch(index) {
+        if self.launch_with_timeline(index) {
             self.auto_taken_over();
         }
     }
@@ -58,14 +58,14 @@ impl Show {
     #[must_use]
     pub fn next_scene(&self) -> Option<usize> {
         let scenes = self.playing_scenes();
-        let at = scenes.iter().position(|i| Some(*i) == self.current_scene);
+        let at = scenes.iter().position(|i| Some(*i) == self.scene_in_order());
         scenes.get(at.map_or(0, |at| (at + 1) % scenes.len())).copied()
     }
 
     /// Scène précédente de la banque.
     pub fn previous_scene(&mut self) {
         let scenes = self.playing_scenes();
-        let at = scenes.iter().position(|i| Some(*i) == self.current_scene);
+        let at = scenes.iter().position(|i| Some(*i) == self.scene_in_order());
         if let Some(previous) = scenes.get(at.map_or(0, |at| (at + scenes.len() - 1) % scenes.len())) {
             self.launch_scene(*previous);
         }
@@ -230,6 +230,7 @@ impl Show {
         if index >= self.cues.len() {
             return;
         }
+        self.stop_recording();
         self.cues.remove(index);
         self.midi_map.cue_deleted(index);
         self.videos.cue_ended();
@@ -258,8 +259,10 @@ impl Show {
         if index >= self.scenes.len() {
             return;
         }
+        self.stop_recording();
         self.scenes.remove(index);
         self.midi_map.scene_deleted(index);
+        self.move_timeline_scene(|i| (i != index).then(|| if i > index { i - 1 } else { i }));
         self.rebind_blocks(|plays| match plays {
             Plays::Scene(i) => (i != index).then(|| Plays::Scene(if i > index { i - 1 } else { i })),
             other => Some(other),
@@ -378,6 +381,7 @@ impl Show {
             // Seen from the next tick on.
             self.videos.cue_ended();
         }
+        self.record_tick();
     }
 
     /// Runs every attribute effect on top of its base value, on the show's
@@ -480,7 +484,7 @@ impl Show {
     /// fade; `None` for the others (media, lists), which switch. A fixture
     /// attribute rests where its real channel does (`Show::attr_default`),
     /// so a fade to nothing ends where the DMX then stays.
-    fn resting_value(&self, setting: Setting) -> Option<Value> {
+    pub(super) fn resting_value(&self, setting: Setting) -> Option<Value> {
         let number = |v: f32| Some(Value::Number(v));
         match setting {
             Setting::FixtureIntensity(_) => number(0.0),
