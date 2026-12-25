@@ -41,11 +41,25 @@ pub const RADIUS: u8 = 6;
 /// Height of a standard control row.
 pub const ROW_HEIGHT: f32 = 28.0;
 
-/// Applies fonts, colours and spacing to the whole application.
-pub fn apply(ctx: &egui::Context) {
+/// egui's monospace font, also the last font of the text: it has the
+/// arrows and signs the text font lacks.
+const FALLBACK_FONT: &str = "Hack";
+
+/// egui's fonts, the icons (Phosphor), and last, for the signs the text
+/// font lacks (« 1 → 11 », « univers 1 → sortie 2 »), egui's monospace
+/// font: without it, the text font drew an empty box instead.
+fn font_definitions() -> egui::FontDefinitions {
     let mut fonts = egui::FontDefinitions::default();
     egui_phosphor::add_to_fonts(&mut fonts, egui_phosphor::Variant::Regular);
-    ctx.set_fonts(fonts);
+    if let Some(text) = fonts.families.get_mut(&FontFamily::Proportional) {
+        text.push(FALLBACK_FONT.to_owned());
+    }
+    fonts
+}
+
+/// Applies fonts, colours and spacing to the whole application.
+pub fn apply(ctx: &egui::Context) {
+    ctx.set_fonts(font_definitions());
     ctx.set_visuals(visuals());
     ctx.all_styles_mut(|style| {
         style.text_styles = [
@@ -146,3 +160,19 @@ pub fn dim(color: Color32, level: f32) -> Color32 {
     };
     Color32::from_rgb(scale(color.r()), scale(color.g()), scale(color.b()))
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_signs_of_the_interface_texts_have_a_font() {
+        let ctx = egui::Context::default();
+        apply(&ctx);
+        let mut pass = ctx.run_ui(egui::RawInput::default(), |_| {});
+        pass.textures_delta.clear(); // no screen to send the letters to
+        let body = FontId::new(13.5, FontFamily::Proportional);
+        assert!(ctx.fonts_mut(|f| f.has_glyphs(&body, "1 → 11 · « » … – —")));
+    }
+}
+

@@ -860,7 +860,7 @@ Calcul pur : aucun port, aucun périphérique, aucune interface.
 | `palette.rs` | `Action` (tout ce qu'un raccourci ou la palette peut faire, dont `Undo` et `Redo` (Ctrl+Z, Ctrl+Y), `ToggleVideo`, `ShowAll` « Tout voir » sur Origine, et `SelectModel` « Sélectionner les <modèle> (N) », `StartTimeline`, `PlayTimeline`, `StopTimeline` (grandes timelines), `CutLasers` « Couper les lasers » (proposée seulement allumés), `DeleteFixtures` « Supprimer les projecteurs sélectionnés » (Suppr, proposée seulement quand la touche Suppr le ferait : `keys::deletes_fixtures`, le plan affiché), `Performances`, et `Output` pour la sortie ouverte dans l'inspecteur : `outputs::ops::palette_entries`), palette (Ctrl+K), aide (F1) ; les gestes du plan de l'aide diffèrent sur Mac (trackpad d'abord : `canvas_keys`). | `main.rs`. |
 | `dialogs.rs` | Questions qui bloquent : changements non enregistrés, copie de secours trouvée. | `files.rs`. |
 | `widgets.rs` | Composants communs : en-têtes, boutons, puces (`origin_chip` : « À la main » pour ce qui est tenu), ligne de réglage avec MIDI et tempo (`setting_row`, réglée à la main : `Show::set_by_hand`), ligne de choix avec MIDI (`choice_row`, un bouton par choix, rangé en nombre de 0 à 1), « Changé depuis la scène · Revenir à la scène » (`revert_row`, pour une surface, un média, un groupe). | Tous les panneaux. |
-| `theme.rs` | Couleurs, espacements, polices ; `apply`. | Tous les panneaux. |
+| `theme.rs` | Couleurs, espacements, polices ; `apply`. Police du texte : celle d'egui, les icônes Phosphor, puis la police à chasse fixe d'egui pour les signes qui manquent (« → ») : `font_definitions`. | Tous les panneaux. |
 
 #### F. Sorties vidéo
 
