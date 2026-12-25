@@ -18,9 +18,10 @@ pub fn rows(ui: &mut Ui, show: &mut Show, frame: &Frame) {
     let Some(timeline) = show.timelines.get(frame.index) else { return };
     let names: Vec<String> = timeline.lanes.iter().map(|l| show.setting_label(l.setting)).collect();
     let Some(timeline) = show.timelines.get_mut(frame.index) else { return };
+    let stage = show.stage.size();
     let snap = |at: f64| frame.catch(at, None);
     let moment = |at: f64| frame.moment(at);
-    let rules = Rules { length: frame.length, snap: &snap, moment: &moment, editable: frame.editable };
+    let rules = Rules { length: frame.length, snap: &snap, moment: &moment, editable: frame.editable, stage };
     let mut delete = None;
     for (index, (lane, name)) in timeline.lanes.iter_mut().zip(&names).enumerate() {
         let (row, area) = frame.row(ui, ROW_HEIGHT, name);
@@ -46,7 +47,8 @@ pub fn rows(ui: &mut Ui, show: &mut Show, frame: &Frame) {
 /// « Animer un réglage »: a curve for a setting of what is chosen, with a
 /// key at `at` that holds its value of now.
 pub fn add_menu(ui: &mut Ui, show: &mut Show, index: usize, at: f64) {
-    let candidates: Vec<_> = show.animatable_settings().into_iter().map(|s| (s, show.setting_label(s), show.current_value(s))).collect();
+    let places = show.place_settings();
+    let candidates: Vec<_> = places.into_iter().chain(show.animatable_settings()).map(|s| (s, show.setting_label(s), show.current_value(s))).collect();
     let left_out = crate::timeline_ui::fixtures_left_out(show);
     let mut chosen = None;
     ui.menu_button(format!("{}  Animer un réglage", icon::WAVE_SINE), |ui| {

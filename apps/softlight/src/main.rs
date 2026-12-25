@@ -113,6 +113,7 @@ mod midi_list;
 mod missing_files;
 mod model;
 mod motion;
+mod moved;
 #[cfg(test)]
 mod off_screen;
 mod only_one;

@@ -2,7 +2,8 @@
 //! A scene stores a whole state; a cue stores a few entries; a timeline
 //! animates some entries; the output is the live state with cues and
 //! timelines applied on top. Geometry (shapes, positions, output regions)
-//! is not part of it, so corrections apply to every scene.
+//! is not part of it, so corrections apply to every scene; a big timeline
+//! only says how far something is from its place (`moved.rs`).
 //!
 //! `model::Show` holds several states (`live`, `output`, each scene's and
 //! cue's) and rebuilds its output from them every frame (`Show::update`),
@@ -14,6 +15,7 @@ use std::collections::BTreeMap;
 use egui::Color32;
 
 use crate::fixtures::{Attribute, AttributeEffect};
+pub use crate::moved::Place;
 pub use crate::video_settings::VideoKey;
 
 /// One effect applied to a surface's media: which library effect, how strong.
@@ -78,6 +80,13 @@ pub enum Setting {
     SurfaceVideo(usize, VideoKey),
     /// A tempo-synced oscillation on one of those.
     SurfaceVideoFx(usize, VideoKey),
+    /// How far a surface is from its place on the plan, in metres, times
+    /// or degrees. Only the curves of the big timelines hold one: the place
+    /// itself is the whole show's (`moved.rs`).
+    SurfacePlace(usize, Place),
+    /// The same for a fixed fixture. These two stay the last ones
+    /// (`State::moves_places`).
+    FixturePlace(usize, Place),
 }
 
 impl Setting {
@@ -86,6 +95,15 @@ impl Setting {
     pub const fn video_key(self) -> Option<VideoKey> {
         match self {
             Self::MediaVideo(_, key) | Self::SurfaceVideo(_, key) => Some(key),
+            _ => None,
+        }
+    }
+
+    /// What of a place this moves, if it does.
+    #[must_use]
+    pub const fn place(self) -> Option<Place> {
+        match self {
+            Self::SurfacePlace(_, place) | Self::FixturePlace(_, place) => Some(place),
             _ => None,
         }
     }
@@ -154,7 +172,7 @@ impl ParamKey {
 /// The value of one setting.
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub enum Value {
-    /// Most settings: 0..1.
+    /// Most settings: 0..1 (a place: see `Place`).
     Number(f32),
     /// A fixture's colour, or a media's colour input.
     Color(Color32),
@@ -339,6 +357,13 @@ impl State {
     /// Every setting set, with its value, in a fixed order.
     pub fn iter(&self) -> impl Iterator<Item = (&Setting, &Value)> {
         self.values.iter()
+    }
+
+    /// Whether anything is moved from its place: these settings are the
+    /// last in order, so this is known at once.
+    #[must_use]
+    pub fn moves_places(&self) -> bool {
+        self.values.last_key_value().is_some_and(|(setting, _)| setting.place().is_some())
     }
 
     /// How many settings are set.

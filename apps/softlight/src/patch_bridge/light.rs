@@ -145,7 +145,8 @@ pub(super) fn light_values(map: &PixelMap<'_>, (index, element): (usize, &Elemen
     let follows = layout.follows != Follows::Nothing && pixel_map::mapped(show, index);
     let luminance = follows && layout.follows == Follows::Luminance;
     let own = show.fixture_color(index);
-    let line = element.pixel_line();
+    // Where a big timeline has it now, if one moves it.
+    let line = show.element_out(index).map_or_else(|| element.pixel_line(), |e| e.pixel_line());
     let color = |cell: u16| {
         let point = || pixel_map::cell_point(line, layout.pixels(), cell);
         if follows { map.color_at(point()).unwrap_or(Color32::BLACK) } else { own }

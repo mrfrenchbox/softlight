@@ -68,6 +68,7 @@ pub(crate) const fn rebind_fixture(setting: Setting, to: usize) -> Setting {
         Setting::FixturePixelMap(_) => Setting::FixturePixelMap(to),
         Setting::Attr(_, a) => Setting::Attr(to, a),
         Setting::AttrFx(_, a) => Setting::AttrFx(to, a),
+        Setting::FixturePlace(_, p) => Setting::FixturePlace(to, p),
         other => other,
     }
 }

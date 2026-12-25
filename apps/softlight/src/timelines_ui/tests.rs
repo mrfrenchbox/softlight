@@ -3,7 +3,7 @@
 
 use super::*;
 use crate::show_timeline::Plays;
-use crate::state::{Setting, Value};
+use crate::state::{Place, Setting, Value};
 use std::path::Path;
 
 fn show() -> Show {
@@ -99,6 +99,17 @@ fn images_of_the_big_timelines() {
     state.timecode.see(&crate::timecode::Timecodes::default(), &[]);
     let on_menu = Pos2::new(622.0, 24.0);
     crate::off_screen::picture("timeline-timecode", size, &[vec![egui::Event::PointerMoved(on_menu)], vec![click(on_menu, true)], vec![click(on_menu, false)]], |ui| panel(ui, &mut show, &mut state));
+    // What moves a surface, the value of a key being typed.
+    show.timelines[0] = ShowTimeline::new("Le mur s'envole".to_owned());
+    for (place, keys) in [(Place::Right, [0.0, 3.5]), (Place::Size, [1.0, 0.2]), (Place::Turn, [0.0, 720.0])] {
+        for (at, v) in [4.0, 24.0].into_iter().zip(keys) {
+            show.timelines[0].set_key(Setting::SurfacePlace(0, place), at, Value::Number(v));
+        }
+    }
+    let right = |at: Pos2, pressed: bool| egui::Event::PointerButton { pos: at, button: egui::PointerButton::Secondary, pressed, modifiers: egui::Modifiers::NONE };
+    let mut state = TimelinesPanel::default();
+    let on_key = Pos2::new(NAME_WIDTH + 10.0 + state.sight.scale(0.0, 1300.0 - 20.0 - NAME_WIDTH, show.timelines[0].length).x(24.0), 149.0);
+    crate::off_screen::picture("timeline-places", size, &[vec![egui::Event::PointerMoved(on_key)], vec![right(on_key, true)], vec![right(on_key, false)]], |ui| panel(ui, &mut show, &mut state));
     show.timelines.clear();
     crate::off_screen::picture("timeline-vide", size, &[], |ui| panel(ui, &mut show, &mut state));
 }

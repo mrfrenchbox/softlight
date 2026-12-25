@@ -194,7 +194,7 @@ fn lanes(ui: &mut Ui, timeline: &mut Timeline, labels: &[String], playhead: Opti
         );
         let scale = Scale { left: track.left(), from: 0.0, per_unit: track.width() / length };
         let moment = |beat: f64| format!("Mesure {:.2}", beat / f64::from(BEATS_PER_BAR) + 1.0);
-        curve(ui, track, scale, lane, &response, &Rules { length: f64::from(length), snap: &|beat| beat, moment: &moment, editable: true });
+        curve(ui, track, scale, lane, &response, &Rules { length: f64::from(length), snap: &|beat| beat, moment: &moment, editable: true, stage: Vec2::ZERO });
         response.context_menu(|ui| {
             if ui
                 .button(format!("{}  Supprimer ce couloir", icon::TRASH))

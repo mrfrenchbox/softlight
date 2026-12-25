@@ -172,6 +172,7 @@ pub(crate) const fn rebind_surface(setting: Setting, to: usize) -> Setting {
         Setting::SurfaceAdjustFx(_, a) => Setting::SurfaceAdjustFx(to, a),
         Setting::SurfaceVideo(_, k) => Setting::SurfaceVideo(to, k),
         Setting::SurfaceVideoFx(_, k) => Setting::SurfaceVideoFx(to, k),
+        Setting::SurfacePlace(_, p) => Setting::SurfacePlace(to, p),
         other => other,
     }
 }

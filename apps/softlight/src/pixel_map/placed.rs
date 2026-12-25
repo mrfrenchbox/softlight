@@ -15,6 +15,7 @@ use egui::{Pos2, Rect, Vec2};
 use super::Sampled;
 use crate::layers::surface_visible;
 use crate::model::Show;
+use crate::moved::Move;
 use crate::state::Setting;
 use crate::warp::Homography;
 
@@ -39,6 +40,9 @@ pub(super) struct Placed {
     inverse: Option<Homography>,
     /// The area its picture is spread over, when it is its group's.
     spread: Option<Rect>,
+    /// How a big timeline moves it: its area, its perspective and the area
+    /// of its group are those of its place on the plan.
+    moved: Option<Move>,
     /// 0 to 1.
     pub opacity: f32,
     /// Its picture in `Sampled`; `None` for a mask without one.
@@ -61,6 +65,7 @@ impl Placements {
                 mask: surface.mask,
                 area: surface.reach_bounds(),
                 inverse: surface.flat_corners().and_then(Homography::square_to_quad).and_then(|h| h.inverse()),
+                moved: show.surface_move(index),
                 spread: show.output.index(Setting::SurfaceSpan(index)).map(|_| show.picture_bounds(index)),
                 opacity: show.output.number(Setting::SurfaceOpacity(index), 1.0).clamp(0.0, 1.0),
                 picture,
@@ -78,6 +83,7 @@ impl Placements {
 impl Placed {
     /// As `Surface::covered_at`, with the area and the perspective known.
     fn covered_at(&self, show: &Show, pos: Pos2) -> Option<Pos2> {
+        let pos = self.at_its_place(pos)?;
         if !self.area.contains(pos) {
             return None;
         }
@@ -93,11 +99,16 @@ impl Placed {
         (!surface.cutouts.iter().any(|c| c.contains(uv))).then_some(uv)
     }
 
+    /// The point of its place on the plan that is now at `pos`.
+    fn at_its_place(&self, pos: Pos2) -> Option<Pos2> {
+        self.moved.map_or(Some(pos), |moved| moved.back(pos))
+    }
+
     /// Where a point covered by it, at `uv` of the surface, is in its
     /// picture (0..1): in the same place unless it is spread over a group.
     pub fn in_picture(&self, pos: Pos2, uv: Pos2) -> Pos2 {
         // Same order as the drawn mesh: spread over the group, then the frame.
-        let Some(bounds) = self.spread else { return uv };
+        let Some((bounds, pos)) = self.spread.zip(self.at_its_place(pos)) else { return uv };
         let size = bounds.size().max(Vec2::splat(1e-3));
         Pos2::new((pos.x - bounds.left()) / size.x, (pos.y - bounds.top()) / size.y)
     }

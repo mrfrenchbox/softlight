@@ -151,6 +151,7 @@ pub fn calibration_section(ui: &mut Ui, show: &mut Show, index: usize) {
 /// corners.
 pub fn corner_fields(ui: &mut Ui, show: &mut Show, index: usize) {
     const MAX_FIELDS: usize = 12;
+    moved_note(ui, show.surface_move(index));
     let Some(surface) = show.surfaces.get_mut(index) else { return };
     let handles = surface.shape.handles();
     if handles.len() > MAX_FIELDS {
@@ -180,6 +181,13 @@ pub fn corner_fields(ui: &mut Ui, show: &mut Show, index: usize) {
             }
             ui.label(RichText::new("Sur le plan : flèches du clavier pour déplacer le coin choisi (Maj : ×10), Ctrl en glissant pour un réglage fin, Alt pour couper l'aimant.").small().color(theme::TEXT_FAINT));
         });
+}
+
+/// Says that a big timeline has something elsewhere than on the plan.
+pub fn moved_note(ui: &mut Ui, moved: Option<crate::moved::Move>) {
+    if let Some(moved) = moved {
+        ui.label(RichText::new(format!("Déplacé par la grande timeline : {}. Sa place sur le plan ne change pas.", moved.text())).small().color(theme::ACCENT));
+    }
 }
 
 /// A labelled slider for a calibration value (shared, no MIDI or tempo).

@@ -259,5 +259,6 @@ fn kind(setting: Setting) -> &'static str {
         Setting::SurfaceSpan(_) => "Image étalée",
         Setting::SurfaceAdjust(_, adjust) => adjust.label(),
         Setting::SurfaceBlend(_) => "Fusion",
+        Setting::SurfacePlace(_, place) | Setting::FixturePlace(_, place) => place.label(),
     }
 }

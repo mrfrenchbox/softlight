@@ -629,7 +629,7 @@ fn drop_media(response: &egui::Response, show: &mut Show, t: Transform) {
     let p = t.to_stage(pointer);
     let Some(index) = (0..show.surfaces.len())
         .rev()
-        .find(|i| crate::layers::surface_visible(show, *i) && show.surfaces.get(*i).is_some_and(|s| !s.mask && s.covers(p)))
+        .find(|i| crate::layers::surface_visible(show, *i) && show.surfaces.get(*i).is_some_and(|s| !s.mask) && surface_draw::covers(show, *i, p))
     else {
         return;
     };

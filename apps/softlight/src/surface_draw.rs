@@ -61,7 +61,8 @@ fn draw_surface(painter: &Painter, scene: &Scene<'_>, index: usize) {
     if let Some(mesh) = mesh {
         painter.add(EguiShape::mesh(mesh));
     }
-    let outline: Vec<Pos2> = surface.stage_outline().iter().map(|p| scene.t.to_screen(*p)).collect();
+    let moved = scene.show.surface_move(index);
+    let outline: Vec<Pos2> = surface.stage_outline().iter().map(|p| scene.t.to_screen(moved.map_or(*p, |m| m.there(*p)))).collect();
     if tried.is_some() {
         let mut closed = outline.clone();
         closed.extend(outline.first());
@@ -110,6 +111,15 @@ fn picture_mesh(scene: &Scene<'_>, index: usize, picture: Option<TextureId>, lev
         // below it.
         for vertex in &mut shape_mesh.vertices {
             vertex.uv = egui::epaint::WHITE_UV;
+        }
+    }
+    // Moved by a big timeline, with its picture as it is laid at its place.
+    if let Some(moved) = scene.show.surface_move(index) {
+        if !moved.seen() {
+            return None;
+        }
+        for vertex in &mut shape_mesh.vertices {
+            vertex.pos = scene.t.to_screen(moved.there(scene.t.to_stage(vertex.pos)));
         }
     }
     Some(shape_mesh)
@@ -253,12 +263,19 @@ pub fn cutout_handle_at(surface: &Surface, t: Transform, pointer: Pos2) -> Optio
             .map(|p| (c, p))
     })
 }
-/// Topmost visible surface under a stage point.
+/// Whether surface `index` covers a stage point, where it is now.
+#[must_use]
+pub fn covers(show: &crate::model::Show, index: usize, p: Pos2) -> bool {
+    let at_its_place = show.surface_move(index).map_or(Some(p), |moved| moved.back(p));
+    at_its_place.is_some_and(|p| show.surfaces.get(index).is_some_and(|s| s.covers(p)))
+}
+
+/// Topmost visible surface under a stage point, where it is now.
 #[must_use]
 pub fn surface_at(show: &crate::model::Show, p: Pos2) -> Option<usize> {
     (0..show.surfaces.len())
         .rev()
-        .find(|i| surface_visible(show, *i) && show.surfaces[*i].covers(p))
+        .find(|i| surface_visible(show, *i) && covers(show, *i, p))
 }
 
 /// Handle of a surface under a screen point, if any.

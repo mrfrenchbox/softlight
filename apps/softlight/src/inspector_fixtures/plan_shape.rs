@@ -28,6 +28,7 @@ pub fn section(ui: &mut Ui, show: &mut Show, index: usize) {
     let mut bar = before;
     let editable = show.layout_editable() && !show.is_locked(PlanItem::Fixture(index));
     section_header(ui, "Sur le plan", None);
+    crate::inspector_surface::moved_note(ui, show.element_move(index));
     ui.add_enabled_ui(editable, |ui| {
         ui.horizontal(|ui| {
             ui.add_sized([LABEL_WIDTH, theme::ROW_HEIGHT], egui::Label::new("Angle"))

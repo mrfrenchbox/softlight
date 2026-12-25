@@ -267,9 +267,16 @@ pub fn element_rect(element: &Element, look: Look, t: Transform) -> Rect {
     element_box(element, look, t).bounds()
 }
 
-/// `element_box` of the show's fixture `index` (nothing if there is none).
+/// `element_box` of the show's fixture `index` where it is now (nothing if
+/// there is none).
 #[must_use]
 pub fn fixture_box(show: &Show, index: usize, t: Transform) -> Option<OnScreen> {
+    show.element_out(index).map(|e| element_box(&e, show.fixture_look(index), t))
+}
+
+/// The same at its place on the plan, where a hand reshapes it.
+#[must_use]
+pub fn plan_box(show: &Show, index: usize, t: Transform) -> Option<OnScreen> {
     show.elements.get(index).map(|e| element_box(e, show.fixture_look(index), t))
 }
 
@@ -289,7 +296,8 @@ fn in_view(view: Rect, rect: Rect, kind: Kind, zoom: f32) -> bool {
 /// asks (`PixelMap::fixture_color`), the very function its DMX is made with
 /// (`patch_bridge/light.rs`): what is drawn is what is sent.
 pub fn draw_element(painter: &Painter, scene: &Scene<'_>, pixels: &PixelMap<'_>, index: usize, hl: Highlight) {
-    let Some(element) = scene.show.elements.get(index) else { return };
+    let Some(element) = scene.show.element_out(index) else { return };
+    let element = element.as_ref();
     let look = scene.show.fixture_look(index);
     let rect = element_rect(element, look, scene.t);
     if !in_view(painter.clip_rect(), rect, element.kind, scene.t.zoom) {

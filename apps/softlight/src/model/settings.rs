@@ -135,6 +135,8 @@ impl Show {
             Setting::MediaParamFx(m, key) => format!("{} · tempo sur {}", media_name(m), self.input_label(Some(m), key)),
             Setting::SurfaceVideo(i, key) => format!("{} · {}", surface(i), key.label().to_lowercase()),
             Setting::SurfaceVideoFx(i, key) => format!("{} · tempo sur {}", surface(i), key.label().to_lowercase()),
+            Setting::SurfacePlace(i, place) => format!("{} · {}", surface(i), place.label().to_lowercase()),
+            Setting::FixturePlace(i, place) => format!("{} · {}", fixture(i), place.label().to_lowercase()),
             Setting::MediaVideo(m, key) => format!("{} · {}", media_name(m), key.label().to_lowercase()),
             Setting::MediaVideoFx(m, key) => format!("{} · tempo sur {}", media_name(m), key.label().to_lowercase()),
         }
@@ -222,6 +224,7 @@ impl Show {
             Setting::Attr(i, a) => Value::Number(self.attr(i, a)),
             Setting::FixtureIntensity(_) => Value::Number(self.output.number(setting, 0.0)),
             Setting::SurfaceAdjust(_, a) => Value::Number(self.output.number(setting, a.neutral())),
+            Setting::SurfacePlace(_, place) | Setting::FixturePlace(_, place) => Value::Number(self.output.number(setting, place.rest())),
             other => Value::Number(self.output.number(other, 1.0)),
         }
     }

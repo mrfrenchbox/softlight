@@ -577,7 +577,8 @@ Une grande timeline par morceau : la ligne de temps de toute la chanson, sur laq
 - **Clic droit sur une piste** (ou « Ajouter à… », à l'endroit de la tête de lecture) : une scène, une cue, une vidéo ou une image sur une surface, un marqueur. Un média se glisse aussi depuis la médiathèque : il va sur la surface sélectionnée.
 - Un bloc se glisse le long du temps et d'une piste à l'autre, s'étire par ses bords, et s'accroche à la grille et aux autres blocs (l'aimant du haut coupe l'accroche).
 - **Une scène** se lance au début de son bloc, avec son fondu, et continue après lui jusqu'à la suivante (le trait fin). **Une cue** est tenue du début à la fin de son bloc. **Une vidéo** joue sur sa surface du début à la fin de son bloc, puis la surface revient à ce que dit la scène.
-- **Animer un réglage** ajoute une courbe : double-clic pour une clé, glisse-la, clic droit pour l'effacer ou changer sa forme.
+- **Animer un réglage** ajoute une courbe pour ce qui est choisi (surface, projecteurs, média) : double-clic pour une clé, glisse-la. Clic droit sur une clé : **taper sa valeur**, ou l'effacer. Clic droit sur la courbe : ses options.
+- **Déplacer une surface ou un tube** : « Gauche-droite », « Haut-bas », « Taille » et « Angle », en haut du même menu. Les valeurs partent de sa place sur le plan (le trait gris au milieu de la courbe) : 0 m, 100 %, 0°. 360° font un tour, 720° deux tours. La sortie vidéo et les pixels des tubes suivent. Sa place sur le plan ne change pas : timeline arrêtée, tout y revient, et une correction de calage vaut toujours pour tout le show. En Édition, les poignées restent à la place du plan.
 - **Marqueurs** : « Refrain », « Drop »… Un clic dessus y va ; clic droit pour le renommer ou l'enlever.
 - Ctrl + molette pour zoomer, molette pour se déplacer, clic ou glissé sur la règle pour déplacer la tête de lecture. Ctrl+Z annule.
 

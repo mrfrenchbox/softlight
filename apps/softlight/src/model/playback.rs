@@ -461,7 +461,8 @@ impl Show {
         let missing_in_target: Vec<Setting> = from.iter().map(|(s, _)| *s).filter(|s| !target.contains(*s)).collect();
         let missing_in_from: Vec<Setting> = target.iter().map(|(s, _)| *s).filter(|s| !from.contains(*s)).collect();
         for setting in missing_in_target {
-            if let Some(rest) = self.resting_value(setting).or_else(|| silent(from.get(setting))) {
+            let from_there = setting.place().map(|place| Value::Number(place.rest_near(from.number(setting, 0.0))));
+            if let Some(rest) = from_there.or_else(|| self.resting_value(setting)).or_else(|| silent(from.get(setting))) {
                 target.set(setting, rest);
             }
         }
@@ -487,6 +488,7 @@ impl Show {
             Setting::SurfaceOpacity(_) => number(1.0),
             Setting::SurfaceAdjust(_, a) => number(a.neutral()),
             Setting::Attr(i, a) => number(self.attr_default(i, a)),
+            Setting::SurfacePlace(_, place) | Setting::FixturePlace(_, place) => number(place.rest()),
             Setting::MediaParam(m, key) => self.library.get(m).map(|m| Value::Number(m.defaults.number(key.index()))),
             Setting::MediaVideo(_, key) => number(key.default_unit()),
             Setting::SurfaceVideo(s, key) => number(self.base_output.media(Setting::SurfaceMedia(s)).map_or_else(|| key.default_unit(), |m| self.media_video(m, key))),

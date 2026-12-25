@@ -814,7 +814,8 @@ pub const fn surface_of(setting: Setting) -> Option<usize> {
         | Setting::SurfaceOpacityFx(i)
         | Setting::SurfaceAdjustFx(i, _)
         | Setting::SurfaceVideo(i, _)
-        | Setting::SurfaceVideoFx(i, _) => Some(i),
+        | Setting::SurfaceVideoFx(i, _)
+        | Setting::SurfacePlace(i, _) => Some(i),
         _ => None,
     }
 }
@@ -823,7 +824,7 @@ pub const fn surface_of(setting: Setting) -> Option<usize> {
 #[must_use]
 pub const fn fixture_of(setting: Setting) -> Option<usize> {
     match setting {
-        Setting::FixtureIntensity(i) | Setting::FixtureColor(i) | Setting::FixturePixelMap(i) | Setting::Attr(i, _) | Setting::AttrFx(i, _) => Some(i),
+        Setting::FixtureIntensity(i) | Setting::FixtureColor(i) | Setting::FixturePixelMap(i) | Setting::Attr(i, _) | Setting::AttrFx(i, _) | Setting::FixturePlace(i, _) => Some(i),
         _ => None,
     }
 }
