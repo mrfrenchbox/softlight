@@ -70,6 +70,8 @@ fn images_of_the_fixture_inspector() {
     picture("inspecteur-lyres", &Pins::default(), None, &as_it_is);
     let pinned = Pins::default().with_row_toggled(Attribute::Zoom).with_section_toggled(pins::Section::Family(Family::Color));
     picture("inspecteur-lyres-epingles", &pinned, None, &as_it_is);
+    // Position pinned, open: the joystick, the presets, the motors' speed.
+    picture("inspecteur-lyres-position", &Pins::default().with_section_toggled(pins::Section::Family(Family::Position)), None, &as_it_is);
     picture("inspecteur-lyres-menu", &Pins::default(), Some("Intensité"), &as_it_is);
     picture("inspecteur-lyres-menu-section", &Pins::default(), Some("POSITION"), &as_it_is);
     let nothing = Pins::default().with_row_toggled(Attribute::Dimmer);

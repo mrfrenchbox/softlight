@@ -1,6 +1,6 @@
 # Propositions de la nuit du 25 décembre 2026
 
-Rien de ce qui suit n'est codé, sauf la colonne de droite (section 4), choisie et codée le 25 décembre. Pour chaque sujet : ce que ça apporterait, comment je m'y prendrais, ce que ça coûte, puis les questions pour l'utilisateur. Ses réponses se notent ici ; le plan (`plan-vague3.md`) et la feuille de route (`roadmap.md`) suivent ensuite.
+Rien de ce qui suit n'est codé, sauf la colonne de droite (section 4), choisie et codée le 25 décembre, et la coupure des lasers d'une touche ou du téléphone (section 7). Pour chaque sujet : ce que ça apporterait, comment je m'y prendrais, ce que ça coûte, puis les questions pour l'utilisateur. Ses réponses se notent ici ; le plan (`plan-vague3.md`) et la feuille de route (`roadmap.md`) suivent ensuite.
 
 ## 1. Appli Android de la télécommande (étape 4.8)
 
@@ -168,6 +168,17 @@ Possible avec l'un ou l'autre : renommer et changer de mode sans supprimer ; une
 3. Changer le mode ou le nom d'un projecteur sans le supprimer : utile ? (C'est le plus gros des deux travaux : le patch et le canevas doivent suivre ensemble, annulation comprise.)
 4. Croquis A (une vue Lumières à part), B (la fiche dans la colonne de droite), les deux, ou autre chose ?
 5. La carte des univers, où l'on glisse un bloc pour le réadresser : utile, ou gadget ?
+
+## 7. Petites idées qui attendent ton avis (25 décembre, suite)
+
+Faite sans attendre, parce qu'elle ne fait que renforcer une sécurité : couper les lasers d'une touche MIDI, d'un bouton de la manette ou du téléphone (`suite-2026-12-25.md`, étape 11). Les autres changent ce que tu vois ou demandent un choix, donc j'attends ta réponse :
+
+- **Retard du son pour un projecteur lent** : le son des vidéos arrive avant l'image d'un vidéoprojecteur qui traite l'image. Un réglage « Retard du son » (en millisecondes) dans le menu du son, gardé par l'ordinateur, est simple à brancher. Deux limites : le moteur du son relance une piste en avance de plus d'un quart de seconde, donc le retard serait plafonné à 200 ms environ ; et les lumières, elles, ne sont pas retardées. Questions : faut-il retarder aussi le morceau de la grande timeline (il se décalerait des lumières), ou seulement le son des vidéos ? 200 ms suffisent-ils pour tes projecteurs ?
+- **Alerte de batterie** : sur un portable, « Sur batterie · 23 % » en orange dans la barre d'état dès que le chargeur est débranché, en rouge sous 10 %. Utile surtout sur le Mac. Il faudrait une petite bibliothèque de plus (`starship-battery`, celle du terminal Starship) ou lancer des programmes du système, et je ne peux l'essayer ni sur Mac ni sur un portable ici. Question : utile pour toi ?
+- **Schéma de la manette** : dans la vue Interfaces, la manette dessinée avec ce que fait chaque bouton, au lieu de la seule liste repliée. Question : utile, ou la liste suffit ?
+- **Limite de flashs par seconde** (sécurité du public, épilepsie) : brider les stroboscopes et les effets qui clignotent à 3 flashs par seconde. Il faut décider ce qui compte comme flash (le stroboscope d'une lyre, une intensité qui clignote au tempo, une vidéo) et si c'est allumé au départ. Question : en veux-tu une, et pour quoi ?
+- **Test canal par canal** d'un projecteur sans notice : il irait avec l'écran « Lumières et patch » (section 6). Question : l'ajouter au croquis ?
+- **Laser** : un filtre « Lasers » dans la liste Fixes ; une valeur de coupure par canal, pour un laser qui ne s'éteint pas à 0. Question : ton laser en a-t-il besoin ? (Sa notice le dit.)
 
 ## Sources
 
