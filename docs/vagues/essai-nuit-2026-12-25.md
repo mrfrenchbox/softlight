@@ -110,6 +110,7 @@ Horloge « Timecode » d'une grande timeline, puis MIDI, réseau (Art-Net) ou en
 | Si tu as un projecteur RGBA ou RGBWA : pastille Blanc, puis Ambre, puis une palette « Jaune » | le blanc reste sur le rouge, le vert et le bleu ; l'ambre s'allume pour les couleurs chaudes ; dis-nous si la teinte ressemble au plan | |
 | Si tu as une lyre CMY (ou CMY + roue) : une pastille, puis le pixel mapping sur une vidéo | les drapeaux prennent la couleur, la roue reste ouverte, le gradateur suit la luminosité ; un drapeau réglé dans « Valeurs manuelles » garde sa valeur | |
 | Deux sorties côte à côte sur la même vidéo, « Retard » à 200 ms sur l'une (section Calage) | l'une suit l'autre avec un temps de retard, sans saccade ; Ctrl+B les coupe toutes les deux au même instant ; avec un processeur LED, cherche la valeur qui les remet ensemble | |
+| Une scène suivante avec une vidéo H.264 (ou H.265, ProRes…) qui n'est pas encore sur sa surface, puis Go | la vidéo apparaît avec sa première image tout de suite, sans garder un instant l'image d'avant ; pareil pour une vidéo qui arrive à mi-chemin d'un fondu | |
 
 ## 7. Le laser
 

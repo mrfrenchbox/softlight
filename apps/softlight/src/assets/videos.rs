@@ -3,6 +3,13 @@
 //! it otherwise have their own, plus one per library thumbnail still
 //! waiting for its picture. A player plays only while something asks for
 //! its pictures; one nobody asked for lately is stopped (`retire_idle`).
+//!
+//! The videos about to start (the next scene's, and those a scene fading
+//! in brings half-way) get their players ahead, waiting at their in point
+//! with their first pictures decoded (`make_ready`): the new playhead that
+//! starts one takes that player (`request`), so its first picture is there
+//! at once instead of a moment later (an `ffmpeg` takes about a tenth of a
+//! second to give its first).
 //! A video that cannot be read gives a short reason (`error`), shown by the
 //! media inspector; its thumbnail then leaves it alone (`failed`), so its
 //! player is forgotten like any other, and tries it again now and then. A
@@ -57,6 +64,9 @@ impl Default for Opener {
 pub enum Stream {
     /// A playhead, shared by every surface that plays alike.
     Head(HeadId),
+    /// A video about to start, waiting at its in point (seconds, as
+    /// `f64::to_bits`): the playhead that starts it there takes the player.
+    Ready(PathBuf, u64),
     /// A library thumbnail: the first picture of the file.
     Thumbnail(PathBuf),
     /// The media grid's picture under the pointer, which moves.
@@ -158,8 +168,14 @@ fn options(able: Able, stream: &Stream) -> Options {
         ffmpeg: crate::assets::ffmpeg().map(Path::to_path_buf),
         blocks: able.blocks,
         one_core: matches!(stream, Stream::Hovered(_)),
-        card: !able.processor_only && matches!(stream, Stream::Head(_)),
+        card: !able.processor_only && matches!(stream, Stream::Head(_) | Stream::Ready(..)),
     }
+}
+
+/// The player made ready for a playhead of `path` that starts at the in
+/// point of `want`.
+fn ready_at(path: &Path, want: &Want) -> Stream {
+    Stream::Ready(path.to_path_buf(), Playhead::start(want.span).time.to_bits())
 }
 
 /// What the graphics card does for videos.
@@ -187,7 +203,7 @@ impl Videos {
         }
         self.able.processor_only = !card;
         for (stream, playing) in &mut self.playing {
-            if matches!(stream, Stream::Head(_)) {
+            if matches!(stream, Stream::Head(_) | Stream::Ready(..)) {
                 playing.player = (self.opener.0)(playing.path.clone(), options(self.able, stream));
                 playing.opened = self.now;
             }
@@ -195,14 +211,16 @@ impl Videos {
     }
 
     /// The best picture of `stream`, a playhead of `path` where `want`
-    /// says: started the first time (its picture comes a moment later),
+    /// says: started the first time (its picture comes a moment later,
+    /// unless a player was made ready at its in point: it takes that one),
     /// and opened again now and then while it cannot play (`try_again`).
     pub fn request(&mut self, stream: Stream, path: &Path, want: &Want) -> Option<Arc<Picture>> {
         let (now, able) = (self.now, self.able);
         match self.playing.get_mut(&stream) {
             None => {
-                let player = (self.opener.0)(path.to_path_buf(), options(able, &stream));
-                self.playing.insert(stream.clone(), Playing::new(player, path.to_path_buf(), now));
+                let ready = matches!(stream, Stream::Head(_)).then(|| self.playing.remove(&ready_at(path, want))).flatten();
+                let playing = ready.unwrap_or_else(|| Playing::new((self.opener.0)(path.to_path_buf(), options(able, &stream)), path.to_path_buf(), now));
+                self.playing.insert(stream.clone(), playing);
             }
             Some(playing) => {
                 if playing.try_again(now) {
@@ -218,6 +236,14 @@ impl Videos {
             playing.last = Some(picture);
         }
         playing.last.clone()
+    }
+
+    /// Makes a player of `path` ready where `want` starts, its in point, for
+    /// a playhead that starts there soon (`Show::videos_to_ready`): opened
+    /// the first time, then kept, its first pictures decoded, as long as it
+    /// is asked for at every frame.
+    pub fn make_ready(&mut self, path: &Path, want: &Want) {
+        self.request(ready_at(path, want), path, want);
     }
 
     /// A picture of `path` for its thumbnail: one a player already gave,

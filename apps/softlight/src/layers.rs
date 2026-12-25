@@ -272,6 +272,10 @@ impl Layers {
         gpu.draw_preview(rs, &frame, &mut encoder, show, assets);
         gpu.draw_trials(rs, &frame, &mut encoder, show, assets);
         gpu.draw_hovered(rs, &frame, &mut encoder, show, assets);
+        // After the surfaces: a playhead that started takes its player first.
+        for (path, want) in show.videos_to_ready() {
+            assets.videos.make_ready(path, &want);
+        }
         gpu.programs.finish_frame(&rs.queue);
         rs.queue.submit([encoder.finish()]);
         gpu.after_submit(&rs.device, self.frame);

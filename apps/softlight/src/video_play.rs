@@ -14,7 +14,12 @@
 //! of `model/video.rs`), on the window's thread or the playback thread, so
 //! videos go on while the window is hidden. The window's thread then reads
 //! what to show (`showing`), and brings what is learnt of the files
-//! (`note_clip`).
+//! (`note_clip`). It also says what a launched scene still brings
+//! (`awaited`) and where a scene would start a video (`starting`): the
+//! players of the videos about to start are made ready ahead
+//! (`assets/videos.rs`).
+//! A new playhead takes the one made ready for its in point; nothing here
+//! changes for it.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
@@ -279,6 +284,42 @@ impl VideoPlay {
             black: seat.black_end && head.at.ended(span, mode),
             still: self.held.contains(&viewer),
         })
+    }
+
+    /// The videos a launched scene or cue brings to surfaces that are not
+    /// there yet (a fade puts them on half-way), but for those a big
+    /// timeline places: (surface, library entry).
+    pub fn awaited(&self) -> impl Iterator<Item = (usize, usize)> + '_ {
+        self.brought.iter().filter_map(|(viewer, brought)| match viewer {
+            Viewer::Surface(surface) if brought.since.is_none() => Some((*surface, brought.media)),
+            _ => None,
+        })
+    }
+
+    /// Where a scene that brings `media` (its file `path`, played with
+    /// `settings`) to `viewer` now would start it, when that is on a new
+    /// playhead at its in point: what a player made ready for it ahead
+    /// wants (`assets::Videos::make_ready`). `None` when it would go on, or
+    /// start again, on a playhead there already (the viewer's own, or that
+    /// of another viewer playing it alike), or go back to where it was left
+    /// (« Reprendre où elle en était »).
+    #[must_use]
+    pub fn starting(&self, viewer: Viewer, media: usize, path: &Path, settings: &VideoSettings) -> Option<Want> {
+        let moment = self.last?;
+        let head_of = |seat: &Seat| self.heads.iter().find(|h| h.id == seat.head);
+        let own = self.seats.iter().any(|s| s.viewer == viewer && s.media == media && head_of(s).is_some_and(|h| h.path == path));
+        let alike = self.heads.iter().any(|h| h.path == path && h.playback == settings.playback);
+        if own || alike {
+            return None;
+        }
+        let clip = self.clips.get(path);
+        let span = span_of(clip, &settings.playback);
+        let mode = mode_of(clip, &settings.playback, span, moment.limit);
+        let left = self.left.get(&(viewer, path.to_path_buf())).or_else(|| self.left_last.get(path));
+        if settings.resume && left.is_some_and(|at| !at.ended(span, settings.playback.mode)) {
+            return None;
+        }
+        Some(Want { head: Playhead::start(span), span, mode, rate: settings.playback.pace.rate(span, mode, moment.bpm), limit: moment.limit })
     }
 
     /// Whether a ping-pong asked of `path` cannot be played (the way back
