@@ -1,6 +1,8 @@
 //! The lasers' rules on real shows: nothing lights up while the switch is
 //! off, whatever the show asks; the blackout and the master at 0 cut them
-//! at once; their shutter follows the intensity; a laser is known by its
+//! at once, the blackout for good (it cuts the switch, and the switch
+//! cannot be turned on during it); their shutter follows the intensity; a
+//! laser is known by its
 //! name or by the user's mark, kept in the show file, the switch never;
 //! a mark is one undo step.
 
@@ -77,7 +79,7 @@ fn nothing_lights_up_while_the_switch_is_off_whatever_the_show_asks() {
 }
 
 #[test]
-fn the_blackout_and_the_master_at_zero_cut_them_at_once() {
+fn the_blackout_cuts_the_switch_and_the_master_at_zero_holds_them() {
     let (mut show, patch) = rig();
     lit(&mut show);
     crate::real_types::sync(&mut show, &patch);
@@ -89,11 +91,26 @@ fn the_blackout_and_the_master_at_zero_cut_them_at_once() {
     frames.universe(1).unwrap().blacked_out_into(&mut out);
     assert_eq!(out.get(2), Ok(0), "the output's own blackout cuts the pattern too");
     show.blackout = false;
-    assert!(show.laser_on, "the blackout leaves the switch on: they come back");
+    assert!(!show.laser_on, "the blackout cut the switch: lifting it never lights them again");
+    assert_eq!(levels(&dmx(&mut show, &patch), 1..=11), CUT, "still dark once the blackout is lifted");
+    show.light_lasers();
     show.master = 0.0;
     assert_eq!(levels(&dmx(&mut show, &patch), 1..=11), CUT);
+    assert!(show.laser_on, "the master at 0 holds them, the switch stays on");
     show.master = 0.4;
     assert_eq!(levels(&dmx(&mut show, &patch), 1..=1), [227], "above 0 the shutter opens");
+}
+
+#[test]
+fn during_a_blackout_the_lasers_cannot_be_switched_on() {
+    let (mut show, patch) = rig();
+    crate::real_types::sync(&mut show, &patch);
+    show.blackout = true;
+    show.light_lasers();
+    assert!(!show.laser_on, "the blackout is lifted first");
+    show.blackout = false;
+    show.light_lasers();
+    assert!(show.laser_on);
 }
 
 #[test]

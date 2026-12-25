@@ -32,7 +32,7 @@
 - Tests : tous les tests du workspace passent (1679+ avant la branche, nouveaux tests model/pads/midi ajoutes)
 - clippy : 0 avertissement sur tout le workspace
 - Check Windows : OK
-- Hypotheses prises sans Francois : clavier/palette lancent mais n'arretent pas une cue tenue ; souris sur la carte lance au clic-enfonce et arrete au relache (meme si la souris quitte la carte) ; gachettes L2/R2 lancent au depassement mais n'arretent pas ; pont IA garde le basculement.
+- Hypotheses prises sans l'utilisateur : clavier/palette lancent mais n'arretent pas une cue tenue ; souris sur la carte lance au clic-enfonce et arrete au relache (meme si la souris quitte la carte) ; gachettes L2/R2 lancent au depassement mais n'arretent pas ; pont IA garde le basculement.
 - Tableau des branches vague3 :
   - cue-tenue : TERMINEE
   - telecommande-web : pas commencee

@@ -1,6 +1,6 @@
 //! Points of a shape on the plan: a double-click on an edge adds one, a
 //! right-click on a point of the selected surface takes it out (chosen by
-//! François on 24 December), and a magnifier shows large the point being
+//! the user on 24 December), and a magnifier shows large the point being
 //! placed, with the arrow keys too.
 //!
 //! Called by `canvas` every frame the plan is shown, on the window's

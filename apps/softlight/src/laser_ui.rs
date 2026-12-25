@@ -8,8 +8,10 @@
 //! (« Allumer les lasers ? »: nobody in the beams, the laser's key or
 //! emergency stop at hand); only « Allumer les lasers » turns it on, never
 //! Enter, so a key held for something else cannot. On, it is orange
-//! (« Laser allumé ») and one click cuts it, at once. While the question
-//! is on screen (`asking`) the window runs no shortcut, palette entry nor
+//! (« Laser allumé ») and one click cuts it, at once. The blackout cuts it
+//! too (`Show::follow_lasers`): during one, the question says to lift the
+//! blackout first and its button is greyed. While the question is on
+//! screen (`asking`) the window runs no shortcut, palette entry nor
 //! action; Ctrl+B still answers first. The question waits in egui's
 //! memory (UI state only).
 //!
@@ -26,6 +28,9 @@ use crate::theme;
 
 /// The question's width, in points.
 const WIDTH: f32 = 400.0;
+
+/// Why the lasers cannot be switched on during a blackout.
+const BLACKOUT_FIRST: &str = "Le noir d'urgence a coupé les lasers. Relève d'abord le noir (Ctrl+B), puis rallume-les ici (une question est posée avant).";
 
 /// Where the question waits for its answer.
 fn pending_id() -> Id {
@@ -52,14 +57,10 @@ pub fn top_button(ui: &mut Ui, show: &mut Show, short: bool) {
         return;
     }
     let (text, fill, color, hint) = if show.laser_on {
-        let held = if show.blackout {
-            "\nRetenus pour l'instant par le noir d'urgence : ils reviennent quand il est levé."
-        } else if show.master <= 0.0 {
-            "\nRetenus pour l'instant par le master à 0."
-        } else {
-            ""
-        };
-        (format!("{} {}", icon::SPARKLE, if short { "Laser" } else { "Laser allumé" }), theme::WARN, theme::BG_CANVAS, format!("Les lasers s'allument dès que les scènes, les cues ou les timelines le demandent.{held}\nCliquer pour les couper, tout de suite."))
+        let held = if show.master <= 0.0 { "\nRetenus pour l'instant par le master à 0 : ils reviennent quand il remonte." } else { "" };
+        (format!("{} {}", icon::SPARKLE, if short { "Laser" } else { "Laser allumé" }), theme::WARN, theme::BG_CANVAS, format!("Les lasers s'allument dès que les scènes, les cues ou les timelines le demandent.{held}\nLe noir d'urgence les coupe pour de bon.\nCliquer pour les couper, tout de suite."))
+    } else if show.blackout {
+        (format!("{} {}", icon::PROHIBIT, if short { "Laser" } else { "Laser coupé" }), theme::BG_CARD, theme::TEXT, BLACKOUT_FIRST.to_owned())
     } else {
         (format!("{} {}", icon::PROHIBIT, if short { "Laser" } else { "Laser coupé" }), theme::BG_CARD, theme::TEXT, "Les lasers sont coupés : rien ne sort, quoi que demande le show. Cliquer pour les allumer (une question est posée avant).".to_owned())
     };
@@ -91,10 +92,14 @@ pub fn serve(ctx: &egui::Context, show: &mut Show) {
         ui.label("Les lasers du show s'allumeront dès que les scènes, les cues ou les timelines le demandent.");
         ui.add_space(theme::UNIT * 0.5);
         ui.label(RichText::new("Avant : personne dans les faisceaux ni dans leur direction, la clé ou l'arrêt d'urgence du laser à portée de main. softlight n'est pas un dispositif de sécurité.").color(theme::WARN));
+        if show.blackout {
+            ui.add_space(theme::UNIT * 0.5);
+            ui.label(RichText::new(BLACKOUT_FIRST).strong());
+        }
         ui.add_space(theme::UNIT);
         ui.horizontal(|ui| {
             let light = egui::Button::new(RichText::new(format!("{}  Allumer les lasers", icon::SPARKLE)).color(theme::BG_CANVAS)).fill(theme::WARN);
-            yes = ui.add(light).clicked();
+            yes = ui.add_enabled(!show.blackout, light).on_disabled_hover_text("Relève d'abord le noir d'urgence (Ctrl+B).").clicked();
             no = ui.add(egui::Button::new("Annuler").shortcut_text("Échap")).clicked();
         });
     });
@@ -131,9 +136,10 @@ pub fn state_line(ui: &mut Ui, show: &Show, selected: &[usize]) {
     }
     let which = if lasers == selected.len() { String::new() } else { format!(" ({lasers} sur {})", selected.len()) };
     let (text, color) = match (show.laser_on, show.lasers_armed()) {
+        (false, _) if show.blackout => (format!("{} Laser coupé{which} par le noir d'urgence : une fois le noir levé, rallume-le avec le bouton « Laser coupé » en haut.", icon::PROHIBIT), theme::TEXT_MUTED),
         (false, _) => (format!("{} Laser coupé{which} : rien ne sort. Pour l'allumer : bouton « Laser coupé » en haut.", icon::PROHIBIT), theme::TEXT_MUTED),
         (true, true) => (format!("{} Laser allumé{which} : il s'allume avec son intensité.", icon::SPARKLE), theme::WARN),
-        (true, false) => (format!("{} Laser allumé{which}, retenu par le noir ou le master à 0.", icon::SPARKLE), theme::TEXT_MUTED),
+        (true, false) => (format!("{} Laser allumé{which}, retenu par le master à 0.", icon::SPARKLE), theme::TEXT_MUTED),
     };
     ui.label(RichText::new(text).small().color(color));
 }

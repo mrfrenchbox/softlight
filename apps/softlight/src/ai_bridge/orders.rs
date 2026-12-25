@@ -214,7 +214,8 @@ fn answer(show: &mut Show, history: &History, request: Request) -> Result<String
         }
         Request::Blackout => {
             show.blackout = true;
-            Ok("NOIR D'URGENCE déclenché : toute la lumière est coupée. Seul un humain peut le lever.".to_owned())
+            let lasers = if show.has_laser() { " Les lasers sont coupés aussi : après le noir, seul un humain peut les rallumer." } else { "" };
+            Ok(format!("NOIR D'URGENCE déclenché : toute la lumière est coupée. Seul un humain peut le lever.{lasers}"))
         }
         Request::SetVideo { on } => {
             show.video_on = on;

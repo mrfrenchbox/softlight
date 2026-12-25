@@ -10,11 +10,15 @@
 //! marked (nothing is sent to it anyway). A patch fixture no canvas
 //! fixture drives is one when its type is named so: it is cut as well.
 //!
-//! The switch (`Show::laser_on`) is off at launch, for every show opened
-//! and once the show has no laser left (`follow_lasers`, at every tick); it
-//! is never saved. Only a click on the top bar, then a confirmation, turns
-//! it on: no MIDI control, phone, gamepad or AI can. The blackout does not
-//! touch it: the lasers come back when the blackout is lifted. While the
+//! The switch (`Show::laser_on`) is off at launch, for every show opened,
+//! once the show has no laser left and at a blackout (`follow_lasers`, at
+//! every tick); it is never saved. Only a click on the top bar, then a
+//! confirmation, turns it on, never during a blackout: no MIDI control,
+//! phone, gamepad or AI can. Lifting the blackout therefore never lights
+//! the lasers again: a human switches them back on (the user's choice of
+//! 25 December 2026, safer than lasers coming back on their own). The
+//! master at 0 only holds them: they come back when it rises, like the
+//! rest of the light. While the
 //! lasers may not light up (switch off, blackout, master at 0: `armed`),
 //! every channel of every laser is at 0 but those that move it, its
 //! shutter closed where its file says (`sl_show::Lasers`, the last word
@@ -121,18 +125,21 @@ impl Show {
         self.laser_on = false;
     }
 
-    /// The switch on, when the show has a laser. Only the top bar's
-    /// question calls it (`laser_ui.rs`).
+    /// The switch on, when the show has a laser and no blackout is on (the
+    /// blackout would cut it at the next tick). Only the top bar's question
+    /// calls it (`laser_ui.rs`).
     pub fn light_lasers(&mut self) {
-        self.laser_on = self.has_laser();
+        self.laser_on = self.has_laser() && !self.blackout;
     }
 
     /// The switch goes off once the show has no laser left (one removed,
     /// unmarked, or another type patched): it never waits, on, for the
-    /// next one. Called at every tick, once the mirror of the patch is up
-    /// to date.
+    /// next one. It goes off at a blackout too, whatever set it (keyboard,
+    /// button, gamepad, MIDI, phone, AI): once lifted, the lasers stay
+    /// dark until a human switches them on again. Called at every tick,
+    /// once the mirror of the patch is up to date.
     pub fn follow_lasers(&mut self) {
-        if self.laser_on && !self.has_laser() {
+        if self.laser_on && (self.blackout || !self.has_laser()) {
             self.laser_on = false;
         }
     }

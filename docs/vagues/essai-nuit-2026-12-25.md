@@ -115,7 +115,8 @@ Horloge « Timecode » d'une grande timeline, puis MIDI, réseau (Art-Net) ou en
 | Ajoute-le (type intégré « Laser DMX générique », compare le tableau des canaux avec sa notice) | il arrive dans Fixes ; l'interrupteur « Laser » apparaît en haut, coupé | |
 | Interrupteur coupé, une scène qui allume le laser | **rien ne sort** ; sur le plan, des pointillés gris | |
 | Allume l'interrupteur (un clic, puis « Allumer les lasers ») | il sort ; le bouton est orange | |
-| Noir d'urgence, puis master à 0 | il s'éteint aussitôt, et revient quand tu relèves | |
+| Noir d'urgence, puis relève-le | il s'éteint aussitôt et **reste éteint** ; l'interrupteur est coupé, il faut le rallumer | |
+| Master à 0, puis remonte-le | il s'éteint, puis revient avec le master | |
 | Un clic sur l'interrupteur | coupé tout de suite | |
 | Ferme et rouvre le show | l'interrupteur est coupé | |
 

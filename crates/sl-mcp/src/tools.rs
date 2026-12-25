@@ -129,7 +129,7 @@ fn playing_tools() -> Vec<Tool> {
         tool("stop_all_cues", "Arrête toutes les cues qui jouent. Comme à la main, Ctrl+Z ne l'annule pas.", vec![]),
         tool("set_master", "Règle le master (0 à 1). Comme à la main, Ctrl+Z ne l'annule pas.", vec![unit("level", "0 à 1")]),
         tool("set_tempo", "Règle le tempo en BPM (20 à 300). Comme à la main, Ctrl+Z ne l'annule pas.", vec![("bpm", json!({ "type": "number", "minimum": 20, "maximum": 300 }))]),
-        tool("blackout", "Déclenche le NOIR D'URGENCE : toute la lumière coupée. Seul un humain peut le lever (clavier, manette, écran) ; aucun outil ne le lève.", vec![]),
+        tool("blackout", "Déclenche le NOIR D'URGENCE : toute la lumière coupée, et l'interrupteur des lasers aussi. Seul un humain peut le lever (clavier, manette, écran), puis rallumer les lasers ; aucun outil ne le fait.", vec![]),
         tool("set_video", "Envoie les sorties vidéo sur leurs écrans (true), ou les retire (false).", vec![("on", json!({ "type": "boolean" }))]),
         tool("start_timeline", "Lance une grande timeline depuis son début, à la place de celle qui est en place. Au tempo, elle part sur la mesure suivante. Comme à la main, Ctrl+Z ne l'annule pas.", vec![text("timeline", "nom ou numéro de la grande timeline (list_timelines)")]),
         tool("pause_timeline", "Met en pause la grande timeline en place, ou la relance là où elle était. Comme à la main, Ctrl+Z ne l'annule pas.", vec![]),
