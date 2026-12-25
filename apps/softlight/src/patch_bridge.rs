@@ -33,7 +33,7 @@
 use std::collections::HashMap;
 
 use sl_engine::Frames;
-use sl_show::{Address, Attribute as Real, CellLights, Command, Fixture, FixtureId, Values};
+use sl_show::{Address, Attribute as Real, CellLights, Command, Fixture, FixtureId, Lasers, Values};
 
 use crate::fixtures::{self, Attribute as Canvas};
 use crate::model::{Element, Group, Kind, Member, Show};
@@ -192,6 +192,8 @@ pub struct Buffers {
     values: Values,
     /// The light given to their cells.
     cells: CellLights,
+    /// The lasers among them, and whether they may light up.
+    lasers: Lasers,
 }
 
 /// Works out the values every patched fixture is given right now, into
@@ -260,9 +262,9 @@ fn shutter_value(show: &Show, index: usize, real: &crate::real_types::RealType) 
 /// mirror of the patch must be up to date (`real_types::sync`); pixel-mapped
 /// fixtures take the canvas pictures of `sampled`.
 pub fn frames(show: &Show, patch: &sl_show::Show, sampled: &Sampled, buffers: &mut Buffers) -> Frames {
-    let Buffers { placed, values, cells } = buffers;
+    let Buffers { placed, values, cells, lasers } = buffers;
     live_values(&PixelMap::new(show, sampled, placed), values, cells);
-    sl_show::render::render_cells(patch.patch(), values, cells, show.master)
+    sl_show::render::render_cells(patch.patch(), values, cells, lasers, show.master)
 }
 
 /// Whether softlight can set how much light a mode gives: through a
