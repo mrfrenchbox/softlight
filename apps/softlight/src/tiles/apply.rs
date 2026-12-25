@@ -283,6 +283,18 @@ fn heads(show: &Show, targets: &[usize]) -> Vec<Vec<usize>> {
 
 /// A ready position: each group aimed from where its heads are.
 fn position(show: &Show, targets: &[usize], look: aim::Look, choices: Choices) -> Vec<(Setting, f32)> {
+    aimed(show, targets, choices, |rig, heads| aim::aim(look, rig, heads))
+}
+
+/// Every target that turns, its beam on `point` of the stage's floor
+/// (metres on the plan).
+pub fn aim_at(show: &Show, targets: &[usize], point: egui::Pos2, choices: Choices) -> Vec<Change> {
+    numbers_by_setting(aimed(show, targets, choices, |rig, heads| aim::aim_at(point, rig, heads)))
+}
+
+/// Pan and tilt of each group's heads, as `aim` gives them for its heads
+/// where they are.
+fn aimed(show: &Show, targets: &[usize], choices: Choices, aim: impl Fn(Rig, &[Head]) -> Vec<(f32, f32)>) -> Vec<(Setting, f32)> {
     let rig = Rig { width: show.stage.width(), depth: show.stage.depth(), floor: choices.floor, pan_reversed: choices.pan_reversed, tilt_reversed: choices.tilt_reversed };
     let mut values = Vec::new();
     for set in heads(show, targets) {
@@ -295,7 +307,7 @@ fn position(show: &Show, targets: &[usize], look: aim::Look, choices: Choices) -
                 Head { at: show.elements.get(*i).map_or(egui::Pos2::ZERO, |e| e.pos), pan_degrees: limits.pan.degrees, tilt_degrees: limits.tilt.degrees, now: (now(Attribute::Pan), now(Attribute::Tilt)) }
             })
             .collect();
-        for (i, (pan, tilt)) in set.iter().zip(aim::aim(look, rig, &group)) {
+        for (i, (pan, tilt)) in set.iter().zip(aim(rig, &group)) {
             values.extend(AXES.iter().zip([pan, tilt]).filter(|(a, _)| show.has_attribute(*i, **a)).map(|(a, v)| (Setting::Attr(*i, *a), v)));
         }
     }

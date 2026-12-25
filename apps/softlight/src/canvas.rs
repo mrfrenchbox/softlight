@@ -139,6 +139,8 @@ pub struct CanvasState {
     /// What was under the pointer at the last right press that opened a
     /// menu: the menu stays open over several frames and stays about it.
     context_target: Option<Hit>,
+    /// Where on the stage the right button went down, for « Viser ici ».
+    context_point: Option<Pos2>,
     /// What a right press chose, until the button is let go
     /// (`right_click`).
     right: crate::right_click::RightPress<Hit>,
@@ -163,6 +165,7 @@ impl CanvasState {
     pub fn forget_numbers(&mut self) {
         self.locate = None;
         self.context_target = None;
+        self.context_point = None;
         self.right = crate::right_click::RightPress::default();
     }
 

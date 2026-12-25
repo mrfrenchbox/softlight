@@ -212,6 +212,22 @@ fn a_ready_position_aims_each_head_and_is_held_by_hand() {
 }
 
 #[test]
+fn viser_ici_turns_each_head_towards_the_point_and_leaves_its_movement() {
+    let (mut show, _) = rig();
+    play(&mut show, &HEROES, Family::Movement, "Cercle");
+    let moving = show.live.effect(Setting::AttrFx(0, Attribute::Pan));
+    assert!(moving.is_some());
+    // Between the two Heroes, at x = 2 and 5: they turn towards each other.
+    let changes = aim_at(&show, &HEROES, egui::Pos2::new(3.5, show.elements[0].pos.y + 2.0), show.tile_choices);
+    give(&mut show, changes);
+    let pan = |i: usize| show.live.number(Setting::Attr(i, Attribute::Pan), 0.5);
+    assert!(pan(0) > 0.5 && pan(1) < 0.5, "{} {}", pan(0), pan(1));
+    assert!((pan(0) + pan(1) - 1.0).abs() < 1e-3, "the point is halfway");
+    assert_eq!(show.live.effect(Setting::AttrFx(0, Attribute::Pan)), moving);
+    assert!(show.held_by_hand(Setting::Attr(1, Attribute::Tilt)));
+}
+
+#[test]
 fn a_fan_opens_along_each_groups_order() {
     let (mut show, _) = rig();
     show.groups.push(Group { name: "Spots".to_owned(), kind: Some(Kind::MovingHead), members: vec![Member::Fixture(1), Member::Fixture(0)], locked: false });

@@ -61,6 +61,7 @@ Un projecteur du patch par ligne, sous des titres de colonnes : **N°**, **Nom**
 - Clic sur le numéro ou le nom : sélectionne la ligne ; Ctrl ou Maj + clic en ajoute ou en retire.
 - **Supprimer** (ou la touche Suppr) : enlève la sélection **du patch et du plan**, avec la même question, les mêmes refus (Live, cadenas) et la même annulation (Ctrl+Z) que sur le plan. Voir « Supprimer des projecteurs ».
 - **Dépatcher** : enlève seulement l'adresse. Le projecteur reste dans le patch et sur le plan, mais ne reçoit plus de DMX. **Patcher** lui redonne la première adresse libre de l'univers 1.
+- **DIP** : les interrupteurs à lever sur l'appareil pour son adresse (« Adresse 33 : lever 1, 6 »). Un clic sur un interrupteur le note en panne : softlight propose alors l'adresse libre la plus proche qui s'en passe. Cette note est oubliée à la fermeture.
 - Sous le tableau, **Sur le plan, hors patch (N)** (replié) liste les projecteurs du plan qui ne sont pas dans le patch : ceux du show de démo, ou ceux qu'une ancienne version laissait sur le plan après « Retirer ». Chacun a son bouton **Supprimer**, et « Supprimer les N » les enlève tous du plan, avec la même question.
 - Le résumé « U1.017 » reste utilisé ailleurs (liste des projecteurs, ligne sous la fenêtre d'ajout) : univers 1, adresse 17.
 
@@ -223,6 +224,7 @@ Dans le panneau du bas, menu en haut à gauche, choisis **Palettes**. Tout ce qu
 
 - **Public** : chaque faisceau droit vers le public devant lui, à hauteur des yeux.
 - **Centre scène** : tous les faisceaux se croisent au milieu du plateau, au sol.
+- **Un point de ton choix** : clic droit sur le plan (dans le vide ou sur une surface), **Viser ici**. Les lyres sélectionnées, ou toutes si aucune ne l'est, pointent cet endroit du sol, chacune depuis sa place. Un mouvement en cours continue autour de ce point : « Balayage » puis « Viser ici » donne des faisceaux qui se croisent toujours.
 - **Plafond** : le plus haut que la lyre peut, en penchant vers le lointain (jamais vers le public).
 - **Sol devant** : le sol au nez de scène, devant chaque lyre.
 - **Croisé** : les deux moitiés du groupe en miroir : la première lyre vise devant la dernière, et ainsi de suite.

@@ -3,7 +3,8 @@
 //! scene, a new cue, « Supprimer »), on a surface (fit actions first, as in
 //! MadMapper), on an output's frame (`outputs::ops`: duplicate, change
 //! type, delete) and on empty space (add surfaces, « Tout voir », « Taille
-//! du plateau… », select every fixture).
+//! du plateau… », select every fixture). « Viser ici » is on the empty
+//! space and on surfaces.
 //!
 //! What the menu is about is chosen when the right button goes down, and
 //! the menu opens when it is let go, even after a small slip or a long
@@ -15,6 +16,7 @@ use egui::{Rect, RichText, Ui};
 use egui_phosphor::regular as icon;
 
 use super::{CanvasState, Hit};
+use crate::fixtures::Attribute;
 use crate::layers::Layers;
 use crate::model::{Focus, Show};
 use crate::right_click::{Button, menu, menu_command};
@@ -33,6 +35,7 @@ pub(super) fn context_menu(ui: &Ui, response: &egui::Response, show: &mut Show, 
             return;
         }
         select_for_menu(show, hit);
+        state.context_point = show.aids.pointer;
     }
     let opened = state.right.follow(button, || response.hovered().then_some(hit));
     if let Some(target) = opened {
@@ -81,7 +84,30 @@ fn surface_menu(ui: &mut Ui, show: &mut Show, state: &mut CanvasState, layers: &
         state.zoom_to = Some(bounds);
         ui.close();
     }
+    aim_entry(ui, show, state);
     crate::inspector::surface_actions(ui, show, index);
+}
+
+/// « Viser ici »: every selected moving head (all of them when none is
+/// selected) brings its beam to the point clicked, on the floor. Their
+/// movement, if any, goes on around it. By hand, like a position tile.
+fn aim_entry(ui: &mut Ui, show: &mut Show, state: &CanvasState) {
+    let turns = |show: &Show, i: usize| show.has_attribute(i, Attribute::Pan) || show.has_attribute(i, Attribute::Tilt);
+    let selected: Vec<usize> = show.selection_in_order().into_iter().filter(|i| turns(show, *i)).collect();
+    let heads = if selected.is_empty() { (0..show.elements.len()).filter(|i| turns(show, *i)).collect() } else { selected };
+    let (Some(point), false) = (state.context_point, heads.is_empty()) else { return };
+    let mounted = if show.tile_choices.floor { "au sol" } else { "accrochées" };
+    if ui
+        .button(format!("{}  Viser ici ({} lyre{})", icon::CROSSHAIR, heads.len(), if heads.len() > 1 { "s" } else { "" }))
+        .on_hover_text(format!(
+            "Tous les faisceaux se rejoignent à cet endroit du sol, chacun depuis sa place sur le plan. Lyres {mounted} : ça se change, avec les sens inversés, dans le panneau Palettes, « Position »."
+        ))
+        .clicked()
+    {
+        let changes = crate::tiles::aim_at(show, &heads, point, show.tile_choices);
+        crate::tiles::give(show, changes);
+        ui.close();
+    }
 }
 
 /// Right-click on empty space: add a surface or import SVG shapes (Edit
@@ -107,6 +133,7 @@ fn canvas_menu(ui: &mut Ui, show: &mut Show, state: &mut CanvasState) {
         ui.close();
     }
     ui.separator();
+    aim_entry(ui, show, state);
     if ui
         .button(format!("{}  Tout voir", icon::ARROWS_OUT_SIMPLE))
         .on_hover_text("Le plateau et tout ce qui est posé, même à côté (Origine)")

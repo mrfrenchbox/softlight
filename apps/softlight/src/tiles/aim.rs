@@ -124,10 +124,27 @@ type Direction = [f32; 3];
 /// one group (in its order) at `look`.
 #[must_use]
 pub fn aim(look: Look, rig: Rig, heads: &[Head]) -> Vec<(f32, f32)> {
+    aim_each(rig, heads, |k| direction(look, rig, heads, k))
+}
+
+/// The pan and tilt values that bring every beam to `point` of the floor
+/// (metres on the plan), wherever each head is.
+#[must_use]
+pub fn aim_at(point: Pos2, rig: Rig, heads: &[Head]) -> Vec<(f32, f32)> {
+    aim_each(rig, heads, |k| heads.get(k).map_or([0.0, 0.0, -1.0], |head| [point.x - head.at.x, point.y - head.at.y, -height(rig)]))
+}
+
+/// How high the heads are, in metres.
+const fn height(rig: Rig) -> f32 {
+    if rig.floor { FLOOR_HEIGHT } else { RIG_HEIGHT }
+}
+
+/// Each head turned the way `direction` gives for it, by its number.
+fn aim_each(rig: Rig, heads: &[Head], direction: impl Fn(usize) -> Direction) -> Vec<(f32, f32)> {
     (0..heads.len())
         .filter_map(|k| {
             let head = heads.get(k)?;
-            let (pan, tilt) = angles(direction(look, rig, heads, k), rig.floor);
+            let (pan, tilt) = angles(direction(k), rig.floor);
             let (pan_sign, tilt_sign) = (if rig.pan_reversed { -1.0 } else { 1.0 }, if rig.tilt_reversed { -1.0 } else { 1.0 });
             let now = (degrees_of(head.now.0, head.pan_degrees) * pan_sign, degrees_of(head.now.1, head.tilt_degrees) * tilt_sign);
             let (pan, tilt) = reachable((pan, tilt), head, now);
@@ -140,7 +157,7 @@ pub fn aim(look: Look, rig: Rig, heads: &[Head]) -> Vec<(f32, f32)> {
 /// Where head `k` of `heads` must point for `look`.
 fn direction(look: Look, rig: Rig, heads: &[Head], k: usize) -> Direction {
     let Some(head) = heads.get(k) else { return [0.0, 0.0, -1.0] };
-    let from = [head.at.x, head.at.y, if rig.floor { FLOOR_HEIGHT } else { RIG_HEIGHT }];
+    let from = [head.at.x, head.at.y, height(rig)];
     let toward = |to: Direction| [to[0] - from[0], to[1] - from[1], to[2] - from[2]];
     match look {
         Look::Audience => toward([head.at.x, rig.depth + AUDIENCE_DISTANCE, EYE_HEIGHT]),
@@ -297,6 +314,20 @@ mod tests {
         assert!(pans[0] > 0.0 && pans[1] > 0.0, "the jardin half towards cour: {pans:?}");
         assert!(pans[2] < 0.0 && pans[3] < 0.0, "the cour half towards jardin: {pans:?}");
         assert!((pans[0] + pans[3]).abs() < 0.1, "mirrored");
+    }
+
+    #[test]
+    fn a_point_of_the_floor_is_reached_by_every_beam() {
+        let heads = [hero(2.0, 1.0), hero(9.0, 1.0), hero(5.0, 7.0)];
+        let point = Pos2::new(6.0, 4.0);
+        let rig = Rig { width: 10.0, depth: 8.0, floor: false, pan_reversed: false, tilt_reversed: false };
+        for (head, unit) in heads.iter().zip(aim_at(point, rig, &heads)) {
+            // From the head, down along the beam to the floor.
+            let (pan, tilt) = degrees(unit);
+            let reach = RIG_HEIGHT * tilt.to_radians().tan();
+            let lands = head.at + reach * egui::Vec2::new(pan.to_radians().sin(), pan.to_radians().cos());
+            assert!((lands - point).length() < 0.01, "{lands:?}");
+        }
     }
 
     #[test]
