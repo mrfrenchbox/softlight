@@ -1,6 +1,6 @@
 # Reprendre le projet
 
-État au 24 décembre 2026. À lire au début d'une nouvelle discussion, après `CLAUDE.md`. À mettre à jour (ou à effacer) quand ce n'est plus vrai.
+État au 25 décembre 2026. À lire au début d'une nouvelle discussion, après `CLAUDE.md`. À mettre à jour (ou à effacer) quand ce n'est plus vrai.
 
 ## Où on en est (24 décembre 2026)
 
@@ -13,7 +13,14 @@
   - Branche `ergonomie/banques` fusionnée dans `main` le 24 décembre : banques de scènes et de cues en tableau de cases (`docs/roadmap.md`, 2.2 ; mode d'emploi dans `docs/softlight.md`). Vérifiée par les tests (clics et glissers simulés) et par des images dessinées hors écran, à essayer par l'utilisateur.
   - À essayer, grille et banques ensemble : `cd ~/softlight && ~/softlight-wt/target-banques/release/softlight`. Taille des images, étoile des favoris, vidéo qui bouge sous la souris, « Essayer » puis « Envoyer » avec une sortie vidéo ouverte, ÷2 et ×2 avec « Son du PC », la fluidité avec un masque très détaillé ; dans les banques : lancer deux cues d'une même colonne, glisser une case, changer de banque pendant que ça joue, taille des cases, couleurs.
   - Prochain écran, choisi par l'utilisateur : **dessin et calage** (`docs/roadmap.md`, 2.3).
-  - `main` n'a pas été envoyé sur `github` ni sur `commun`.
+  - Branche `ergonomie/calage` : dessin et calage codés, à essayer par l'utilisateur avant de fusionner. Partie avant la publication : la mettre à jour avec `main`.
+- **Publié le 25 décembre** sous GPLv3, annoncé comme bêta (`README.md`, `LICENSE`, `THIRD_PARTY.md`). Le dépôt est public : ne plus écrire d'information personnelle dans les fichiers ni dans les messages de commit.
+- **À faire ensuite, dans l'ordre** :
+  1. Corriger la capture automatique : `SOFTLIGHT_APERCU` remet la « Source du tempo » sur Manuel dans les préférences (`main.rs`, appel de `remember_tempo_source` ; `Listen::without_devices` pendant une capture). Avec un test. D'ici là, lancer les captures avec `XDG_CONFIG_HOME` et `XDG_DATA_HOME` vers un dossier temporaire.
+  2. Proposer une version bêta Windows et Mac dans les Releases GitHub (accord de l'utilisateur à demander).
+  3. Ajouter à la page d'accueil les photos et vidéos de soirée que l'utilisateur fournira.
+  4. Faire essayer softlight et recueillir les retours dans les Issues.
+- `commun` n'a pas reçu `main` depuis le 19 décembre (partition non montée le 25) : `git push commun main` quand elle l'est.
 - Dépôt en ligne public : `github` (https://github.com/mrfrenchbox/softlight). Copie Windows : `commun` (dépôt local partagé entre Windows et Linux).
 - Dernier contrôle complet (24 décembre, branche `ergonomie/banques`) : 1 755 tests réussis, 0 échec, `clippy` sans avertissement, version Windows qui compile (`cargo check --target x86_64-pc-windows-gnu -p softlight`).
 - Soirée du 20 décembre : softlight a projeté de 2 h 34 à 8 h 08 (Mac, puis PC Windows). Le suivi du tempo au son et le pont IA ont servi. Pas de retour écrit sur les tubes, le mode invité, la cue tenue et OSC.
