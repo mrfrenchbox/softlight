@@ -5,18 +5,24 @@
 //!
 //! - What it may do: read the show; colours, intensities, positions and
 //!   every attribute, the Palettes panel's looks and movements, the user's
-//!   palettes, surfaces' media, effects and opacity, scenes and cues
-//!   (record, launch, Go, stop), master, tempo, video outputs, undo and
-//!   redo. Never the patch nor the plan. It may put the emergency
-//!   blackout on, never lift it: only a human does (keyboard, gamepad,
-//!   screen). The requests are in `sl_mcp::protocol`, what each does in
-//!   `orders.rs`.
+//!   palettes, surfaces' media, effects, opacity, blend mode and volume,
+//!   scenes and cues (record, launch, Go, stop), the big timelines (start,
+//!   pause, stop), « Enchaînement auto », master, tempo, video outputs,
+//!   undo and redo; on the plan, as a hand (Edit mode only, never what is
+//!   locked: `plan.rs`), move surfaces and fixtures, turn fixed fixtures;
+//!   on this computer, the tempo's source and the videos' sound, and save
+//!   the show to its own file (`computer.rs`). Never the patch, never a
+//!   file dialog. It may put the emergency blackout on, never lift it, and
+//!   cut the lasers, never light them: only a human does (keyboard,
+//!   gamepad, screen). The requests are in `sl_mcp::protocol`, what each
+//!   does in `orders.rs`.
 //! - Each setting it makes is one step of the undo history, named after
 //!   its request (« IA : couleur Rouge sur Face »): Ctrl+Z undoes it. What
-//!   it plays (scenes, cues, Go, master, tempo, blackout) is never a step,
-//!   as by hand. Its setting waits while the user drags something, so it
-//!   never mixes with a gesture of theirs; what the user changed before is
-//!   noted as their own step first.
+//!   it plays (scenes, cues, timelines, auto, Go, master, tempo, blackout,
+//!   lasers) and what this computer keeps are never a step, as by hand.
+//!   Its setting waits while the user drags something, so it never mixes
+//!   with a gesture of theirs; what the user changed before is noted as
+//!   their own step first.
 //! - Each action shows a line in the status bar (« IA : … »), and the
 //!   status bar says whether an AI is connected (`status`).
 //!
@@ -28,9 +34,15 @@
 //! when softlight closes and dropped after it (`shell.rs`): the door's
 //! threads are waited for without holding anyone up.
 
+mod computer;
 mod door;
 mod names;
 mod orders;
+mod plan;
+#[cfg(test)]
+mod plan_tests;
+#[cfg(test)]
+mod playing_tests;
 mod reading;
 #[cfg(test)]
 mod tests;
@@ -199,9 +211,20 @@ impl crate::DesignApp {
 
     fn carry_out_ai(&mut self, kind: Kind, request: Request) -> Outcome {
         let outcome = match kind {
-            Kind::Read => return orders::carry_out(&mut self.show, &self.history, request),
+            Kind::Read => {
+                let state = request == Request::GetShowState;
+                let outcome = orders::carry_out(&mut self.show, &self.history, request);
+                return match outcome {
+                    Outcome::Done(text) if state => Outcome::Done(text + &self.computer_state()),
+                    other => other,
+                };
+            }
             Kind::Setting => carry_out_noted(&mut self.show, &mut self.patch, &mut self.history, &self.monitors, request),
             Kind::Playing => orders::carry_out(&mut self.show, &self.history, request),
+            Kind::Computer => match self.carry_out_on_computer(request) {
+                Ok(text) => Outcome::Done(text),
+                Err(why) => Outcome::Refused(why),
+            },
             Kind::History(way) => {
                 if self.show.aids.pen.is_some() {
                     Outcome::Refused("un tracé point par point est en cours dans softlight : rien n'a été annulé.".to_owned())

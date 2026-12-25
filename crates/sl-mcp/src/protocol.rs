@@ -11,8 +11,11 @@
 //! the request does not parse, and is refused (`parse_request`).
 //!
 //! What the AI may never do is not in this list: lifting the emergency
-//! blackout (`Blackout` only puts it on; only a human lifts it), touching
-//! the patch or the plan.
+//! blackout (`Blackout` only puts it on; only a human lifts it), lighting
+//! the lasers (`CutLasers` only cuts them), touching the patch, choosing a
+//! file (`SaveShow` only writes the show's own). The plan moves only as a
+//! hand moves it: in Edit mode, never what is locked (`MoveSurface`,
+//! `MoveFixture`, `TurnFixtures`).
 //!
 //! Used by both ends: `sl-mcp`'s main loop, and softlight's bridge
 //! (`apps/softlight/src/ai_bridge`), on their connection threads.
@@ -47,6 +50,8 @@ pub enum Request {
     ListLooks { targets: Vec<String> },
     /// What Ctrl+Z and Ctrl+Y would undo and redo.
     GetHistory,
+    /// The big timelines, the one in place marked with where it is.
+    ListTimelines,
 
     // ------------------------------------- settings (one step to undo)
     /// A colour, as `#RRGGBB` or the name of a standard colour.
@@ -86,6 +91,22 @@ pub enum Request {
     UpdateScene,
     /// A new cue holding the settings of these fixtures.
     CreateCue { name: String, targets: Vec<String> },
+    /// A surface's blend mode with what is under it: Normal, Addition,
+    /// Produit or Écran.
+    SetSurfaceBlend { surface: String, mode: String },
+    /// The volume of the video a surface plays, 0 to 1, under the general
+    /// volume (`SetSoundVolume`).
+    SetSurfaceVolume { surface: String, level: f32 },
+    /// Moves a surface on the plan: the middle of the rectangle around it
+    /// goes to `x`, `y`, in metres from the stage's top left corner (the
+    /// audience is at the bottom).
+    MoveSurface { surface: String, x: f32, y: f32 },
+    /// Moves a fixture on the plan, its middle to `x`, `y`, as
+    /// `MoveSurface`.
+    MoveFixture { fixture: String, x: f32, y: f32 },
+    /// Turns the fixed fixtures (LED bars, tubes) among `targets` to
+    /// `angle` degrees, clockwise on the plan; 0 is horizontal.
+    TurnFixtures { targets: Vec<String>, angle: f32 },
 
     // --------------------------------- playing (never a step, as by hand)
     /// Launches a scene.
@@ -104,6 +125,30 @@ pub enum Request {
     Blackout,
     /// Shows the video outputs on their screens, or takes them off.
     SetVideo { on: bool },
+    /// Starts a big timeline from its beginning, in place of the one there.
+    StartTimeline { timeline: String },
+    /// Pauses the big timeline in place, or plays it on from where it was.
+    PauseTimeline,
+    /// Takes the big timeline in place out; the scene goes on.
+    StopTimeline,
+    /// « Enchaînement auto »: the scenes follow one another on the tempo.
+    SetAuto { on: bool },
+    /// Cuts every laser (the top bar's switch). There is no way to light
+    /// them from here: only a human does, on the screen.
+    CutLasers,
+
+    // --------- this computer and the show's file (never a step, as by hand)
+    /// « Source du tempo »: manuel, son du PC or entrée son, from the
+    /// system's default device.
+    SetTempoSource { source: String },
+    /// « Son des vidéos » of this computer, on or off.
+    SetVideoSound { on: bool },
+    /// The general volume of this computer's sound (the videos and the big
+    /// timelines' songs), 0 to 1.
+    SetSoundVolume { level: f32 },
+    /// Ctrl+S: the show written to its own file. Never a file dialog: a
+    /// show never saved is refused.
+    SaveShow,
 
     // ----------------------------------------------------------- history
     /// Ctrl+Z.
@@ -266,6 +311,31 @@ mod tests {
         assert_eq!(parse_request("blackout", json!({})).unwrap(), Request::Blackout);
         assert!(parse_request("blackout", json!({ "enabled": false })).is_err());
         assert!(parse_request("set_blackout", json!({ "enabled": false })).is_err());
+    }
+
+    #[test]
+    fn the_plan_the_timelines_and_the_file_take_what_they_say() {
+        let moved = parse_request("move_surface", json!({ "surface": "Écran", "x": 4.0, "y": 2.5 })).unwrap();
+        assert_eq!(moved, Request::MoveSurface { surface: "Écran".to_owned(), x: 4.0, y: 2.5 });
+        let refused = parse_request("move_surface", json!({ "surface": "Écran", "x": 4.0 })).unwrap_err();
+        assert!(refused.contains("« y »"), "a place is never half guessed: {refused}");
+        let refused = parse_request("turn_fixtures", json!({ "targets": ["Tubes"] })).unwrap_err();
+        assert!(refused.contains("« angle »"), "{refused}");
+        assert_eq!(parse_request("start_timeline", json!({ "timeline": "1" })).unwrap(), Request::StartTimeline { timeline: "1".to_owned() });
+        assert!(parse_request("set_video_sound", json!({})).unwrap_err().contains("« on »"));
+        assert!(parse_request("set_auto", json!({})).unwrap_err().contains("« on »"));
+        assert_eq!(parse_request("save_show", json!({})).unwrap(), Request::SaveShow);
+        assert!(parse_request("save_show", json!({ "path": "/tmp/x.softlight" })).is_err(), "never a file of the AI's choosing");
+    }
+
+    #[test]
+    fn the_lasers_can_only_be_cut_through_the_protocol() {
+        // `cut_lasers` has no parameter: nothing turns it into « on ».
+        assert_eq!(parse_request("cut_lasers", json!({})).unwrap(), Request::CutLasers);
+        assert!(parse_request("cut_lasers", json!({ "on": true })).is_err());
+        for tool in ["light_lasers", "set_lasers", "set_laser", "laser_on"] {
+            assert!(parse_request(tool, json!({ "on": true })).is_err(), "{tool}");
+        }
     }
 
     #[test]

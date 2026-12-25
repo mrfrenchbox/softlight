@@ -784,28 +784,34 @@ Quand « Autoriser l'IA » est décoché, ou que softlight se ferme, la porte se
 L'IA lit l'état du show et envoie des ordres, exactement comme le ferait une main à l'écran. Elle joue par les mêmes règles que toi.
 
 **Elle peut :**
-- Lire l'état du show (scènes, cues, projecteurs, surfaces, groupes, médias, tempo, master, noir, vidéo, lasers).
+- Lire l'état du show (scènes, cues, projecteurs, surfaces, groupes, médias, grandes timelines, tempo et sa source, enchaînement auto, master, noir, vidéo et son, lasers, taille du plateau, fichier enregistré ou non).
 - Créer, mettre à jour et lancer des scènes.
 - Créer, lancer et arrêter des cues.
 - Régler la couleur, l'intensité et les attributs des projecteurs (pan, tilt, couleur, gobo, prisme, etc.).
 - Jouer un look du panneau Palettes sur des projecteurs ou des groupes.
 - Arrêter les mouvements en cours, relâcher tout (les projecteurs reviennent à la scène).
-- Changer le média et les effets d'une surface, son opacité.
+- Changer le média et les effets d'une surface, son opacité, sa fusion (Normal ou Addition) et le volume de sa vidéo. Une caméra se met sur une surface comme un autre média, si tu l'as déjà ajoutée à la bibliothèque : l'IA n'en ajoute pas.
+- Sur le plan, en mode Édition seulement et jamais ce qui est verrouillé (lui ou son groupe) : déplacer une surface ou un projecteur, tourner les barres et les tubes. Les places sont en mètres depuis le coin du plateau en haut à gauche (lointain jardin).
+- Lancer une grande timeline depuis son début, la mettre en pause, la retirer.
+- Lancer ou arrêter l'enchaînement auto.
 - Lancer le Go, passer à la scène suivante, arrêter toutes les cues.
 - Régler le master, le tempo (20 à 300 BPM), activer/désactiver la vidéo.
-- Déclencher le noir d'urgence.
+- Sur cet ordinateur : choisir la source du tempo (Manuel, Son du PC, Entrée son, avec l'appareil par défaut), allumer ou couper le son des vidéos, régler le volume général. Le son écouté pour le tempo sert seulement à trouver le tempo : il n'est ni enregistré ni envoyé.
+- Enregistrer le show dans son fichier, comme Ctrl+S, s'il a déjà été enregistré une fois.
+- Déclencher le noir d'urgence, couper les lasers.
 - Annuler ou refaire (Ctrl+Z / Ctrl+Y), depuis l'historique.
 
 **Elle ne peut pas :**
 - Toucher au patch (adresses, univers, ajout ou retrait de projecteurs).
-- Toucher au plan (déplacer, étirer, tourner des surfaces ou des barres).
+- Toucher au plan en Live, ni déplacer ce qui est verrouillé, ni déformer une surface (coins, découpes, calage).
 - Lever le noir d'urgence : seul un humain le relève.
 - Allumer les lasers : seul un humain allume l'interrupteur « Laser », depuis l'écran.
-- Ouvrir une fenêtre de fichier, changer de show, ou quitter softlight.
+- Ouvrir une fenêtre de fichier, choisir où enregistrer un show neuf, changer de show, ou quitter softlight.
+- Régler l'OSC : il n'est pas encore branché dans softlight.
 
 ### Sécurité
 
-- Chaque changement de l'IA devient une étape de l'historique, annulable avec Ctrl+Z.
+- Chaque changement de l'IA devient une étape de l'historique, annulable avec Ctrl+Z. Ce qu'elle joue (scènes, cues, grandes timelines, auto, master, tempo, noir, lasers) et les réglages de l'ordinateur (source du tempo, son) n'en sont pas, comme à la main.
 - Une commande non prise à temps (boîte de dialogue ouverte, geste à l'écran) reçoit une réponse « occupé » : rien n'est fait en retard.
 - Le fil de lecture de la lumière n'attend jamais l'IA : la lumière continue, même si la fenêtre est occupée.
 - Toutes les valeurs sont vérifiées avant d'être appliquées (niveau 0 à 1, tempo 20 à 300, noms qui existent).

@@ -85,8 +85,8 @@ Ordre de lecture conseillé : la section 0 (repères), la 1 (qui tourne où), la
 
 | Dossier | Contenu |
 |---|---|
-| `crates/` | Le moteur, sans interface : `sl-dmx`, `sl-usbdmx`, `sl-engine`, `sl-show`, `sl-gdtf`, `sl-store` ; `sl-hap` (la lecture des vidéos HAP), `sl-video` (le lecteur vidéo : têtes de lecture, HAP et ffmpeg), `sl-midi` (les contrôleurs MIDI), `sl-gamepad` (les manettes de jeu), `sl-remote` (la télécommande sur téléphone), `sl-audio` (le son des vidéos et des morceaux), `sl-beat` (le tempo entendu et l'entrée son d'un timecode) et `sl-timecode` (lire et suivre un timecode). |
-| `apps/softlight/` | Le logiciel : fenêtre egui/eframe 0.36 sur wgpu 30. `src/` (97 fichiers, dont sept fichiers de tests à part), `materials/` (34 ISF livrés, inclus dans le programme), `demo/` (vidéos et images du show de démo). |
+| `crates/` | Le moteur, sans interface : `sl-dmx`, `sl-usbdmx`, `sl-engine`, `sl-show`, `sl-gdtf`, `sl-store` ; `sl-hap` (la lecture des vidéos HAP), `sl-video` (le lecteur vidéo : têtes de lecture, HAP et ffmpeg), `sl-midi` (les contrôleurs MIDI), `sl-gamepad` (les manettes de jeu), `sl-remote` (la télécommande sur téléphone), `sl-audio` (le son des vidéos et des morceaux), `sl-beat` (le tempo entendu et l'entrée son d'un timecode), `sl-timecode` (lire et suivre un timecode) et `sl-mcp` (le pont IA : le programme que l'IA lance, et la porte locale). `sl-osc` (un lien OSC) existe mais n'est pas encore branché dans l'application. |
+| `apps/softlight/` | Le logiciel : fenêtre egui/eframe 0.36 sur wgpu 30. `src/` (298 fichiers le 25 décembre 2026, dont 44 de tests à part), `materials/` (34 ISF livrés, inclus dans le programme), `demo/` (vidéos et images du show de démo). |
 | `apps/sl-test/` | Outil en ligne de commande pour essayer du vrai matériel (nodes Art-Net, sACN, boîtiers USB) avec le vrai moteur. |
 | `materiaux/` | Les matériaux ISF de l'utilisateur, relus chaque seconde. |
 | `spikes/` | Les essais faits avant le logiciel (section 3.10). Ce n'est pas le produit : ils ont leur propre workspace (`spikes/Cargo.toml`) et ne sont ni compilés ni contrôlés avec lui. |
@@ -119,7 +119,9 @@ sl-remote         + tungstenite (WebSocket), getrandom, serde, serde_json : la t
 sl-audio          + cpal (sorties son), rtrb (file sans attente), sl-video (pour trouver ffmpeg) : le son des vidéos, sans interface ni moteur
 sl-beat           + cpal, sl-timecode : écoute le son, pour le tempo et pour le timecode
 sl-timecode       aucune dépendance : lit un timecode (MIDI, son) et le suit, calcul pur ; pris par sl-midi, sl-beat et l'application
-apps/softlight  → les seize crates + eframe/egui 0.36, egui-phosphor, wgpu 30, naga, pollster,
+sl-mcp            + interprocess, serde, serde_json : le pont IA (programme sl-mcp et porte locale), sans interface ni moteur
+sl-osc            pas encore pris par l'application
+apps/softlight  → les quinze crates (toutes sauf sl-osc) + eframe/egui 0.36, egui-phosphor, wgpu 30, naga, pollster,
                   display-info, if-addrs, socket2, rfd, usvg, geo, earcutr, image, serde,
                   serde_json, directories
 ```
@@ -637,6 +639,19 @@ Calcul pur : aucun port, aucun périphérique, aucune interface.
 | `timecode.rs` | Fil « softlight timecode » : `Ear` (`open`, `take`, `state`). | `timecode.rs` (application). |
 | `capture.rs` | Le son d'un appareil, pour les deux fils ; liste des entrées (`devices`). | Les deux fils. |
 
+### 3.6 decies `crates/sl-mcp` : le pont IA
+
+Le programme `sl-mcp`, que Claude Code ou Claude Desktop lance, et la bibliothèque que l'application partage avec lui (`protocol.rs`, `door.rs`). Ne sait rien du show : il passe les demandes de l'IA à softlight et rapporte ses réponses, en français.
+
+| Fichier | Rôle | Appelé par / quand |
+|---|---|---|
+| `protocol.rs` | `Request` : tout ce que l'IA peut demander (lire, régler, jouer, le plan, cet ordinateur, annuler) ; ce qu'elle ne peut jamais faire n'y est pas (lever le noir, allumer les lasers, le patch, choisir un fichier). `parse_request` : un paramètre oublié, inconnu ou du mauvais genre est refusé, jamais deviné. `Envelope`, `Reply`, `Outcome`, `Lines` (une ligne JSON par message, `MAX_LINE`). | Les deux bouts : `main.rs` et `apps/softlight/src/ai_bridge`. |
+| `tools.rs` | Les 46 outils montrés à l'IA (`tools/list`) : nom, description en français, paramètres, par familles (lire, régler, plan, jouer, cet ordinateur, historique). Tests : chaque outil est une demande que softlight connaît, chaque paramètre exigé l'est vraiment, aucun outil ne lève le noir ni ne touche au patch, le seul outil des lasers les coupe, enregistrer ne nomme jamais de fichier. | `mcp.rs`. |
+| `mcp.rs` | Le protocole MCP (JSON-RPC 2.0, une ligne par message) : `initialize`, `ping`, `tools/list`, `tools/call` ; un refus revient comme résultat marqué `isError`. | `main.rs`, pour chaque ligne. |
+| `link.rs` | La ligne vers softlight, ouverte au premier appel d'outil et rouverte si softlight a été relancé. | `main.rs`. |
+| `door.rs` | La porte locale, fermée aux autres utilisateurs : fichier socket dans un dossier 0700 de l'utilisateur (Linux, Mac), pipe nommé à son nom (Windows). | `link.rs` ; `ai_bridge/door.rs` (application). |
+| `main.rs` | Le programme : lit l'entrée standard, répond sur la sortie standard, un seul fil. | Claude Code, Claude Desktop. |
+
 ### 3.7 `apps/sl-test` : outil de la soirée de test
 
 | Fichier | Rôle | Appelé par / quand |
@@ -924,6 +939,21 @@ L'ancien `usb.rs` a disparu : la reconnaissance et la liste des boîtiers sont d
 | `document.rs` | La partie « canevas » du fichier, en JSON versionné (`PART`, `FORMAT` = 5 ; palettes depuis le 5) : écriture, relecture, réparations (`repair_indices`, `repair_timelines`, `repair_positions` : position infinie ramenée à 0 ; taille de plateau impossible : `Stage::repaired`), matériaux de l'utilisateur par leur chemin dans le dossier des matériaux, écrans retrouvés par leur nom, notes, taille du plateau. | `files.rs`, `session.rs`. |
 | `capture.rs` | Capture d'écran automatique (`SOFTLIGHT_APERCU`, `SOFTLIGHT_APERCU_VUE`, dont la vue `performances`) et journal des temps (`SOFTLIGHT_PERF_LOG` : rapport écrit 6 s après le lancement, `perf_log_due` ; écriture ratée : `perf_log_failed`, trois essais puis abandon), puis fermeture une fois tout écrit ; une image de contrôle dont toutes les fenêtres sont réduites ne dessine rien : elle se ferme quand même au bout de 20 s (`overdue_while_hidden`, lu par `hidden_work`). | `main.rs`. |
 | `capture/scenario.rs` | Le scénario des images de contrôle, sorti de `main.rs` : ce que montre chaque vue avant l'image (`DesignApp::apply_capture_step`). | `main.rs::prepare_frame`, une fois, une seconde après le lancement. |
+
+#### J. Le pont IA
+
+« Autoriser l'IA » (menu ☰, décoché à chaque lancement) ouvre la porte ; l'IA joue alors par les règles d'une main. Tout ce qui touche au show se fait sur le fil de la fenêtre, sous le verrou.
+
+| Fichier | Rôle | Appelé par / quand |
+|---|---|---|
+| `ai_bridge.rs` | `Bridge` (`allow`, `status`, `close`), `DesignApp::serve_ai` : au plus 16 ordres par passage, gardés pendant un geste de l'utilisateur ; `carry_out_ai` selon le genre de l'ordre (`orders::Kind`) : lire, régler (une étape d'annulation nommée « IA : … », `carry_out_noted`), jouer (jamais une étape), annuler et refaire, cet ordinateur. Chaque ordre laisse une ligne dans la barre d'état. | `shell.rs::logic`, à chaque passage ; le menu ☰. |
+| `ai_bridge/door.rs` | Les fils de la porte : un pour les connexions, un par connexion ; ils passent les ordres à la fenêtre et répondent « occupé » à celui qu'elle n'a pas pris à temps (`Order::expired`, `GRACE`). | `ai_bridge.rs`. |
+| `ai_bridge/names.rs` | Les noms de l'IA relus : nom écrit par l'utilisateur (majuscules et accents sans importance) ou numéro des listes, « tous » ; rien n'est deviné. | `orders.rs`, `plan.rs`. |
+| `ai_bridge/orders.rs` | Ce que fait chaque ordre, par les fonctions des boutons : couleurs, intensités, attributs, looks et mouvements par les règles du panneau Palettes ; média, effets, opacité, fusion (Normal ou Addition seulement : les deux autres de `BLEND_MODES` ne sont pas encore faites) et volume d'une surface comme l'inspecteur ; scènes, cues, grandes timelines (lancer, pause, retirer), « Enchaînement auto », lasers coupés (jamais allumés). Tout est vérifié avant de rien changer. `kind` : le genre de chaque ordre. | `ai_bridge.rs`. |
+| `ai_bridge/plan.rs` | Le plan, comme une main : déplacer une surface (`Shape::translate`) ou un projecteur, tourner les projecteurs fixes (`Bar::turned_to`). Seulement en Édition, jamais ce qui est verrouillé (lui ou son groupe) ; places en mètres depuis le coin du plateau en haut à gauche. | `orders.rs`. |
+| `ai_bridge/computer.rs` | Cet ordinateur et le fichier : source du tempo (les noms de `tempo_menu::SOURCES`, appareil par défaut), son des vidéos et volume général (`sound::Choice`), Ctrl+S dans le fichier du show seulement (`may_save` : jamais de dialogue, refusé pour un show jamais enregistré ou pendant une question ; `DesignApp::save_to_own_file` dans `files.rs`). Ajoute à `get_show_state` la source, le son et l'état du fichier. Jamais une étape d'annulation. | `ai_bridge.rs`. |
+| `ai_bridge/reading.rs` | Ce que l'IA lit, en français : l'état du show (avec le plateau, l'auto, la grande timeline en place), les listes numérotées (projecteurs et surfaces avec leur place sur le plan, grandes timelines). | `orders.rs`. |
+| `ai_bridge/tests.rs`, `plan_tests.rs`, `playing_tests.rs` | Les ordres sur de vrais shows : chaque réglage est une étape qu'annule Ctrl+Z, jouer n'en est jamais une, le noir ne se lève pas, les lasers ne s'allument pas, le plan ne bouge ni en Live ni verrouillé, rien de faux n'est deviné ; la porte s'ouvre et se ferme. | `cargo test`. |
 
 ### 3.9 Données livrées avec le programme
 

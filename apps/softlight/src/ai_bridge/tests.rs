@@ -19,26 +19,28 @@ use crate::state::{Setting, Value};
 const FACE: &str = "Lyres face";
 const BARS: &str = "Barres patchées";
 
-fn names(list: &[&str]) -> Vec<String> {
+pub(super) fn names(list: &[&str]) -> Vec<String> {
     list.iter().map(|s| (*s).to_owned()).collect()
 }
 
 /// Carries out a request as the window does for the AI: a setting as one
-/// noted step, anything else as it is.
-fn ask(bench: &mut Bench, request: Request) -> Outcome {
+/// noted step, anything else as it is. What this computer keeps needs the
+/// window (`computer.rs`, tested on its own rules).
+pub(super) fn ask(bench: &mut Bench, request: Request) -> Outcome {
     match orders::kind(&request) {
         Kind::Setting => carry_out_noted(&mut bench.show, &mut bench.patch, &mut bench.history, &[], request),
         Kind::History(Way::Undo) => undo_outcome(bench.undo(), Way::Undo),
         Kind::History(Way::Redo) => undo_outcome(bench.redo(), Way::Redo),
         Kind::Read | Kind::Playing => orders::carry_out(&mut bench.show, &bench.history, request),
+        Kind::Computer => Outcome::Refused(format!("needs the window: {request:?}")),
     }
 }
 
-fn is_done(outcome: &Outcome) -> bool {
+pub(super) fn is_done(outcome: &Outcome) -> bool {
     matches!(outcome, Outcome::Done(_))
 }
 
-fn refusal(outcome: Outcome) -> String {
+pub(super) fn refusal(outcome: Outcome) -> String {
     match outcome {
         Outcome::Refused(why) => why,
         Outcome::Done(text) => panic!("done, not refused: {text}"),
@@ -46,13 +48,13 @@ fn refusal(outcome: Outcome) -> String {
 }
 
 /// Members of a group of the bench's show.
-fn members(bench: &Bench, group: &str) -> Vec<usize> {
+pub(super) fn members(bench: &Bench, group: &str) -> Vec<usize> {
     let g = bench.show.groups.iter().position(|g| g.name == group).unwrap();
     bench.show.group_members(g).collect()
 }
 
 /// A library entry of the given section, at the end of the library.
-fn add_media(bench: &mut Bench, name: &str, category: Category) -> usize {
+pub(super) fn add_media(bench: &mut Bench, name: &str, category: Category) -> usize {
     bench.show.library.push(Media { name: name.to_owned(), category, source: Source::File(format!("{name}.png").into()), defaults: Params::default() });
     bench.history.look(&mut bench.show, &mut bench.patch, &[]);
     bench.show.library.len() - 1

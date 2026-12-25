@@ -140,6 +140,19 @@ impl Files {
         self.question.is_some()
     }
 
+    /// The show's file, once it was saved or opened from one.
+    #[must_use]
+    pub fn show_file(&self) -> Option<&Path> {
+        self.session.path()
+    }
+
+    /// Whether the show differs from its file, as of the last check
+    /// (every `CHECK_EVERY`).
+    #[must_use]
+    pub const fn modified(&self) -> bool {
+        self.modified
+    }
+
     /// The status bar's line: the last message, or the save state.
     #[must_use]
     pub fn status(&self) -> (String, Color32) {
@@ -511,6 +524,15 @@ impl crate::DesignApp {
     fn save(&mut self, then: Option<Intent>) {
         let path = self.files.session.path().map(Path::to_path_buf);
         self.save_to(path, then);
+    }
+
+    /// Ctrl+S asked by the AI bridge (`ai_bridge/computer.rs`): the show
+    /// written to its own file, as `save`. Never a dialog: a show never
+    /// saved is not saved here.
+    pub(crate) fn save_to_own_file(&mut self) {
+        if let Some(path) = self.files.session.path().map(Path::to_path_buf) {
+            self.save_to(Some(path), None);
+        }
     }
 
     /// Saves to a file picked in a dialog; the rest as `save`.
