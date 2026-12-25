@@ -6,7 +6,7 @@ Avant : installer Claude Code sur le Mac et s'y connecter. Le reste, la session 
 
 ```text
 Tu es sur le Mac de François (Mac à puce Apple). Projet softlight : logiciel de régie lumière en Rust,
-dépôt GitHub PRIVÉ mrfrenchbox-debug/softlight. Écris-moi en français simple, sans jargon.
+dépôt GitHub PRIVÉ mrfrenchbox/softlight. Écris-moi en français simple, sans jargon.
 
 Problème : la version Mac fabriquée sur GitHub (softlight.app, dans softlight-mac.zip) ne se lance pas ici.
 But : trouver pourquoi, corriger, et que softlight.app s'ouvre sur ce Mac. Rien d'autre (pas de nouvelle fonction).
@@ -14,9 +14,9 @@ But : trouver pourquoi, corriger, et que softlight.app s'ouvre sur ce Mac. Rien 
 1. Préparer (demande-moi avant chaque installation) :
    - outils Apple : xcode-select -p, sinon xcode-select --install ;
    - Homebrew (brew.sh) puis : brew install gh git ;
-   - gh auth login (compte mrfrenchbox-debug ; je valide dans le navigateur) ;
+   - gh auth login (compte mrfrenchbox ; je valide dans le navigateur) ;
    - Rust avec rustup (pas brew) : curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh
-   - gh repo clone mrfrenchbox-debug/softlight ~/softlight && cd ~/softlight
+   - gh repo clone mrfrenchbox/softlight ~/softlight && cd ~/softlight
    Puis lis CLAUDE.md, docs/reprise.md, et docs/verification-mac.md (sections 1 et 2).
 
 2. Diagnostiquer l'app déjà téléchargée (cherche softlight.app dans ~/Downloads et /Applications) :

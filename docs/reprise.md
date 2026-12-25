@@ -14,7 +14,7 @@
   - À essayer, grille et banques ensemble : `cd ~/softlight && ~/softlight-wt/target-banques/release/softlight`. Taille des images, étoile des favoris, vidéo qui bouge sous la souris, « Essayer » puis « Envoyer » avec une sortie vidéo ouverte, ÷2 et ×2 avec « Son du PC », la fluidité avec un masque très détaillé ; dans les banques : lancer deux cues d'une même colonne, glisser une case, changer de banque pendant que ça joue, taille des cases, couleurs.
   - Prochain écran, choisi par François : **dessin et calage** (`docs/roadmap.md`, 2.3).
   - `main` n'a pas été envoyé sur `github` ni sur `commun`.
-- Dépôt en ligne privé : `github` (https://github.com/mrfrenchbox-debug/softlight). Copie Windows : `commun` (`/mnt/commun/softlight.git`).
+- Dépôt en ligne privé : `github` (https://github.com/mrfrenchbox/softlight). Copie Windows : `commun` (`/mnt/commun/softlight.git`).
 - Dernier contrôle complet (24 décembre, branche `ergonomie/banques`) : 1 755 tests réussis, 0 échec, `clippy` sans avertissement, version Windows qui compile (`cargo check --target x86_64-pc-windows-gnu -p softlight`).
 - Soirée BFK du 20 décembre : softlight a projeté de 2 h 34 à 8 h 08 (Mac, puis PC Windows). Le suivi du tempo au son et le pont IA ont servi. Pas de retour écrit sur les tubes, le mode invité, la cue tenue et OSC.
 - Programme compilé : `cargo build --release -p softlight -p sl-test`.
