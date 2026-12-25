@@ -7,9 +7,10 @@ software, written in Rust, for Windows, macOS (Apple Silicon) and Linux.
 
 ![The softlight interface: stage plan, scenes, timeline and settings](docs/images/softlight.png)
 
-> **Early version.** softlight has run at real parties, but it is young. Test
-> your whole show before relying on it. The interface and the manual are in
-> French for now.
+> **Beta, still far from a finished release.** New features and fixes arrive
+> week by week, as each real-life test shows what to improve. softlight has
+> already run at real parties, but expect bugs and changes: test your whole show
+> and keep a backup plan. The interface and the manual are in French for now.
 
 ## What it does
 
@@ -57,6 +58,11 @@ modified version, you must share its source under the same licence. Credits:
 ## En français
 
 softlight réunit la lumière DMX, le pixel mapping et la vidéo projetée dans un
-seul logiciel libre et gratuit, y compris pour les prestations payées. Il a
-déjà tourné en vraie soirée, mais il est jeune : teste tout ton show avant de
-compter dessus. Mode d'emploi : [`docs/softlight.md`](docs/softlight.md).
+seul logiciel libre et gratuit, y compris pour les prestations payées.
+
+**C'est une bêta, encore loin d'une version finie.** Les ajouts et corrections
+arrivent de semaine en semaine, au fil des essais en conditions réelles. Il a
+déjà tourné en vraie soirée, mais teste tout ton show et garde une solution de
+secours. Tes retours d'essai aident à le faire avancer.
+
+Mode d'emploi : [`docs/softlight.md`](docs/softlight.md).

@@ -6,7 +6,7 @@ Avant : installer Claude Code sur le Mac et s'y connecter. Le reste, la session 
 
 ```text
 Tu es sur le Mac de l'utilisateur (Mac à puce Apple). Projet softlight : logiciel de régie lumière en Rust,
-dépôt GitHub PRIVÉ mrfrenchbox/softlight. Écris-moi en français simple, sans jargon.
+dépôt GitHub mrfrenchbox/softlight. Écris-moi en français simple, sans jargon.
 
 Problème : la version Mac fabriquée sur GitHub (softlight.app, dans softlight-mac.zip) ne se lance pas ici.
 But : trouver pourquoi, corriger, et que softlight.app s'ouvre sur ce Mac. Rien d'autre (pas de nouvelle fonction).
