@@ -224,7 +224,7 @@ Dans le panneau du bas, menu en haut à gauche, choisis **Palettes**. Tout ce qu
 
 - **Public** : chaque faisceau droit vers le public devant lui, à hauteur des yeux.
 - **Centre scène** : tous les faisceaux se croisent au milieu du plateau, au sol.
-- **Un point de ton choix** : clic droit sur le plan (dans le vide ou sur une surface), **Viser ici**. Les lyres sélectionnées, ou toutes si aucune ne l'est, pointent cet endroit du sol, chacune depuis sa place. Un mouvement en cours continue autour de ce point : « Balayage » puis « Viser ici » donne des faisceaux qui se croisent toujours.
+- **Un point de ton choix** : clic droit sur le plan (dans le vide ou sur une surface), **Viser ici**. Les lyres sélectionnées, ou toutes si aucune ne l'est, pointent cet endroit du sol, chacune depuis sa place. Un mouvement en cours continue autour de ce point : « Vague pan » avec « Ensemble » puis « Viser ici » donne des faisceaux qui se croisent toujours.
 - **Plafond** : le plus haut que la lyre peut, en penchant vers le lointain (jamais vers le public).
 - **Sol devant** : le sol au nez de scène, devant chaque lyre.
 - **Croisé** : les deux moitiés du groupe en miroir : la première lyre vise devant la dernière, et ainsi de suite.
