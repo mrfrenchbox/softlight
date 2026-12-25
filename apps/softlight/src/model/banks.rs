@@ -1,5 +1,5 @@
 //! The banks: scenes and cues laid out in one table of cells, mixed as
-//! the user likes (decided by François on 24 December). The place of each
+//! the user likes (decided by the user on 24 December). The place of each
 //! is kept on the scene or the cue itself (`Scene::cell`, `Cue::cell`).
 //! `Show::scenes` and `Show::cues` keep their order: MIDI, the running
 //! cues and the timeline name them by index.

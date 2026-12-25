@@ -26,9 +26,9 @@ Chaque cue reçoit un réglage « Déclenchement » : **Bascule** (défaut, comm
 - `apps/softlight/src/main.rs` : relâché de la souris (`release_mouse_cues`), ajouté à la relecture. `Action::ToggleCue` n'a pas changé : il bascule.
 - `apps/softlight/src/model/tests.rs`, `apps/softlight/src/pads/tests.rs`, `apps/softlight/src/midi/targets.rs` : tests
 
-## Choix pris sans François (hypothèses)
+## Choix pris sans l'utilisateur (hypothèses)
 
-1. **Clavier** : les raccourcis clavier ne lisent que l'appui (`keys.rs`). Une cue tenue y bascule : un appui la lance, le suivant l'arrête (validé par François le 20 décembre).
+1. **Clavier** : les raccourcis clavier ne lisent que l'appui (`keys.rs`). Une cue tenue y bascule : un appui la lance, le suivant l'arrête (validé par l'utilisateur le 20 décembre).
 2. **Souris** : appui sur la carte lance, relâché arrête même si la souris a quitté la carte entre-temps ; un clic rapide produit un flash (lancement puis arrêt immédiats).
 3. **Gâchette L2/R2** : une cue tenue sur une gâchette se lance quand elle passe au-delà de la moitié, mais ne s'arrête pas à son relâché (le dépassement est le seul événement, comme le basculement d'aujourd'hui). Marginal : une gâchette pilote plutôt une intensité.
 4. **Pont IA (`ai_bridge`)** : `ToggleCue` garde le comportement bascule (start si Tenue et arrêtée, stop si lancée) — la télécommande véritable (4.3) gérera posé/levé.
@@ -38,7 +38,7 @@ Chaque cue reçoit un réglage « Déclenchement » : **Bascule** (défaut, comm
 - Fait : `Cue.trigger` (`Bascule` par défaut, `Tenue`) ; `Show::start_cue` / `Show::stop_cue` ; manette (appui lance, relâché arrête, débranchement relache) ; MIDI (arrêt au relâché pour une cible Cue en Tenue) ; carte de la cue (clic-enfoncé lance, relâché arrête) ; inspecteur (Bascule / Tenue). Tests, clippy et check Windows verts.
 - Données ajoutées au show : le champ `trigger` sur chaque cue (sauvegardé, `#[serde(default)]`, format du canevas inchangé).
 - Bibliothèques et licences : aucune nouvelle bibliothèque ; uniquement des dépendances déjà présentes (serde, egui, sl-midi, sl-gamepad).
-- Essais à faire par François :
+- Essais à faire par l'utilisateur :
   1. Ouvrir un show existant : toutes les cues sont en « Bascule » (comportement inchangé).
   2. Créer une cue, la passer en « Tenue » dans l'inspecteur, la lancer depuis sa carte : elle s'arrête au relâché du clic.
   3. Assigner une cue en Tenue à un bouton de manette : appui lance, relâché arrête ; débrancher la manette alors que la cue joue : elle s'arrête.
@@ -56,7 +56,7 @@ Chaque cue reçoit un réglage « Déclenchement » : **Bascule** (défaut, comm
 
 ## Relecture de Claude (20 décembre 2026)
 
-Corrigé, chaque point validé par François :
+Corrigé, chaque point validé par l'utilisateur :
 1. `start_cue` appelait `videos.cue_ended()` au lancement de **toute** cue : les vidéos d'une cue revenaient au mauvais moment. Retiré.
 2. Carte de cue tenue : une pression commencée ailleurs puis glissée sur la carte lançait la cue ; un onglet changé pendant l'appui la laissait allumée. `is_pointer_button_down_on` et `Show::release_mouse_cues` à chaque image.
 3. Contrôleur MIDI débranché pendant l'appui : la cue tenue restait allumée. Arrêtée dans `release_buttons` (test).

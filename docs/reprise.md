@@ -5,18 +5,18 @@
 ## Où on en est (24 décembre 2026)
 
 - Vague 1 (pont IA, tubes, matériaux, BPM au son et enchaînement auto, OSC, installateurs) et mode invité de la vague 2 : dans `main`. Relus par Claude le 19 décembre, deux défauts du mode invité corrigés.
-- Vague 3 : `invite-memo` (mode invité mémorisé) et `cue-tenue` (cue tenue tant qu'on appuie) fusionnées. Les autres branches passent après l'ergonomie. Version Mac fabriquée sur GitHub (`.github/workflows/mac.yml`, `packaging/macos/fabriquer-app.sh`), utilisée à la soirée BFK sur le MacBook de François (macOS la bloque au premier lancement : « Ouvrir quand même »).
+- Vague 3 : `invite-memo` (mode invité mémorisé) et `cue-tenue` (cue tenue tant qu'on appuie) fusionnées. Les autres branches passent après l'ergonomie. Version Mac fabriquée sur GitHub (`.github/workflows/mac.yml`, `packaging/macos/fabriquer-app.sh`), utilisée à la soirée du 20 décembre sur un MacBook (macOS la bloque au premier lancement : « Ouvrir quand même »).
 - **Prochain travail : `docs/roadmap.md`**, qui fait foi pour l'ordre et les priorités : fluidité (découpes, tempo), puis choix des médias, puis les autres écrans. Codé par Claude. `docs/plan-vague3.md` garde les règles de code et le détail des nouveautés.
 - **Suite du 24 décembre** :
   - Dans `main` : découpes gardées en mémoire, tempo stable avec ÷2 et ×2.
-  - Branche `ergonomie/medias` fusionnée dans `main` le 24 décembre : la grande grille d'images est complète (recherche, dossiers, plusieurs surfaces, favoris, récents, aperçu animé, Essayer / Envoyer). Vérifiée par les tests et par des images dessinées hors écran, à essayer par François avant de fusionner.
-  - Branche `ergonomie/banques` fusionnée dans `main` le 24 décembre : banques de scènes et de cues en tableau de cases (`docs/roadmap.md`, 2.2 ; mode d'emploi dans `docs/softlight.md`). Vérifiée par les tests (clics et glissers simulés) et par des images dessinées hors écran, à essayer par François.
+  - Branche `ergonomie/medias` fusionnée dans `main` le 24 décembre : la grande grille d'images est complète (recherche, dossiers, plusieurs surfaces, favoris, récents, aperçu animé, Essayer / Envoyer). Vérifiée par les tests et par des images dessinées hors écran, à essayer par l'utilisateur avant de fusionner.
+  - Branche `ergonomie/banques` fusionnée dans `main` le 24 décembre : banques de scènes et de cues en tableau de cases (`docs/roadmap.md`, 2.2 ; mode d'emploi dans `docs/softlight.md`). Vérifiée par les tests (clics et glissers simulés) et par des images dessinées hors écran, à essayer par l'utilisateur.
   - À essayer, grille et banques ensemble : `cd ~/softlight && ~/softlight-wt/target-banques/release/softlight`. Taille des images, étoile des favoris, vidéo qui bouge sous la souris, « Essayer » puis « Envoyer » avec une sortie vidéo ouverte, ÷2 et ×2 avec « Son du PC », la fluidité avec un masque très détaillé ; dans les banques : lancer deux cues d'une même colonne, glisser une case, changer de banque pendant que ça joue, taille des cases, couleurs.
-  - Prochain écran, choisi par François : **dessin et calage** (`docs/roadmap.md`, 2.3).
+  - Prochain écran, choisi par l'utilisateur : **dessin et calage** (`docs/roadmap.md`, 2.3).
   - `main` n'a pas été envoyé sur `github` ni sur `commun`.
-- Dépôt en ligne privé : `github` (https://github.com/mrfrenchbox/softlight). Copie Windows : `commun` (`/mnt/commun/softlight.git`).
+- Dépôt en ligne privé : `github` (https://github.com/mrfrenchbox/softlight). Copie Windows : `commun` (dépôt local partagé entre Windows et Linux).
 - Dernier contrôle complet (24 décembre, branche `ergonomie/banques`) : 1 755 tests réussis, 0 échec, `clippy` sans avertissement, version Windows qui compile (`cargo check --target x86_64-pc-windows-gnu -p softlight`).
-- Soirée BFK du 20 décembre : softlight a projeté de 2 h 34 à 8 h 08 (Mac, puis PC Windows). Le suivi du tempo au son et le pont IA ont servi. Pas de retour écrit sur les tubes, le mode invité, la cue tenue et OSC.
+- Soirée du 20 décembre : softlight a projeté de 2 h 34 à 8 h 08 (Mac, puis PC Windows). Le suivi du tempo au son et le pont IA ont servi. Pas de retour écrit sur les tubes, le mode invité, la cue tenue et OSC.
 - Programme compilé : `cargo build --release -p softlight -p sl-test`.
 
 ## Demandes du 14 décembre 2026 (historique)
@@ -44,7 +44,7 @@ Aussi demandé, sans ordre :
 - ~~**Lyre à roue qui suit l'image**~~ : **annulé le 19 décembre** par l'utilisateur : changer de filtre au rythme de l'image userait les moteurs. D'autres façons de relier lumière et image seront discutées plus tard.
 - **Laser** : voulu. Il n'en avait pas à la soirée.
 - **Calage par webcam** : à la soirée, Claude regardait la déco par une webcam et recalait MadMapper dessus. À refaire avec softlight, une fois les points 1 et 5 faits.
-- **Windows, Mac, Linux, Android.** Android : une télécommande d'abord (le PC fait le show), puis le logiciel complet plus tard (Galaxy S26 Ultra). Linux : jamais essayé.
+- **Windows, Mac, Linux, Android.** Android : une télécommande d'abord (le PC fait le show), puis le logiciel complet plus tard. Linux : jamais essayé.
 - **Mac** : installation abandonnée à la soirée, des dépendances manquaient et la connexion était lente. Il faut un paquet complet, sans rien à télécharger ; voir la branche `claude/zip-installers-windows-mac-d59532`. Windows : softlight a bien tourné sur un autre PC portable.
 
 ## Fait le 12 décembre 2026

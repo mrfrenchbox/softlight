@@ -43,7 +43,7 @@
   - telecommande-android : proposition seulement (pas d'outils Android confirmes)
   - laser-ilda : proposition seulement (aucun code)
   - visualiseur-3d : proposition seulement (aucun code)
-- Essais a faire par François a l'ecran et avec le materiel :
+- Essais a faire par l'utilisateur a l'ecran et avec le materiel :
   1. Ouvrir un show existant : toutes les cues sont en Bascule (comportement inchangé).
   2. Créer une cue, la passer en Tenue dans l'inspecteur, lancer depuis sa carte : elle s'arrete au relache du clic.
   3. Assigner une cue en Tenue a un bouton de manette : appui lance, relache arrete ; debrancher la manette alors que la cue joue : elle s'arrete.

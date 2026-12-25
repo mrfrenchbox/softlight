@@ -1,8 +1,8 @@
 # Roadmap de softlight
 
-Décidée avec François le 24 décembre 2026, après la soirée BFK du 20 décembre. **Ce fichier fait foi pour l'ordre du travail et les priorités.** Le détail des nouveautés déjà discutées (télécommande, son, timeline, entrées vidéo, laser, 3D) reste dans `plan-vague3.md`, section 4.
+Décidée avec l'utilisateur le 24 décembre 2026, après la soirée du 20 décembre. **Ce fichier fait foi pour l'ordre du travail et les priorités.** Le détail des nouveautés déjà discutées (télécommande, son, timeline, entrées vidéo, laser, 3D) reste dans `plan-vague3.md`, section 4.
 
-**Qui fait quoi** : Claude code tout, une branche par sujet. François décide de l'usage, valide les croquis et essaie à l'écran. (Avant le 24 décembre : Némotron codait, Claude relisait.)
+**Qui fait quoi** : Claude code tout, une branche par sujet. L'utilisateur décide de l'usage, valide les croquis et essaie à l'écran. (Avant le 24 décembre : Némotron codait, Claude relisait.)
 
 ## L'ordre
 
@@ -32,12 +32,12 @@ Les corrections de la section 3 n'ont pas encore de place dans cet ordre.
 
 - **Vu à la soirée** : le tempo est passé de 92,7 à 185,4 BPM, puis est revenu.
 - **Cause probable** : `sl-beat` cherche entre 85 et 205 BPM (`ears.rs`), une plage de plus d'une octave : un tempo et son double y tiennent tous les deux.
-- **Décidé par François et fait** : le tempo tenu ne passe jamais seul à son double ni à sa moitié ; boutons ÷2 et ×2 à côté du BPM pour corriger à la main (`ears.rs`, `Ears::as_held` et `hold` ; `Listen::scale_tempo`).
+- **Décidé par l'utilisateur et fait** : le tempo tenu ne passe jamais seul à son double ni à sa moitié ; boutons ÷2 et ×2 à côté du BPM pour corriger à la main (`ears.rs`, `Ears::as_held` et `hold` ; `Listen::scale_tempo`).
 - **Règle** : un tempo entendu au double ou à la moitié, à 4 % près, est ramené au tempo tenu. Au-delà, c'est un autre morceau : il est suivi. Un vrai passage au double (par exemple 87 puis 174) demande donc un clic sur ×2.
 
 ## 2. Ergonomie
 
-Pour chaque écran : François dit ce qui le gêne, Claude propose un croquis, François valide, puis on code.
+Pour chaque écran : l'utilisateur dit ce qui le gêne, Claude propose un croquis, l'utilisateur valide, puis on code.
 
 ### 2.1 Choix des médias (croquis choisi)
 
@@ -70,7 +70,7 @@ Pour chaque écran : François dit ce qui le gêne, Claude propose un croquis, F
 
 **Fait ensuite** : favoris et récents (`media_marks.rs`), aperçu animé des vidéos (`layers/hovered.rs`), Essayer et Envoyer (`media_trial.rs`).
 
-**Décidé par François** : les dossiers sont ceux du disque ; les favoris sont gardés sur l'ordinateur.
+**Décidé par l'utilisateur** : les dossiers sont ceux du disque ; les favoris sont gardés sur l'ordinateur.
 
 **Choisi en codant, à confirmer à l'écran** : en mode « Essayer », un clic ferme la grille pour laisser voir le plan. L'aperçu animé ne décode qu'une vidéo à la fois, sur un seul cœur, et reste fixe si softlight est déjà ralenti.
 
@@ -78,13 +78,13 @@ Pour chaque écran : François dit ce qui le gêne, Claude propose un croquis, F
 
 Premier écran après les médias.
 
-**Fait** : dans `main` depuis le 24 décembre, essayé à l'écran par François (« c'est mieux, je préfère »).
+**Fait** : dans `main` depuis le 24 décembre, essayé à l'écran par l'utilisateur (« c'est mieux, je préfère »).
 
 **Avant** : une colonne de 330 points de large, une carte par ligne, scènes puis cues dans la même liste à faire défiler (`scenes_ui.rs`). Aucune notion de banque dans le code.
 
-**Demandé par François (24 décembre)** : de vraies banques toujours disponibles, à la MadMapper, au lieu d'une liste à faire défiler.
+**Demandé par l'utilisateur (24 décembre)** : de vraies banques toujours disponibles, à la MadMapper, au lieu d'une liste à faire défiler.
 
-**Décidé par François le 24 décembre** (photo de MadMapper, puis maquette cliquable ; remplace le croquis de 16 cases) :
+**Décidé par l'utilisateur le 24 décembre** (photo de MadMapper, puis maquette cliquable ; remplace le croquis de 16 cases) :
 
 - Un seul grand tableau de cases de couleur, 10 colonnes et autant de lignes que voulu, où **scènes et cues se mélangent** (choisi après le premier essai à l'écran, à la place d'une colonne de scènes à part). Une seule scène joue à la fois, où qu'elle soit.
 - **Dans une colonne, une seule cue joue** : celle qu'on lance remplace celle qui jouait. Des colonnes différentes jouent ensemble.
@@ -106,13 +106,13 @@ Règles : GO et l'enchaînement auto restent dans la banque de la scène qui jou
 
 ### 2.3 Les autres écrans
 
-Tous retenus par François. **Dessin et calage d'abord** (choisi le 24 décembre), l'ordre des deux autres reste à fixer :
+Tous retenus par l'utilisateur. **Dessin et calage d'abord** (choisi le 24 décembre), l'ordre des deux autres reste à fixer :
 
 - **Dessin et calage** : placer, déformer et découper les surfaces, caler sur la déco.
 - **Panneau de réglages** : la colonne de droite.
 - **Lumières et patch** : ajouter, adresser et régler les projecteurs, faire bouger les lyres.
 
-## 3. Autres corrections venues de la soirée BFK
+## 3. Autres corrections venues de la soirée du 20 décembre
 
 | Sujet | Ce qu'on sait | À décider ou vérifier |
 |---|---|---|
@@ -122,7 +122,7 @@ Tous retenus par François. **Dessin et calage d'abord** (choisi le 24 décembre
 | « Autoriser l'IA » se décoche | Voulu : décoché à chaque lancement (`ai_bridge.rs`) | Le retenir ou non |
 | Pont IA limité | Ne peut ni déplacer une forme, ni enregistrer, ni régler la fusion | Branche `ia-suite`, en attente |
 | App Mac bloquée | Pas signée : « Ouvrir quand même » sur chaque nouveau Mac | Compte développeur Apple payant, ou rester ainsi |
-| Import SVG | Un trou devient une surface pleine ; chaque fichier est recadré à 8 m de large | Noté pendant la préparation du mapping BFK |
+| Import SVG | Un trou devient une surface pleine ; chaque fichier est recadré à 8 m de large | Noté pendant la préparation du mapping de la soirée |
 
 ## 4. À essayer à l'écran
 
@@ -130,5 +130,5 @@ Aucun compte rendu ne parle de : tubes et barres tournés sur le plan, mode invi
 
 ## 5. Sources
 
-- Comptes rendus de la soirée BFK : Google Drive de François, dossier `teuf`, « PV complet soirée BFK 2026-12-20 (Mac + PC) » et « PV soirée BFK 2026-12-20 ».
+- Comptes rendus de la soirée du 20 décembre, gardés hors du dépôt.
 - Vérifié dans le code le 24 décembre : découpes, plage de tempo, menu des médias, case de l'IA. Le reste vient des comptes rendus.

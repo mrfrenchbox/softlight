@@ -1,11 +1,11 @@
 # Prompt pour Claude Code sur le Mac
 
-À coller dans Claude Code, ouvert dans le Terminal du Mac. Écrit le 20 décembre 2026 : l'app `softlight.app` fabriquée sur GitHub (`.github/workflows/mac.yml`, `packaging/macos/fabriquer-app.sh`) ne se lance pas sur le Mac de François.
+À coller dans Claude Code, ouvert dans le Terminal du Mac. Écrit le 20 décembre 2026 : l'app `softlight.app` fabriquée sur GitHub (`.github/workflows/mac.yml`, `packaging/macos/fabriquer-app.sh`) ne se lance pas sur le Mac de l'utilisateur.
 
 Avant : installer Claude Code sur le Mac et s'y connecter. Le reste, la session s'en charge.
 
 ```text
-Tu es sur le Mac de François (Mac à puce Apple). Projet softlight : logiciel de régie lumière en Rust,
+Tu es sur le Mac de l'utilisateur (Mac à puce Apple). Projet softlight : logiciel de régie lumière en Rust,
 dépôt GitHub PRIVÉ mrfrenchbox/softlight. Écris-moi en français simple, sans jargon.
 
 Problème : la version Mac fabriquée sur GitHub (softlight.app, dans softlight-mac.zip) ne se lance pas ici.

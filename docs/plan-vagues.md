@@ -206,7 +206,7 @@ Projet softlight (~/softlight). Tu vérifies main après la fusion de la vague 1
 ### 6.5 Prompt de l'essai Windows (Haiku 5.5)
 
 ```text
-Projet softlight sous Windows : C:\Users\mrfre\Desktop\softlight. Tu ne modifies aucun code.
+Projet softlight sous Windows : dossier softlight du Bureau. Tu ne modifies aucun code.
 
 1. git fetch commun, puis git merge --ff-only commun/main sur main. Si ce n'est pas possible, arrête-toi et dis-moi pourquoi.
 2. cargo build --release -p softlight -p sl-test, puis cargo test --workspace. Rapporte les chiffres exacts.
