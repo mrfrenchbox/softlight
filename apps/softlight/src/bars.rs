@@ -2,7 +2,8 @@
 //! « Auto » rotation (`tempo_menu.rs`), the Vidéo and DMX
 //! switches, the « Laser » one when the show has a laser (`laser_ui.rs`),
 //! master, blackout), with short labels when the window is too narrow for
-//! the full ones (`bar_fit.rs`), and status bar (the graphics card's warning
+//! the full ones and on two rows when even those do not fit (`bar_fit.rs`),
+//! and status bar (the graphics card's warning
 //! when the processor draws alone, DMX output, Art-Net nodes, USB boxes,
 //! MIDI learning, frame rate and its cap, save state, selection).
 //! Live-critical controls are large and always visible; status is passive
@@ -123,80 +124,130 @@ pub enum DmxState {
     Failed,
 }
 
+/// Height of the top bar's panel on one row, in points.
+pub const ONE_ROW: f32 = 48.0;
+/// Height of the top bar's panel on two rows (`bar_fit.rs`), in points.
+pub const TWO_ROWS: f32 = 88.0;
+
+/// Where the top bar keeps its fit (`bar_fit.rs`): one place for the
+/// window, so that its panel knows its height before the bar is drawn.
+fn fit_id() -> egui::Id {
+    egui::Id::new("softlight-barre-du-haut")
+}
+
+/// The height of the top bar's panel this frame: two rows when even the
+/// short labels did not fit on one (`DesignApp::top_panel`).
+#[must_use]
+pub fn top_bar_height(ctx: &egui::Context) -> f32 {
+    if crate::bar_fit::read(ctx, fit_id()).two_rows { TWO_ROWS } else { ONE_ROW }
+}
+
 /// The top bar of the main window. Returns what the ☰ menu or the DMX
 /// switch asked; the other controls change `show` directly, and the search
 /// button opens the command palette (`palette_open`). `steps`: what the
 /// menu's « Annuler » and « Refaire » would do. Its width is measured at
-/// each frame: too narrow, the next frame takes the short labels
-/// (`bar_fit.rs`).
+/// each frame: too narrow, the next frame takes the short labels, then two
+/// rows (`bar_fit.rs`). On two rows, the first keeps the menu, the views
+/// and what goes out (Vidéo to Noir: the blackout stays in the top right
+/// corner); the second, the tempo, the guest mode and the search.
 pub fn top_bar(ui: &mut Ui, show: &mut Show, (listen, sound): (&mut crate::listen::Listen, &mut crate::sound::Sound), palette_open: &mut bool, dmx: DmxState, steps: Steps<'_>) -> Option<BarAction> {
-    let mut file = None;
-    let mut toggle = false;
-    let fit_id = ui.id().with("longueur-des-libelles");
-    let fit = crate::bar_fit::read(ui.ctx(), fit_id);
-    let short = fit.short;
-    let gap = if short { theme::UNIT } else { theme::UNIT * 2.0 };
-    ui.horizontal_centered(|ui| {
-        let (left, room) = (ui.max_rect().left(), ui.max_rect().width());
-        let allowed = show.file_actions_allowed();
-        ui.menu_button(icon::LIST, |ui| {
-            let step = history_entries(ui, steps);
-            file = step.or(file_menu(ui, allowed).map(BarAction::File)).or(ask_entry(ui, steps.ask_before_deleting)).or(ai_entry(ui, steps.ai_allowed)).or(remote_entry(ui, steps.remote_on));
+    let fit = crate::bar_fit::read(ui.ctx(), fit_id());
+    let labels = Labels { short: fit.short, gap: if fit.short { theme::UNIT } else { theme::UNIT * 2.0 } };
+    let (left, right, room) = (ui.max_rect().left(), ui.max_rect().right(), ui.max_rect().width());
+    let (file, toggle, needed) = if fit.two_rows {
+        let row = Vec2::new(room, (ui.available_height() - ui.spacing().item_spacing.y) / 2.0);
+        let (tabs, file, toggle, outputs) = ui
+            .allocate_ui_with_layout(row, Layout::left_to_right(Align::Center), |ui| {
+                ui.set_min_height(row.y);
+                let (tabs, file) = left_side(ui, show, steps, labels, left);
+                let out = ui.with_layout(Layout::right_to_left(Align::Center), |ui| outputs(ui, show, sound, dmx, labels));
+                (tabs, file, out.inner, right - out.response.rect.left())
+            })
+            .inner;
+        let rest = ui.allocate_ui_with_layout(row, Layout::right_to_left(Align::Center), |ui| {
+            ui.set_min_height(row.y);
+            tempo_side(ui, show, listen, palette_open, labels);
         });
-        if !short {
-            ui.label(
-                RichText::new("softlight")
-                    .strong()
-                    .size(15.0)
-                    .color(theme::TEXT),
-            );
-        }
-        ui.add_space(gap);
-        mode_switch(ui, show);
-        ui.add_space(gap);
-        view_tabs(ui, show);
-        let tabs_end = ui.min_rect().right();
-        let right = ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-            blackout_button(ui, show);
-            ui.add_space(theme::UNIT);
-            master_fader(ui, show, short);
-            ui.add_space(theme::UNIT);
-            toggle = dmx_button(ui, dmx, short);
-            ui.add_space(theme::UNIT * 0.5);
-            crate::laser_ui::top_button(ui, show, short);
-            crate::sound_menu::menu_button(ui, sound, show.video_on);
-            video_button(ui, show, short);
-            ui.add_space(gap);
-            tempo(ui, show, listen, short);
-            ui.add_space(gap);
-            if show.guest_mode {
-                ui.menu_button(
-                    RichText::new("Mode invité").color(theme::WARN).strong(),
-                    |ui| {
-                        crate::tempo_menu::preferences_section(ui, show);
-                    },
-                )
-                .response
-                .on_hover_text("Mode invité actif : la manette est restreinte. Cliquer pour régler ou désactiver.");
-            }
-            ui.add_space(gap);
-            if icon_button(
-                ui,
-                icon::MAGNIFYING_GLASS,
-                "Rechercher une action (Ctrl+K)",
-                *palette_open,
-            )
-            .clicked()
-            {
-                *palette_open = true;
-            }
-        });
-        // Past the room, the controls on the right run over the tabs.
-        let controls = ui.max_rect().right() - right.response.rect.left();
-        crate::bar_fit::keep(ui.ctx(), fit_id, fit, tabs_end - left + MIDDLE_GAP + controls, room);
-    });
+        // What one row of short labels would take: the way back to it.
+        (file, toggle, tabs + MIDDLE_GAP + outputs + labels.gap + (right - rest.response.rect.left()))
+    } else {
+        ui.horizontal_centered(|ui| {
+            let (tabs, file) = left_side(ui, show, steps, labels, left);
+            let controls = ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                let toggle = outputs(ui, show, sound, dmx, labels);
+                ui.add_space(labels.gap);
+                tempo_side(ui, show, listen, palette_open, labels);
+                toggle
+            });
+            // Past the room, the controls on the right run over the tabs.
+            (file, controls.inner, tabs + MIDDLE_GAP + right - controls.response.rect.left())
+        })
+        .inner
+    };
+    crate::bar_fit::keep(ui.ctx(), fit_id(), fit, needed, room);
     crate::laser_ui::serve(ui.ctx(), show);
     if toggle { Some(BarAction::ToggleDmx) } else { file }
+}
+
+/// The top bar's labels this frame: short or full, and the room between
+/// its groups.
+#[derive(Debug, Clone, Copy)]
+struct Labels {
+    short: bool,
+    gap: f32,
+}
+
+/// The left of the top bar: the ☰ menu, the program's name (full labels
+/// only), Édition / Live and the views' tabs. Returns how far it reaches
+/// from the bar's left edge (`left`), and what the menu asked.
+fn left_side(ui: &mut Ui, show: &mut Show, steps: Steps<'_>, labels: Labels, left: f32) -> (f32, Option<BarAction>) {
+    let allowed = show.file_actions_allowed();
+    let mut file = None;
+    ui.menu_button(icon::LIST, |ui| {
+        let step = history_entries(ui, steps);
+        file = step.or(file_menu(ui, allowed).map(BarAction::File)).or(ask_entry(ui, steps.ask_before_deleting)).or(ai_entry(ui, steps.ai_allowed)).or(remote_entry(ui, steps.remote_on));
+    });
+    if !labels.short {
+        ui.label(RichText::new("softlight").strong().size(15.0).color(theme::TEXT));
+    }
+    ui.add_space(labels.gap);
+    mode_switch(ui, show);
+    ui.add_space(labels.gap);
+    view_tabs(ui, show);
+    (ui.min_rect().right() - left, file)
+}
+
+/// What goes out, from the right: Noir, Master, DMX, Laser, the sound's
+/// menu, Vidéo. Returns whether the DMX switch was clicked.
+fn outputs(ui: &mut Ui, show: &mut Show, sound: &mut crate::sound::Sound, dmx: DmxState, labels: Labels) -> bool {
+    blackout_button(ui, show);
+    ui.add_space(theme::UNIT);
+    master_fader(ui, show, labels.short);
+    ui.add_space(theme::UNIT);
+    let toggle = dmx_button(ui, dmx, labels.short);
+    ui.add_space(theme::UNIT * 0.5);
+    crate::laser_ui::top_button(ui, show, labels.short);
+    crate::sound_menu::menu_button(ui, sound, show.video_on);
+    video_button(ui, show, labels.short);
+    toggle
+}
+
+/// From the right: the tempo with its source and « Auto », the guest
+/// mode's menu while it is on, the search (Ctrl+K).
+fn tempo_side(ui: &mut Ui, show: &mut Show, listen: &mut crate::listen::Listen, palette_open: &mut bool, labels: Labels) {
+    tempo(ui, show, listen, labels.short);
+    ui.add_space(labels.gap);
+    if show.guest_mode {
+        ui.menu_button(RichText::new("Mode invité").color(theme::WARN).strong(), |ui| {
+            crate::tempo_menu::preferences_section(ui, show);
+        })
+        .response
+        .on_hover_text("Mode invité actif : la manette est restreinte. Cliquer pour régler ou désactiver.");
+    }
+    ui.add_space(labels.gap);
+    if icon_button(ui, icon::MAGNIFYING_GLASS, "Rechercher une action (Ctrl+K)", *palette_open).clicked() {
+        *palette_open = true;
+    }
 }
 
 /// The entries of the ☰ menu; returns the one clicked. Live opens no file
@@ -669,45 +720,4 @@ fn status(ui: &mut Ui, color: Color32, text: &str) -> egui::Response {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn the_ai_shows_in_the_status_bar_only_when_allowed() {
-        use crate::ai_bridge::Status;
-        assert!(ai_status(Status::Off).is_none());
-        assert_eq!(ai_status(Status::Waiting).map(|s| s.1), Some("IA · en attente"));
-        assert_eq!(ai_status(Status::Connected(2)).map(|s| s.1), Some("IA connectée"));
-    }
-
-    #[test]
-    fn the_frame_rate_says_when_softlight_is_held_back_behind() {
-        let (usual, hint) = frame_rate_text(59.6, false);
-        assert_eq!(usual.text(), "60 img/s");
-        assert!(hint.starts_with("Performances"));
-        let (slowed, hint) = frame_rate_text(15.2, true);
-        assert!(slowed.text().ends_with("15 img/s · arrière-plan"), "{}", slowed.text());
-        assert_eq!(hint, crate::perf_window::BEHIND_ADVICE, "the reason and what to do, on hover");
-    }
-
-    /// The top bar of an empty show, full and short (`bar_fit.rs`): the
-    /// designed window is 1680 points wide, a 14-inch laptop's about 1470.
-    #[test]
-    fn images_of_the_top_bar() {
-        let mut show = Show::empty(std::path::Path::new("pas-de-materiaux"));
-        let (mut listen, mut sound, mut palette) = (crate::listen::Listen::without_devices(), crate::sound::Sound::default(), false);
-        for width in [1900.0, 1680.0, 1470.0, 1280.0] {
-            crate::off_screen::picture(&format!("barre-{width}"), Vec2::new(width, 44.0), &[], |ui| {
-                top_bar(ui, &mut show, (&mut listen, &mut sound), &mut palette, DmxState::Off, Steps::default());
-            });
-        }
-    }
-
-    #[test]
-    fn beat_cycles_through_four_beats() {
-        assert_eq!(beat_index(0.0), 0);
-        assert_eq!(beat_index(1.0), 1);
-        assert_eq!(beat_index(3.5), 3);
-        assert_eq!(beat_index(4.0), 0);
-    }
-}
+mod tests;

@@ -1,10 +1,13 @@
 //! The top bar's two lengths of labels (`bars::top_bar`): the full ones
 //! when the window is wide enough, the short ones (« Vidéo », « DMX »,
 //! « Laser », no « Master » nor the program's name…) when the full ones
-//! would run into the views' tabs. What the bar holds changes (the Laser
-//! switch only with a laser, the guest mode, the tempo source's device),
-//! so its width is measured at each frame and the choice is made for the
-//! next one, the way egui's own grids keep their columns.
+//! would run into the views' tabs; and, when even the short ones do not
+//! fit (a laptop's window, the narrowest one softlight allows), two rows.
+//! What the bar holds changes (the Laser switch only with a laser, the
+//! guest mode, the tempo source's device), so its width is measured at
+//! each frame and the choice is made for the next one, the way egui's own
+//! grids keep their columns. Two rows measure what one row would take,
+//! from their parts.
 //!
 //! Kept in egui's memory, never saved. A short label keeps its icon and
 //! its colour, which say the state; the full words stay in its hover.
@@ -20,6 +23,9 @@ const MARGIN: f32 = 12.0;
 pub struct Fit {
     /// The short labels, this frame.
     pub short: bool,
+    /// Two rows, this frame (always with the short labels): the panel
+    /// is taller (`bars::top_bar_height`).
+    pub two_rows: bool,
     /// The width the full labels took, on the last frame drawn with them.
     wide: f32,
     /// What the short labels save, measured on the first frame drawn with
@@ -29,11 +35,16 @@ pub struct Fit {
 
 impl Fit {
     /// The choice for the next frame, from this one's: `needed`, the width
-    /// the bar took; `room`, the width it had.
+    /// the bar took on one row (on two rows: what one row would take);
+    /// `room`, the width it had.
     #[must_use]
     pub fn next(self, needed: f32, room: f32) -> Self {
+        if self.two_rows {
+            // Back to one row only with room to spare: no flicker.
+            return Self { two_rows: needed + MARGIN > room, ..self };
+        }
         if !self.short {
-            return Self { short: needed > room, wide: needed, saving: None };
+            return Self { short: needed > room, two_rows: false, wide: needed, saving: None };
         }
         // The first short frame learns what the short labels save; the
         // next ones guess the full width from their own, so a bar that
@@ -41,7 +52,10 @@ impl Fit {
         // too low costs one frame drawn full, then the saving is learnt
         // again.
         let saving = self.saving.unwrap_or(self.wide - needed).max(0.0);
-        Self { short: needed + saving + MARGIN > room, wide: self.wide, saving: Some(saving) }
+        if needed > room {
+            return Self { short: true, two_rows: true, wide: self.wide, saving: Some(saving) };
+        }
+        Self { short: needed + saving + MARGIN > room, two_rows: false, wide: self.wide, saving: Some(saving) }
     }
 }
 
@@ -51,11 +65,11 @@ pub fn read(ctx: &Context, id: Id) -> Fit {
     ctx.data(|d| d.get_temp(id)).unwrap_or_default()
 }
 
-/// Keeps the next frame's choice under `id`. A change asks for a new
+    /// Keeps the next frame's choice under `id`. A change asks for a new
 /// frame, so it shows at once and not at the next move of the mouse.
 pub fn keep(ctx: &Context, id: Id, fit: Fit, needed: f32, room: f32) {
     let next = fit.next(needed, room);
-    if next.short != fit.short {
+    if (next.short, next.two_rows) != (fit.short, fit.two_rows) {
         ctx.request_repaint();
     }
     ctx.data_mut(|d| d.insert_temp(id, next));
@@ -119,5 +133,35 @@ mod tests {
         }
         assert!(fit.short);
         assert_eq!(changes, 2, "one try, then no flicker");
+    }
+
+    #[test]
+    fn short_labels_that_still_do_not_fit_go_on_two_rows() {
+        let fit = settle(Fit::default(), 1100.0, (1800.0, 1450.0));
+        assert!(fit.short && fit.two_rows, "{fit:?}");
+        assert!(!settle(Fit::default(), 1460.0, (1800.0, 1450.0)).two_rows, "the short labels fit: one row");
+    }
+
+    #[test]
+    fn two_rows_come_back_to_one_once_the_short_labels_fit() {
+        let two = settle(Fit::default(), 1100.0, (1800.0, 1450.0));
+        assert!(settle(two, 1455.0, (1800.0, 1450.0)).two_rows, "just enough is not enough: no flicker");
+        let one = settle(two, 1470.0, (1800.0, 1450.0));
+        assert!(one.short && !one.two_rows, "{one:?}");
+        let full = settle(two, 1900.0, (1800.0, 1450.0));
+        assert!(!full.short && !full.two_rows, "a window made wide at once gets the full labels back: {full:?}");
+    }
+
+    #[test]
+    fn a_window_resized_across_the_limit_changes_once() {
+        let mut fit = Fit::default();
+        let mut changes = 0;
+        for room in [1300.0, 1300.0, 1452.0, 1452.0, 1452.0, 1452.0] {
+            let next = fit.next(if fit.short { 1450.0 } else { 1800.0 }, room);
+            changes += usize::from(next.two_rows != fit.two_rows);
+            fit = next;
+        }
+        assert!(fit.two_rows);
+        assert_eq!(changes, 1, "into two rows once, and they stay within the margin");
     }
 }

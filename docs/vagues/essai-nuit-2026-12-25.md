@@ -21,7 +21,7 @@ Pour chaque point : **fais**, puis regarde si tu vois ce qui est écrit. Dis à 
 | Une surface sans média, posée sur une autre | elle ne cache plus rien ; seule une surface « Masque » cache | |
 | Importe un SVG avec un trou (un « O », par exemple) | le trou devient une découpe ; la page du fichier est posée sur le plan | |
 | Clic droit sur le plan, « Viser ici » | les lyres choisies (ou toutes) visent ce point du sol | |
-| Rétrécis la fenêtre peu à peu | les mots de la barre du haut se raccourcissent ; dis à partir de quand elle déborde quand même | |
+| Rétrécis la fenêtre peu à peu, puis élargis-la | les mots de la barre du haut se raccourcissent, puis elle passe sur deux lignes (Noir en haut à droite) ; jamais de boutons les uns sur les autres ; elle revient sur une ligne en élargissant | |
 | « Ajouter des projecteurs », vue Patch, destinations DMX | les flèches s'affichent (« 1 → 11 »), plus de carré vide | |
 | Ouvre un deuxième softlight | il est signalé, pas refusé | |
 | Ouvre un show, ne touche à rien pendant deux minutes, puis ferme | pas de question « enregistrer ? », pas de copie `.secours` à côté du show | |

@@ -650,7 +650,7 @@ impl DesignApp {
         };
         let steps = bars::Steps { undo: self.history.next_undo(), redo: self.history.next_redo(), ask_before_deleting: self.files.asks_before_deleting(), ai_allowed: self.ai.allowed(), remote_on: self.remote.is_on() };
         egui::Panel::top("top")
-            .exact_size(48.0)
+            .exact_size(bars::top_bar_height(ui.ctx()))
             .frame(panel_frame())
             .show(ui, |ui| bars::top_bar(ui, &mut self.show, (&mut self.listen, &mut self.sound), &mut self.palette.open, dmx, steps))
             .inner
