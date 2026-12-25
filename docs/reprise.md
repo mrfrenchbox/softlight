@@ -2,6 +2,10 @@
 
 État au 25 décembre 2026. À lire au début d'une nouvelle discussion, après `CLAUDE.md`. À mettre à jour (ou à effacer) quand ce n'est plus vrai.
 
+## En pause : nuit du 25 décembre 2026
+
+**Lire d'abord `docs/vagues/nuit-2026-12-25.md`.** La feuille de route est codée d'une traite dans `~/softlight-wt/nuit`, sur des branches `nuit/…` empilées, ni fusionnées ni envoyées en ligne. Arrêté au milieu du laser DMX (`nuit/laser-dmx`) : l'application n'y compile pas encore. La dernière étape complète est `nuit/entrees-video`. Ce qui suit date d'avant cette nuit.
+
 ## Où on en est (24 décembre 2026)
 
 - Vague 1 (pont IA, tubes, matériaux, BPM au son et enchaînement auto, OSC, installateurs) et mode invité de la vague 2 : dans `main`. Relus par Claude le 19 décembre, deux défauts du mode invité corrigés.

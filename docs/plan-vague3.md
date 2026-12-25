@@ -133,7 +133,7 @@ Faire une branche à la fois, dans cet ordre, sauf si l'utilisateur en décide a
 | 4.4 | `nuit/son` | moyenne | ☑ écrit dans la nuit du 25 décembre, à écouter |
 | 4.5 | `nuit/timeline` (étapes T1 à T7) | très grosse | ☑ écrite dans la nuit du 25 décembre, à essayer à l'écran, à écouter, et avec un vrai timecode |
 | 4.6 | `vague3/entrees-video` (branche `nuit/entrees-video`) | grosse | ☑ caméras et cartes de capture ; NDI, Spout, Syphon, RTSP proposés |
-| 4.7 | `vague3/laser-dmx` | moyenne | ☐ |
+| 4.7 | `vague3/laser-dmx` (branche `nuit/laser-dmx`) | moyenne | ☐ commencé, en pause : voir `docs/vagues/nuit-2026-12-25.md` |
 | 4.8 | `vague3/telecommande-android` | moyenne | ☐ |
 | 4.9 | `vague3/laser-ilda` | très grosse | ☐ |
 | 4.10 | `vague3/visualiseur-3d` | très grosse | ☐ |
