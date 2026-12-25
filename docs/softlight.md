@@ -576,6 +576,52 @@ Si la page ne s'ouvre pas du tout, le pare-feu de l'ordinateur bloque sans doute
 
 La liaison n'est pas chiffrée et softlight ne répond qu'aux adresses d'un réseau local. Sur un Wi-Fi ouvert au public, éteins la télécommande ou utilise un réseau à toi (le partage de connexion d'un téléphone suffit).
 
+## Lien OSC : MadMapper et autres ordinateurs
+
+softlight partage par le réseau (OSC) le tempo, le premier temps de la mesure, les scènes lancées et la couleur donnée à la main, avec MadMapper ou un autre ordinateur qui a softlight, dans les deux sens.
+
+### Brancher
+
+1. Menu ☰ > **Lien OSC : MadMapper, autres PC…**, coche **Lien OSC allumé**. Il est éteint tant que tu ne l'as pas coché ; tes choix sont gardés d'un lancement à l'autre. Ce sont des réglages de cet ordinateur, pas du show.
+2. **Écoute sur le port** : 8011 au départ, là où MadMapper renvoie ce qui change. Pour le changer, éteins d'abord le lien. S'il est déjà pris (un autre programme, ou un second softlight), la fenêtre le dit en rouge.
+3. **Envoie à** : l'adresse de l'autre ordinateur, puis son port.
+   - MadMapper sur le même ordinateur : 127.0.0.1, port 8010.
+   - Un autre softlight : son adresse (192.168.1.20 par exemple) et le port qu'il écoute (8011).
+   - Une adresse qui finit par .255 (192.168.1.255) envoie à tous les ordinateurs du réseau.
+4. **Qui mène** :
+   - **softlight** (au départ) : il envoie ce qui se passe ici ; ce qui arrive ne change rien.
+   - **l'autre** : softlight suit ce qui arrive et n'envoie rien.
+   - **les deux** : chacun envoie et suit l'autre. Rien de ce qui arrive n'est renvoyé. Ce qui revient moins d'une seconde après avoir été envoyé (l'écho de MadMapper) est laissé de côté : les deux ne se relancent pas en boucle.
+5. **Partagés** : coche ce qui passe (Tempo, Premier temps, Scènes, Couleur).
+
+La fenêtre compte ce qui arrive et ce qui part, montre le dernier message suivi, et dit pourquoi un message a été laissé de côté (« Scène 12 reçue : le show en a 9 »).
+
+Si rien n'arrive, le pare-feu bloque sans doute le port (UDP) :
+- Sous CachyOS : `sudo ufw allow 8011/udp`.
+- Sous Windows : réponds « Autoriser » à la question du pare-feu, pour les réseaux privés.
+
+### Ce qui passe
+
+| Message | Envoyé quand | Reçu, ce que fait softlight |
+|---|---|---|
+| `/softlight/tempo` 120.0 | le tempo change (Tap, BPM tapé, son, horloge MIDI), 10 fois par seconde au plus. Quand softlight mène seul, il le redit toutes les 2 secondes, pour un programme lancé après lui | le tempo est réglé. Il est laissé de côté tant que le tempo suit le son de cet ordinateur ou une horloge MIDI |
+| `/softlight/downbeat` | un Tap place le premier temps de la mesure | le premier temps est placé au moment où le message arrive ; le tempo ne bouge pas |
+| `/softlight/scene` 3 | une scène est lancée, quelle que soit la façon (clic, Go, enchaînement auto, timeline, MIDI, téléphone, manette, IA) | la scène 3 est lancée (la troisième de la liste des scènes). `/softlight/scene/3` marche aussi |
+| `/softlight/color` 1.0 0.5 0.0 | une couleur est donnée à la main (palettes, inspecteur, téléphone, manette, MIDI) | tous les projecteurs qui prennent une couleur la prennent, réglée à la main jusqu'à la scène suivante, comme « Tout » sur le téléphone |
+
+- Le tempo va de 20 à 300, les scènes se comptent à partir de 1, la couleur est faite de trois nombres de 0 à 1 (ou de 0 à 255).
+- Tout autre message, ou une valeur hors de ces bornes, est ignoré : un paquet égaré ne change jamais le show.
+- Rien de ce qui arrive n'est une étape de Ctrl+Z, et le noir d'urgence reste tel qu'il est.
+- La liaison n'est pas protégée : n'importe quel ordinateur du réseau peut envoyer. Sur un réseau ouvert au public, éteins le lien.
+
+### Avec MadMapper
+
+D'après sa documentation, MadMapper écoute sur le port 8010 et renvoie sur le port 8011, réglages qu'il garde tant qu'on ne les change pas. Pas encore essayé avec un vrai MadMapper.
+
+- **MadMapper suit softlight** : dans MadMapper, crée un contrôle OSC pour chaque message de softlight et relie-le au réglage voulu. Par exemple `/softlight/tempo` au BPM, `/softlight/color` à la couleur d'un matériau, `/softlight/scene` au choix de la scène. Le plus simple est l'apprentissage de MadMapper, pendant que softlight envoie (lance une scène, tape le tempo).
+- **softlight suit MadMapper** : coche le renvoi (« Handle Feedback ») sur ces contrôles. MadMapper envoie alors leurs changements à son port de renvoi (8011), là où softlight écoute. Seuls les contrôles créés à la main renvoient.
+- **Plages** : softlight envoie le tempo en BPM (20 à 300) et chaque couleur de 0 à 1 ; règle les plages des contrôles de MadMapper pareil.
+
 ## Banques de scènes et de cues
 
 Le panneau du bas : un seul tableau, 10 colonnes et autant de lignes que tu veux, où **scènes et cues se mélangent** comme tu veux. Une scène a un trait orange à gauche et un petit clap.
@@ -664,6 +710,7 @@ Une grande timeline par morceau : la ligne de temps de toute la chanson, sur laq
 - **÷2 et ×2** (à côté du BPM) : le tempo deux fois plus lent ou plus rapide, sans déplacer le début de la mesure ni faire sauter les timelines.
 - **Suivre le son** (menu à côté du BPM : « Son du PC » ou « Entrée son ») : une fois calé, softlight ne passe jamais seul au double ni à la moitié du tempo. S'il s'est calé sur le mauvais des deux, clique ÷2 ou ×2 : il garde ton choix, et continue de suivre si le DJ change un peu la vitesse. Un morceau à un tout autre tempo est suivi comme avant.
 - **Suivre l'horloge MIDI** (vue Interfaces, section MIDI) : le tempo suit une table de mixage ou un séquenceur. Le Tap ne cale alors que le premier temps ; il reprend le tempo dès que l'horloge s'arrête.
+- **Suivre un autre programme** (menu ☰ > Lien OSC, « Qui mène » : l'autre, ou les deux) : le tempo et le premier temps reçus de MadMapper ou d'un autre softlight sont pris, sauf tant que le tempo suit le son de cet ordinateur ou une horloge MIDI (section « Lien OSC »).
 
 ## Réglé à la main
 
@@ -826,7 +873,7 @@ L'IA lit l'état du show et envoie des ordres, exactement comme le ferait une ma
 - Lever le noir d'urgence : seul un humain le relève.
 - Allumer les lasers : seul un humain allume l'interrupteur « Laser », depuis l'écran.
 - Ouvrir une fenêtre de fichier, choisir où enregistrer un show neuf, changer de show, ou quitter softlight.
-- Régler l'OSC : il n'est pas encore branché dans softlight.
+- Régler le lien OSC : pas encore (il se règle à l'écran, fenêtre « Lien OSC »).
 
 ### Sécurité
 

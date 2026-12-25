@@ -1,7 +1,8 @@
 //! What this computer remembers between two launches, read and written
 //! through `Files` (`preferences.rs` holds the file): the tempo's source,
 //! the guest mode, the favourite and recent media, the videos' decoding
-//! and sound, the phone remote and its paired phones, the timecode input,
+//! and sound, the phone remote and its paired phones, the OSC link, the
+//! timecode input,
 //! the question before deleting fixtures, the last show. Each change is
 //! written at once (a small file), never for a review picture.
 //!
@@ -98,6 +99,17 @@ impl Files {
     /// Keeps the phone remote's switch and port in the preferences.
     pub fn set_remote(&mut self, choice: crate::remote::Choice) {
         self.remember(|p| p.remote = choice);
+    }
+
+    /// The OSC link, as this computer remembers it.
+    #[must_use]
+    pub const fn osc(&self) -> crate::osc::Choice {
+        self.preferences.osc
+    }
+
+    /// Keeps the OSC link's choices in the preferences.
+    pub fn set_osc(&mut self, choice: crate::osc::Choice) {
+        self.remember(|p| p.osc = choice);
     }
 
     /// The videos' sound, as this computer remembers it.

@@ -69,6 +69,8 @@ pub enum BarAction {
     AllowAi(bool),
     /// « Télécommande sur téléphone… » in the ☰ menu.
     Remote,
+    /// « Lien OSC… » in the ☰ menu.
+    Osc,
 }
 
 /// What the ☰ menu's « Annuler » and « Refaire » would undo and redo: the
@@ -86,6 +88,8 @@ pub struct Steps<'a> {
     pub ai_allowed: bool,
     /// Whether the phone remote is on.
     pub remote_on: bool,
+    /// The OSC link is on: its entry says so.
+    pub osc_on: bool,
 }
 
 /// The ☰ menu's text for undoing or redoing a step named `label`: the
@@ -205,7 +209,7 @@ fn left_side(ui: &mut Ui, show: &mut Show, steps: Steps<'_>, labels: Labels, lef
     let mut file = None;
     ui.menu_button(icon::LIST, |ui| {
         let step = history_entries(ui, steps);
-        file = step.or(file_menu(ui, allowed).map(BarAction::File)).or(ask_entry(ui, steps.ask_before_deleting)).or(ai_entry(ui, steps.ai_allowed)).or(remote_entry(ui, steps.remote_on));
+        file = step.or(file_menu(ui, allowed).map(BarAction::File)).or(ask_entry(ui, steps.ask_before_deleting)).or(ai_entry(ui, steps.ai_allowed)).or(remote_entry(ui, steps.remote_on)).or(osc_entry(ui, steps.osc_on));
     });
     if !labels.short {
         ui.label(RichText::new("softlight").strong().size(15.0).color(theme::TEXT));
@@ -308,6 +312,17 @@ fn remote_entry(ui: &mut Ui, on: bool) -> Option<BarAction> {
         ui.close();
     }
     clicked.then_some(BarAction::Remote)
+}
+
+/// The ☰ menu's « Lien OSC… »: opens its window (`osc_window.rs`), saying
+/// so while the link is on.
+fn osc_entry(ui: &mut Ui, on: bool) -> Option<BarAction> {
+    let text = if on { "Lien OSC : MadMapper, autres PC (allumé)…" } else { "Lien OSC : MadMapper, autres PC…" };
+    let clicked = ui.button(text).on_hover_text("Partager le tempo, le premier temps, les scènes et la couleur avec MadMapper ou un autre ordinateur, par le réseau").clicked();
+    if clicked {
+        ui.close();
+    }
+    clicked.then_some(BarAction::Osc)
 }
 
 /// What « Autoriser l'IA » allows, on hover.

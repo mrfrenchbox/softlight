@@ -1,13 +1,16 @@
 //! The UDP link: a thread listening on one port, and a sender.
 //!
 //! The listener (`Receiver`) has a thread of its own, « softlight OSC »,
-//! that waits on the socket (at most `READ_STEP` at a time, so closing is
-//! answered quickly), reads each packet (`message::decode`) and queues
-//! what it understood. The application's tick empties the queue
+//! that waits on the socket (at most `READ_STEP` at a time, so closing,
+//! which the application does under its lock, waits that long at most),
+//! reads each packet (`message::decode`) and queues what it understood,
+//! with the moment it arrived. The application's tick empties the queue
 //! (`Receiver::drain`) under its lock: it never waits for the network. A
 //! full queue drops the newest messages (counted), so a flood cannot grow
 //! memory. The sender (`Sender`) writes on a socket that never blocks: a
-//! message the system cannot take now is lost, as UDP allows.
+//! message the system cannot take now is lost, as UDP allows. It may send
+//! to a broadcast address (`192.168.1.255`): every computer of that
+//! network then hears it.
 //!
 //! Used by the application's OSC state (`apps/softlight/src/osc.rs`).
 
@@ -17,13 +20,13 @@ use std::net::{Ipv4Addr, SocketAddr, UdpSocket};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::thread::JoinHandle;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use crate::message::{self, Event};
 
 /// How long the thread waits on the socket before looking whether it
-/// must stop.
-const READ_STEP: Duration = Duration::from_millis(100);
+/// must stop: what closing waits at most.
+const READ_STEP: Duration = Duration::from_millis(25);
 /// Pause after an error of the socket, so a broken one does not spin.
 const ERROR_PAUSE: Duration = Duration::from_millis(50);
 /// Messages kept waiting for the tick at most.
@@ -32,8 +35,8 @@ const QUEUE_MAX: usize = 256;
 /// What the thread and the tick share.
 #[derive(Debug, Default)]
 struct Shared {
-    /// Understood, not yet applied.
-    queue: Mutex<VecDeque<Event>>,
+    /// Understood, not yet applied, with the moment each arrived.
+    queue: Mutex<VecDeque<(Event, Instant)>>,
     /// Asked to stop.
     stop: AtomicBool,
     /// Packets that gave nothing (damaged, unknown, out of range).
@@ -70,12 +73,13 @@ impl Receiver {
         self.port
     }
 
-    /// Hands over at most `max` waiting messages, oldest first.
-    pub fn drain(&self, max: usize, mut each: impl FnMut(Event)) {
+    /// Hands over at most `max` waiting messages, oldest first, each with
+    /// the moment it arrived.
+    pub fn drain(&self, max: usize, mut each: impl FnMut(Event, Instant)) {
         let mut queue = self.shared.queue.lock().unwrap_or_else(PoisonError::into_inner);
         let n = max.min(queue.len());
-        for event in queue.drain(..n) {
-            each(event);
+        for (event, at) in queue.drain(..n) {
+            each(event, at);
         }
     }
 
@@ -114,15 +118,15 @@ fn listen(socket: &UdpSocket, shared: &Shared) {
     let mut buffer = [0u8; message::PACKET_MAX + 1];
     while !shared.stop.load(Ordering::Acquire) {
         match socket.recv_from(&mut buffer) {
-            Ok((length, _)) => take(shared, &buffer[..length]),
+            Ok((length, _)) => take(shared, &buffer[..length], Instant::now()),
             Err(e) if matches!(e.kind(), ErrorKind::WouldBlock | ErrorKind::TimedOut) => {}
             Err(_) => std::thread::sleep(ERROR_PAUSE),
         }
     }
 }
 
-/// Queues what `packet` says.
-fn take(shared: &Shared, packet: &[u8]) {
+/// Queues what `packet` says, arrived `at`.
+fn take(shared: &Shared, packet: &[u8], at: Instant) {
     let events = message::decode(packet);
     if events.is_empty() {
         shared.ignored.fetch_add(1, Ordering::Relaxed);
@@ -131,7 +135,7 @@ fn take(shared: &Shared, packet: &[u8]) {
     let mut queue = shared.queue.lock().unwrap_or_else(PoisonError::into_inner);
     for event in events {
         if queue.len() < QUEUE_MAX {
-            queue.push_back(event);
+            queue.push_back((event, at));
         } else {
             shared.dropped.fetch_add(1, Ordering::Relaxed);
         }
@@ -146,11 +150,19 @@ pub struct Sender {
 }
 
 impl Sender {
-    /// A sender to `target`, from any port of this computer.
+    /// A sender to `target`, from any port of this computer; `target` may
+    /// be a broadcast address.
     pub fn new(target: SocketAddr) -> std::io::Result<Self> {
         let socket = UdpSocket::bind((Ipv4Addr::UNSPECIFIED, 0))?;
         socket.set_nonblocking(true)?;
+        socket.set_broadcast(true)?;
         Ok(Self { socket, target })
+    }
+
+    /// Where it sends.
+    #[must_use]
+    pub const fn target(&self) -> SocketAddr {
+        self.target
     }
 
     /// Tells `event`. A message the system cannot take now is lost.
@@ -166,13 +178,16 @@ impl Sender {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::time::Instant;
 
-    fn wait_for(receiver: &Receiver, count: usize) -> Vec<Event> {
-        let started = Instant::now();
+    /// What `receiver` gets, `count` messages or 3 s at most, sent from
+    /// `since` on.
+    fn wait_for(receiver: &Receiver, count: usize, since: Instant) -> Vec<Event> {
         let mut got = Vec::new();
-        while got.len() < count && started.elapsed() < Duration::from_secs(3) {
-            receiver.drain(100, |e| got.push(e));
+        while got.len() < count && since.elapsed() < Duration::from_secs(3) {
+            receiver.drain(100, |e, at| {
+                assert!(at >= since && at <= Instant::now(), "the moment it arrived");
+                got.push(e);
+            });
             std::thread::sleep(Duration::from_millis(5));
         }
         got
@@ -187,22 +202,24 @@ mod tests {
     #[test]
     fn messages_cross_two_local_sockets_in_order() {
         let (receiver, sender) = pair();
+        let since = Instant::now();
         for event in [Event::Tempo(140.0), Event::Scene(2), Event::Color([1, 2, 3]), Event::Downbeat] {
             sender.send(&event).unwrap();
         }
-        assert_eq!(wait_for(&receiver, 4), vec![Event::Tempo(140.0), Event::Scene(2), Event::Color([1, 2, 3]), Event::Downbeat]);
+        assert_eq!(wait_for(&receiver, 4, since), vec![Event::Tempo(140.0), Event::Scene(2), Event::Color([1, 2, 3]), Event::Downbeat]);
     }
 
     #[test]
     fn garbage_is_counted_and_the_link_goes_on() {
         let (receiver, sender) = pair();
+        let since = Instant::now();
         let raw = UdpSocket::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
         let target = SocketAddr::from((Ipv4Addr::LOCALHOST, receiver.port()));
         raw.send_to(b"garbage", target).unwrap();
         raw.send_to(&[], target).unwrap();
         raw.send_to(&vec![7u8; 4000], target).unwrap();
         sender.send(&Event::Scene(0)).unwrap();
-        assert_eq!(wait_for(&receiver, 1), vec![Event::Scene(0)]);
+        assert_eq!(wait_for(&receiver, 1, since), vec![Event::Scene(0)]);
         assert_eq!(receiver.ignored(), 3);
         assert!(receiver.is_running());
     }

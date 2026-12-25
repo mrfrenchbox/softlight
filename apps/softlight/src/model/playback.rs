@@ -39,6 +39,7 @@ impl Show {
         // What a controller held is let go: the scene takes over.
         self.release_by_hand(|_| true);
         self.current_scene = Some(index);
+        self.note_launched();
         self.scene_started = self.beat_clock;
         self.clip = Some(Clip::Scene(index));
         // Playing, not a step of the undo history (`noted.rs`).

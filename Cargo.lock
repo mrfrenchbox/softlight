@@ -4550,6 +4550,7 @@ dependencies = [
  "sl-hap",
  "sl-mcp",
  "sl-midi",
+ "sl-osc",
  "sl-remote",
  "sl-show",
  "sl-store",

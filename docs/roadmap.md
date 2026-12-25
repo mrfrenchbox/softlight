@@ -125,13 +125,13 @@ Tous retenus par l'utilisateur. **Dessin et calage d'abord** (choisi le 24 déce
 | ~~Vidéos 4K~~ | Une 4K occupait 1,5 à 3,4 cœurs, une copie 720p 0,2 à 0,4 | **Fait le 25 décembre** : la carte graphique décode ce qui dépasse le Full HD (travail du processeur divisé par trois environ), avec retour automatique au processeur. À vérifier pendant un vrai show, sur chaque ordinateur |
 | Ouvrir un projet coupe la vidéo | Voulu : rien ne sort à l'ouverture d'un show | Garder la règle, ou une exception demandée à l'écran ? |
 | « Autoriser l'IA » se décoche | Voulu : décoché à chaque lancement (`ai_bridge.rs`) | Le retenir ou non |
-| ~~Pont IA limité~~ | Ne pouvait ni déplacer une forme, ni enregistrer, ni régler la fusion | **Fait le 25 décembre** (branche `nuit/ia-suite`) : déplacer surfaces et projecteurs, tourner les tubes (en Édition, jamais ce qui est verrouillé), enregistrer dans le fichier du show, fusion, volume, grandes timelines, enchaînement auto, source du tempo, son, couper les lasers. Pas l'OSC : il n'est pas branché dans l'application |
+| ~~Pont IA limité~~ | Ne pouvait ni déplacer une forme, ni enregistrer, ni régler la fusion | **Fait le 25 décembre** (branche `nuit/ia-suite`) : déplacer surfaces et projecteurs, tourner les tubes (en Édition, jamais ce qui est verrouillé), enregistrer dans le fichier du show, fusion, volume, grandes timelines, enchaînement auto, source du tempo, son, couper les lasers. Pas l'OSC : branché depuis dans l'application (branche `suite/finitions`), il reste à le donner à l'IA |
 | App Mac bloquée | Pas signée : « Ouvrir quand même » sur chaque nouveau Mac | Compte développeur Apple payant, ou rester ainsi |
 | ~~Import SVG~~ | Un trou devenait une surface pleine ; chaque fichier était recadré à 8 m de large | **Fait le 25 décembre** : trous en découpes ; la page du fichier est posée, plus le dessin seul |
 
 ## 4. À essayer à l'écran
 
-Aucun compte rendu ne parle de : tubes et barres tournés sur le plan, mode invité, cue tenue, contrôleur MIDI, et les quatre points de `reprise.md`. Tous sont dans `vagues/essai-nuit-2026-12-25.md`, avec ce qui a été écrit la nuit du 25 décembre. L'OSC ne s'essaie pas encore : seule la brique `sl-osc` existe, l'application ne s'en sert pas.
+Aucun compte rendu ne parle de : tubes et barres tournés sur le plan, mode invité, cue tenue, contrôleur MIDI, et les quatre points de `reprise.md`. Tous sont dans `vagues/essai-nuit-2026-12-25.md`, avec ce qui a été écrit la nuit du 25 décembre. L'OSC est branché sur `suite/finitions` (fenêtre « Lien OSC ») : à essayer avec MadMapper, dans la même procédure.
 
 ## 5. Sources
 

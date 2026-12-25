@@ -65,6 +65,8 @@ pub(crate) struct Ticking<'a> {
     pub pads: &'a mut crate::pads::Pads,
     /// The phone remote.
     pub remote: &'a mut crate::remote::Remote,
+    /// The OSC link.
+    pub osc: &'a mut crate::osc::Osc,
     /// The tempo heard in the sound.
     pub listen: &'a mut crate::listen::Listen,
     /// The videos' sound.
@@ -97,6 +99,7 @@ impl Ticking<'_> {
         self.pads.input(show, now);
         self.remote.input(show, now);
         self.listen.input(show, now, at);
+        self.osc.exchange(show, now);
         self.timecode.input(show, self.midi.take_timecodes(), at);
         show.update(now);
         self.sound.follow(show, at);
@@ -150,7 +153,7 @@ impl crate::DesignApp {
     /// The show, and the other parts a tick uses.
     fn ticking(&mut self) -> (&mut Show, Ticking<'_>) {
         let frame = self.frame_start.map(|read_at| (self.last_frame, read_at));
-        let ticking = Ticking { patch: &self.patch, sampled: self.layers.sampled(), buffers: &mut self.buffers, dmx: &mut self.dmx, frames: &mut self.frames, ticks: &mut self.ticks, midi: &mut self.midi, pads: &mut self.pads, remote: &mut self.remote, listen: &mut self.listen, sound: &mut self.sound, timecode: &mut self.timecode, frame };
+        let ticking = Ticking { patch: &self.patch, sampled: self.layers.sampled(), buffers: &mut self.buffers, dmx: &mut self.dmx, frames: &mut self.frames, ticks: &mut self.ticks, midi: &mut self.midi, pads: &mut self.pads, remote: &mut self.remote, osc: &mut self.osc, listen: &mut self.listen, sound: &mut self.sound, timecode: &mut self.timecode, frame };
         (&mut self.show, ticking)
     }
 
@@ -246,7 +249,7 @@ mod tests {
         let mut listen = crate::listen::Listen::without_devices();
         // Two ticks far apart, no picture in between: the window is hidden.
         for seconds in [0, 600] {
-            let mut ticking = Ticking { patch: &patch, sampled: &sampled, buffers: &mut buffers, dmx: &mut dmx, frames: &mut frames, ticks: &mut ticks, midi: &mut midi, pads: &mut pads, remote: &mut crate::remote::Remote::default(), listen: &mut listen, sound: &mut crate::sound::Sound::default(), timecode: &mut crate::timecode::Timecodes::default(), frame: Some((1.5, launched)) };
+            let mut ticking = Ticking { patch: &patch, sampled: &sampled, buffers: &mut buffers, dmx: &mut dmx, frames: &mut frames, ticks: &mut ticks, midi: &mut midi, pads: &mut pads, remote: &mut crate::remote::Remote::default(), osc: &mut crate::osc::Osc::default(), listen: &mut listen, sound: &mut crate::sound::Sound::default(), timecode: &mut crate::timecode::Timecodes::default(), frame: Some((1.5, launched)) };
             ticking.tick(&mut show, launched + Duration::from_secs(seconds), Ticker::Thread);
             let universe = frames.universe(1).unwrap();
             assert_eq!([1, 2, 3].map(|c| universe.levels.get(c).unwrap()), [0, 200, 100], "{seconds} s");
@@ -263,7 +266,7 @@ mod tests {
         let mut midi = crate::midi::Midi::without_devices();
         let mut pads = crate::pads::Pads::without_devices();
         let mut listen = crate::listen::Listen::without_devices();
-        let mut ticking = Ticking { patch: &patch, sampled: &sampled, buffers: &mut buffers, dmx: &mut dmx, frames: &mut frames, ticks: &mut ticks, midi: &mut midi, pads: &mut pads, remote: &mut crate::remote::Remote::default(), listen: &mut listen, sound: &mut crate::sound::Sound::default(), timecode: &mut crate::timecode::Timecodes::default(), frame: None };
+        let mut ticking = Ticking { patch: &patch, sampled: &sampled, buffers: &mut buffers, dmx: &mut dmx, frames: &mut frames, ticks: &mut ticks, midi: &mut midi, pads: &mut pads, remote: &mut crate::remote::Remote::default(), osc: &mut crate::osc::Osc::default(), listen: &mut listen, sound: &mut crate::sound::Sound::default(), timecode: &mut crate::timecode::Timecodes::default(), frame: None };
         let launched = Instant::now();
         let after = |ms: u64| launched + Duration::from_millis(ms);
         // The playback thread wakes while the window is still being made:

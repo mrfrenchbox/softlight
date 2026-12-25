@@ -63,6 +63,7 @@ impl crate::DesignApp {
             Some(bars::BarAction::Redo) => self.undo_or_redo(ui.ctx(), history::Way::Redo),
             Some(bars::BarAction::AskBeforeDeleting(ask)) => self.files.ask_before_deleting(ask),
             Some(bars::BarAction::Remote) => self.remote_view.open = true,
+            Some(bars::BarAction::Osc) => self.osc_view.open = true,
             Some(bars::BarAction::AllowAi(allowed)) => {
                 if let Err(why) = self.ai.allow(allowed) {
                     self.files.tell(why, true);
@@ -109,7 +110,7 @@ impl crate::DesignApp {
             (true, true) => bars::DmxState::Sending,
             (true, false) => bars::DmxState::Failed,
         };
-        let steps = bars::Steps { undo: self.history.next_undo(), redo: self.history.next_redo(), ask_before_deleting: self.files.asks_before_deleting(), ai_allowed: self.ai.allowed(), remote_on: self.remote.is_on() };
+        let steps = bars::Steps { undo: self.history.next_undo(), redo: self.history.next_redo(), ask_before_deleting: self.files.asks_before_deleting(), ai_allowed: self.ai.allowed(), remote_on: self.remote.is_on(), osc_on: self.osc.is_on() };
         egui::Panel::top("top")
             .exact_size(bars::top_bar_height(ui.ctx()))
             .frame(panel_frame())

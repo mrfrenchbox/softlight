@@ -61,6 +61,7 @@ mod forget;
 mod groups;
 mod noted;
 mod hand_state;
+mod happened;
 mod library;
 mod playback;
 mod recording;
@@ -80,6 +81,7 @@ pub use renumber::{Renumber, Renumbering};
 pub use settings::ANIMATABLE_FIXTURES;
 pub use stage::{Anchor, Stage, StageEdit};
 pub use hand_state::HandState;
+pub use happened::Happened;
 pub use auto_advance::{AutoAdvance, AutoSettings, BEATS_RANGE as AUTO_BEATS_RANGE, PAUSE_RANGE as AUTO_PAUSE_RANGE};
 pub use tempo::{BPM_RANGE, Tempo};
 pub use timelines::{Going, MAX_TIMELINES, Running};
@@ -492,6 +494,8 @@ pub struct Show {
     pub midi_map: crate::midi::MidiMap,
     /// The settings a controller holds over the cues (`by_hand.rs`).
     by_hand: BTreeSet<Setting>,
+    /// What happened that another program may follow (`happened.rs`).
+    happened: Happened,
     /// What the undo history last noted of the live state, and what
     /// playing wrote since (`noted.rs`).
     noted: noted::Noted,
@@ -600,6 +604,7 @@ impl Show {
             midi_learn: None,
             midi_map: crate::midi::MidiMap::default(),
             by_hand: BTreeSet::new(),
+            happened: Happened::default(),
             noted: noted::Noted::default(),
             tempo: Tempo::default(),
             auto: AutoAdvance::default(),

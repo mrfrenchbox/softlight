@@ -39,6 +39,7 @@ sl-gdtf = { path = "../../crates/sl-gdtf" }
 sl-hap = { path = "../../crates/sl-hap" }
 sl-midi = { path = "../../crates/sl-midi" }
 sl-mcp = { path = "../../crates/sl-mcp" }
+sl-osc = { path = "../../crates/sl-osc" }
 sl-remote = { path = "../../crates/sl-remote" }
 sl-timecode = { path = "../../crates/sl-timecode" }
 sl-show = { path = "../../crates/sl-show" }

@@ -78,6 +78,23 @@ Pour chaque point : **fais**, puis regarde si tu vois ce qui est écrit. Dis à 
 | Coche « Invité » pour ce téléphone | plus de noir, de master ni d'auto ; l'auto reprend après le délai | |
 | Éteins l'écran du téléphone pendant une cue tenue | elle s'arrête en 4 secondes au plus ; rallumé, il se reconnecte seul | |
 
+## 3 bis. Le lien OSC (MadMapper ou un autre PC)
+
+Écrit après la nuit, le 25 décembre (branche `suite/finitions`).
+
+1. MadMapper ou l'autre softlight sur un autre ordinateur : ouvre le port une fois, `sudo ufw allow 8011/udp` (Claude peut le faire si tu lui dis oui).
+2. Menu ☰ > **Lien OSC : MadMapper, autres PC…**, coche **Lien OSC allumé**. « Envoie à » : 127.0.0.1, port 8010 pour MadMapper sur ce PC ; sinon l'adresse de l'autre ordinateur.
+
+| Fais | Tu dois voir | Vu |
+|---|---|---|
+| Dans MadMapper, relie `/softlight/scene` au choix de la scène (apprentissage), puis lance une scène dans softlight | MadMapper change de scène ; la fenêtre compte un message envoyé | |
+| Tape le tempo dans softlight, avec `/softlight/tempo` relié au BPM de MadMapper | le BPM de MadMapper suit | |
+| Clique une couleur dans les palettes, avec `/softlight/color` relié à une couleur de MadMapper | elle suit | |
+| « Qui mène » : l'autre. Dans MadMapper, renvoi coché, change de scène | softlight lance la même scène ; « Dernier suivi » le dit | |
+| « Qui mène » : les deux. Lance une scène dans softlight | elle ne se relance pas toute seule (l'écho de MadMapper est laissé de côté) | |
+| Deux PC avec softlight : sur l'un « softlight » mène, sur l'autre « l'autre » ; lance une scène sur le premier | elle part aussi sur le second, avec le tempo | |
+| Deux softlight sur le même PC, avec le même port | le second dit en rouge que le port est déjà pris | |
+
 ## 4. La caméra
 
 | Fais | Tu dois voir | Vu |

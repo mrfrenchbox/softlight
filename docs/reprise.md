@@ -9,7 +9,7 @@
 - Programmes compilés depuis cette branche : `~/softlight-wt/nuit/target/release/` (`softlight`, `sl-mcp`, `sl-test`). Un lien `materiaux` posé à côté d'eux le 25 décembre mène aux matériaux de l'utilisateur (`~/softlight/materiaux`). Sans lui, softlight prend le dossier `materiaux` de la copie de travail, vide, et joue les copies rangées dans le show, parfois anciennes. Le lien n'est pas dans Git : le refaire si le dossier `target` est effacé.
 - Suite : la procédure d'essai avec l'utilisateur, `docs/vagues/essai-nuit-2026-12-25.md`.
 - Avant de fusionner dans `main` : monter le numéro de format du canevas (`plan-vague3.md`, règle 4). Un softlight plus ancien ouvre un show de ces branches, mais oublie en l'enregistrant ce qu'il ne connaît pas, les grandes timelines par exemple.
-- L'OSC n'est qu'une brique (`crates/sl-osc`) : l'application ne s'en sert pas, ni dans `main` ni dans ces branches (vérifié le 25 décembre). Le lien avec MadMapper (point 6 plus bas) reste à faire.
+- L'OSC est branché dans l'application depuis le 25 décembre, sur la branche `suite/finitions` (fenêtre « Lien OSC » du menu ☰) : lien avec MadMapper et entre PC (point 6 plus bas), à essayer. Il n'est pas dans `main`.
 
 Ce qui suit date d'avant cette nuit.
 
@@ -39,7 +39,7 @@ Ce qui suit date d'avant cette nuit.
 
 ## Demandes du 14 décembre 2026 (historique)
 
-> Remplacé par `docs/roadmap.md` pour l'ordre. Les points 1 à 5 et 7 sont codés depuis (le point 5 complété la nuit du 25 décembre). Point 6 : seule la brique OSC existe, l'application ne s'en sert pas encore. Gardé pour le détail de ce que l'utilisateur voulait.
+> Remplacé par `docs/roadmap.md` pour l'ordre. Les points 1 à 5 et 7 sont codés depuis (le point 5 complété la nuit du 25 décembre). Point 6 : branché le 25 décembre sur `suite/finitions` (fenêtre « Lien OSC »), à essayer avec MadMapper. Gardé pour le détail de ce que l'utilisateur voulait.
 
 Première vraie soirée avec softlight le 12-13 décembre : 2 lyres Hero Spot 90, 3 tubes LED, 2 PAR, 9 scènes, boîtier Sunlite. Bilan de l'utilisateur : très content, les scènes automatiques et la manette surtout. Show et script : `Documents/softlight-show-2026-12-13/`. Le script `bpm-carte-son.ps1` faisait de l'extérieur ce que softlight ne sait pas faire : s'en servir comme référence de comportement.
 
