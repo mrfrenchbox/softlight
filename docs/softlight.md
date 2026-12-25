@@ -106,7 +106,8 @@ Ctrl+Z remet l'ancienne taille et tout ce qui avait bougé (voir « Annuler et r
 ### Les nouveaux éléments
 
 - Une nouvelle surface, une nouvelle sortie ou un SVG importé arrive au milieu de ce que tu regardes.
-- Un SVG importé est ramené à 8 m de large au plus, et à 80 % du plateau au plus. Un import crée au plus 64 surfaces, et chaque contour est simplifié à 2000 points au plus ; la barre d'état dit ce qui a été ignoré ou simplifié. L'export SVG prend le plateau comme page : ce qui dépasse du plateau sort de la page. La réussite ou l'échec d'un import, d'un export, ou d'un changement de taille du plateau refusé, s'affiche dans la barre d'état.
+- **Import SVG** : c'est la **page** du fichier qui est posée sur le plan, pas seulement le dessin. Des fichiers dessinés sur la même page arrivent donc à la même échelle et bien placés entre eux (importe-les sans déplacer la vue). Une page qui a les proportions du plateau **est** le plateau : chaque forme arrive à sa vraie place ; c'est le cas de ce que softlight exporte. Toute autre page est ramenée à 8 m de large au plus, et à 80 % du plateau au plus, au milieu de la vue.
+- Un trou dans un tracé (un cadre, la lettre O, un mur et sa porte) devient une **découpe** de la surface, pas une surface de plus. Un import crée au plus 64 surfaces de 64 découpes, et chaque contour est simplifié à 2000 points au plus ; la barre d'état dit ce qui a été ignoré ou simplifié. L'export SVG prend le plateau comme page : ce qui dépasse du plateau sort de la page. La réussite ou l'échec d'un import, d'un export, ou d'un changement de taille du plateau refusé, s'affiche dans la barre d'état.
 
 ## L'inspecteur des projecteurs
 
@@ -305,7 +306,7 @@ Ces pilotes sont écrits d'après le code libre d'OLA et de QLC+ et les document
 2. Barre du haut : **Vidéo arrêtée** → **Vidéo envoyée** : chaque sortie s'affiche en plein écran sur son écran. Le bouton passe à l'orange si aucune sortie n'a d'écran.
 3. En mode Édition, Échap sur une sortie la retire de son écran. **En Live, Échap ne fait rien sur une sortie**, pour qu'une touche ratée ne coupe pas une projection pendant le show : on l'arrête depuis son inspecteur ou avec le bouton Vidéo, qui les retire toutes.
 4. Une sortie qui s'ouvre ne prend pas le clavier : les raccourcis de la fenêtre principale continuent de marcher.
-5. Une surface qui ne joue rien est noire sur les sorties : le projecteur n'envoie pas de lumière à cet endroit.
+5. Une surface qui ne joue rien (pas de média, ou un fichier introuvable) est transparente : ce qui est dessous se voit, sur le plan, sur les sorties et pour les projecteurs en pixel mapping. Pour cacher ce qui est dessous, coche « Masque » sur la surface.
 6. Dans le calage d'une sortie, « Miroir vertical » retourne l'image de haut en bas. Un vidéoprojecteur accroché à l'envers demande « Rotation » 180°, pas un miroir ; 90° et 270° servent pour un vidéoprojecteur posé sur le côté. Les infobulles le rappellent.
 7. Une sortie est un **« Vidéoprojecteur »** ou un **« Écran LED »**. Le type se change en haut de son inspecteur, sans perdre ni la zone ni les réglages. Supprimer ou ajouter une sortie ne ferme pas les fenêtres des autres.
 8. **Dupliquer**, **supprimer** et changer de type : clic droit sur la sortie dans la liste ou sur son cadre, en bas de son inspecteur, ou dans la palette (Ctrl+K) quand elle est ouverte dans l'inspecteur. La copie reste en aperçu : un écran ne montre qu'une sortie. Une sortie verrouillée ne se supprime pas, et rien ne change en Live.

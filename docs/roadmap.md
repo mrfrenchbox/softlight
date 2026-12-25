@@ -119,13 +119,13 @@ Tous retenus par l'utilisateur. **Dessin et calage d'abord** (choisi le 24 déce
 
 | Sujet | Ce qu'on sait | À décider ou vérifier |
 |---|---|---|
-| Surface sans média | Vue noire en fusion Normal : elle cache ce qui est dessous | Cause à vérifier dans le code, puis la rendre transparente |
+| ~~Surface sans média~~ | Vue noire en fusion Normal : elle cachait ce qui est dessous | **Fait le 25 décembre** : transparente partout (plan, sorties, pixel mapping) ; seul un masque cache |
 | Vidéos 4K | Une 4K occupait 1,5 à 3,4 cœurs, une copie 720p 0,2 à 0,4. L'image est déjà réduite après décodage ; aucun décodage par la carte graphique trouvé dans `sl-video` | Copie légère proposée par softlight, ou décodage par la carte graphique |
 | Ouvrir un projet coupe la vidéo | Voulu : rien ne sort à l'ouverture d'un show | Garder la règle, ou une exception demandée à l'écran ? |
 | « Autoriser l'IA » se décoche | Voulu : décoché à chaque lancement (`ai_bridge.rs`) | Le retenir ou non |
 | Pont IA limité | Ne peut ni déplacer une forme, ni enregistrer, ni régler la fusion | Branche `ia-suite`, en attente |
 | App Mac bloquée | Pas signée : « Ouvrir quand même » sur chaque nouveau Mac | Compte développeur Apple payant, ou rester ainsi |
-| Import SVG | Un trou devient une surface pleine ; chaque fichier est recadré à 8 m de large | Noté pendant la préparation du mapping de la soirée |
+| ~~Import SVG~~ | Un trou devenait une surface pleine ; chaque fichier était recadré à 8 m de large | **Fait le 25 décembre** : trous en découpes ; la page du fichier est posée, plus le dessin seul |
 
 ## 4. À essayer à l'écran
 

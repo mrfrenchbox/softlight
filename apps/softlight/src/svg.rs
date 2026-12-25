@@ -1,6 +1,8 @@
 //! SVG import and export of surface shapes. Import reads any SVG drawing
-//! (paths, rectangles, circles, polygons…), flattens curves into outlines
-//! and places them on the stage; export writes every surface as an SVG in
+//! (paths, rectangles, circles, polygons…), flattens curves into outlines,
+//! turns the holes of a path into cut-outs (`svg/rings.rs`)
+//! and places them on the stage by the file's page, so files drawn on the
+//! same page stay in place with one another; export writes every surface as an SVG in
 //! centimetres, so shapes can go back and forth with Illustrator, Inkscape
 //! or a CAD tool.
 //!
@@ -19,19 +21,26 @@
 use std::fmt::Write as _;
 use std::path::Path;
 
-use egui::{Pos2, Vec2};
+use egui::{Pos2, Rect, Vec2};
 
 use crate::model::Show;
-use crate::surfaces::{Shape, Surface};
+use crate::surfaces::{Cutout, Shape, Surface};
+
+mod rings;
+
+use rings::{Outline, Rule};
 
 /// Straight segments used to approximate one curve.
 const CURVE_STEPS: u16 = 12;
-/// Width the imported drawing is scaled to, in metres (less for a tall
-/// drawing: its height stays within 0.6 of this).
+/// Width the imported page is scaled to, in metres (less for a tall
+/// page: its height stays within 0.6 of this).
 const IMPORT_WIDTH: f32 = 8.0;
-/// On a small stage, the imported drawing takes at most this part of its
+/// On a small stage, the imported page takes at most this part of its
 /// width and depth.
 const IMPORT_STAGE_SHARE: f32 = 0.8;
+/// A page whose proportions are the stage's to this part is the stage: the
+/// shapes keep their real place.
+const SAME_PROPORTIONS: f32 = 0.01;
 /// SVG units per metre on export (centimetres).
 const UNITS_PER_METRE: f32 = 100.0;
 /// Outlines with fewer points are not surfaces.
@@ -39,6 +48,8 @@ const MIN_POINTS: usize = 3;
 /// Most surfaces one import creates: the rest of the drawing is left out
 /// (a detailed plan would otherwise slow every frame down).
 const MAX_SURFACES: usize = 64;
+/// Most holes kept in one surface.
+const MAX_HOLES: usize = 64;
 /// Most points kept of one outline: a longer one is thinned evenly.
 const MAX_POINTS: usize = 2000;
 
@@ -47,7 +58,10 @@ const MAX_POINTS: usize = 2000;
 pub struct Imported {
     /// Surfaces added.
     pub added: usize,
-    /// Outlines beyond `MAX_SURFACES`, not imported.
+    /// Holes cut in them.
+    pub holes: usize,
+    /// Outlines and holes beyond the limits (`MAX_SURFACES`, `MAX_HOLES`),
+    /// not imported.
     pub left_out: usize,
     /// Outlines thinned to `MAX_POINTS` points.
     pub thinned: usize,
@@ -59,6 +73,9 @@ impl Imported {
     #[must_use]
     pub fn summary(&self, name: &str) -> (String, bool) {
         let mut text = format!("« {name} » : {} surface(s) importée(s)", self.added);
+        if self.holes > 0 {
+            let _ = write!(text, " · {} découpe(s)", self.holes);
+        }
         if self.left_out > 0 {
             let _ = write!(text, " · {} forme(s) ignorée(s), au-delà de {MAX_SURFACES}", self.left_out);
         }
@@ -90,27 +107,37 @@ impl std::fmt::Display for SvgError {
     }
 }
 
-/// Reads every outline of an SVG document, in SVG units.
-pub fn outlines(data: &[u8]) -> Result<Vec<Vec<Pos2>>, SvgError> {
+/// Reads every shape of an SVG document and the size of its page, in SVG
+/// units, with how many lines were left out.
+fn read(data: &[u8]) -> Result<(Vec<Outline>, Vec2, usize), SvgError> {
     let tree = usvg::Tree::from_data(data, &usvg::Options::default())
         .map_err(|e| SvgError::Parse(e.to_string()))?;
-    let mut found = Vec::new();
+    let mut found = (Vec::new(), 0);
     collect(tree.root(), &mut found);
-    found.retain(|o| o.len() >= MIN_POINTS);
-    if found.is_empty() {
-        Err(SvgError::Empty)
-    } else {
-        Ok(found)
+    let (shapes, left_out) = found;
+    if shapes.is_empty() {
+        return Err(SvgError::Empty);
     }
+    Ok((shapes, Vec2::new(tree.size().width(), tree.size().height()), left_out))
 }
 
-fn collect(group: &usvg::Group, out: &mut Vec<Vec<Pos2>>) {
+/// The shapes of a group, and how many lines its paths left out.
+fn collect(group: &usvg::Group, out: &mut (Vec<Outline>, usize)) {
     for node in group.children() {
         match node {
             usvg::Node::Group(g) => collect(g, out),
             usvg::Node::Path(p) => {
                 if let Some(path) = p.data().clone().transform(p.abs_transform()) {
-                    flatten(&path, out);
+                    let mut lines = Vec::new();
+                    flatten(&path, &mut lines);
+                    // Lines only drawn, not filled: each one bounds something.
+                    let rule = match p.fill().map(usvg::Fill::rule) {
+                        Some(usvg::FillRule::NonZero) => Rule::NonZero,
+                        Some(usvg::FillRule::EvenOdd) | None => Rule::EvenOdd,
+                    };
+                    let (shapes, left_out) = rings::shapes(lines, rule);
+                    out.0.extend(shapes);
+                    out.1 += left_out;
                 }
             }
             usvg::Node::Image(_) | usvg::Node::Text(_) => {}
@@ -177,35 +204,60 @@ fn cubic_point(a: Pos2, c1: Pos2, c2: Pos2, b: Pos2, t: f32) -> Pos2 {
     )
 }
 
-/// Scales outlines, keeping their proportions, to 8 m wide at most (4.8 m
-/// tall) and at most 80 % of the stage (`stage`, metres), and centres them
-/// on `center` (stage metres).
-#[must_use]
-pub fn fit_to_stage(outlines: &[Vec<Pos2>], center: Pos2, stage: Vec2) -> Vec<Vec<Pos2>> {
-    let all = outlines.iter().flatten();
-    let (min, max) = all.fold(
-        (Pos2::new(f32::MAX, f32::MAX), Pos2::new(f32::MIN, f32::MIN)),
-        |(lo, hi), p| (lo.min(*p), hi.max(*p)),
-    );
-    let size = (max - min).max(Vec2::splat(1e-3));
-    let room = Vec2::new(IMPORT_WIDTH, IMPORT_WIDTH * 0.6).min(stage * IMPORT_STAGE_SHARE);
-    let scale = (room.x / size.x).min(room.y / size.y);
-    let offset = center - size * scale / 2.0;
-    outlines
-        .iter()
-        .map(|o| o.iter().map(|p| offset + (*p - min) * scale).collect())
-        .collect()
+/// Where a point of the file lands on the stage: `offset + p * scale`.
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct Placing {
+    scale: f32,
+    offset: Vec2,
 }
 
-/// The outlines one import keeps: the first `MAX_SURFACES`, each thinned
-/// to `MAX_POINTS` points at most; with what was left out.
-fn capped(mut found: Vec<Vec<Pos2>>) -> (Vec<Vec<Pos2>>, Imported) {
-    let left_out = found.len().saturating_sub(MAX_SURFACES);
+impl Placing {
+    /// The page of size `page` laid on a stage of size `stage` (metres). A
+    /// page of the stage's proportions is the stage itself (what softlight
+    /// exports, a plan drawn to scale): every shape at its real place. Any
+    /// other is scaled to 8 m wide at most (4.8 m tall) and at most 80 % of
+    /// the stage, and centred on `center`. The page counts rather than the
+    /// drawing in it, so files drawn on the same page fall in place with
+    /// one another; a drawing that sticks out of its page (`drawn`, the
+    /// rectangle around it) makes the page larger.
+    fn of(page: Vec2, drawn: Rect, center: Pos2, stage: Vec2) -> Self {
+        let sheet = Rect::from_min_size(Pos2::ZERO, page);
+        if sheet.expand(page.max_elem() * SAME_PROPORTIONS).contains_rect(drawn) && ((page.x * stage.y) / (page.y * stage.x) - 1.0).abs() < SAME_PROPORTIONS {
+            return Self { scale: stage.x / page.x, offset: Vec2::ZERO };
+        }
+        let sheet = sheet.union(drawn);
+        let size = sheet.size().max(Vec2::splat(1e-3));
+        let room = Vec2::new(IMPORT_WIDTH, IMPORT_WIDTH * 0.6).min(stage * IMPORT_STAGE_SHARE);
+        let scale = (room.x / size.x).min(room.y / size.y);
+        Self { scale, offset: center.to_vec2() - sheet.center().to_vec2() * scale }
+    }
+
+    fn on_stage(self, line: &[Pos2]) -> Vec<Pos2> {
+        line.iter().map(|p| (p.to_vec2() * self.scale + self.offset).to_pos2()).collect()
+    }
+}
+
+/// The shapes one import keeps: the first `MAX_SURFACES`, the first
+/// `MAX_HOLES` holes of each, every line thinned to `MAX_POINTS` points at
+/// most; with what was left out (`already` lines before that).
+fn capped(mut found: Vec<Outline>, already: usize) -> (Vec<Outline>, Imported) {
+    let mut left_out = already + found.len().saturating_sub(MAX_SURFACES);
     found.truncate(MAX_SURFACES);
-    let thinned = found.iter().filter(|o| o.len() > MAX_POINTS).count();
-    let added = found.len();
-    let kept = found.into_iter().map(|o| thin(o, MAX_POINTS)).collect();
-    (kept, Imported { added, left_out, thinned })
+    let mut thinned = 0;
+    let mut holes = 0;
+    let mut kept_line = |line: &mut Vec<Pos2>| {
+        thinned += usize::from(line.len() > MAX_POINTS);
+        *line = thin(std::mem::take(line), MAX_POINTS);
+    };
+    for shape in &mut found {
+        left_out += shape.holes.len().saturating_sub(MAX_HOLES);
+        shape.holes.truncate(MAX_HOLES);
+        holes += shape.holes.len();
+        kept_line(&mut shape.outer);
+        shape.holes.iter_mut().for_each(&mut kept_line);
+    }
+    let imported = Imported { added: found.len(), holes, left_out, thinned };
+    (found, imported)
 }
 
 /// `points` with at most `max` of them, taken evenly (the first stays).
@@ -223,16 +275,19 @@ fn thin(points: Vec<Pos2>, max: usize) -> Vec<Pos2> {
 /// from `deferred.rs`), then `place` puts it on the stage under it.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Drawing {
-    /// The outlines kept (up to `MAX_SURFACES`, each thinned).
-    outlines: Vec<Vec<Pos2>>,
+    /// The shapes kept (up to `MAX_SURFACES`, their lines thinned).
+    shapes: Vec<Outline>,
+    /// The size of the file's page.
+    page: Vec2,
     /// What was kept and left out.
     imported: Imported,
 }
 
-/// Reads the outlines one import keeps from an SVG document.
+/// Reads the shapes one import keeps from an SVG document.
 pub fn drawing(data: &[u8]) -> Result<Drawing, SvgError> {
-    let (outlines, imported) = capped(outlines(data)?);
-    Ok(Drawing { outlines, imported })
+    let (shapes, page, left_out) = read(data)?;
+    let (shapes, imported) = capped(shapes, left_out);
+    Ok(Drawing { shapes, page, imported })
 }
 
 /// Reads an SVG file from the disk: the name its surfaces will carry (the
@@ -244,30 +299,36 @@ pub fn read_file(path: &Path) -> (String, Result<Drawing, SvgError>) {
     (name, read)
 }
 
-/// Adds one surface per outline of a drawing, named `name` and a number,
-/// in the middle of the plan's view (`Show::new_item_center`); returns
-/// what was added and left out.
-pub fn place(show: &mut Show, name: &str, drawing: Drawing) -> Imported {
-    let fitted = fit_to_stage(&drawing.outlines, show.new_item_center(), show.stage.size());
-    for (index, outline) in fitted.into_iter().enumerate() {
-        let label = format!("{name} {}", index + 1);
-        show.add_surface(Surface::new(&label, Shape::Polygon(outline)));
+/// Adds one surface per shape of a drawing, named `name` and a number, its
+/// holes as cut-outs, where its page is laid (`Placing::of`, around the
+/// middle of the plan's view, `Show::new_item_center`); returns what was
+/// added and left out.
+pub fn place(show: &mut Show, name: &str, drawing: &Drawing) -> Imported {
+    let drawn = Rect::from_points(&drawing.shapes.iter().flat_map(|s| &s.outer).copied().collect::<Vec<_>>());
+    let placing = Placing::of(drawing.page, drawn, show.new_item_center(), show.stage.size());
+    for (index, shape) in drawing.shapes.iter().enumerate() {
+        let mut surface = Surface::new(&format!("{name} {}", index + 1), Shape::Polygon(placing.on_stage(&shape.outer)));
+        for hole in &shape.holes {
+            let points = placing.on_stage(hole).into_iter().map(|p| surface.stage_to_local(p)).collect();
+            surface.cutouts.push(Cutout { points });
+        }
+        show.add_surface(surface);
     }
     drawing.imported
 }
 
-/// Adds one surface per outline of an SVG document (up to `MAX_SURFACES`);
+/// Adds one surface per shape of an SVG document (up to `MAX_SURFACES`);
 /// see `place`.
 #[cfg(test)]
 pub fn import_data(show: &mut Show, name: &str, data: &[u8]) -> Result<Imported, SvgError> {
-    Ok(place(show, name, drawing(data)?))
+    Ok(place(show, name, &drawing(data)?))
 }
 
 /// Places what `read_file` gave. Returns the status bar's line about the
 /// import and whether it is an error or asks to be checked.
 pub fn import_read(show: &mut Show, name: &str, read: Result<Drawing, SvgError>) -> (String, bool) {
     match read {
-        Ok(drawing) => place(show, name, drawing).summary(name),
+        Ok(drawing) => place(show, name, &drawing).summary(name),
         Err(e) => (format!("import SVG de « {name} » impossible : {e}"), true),
     }
 }
@@ -368,38 +429,92 @@ mod tests {
         <path d="M 10 30 Q 20 50 30 30 Z"/>
     </svg>"#;
 
+    /// Every shape of a document, without its page.
+    fn outlines(data: &[u8]) -> Result<Vec<Outline>, SvgError> {
+        read(data).map(|(shapes, ..)| shapes)
+    }
+
     #[test]
     fn rectangles_circles_and_curves_become_outlines() {
         let found = outlines(SAMPLE.as_bytes()).unwrap();
         assert_eq!(found.len(), 3);
-        assert!(found.iter().all(|o| o.len() >= MIN_POINTS));
+        assert!(found.iter().all(|o| o.outer.len() >= MIN_POINTS && o.holes.is_empty()));
     }
 
-    /// The rectangle around every imported point.
-    fn bounds(fitted: &[Vec<Pos2>]) -> egui::Rect {
-        egui::Rect::from_points(&fitted.iter().flatten().copied().collect::<Vec<_>>())
+    /// The rectangle around every surface of `show`.
+    fn around(show: &Show) -> Rect {
+        Rect::from_points(&show.surfaces.iter().flat_map(|s| s.shape.handles()).collect::<Vec<_>>())
+    }
+
+    /// A show whose stage is `stage` metres, its view centred on `center`.
+    fn show_of(stage: Vec2, center: Pos2) -> Show {
+        let mut show = Show::empty(Path::new("pas-de-materiaux"));
+        show.stage = crate::model::Stage::new(stage.x, stage.y);
+        show.aids.view_center = Some(center);
+        show
     }
 
     #[test]
-    fn imported_shapes_are_centred_and_at_most_8_m_or_80_percent_of_the_stage() {
-        let found = outlines(SAMPLE.as_bytes()).unwrap();
-        for (stage, width) in [(Vec2::new(20.0, 12.0), 8.0), (Vec2::new(200.0, 100.0), 8.0), (Vec2::new(6.0, 4.0), 4.8)] {
+    fn a_page_is_centred_in_the_view_and_at_most_8_m_or_80_percent_of_the_stage() {
+        // The page is 100 × 50; the drawing goes from 0 to 80 across.
+        for (stage, width) in [(Vec2::new(20.0, 12.0), 8.0), (Vec2::new(200.0, 90.0), 8.0), (Vec2::new(6.0, 4.0), 4.8)] {
             let center = Pos2::new(stage.x * 0.3, stage.y * 0.6);
-            let around = bounds(&fit_to_stage(&found, center, stage));
-            assert!(around.center().distance(center) < 1e-3, "{stage:?}: {around:?}");
-            assert!((around.width() - width).abs() < 1e-3, "{stage:?}: {around:?}");
-            assert!(around.height() <= stage.y * 0.8 + 1e-3);
+            let mut show = show_of(stage, center);
+            assert_eq!(import_data(&mut show, "Plan", SAMPLE.as_bytes()).unwrap(), Imported { added: 3, holes: 0, left_out: 0, thinned: 0 });
+            let drawn = around(&show);
+            assert!((drawn.left() - (center.x - width / 2.0)).abs() < 1e-3, "{stage:?}: {drawn:?}");
+            assert!((drawn.width() - width * 0.8).abs() < 1e-3, "{stage:?}: {drawn:?}");
+            assert!((drawn.top() - (center.y - width / 4.0)).abs() < 1e-3, "{stage:?}: {drawn:?}");
         }
     }
 
     #[test]
-    fn an_import_lands_in_the_middle_of_the_view() {
-        let mut show = Show::empty(Path::new("pas-de-materiaux"));
-        show.stage = crate::model::Stage::new(60.0, 40.0);
-        show.aids.view_center = Some(Pos2::new(45.0, 30.0));
-        assert_eq!(import_data(&mut show, "Plan", SAMPLE.as_bytes()).unwrap(), Imported { added: 3, left_out: 0, thinned: 0 });
-        let outlines: Vec<Vec<Pos2>> = show.surfaces.iter().map(|s| s.shape.handles()).collect();
-        assert!(bounds(&outlines).center().distance(Pos2::new(45.0, 30.0)) < 1e-3);
+    fn files_drawn_on_the_same_page_fall_in_place_with_one_another() {
+        let file = |shape: &str| format!(r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 50">{shape}</svg>"#);
+        let (left, right) = (r#"<rect x="0" y="0" width="50" height="50"/>"#, r#"<rect x="50" y="0" width="20" height="50"/>"#);
+        let mut show = show_of(Vec2::new(20.0, 12.0), Pos2::new(10.0, 6.0));
+        import_data(&mut show, "Gauche", file(left).as_bytes()).unwrap();
+        import_data(&mut show, "Droite", file(right).as_bytes()).unwrap();
+        let bounds: Vec<Rect> = show.surfaces.iter().map(|s| s.shape.bounds()).collect();
+        assert!((bounds[0].right() - bounds[1].left()).abs() < 1e-3, "{bounds:?}");
+        assert!((bounds[0].height() - bounds[1].height()).abs() < 1e-3, "the same scale: {bounds:?}");
+    }
+
+    #[test]
+    fn a_drawing_out_of_its_page_is_still_seen_whole() {
+        let text = r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 50"><rect x="-100" y="0" width="300" height="50"/></svg>"#;
+        let center = Pos2::new(10.0, 6.0);
+        let mut show = show_of(Vec2::new(20.0, 12.0), center);
+        import_data(&mut show, "Large", text.as_bytes()).unwrap();
+        let drawn = around(&show);
+        assert!((drawn.width() - 8.0).abs() < 1e-3 && drawn.center().distance(center) < 1e-3, "{drawn:?}");
+    }
+
+    #[test]
+    fn what_softlight_exports_comes_back_at_its_place_holes_included() {
+        let mut show = show_of(Vec2::new(20.0, 12.0), Pos2::new(3.0, 3.0));
+        let mut wall = Surface::new("Mur", Shape::Quad([Pos2::new(2.0, 1.0), Pos2::new(6.0, 1.0), Pos2::new(6.0, 3.0), Pos2::new(2.0, 3.0)]));
+        wall.cutouts.push(Cutout::centered());
+        let text = export(std::slice::from_ref(&wall), show.stage.size());
+        assert_eq!(import_data(&mut show, "Retour", text.as_bytes()).unwrap(), Imported { added: 1, holes: 1, left_out: 0, thinned: 0 });
+        let back = &show.surfaces[0];
+        assert!(back.shape.bounds().min.distance(Pos2::new(2.0, 1.0)) < 2e-3 && back.shape.bounds().max.distance(Pos2::new(6.0, 3.0)) < 2e-3);
+        for (x, y) in [(4.0, 2.0), (2.5, 1.5), (5.9, 2.9), (3.6, 1.8), (3.4, 1.8), (7.0, 2.0)] {
+            let p = Pos2::new(x, y);
+            assert_eq!(back.covers(p), wall.covers(p), "{p:?}");
+        }
+    }
+
+    #[test]
+    fn a_hole_drawn_in_a_path_is_a_cut_out() {
+        // A frame: the inner line turns the other way (non-zero rule).
+        let frame = r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"><path d="M0 0 H10 V10 H0 Z M3 3 V7 H7 V3 Z"/></svg>"#;
+        let mut show = show_of(Vec2::new(20.0, 12.0), Pos2::new(10.0, 6.0));
+        let imported = import_data(&mut show, "Cadre", frame.as_bytes()).unwrap();
+        assert_eq!((imported.added, imported.holes), (1, 1));
+        assert!(imported.summary("Cadre").0.contains("1 découpe(s)"));
+        assert!(!show.surfaces[0].covers(Pos2::new(10.0, 6.0)), "nothing is projected in the hole");
+        assert!(show.surfaces[0].covers(Pos2::new(8.0, 4.0)));
     }
 
     #[test]
@@ -444,24 +559,28 @@ mod tests {
         let text = format!(r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 2">{rects}</svg>"#);
         let mut show = Show::empty(Path::new("pas-de-materiaux"));
         let imported = import_data(&mut show, "Grille", text.as_bytes()).unwrap();
-        assert_eq!(imported, Imported { added: MAX_SURFACES, left_out: 6, thinned: 0 });
+        assert_eq!(imported, Imported { added: MAX_SURFACES, holes: 0, left_out: 6, thinned: 0 });
         assert_eq!(show.surfaces.len(), MAX_SURFACES);
         let (line, check) = imported.summary("Grille");
         assert!(check, "part of the drawing is missing");
         assert!(line.contains("6 forme(s) ignorée(s)"), "{line}");
-        let (plain, check) = Imported { added: 3, left_out: 0, thinned: 0 }.summary("Plan");
+        let (plain, check) = Imported { added: 3, holes: 0, left_out: 0, thinned: 0 }.summary("Plan");
         assert!(!check && plain.contains("3 surface(s)"), "{plain}");
     }
 
     #[test]
     fn a_long_outline_is_thinned_evenly() {
         let long: Vec<Pos2> = (0..5000u16).map(|i| Pos2::new(f32::from(i), 0.0)).collect();
-        let (kept, imported) = capped(vec![long, vec![Pos2::ZERO; 3]]);
-        assert_eq!(imported, Imported { added: 2, left_out: 0, thinned: 1 });
-        assert_eq!(kept[0].len(), MAX_POINTS);
-        assert_eq!(kept[0][0], Pos2::ZERO, "the first point stays");
-        assert!(kept[0].windows(2).all(|w| w[0].x < w[1].x), "in order");
-        assert_eq!(kept[1].len(), 3, "a short outline is untouched");
+        let line = |outer| Outline { outer, holes: Vec::new() };
+        let mut holed = line(vec![Pos2::ZERO; 3]);
+        holed.holes = vec![vec![Pos2::ZERO; 3]; MAX_HOLES + 2];
+        let (kept, imported) = capped(vec![line(long), holed], 1);
+        assert_eq!(imported, Imported { added: 2, holes: MAX_HOLES, left_out: 3, thinned: 1 });
+        let first = &kept[0].outer;
+        assert_eq!(first.len(), MAX_POINTS);
+        assert_eq!(first[0], Pos2::ZERO, "the first point stays");
+        assert!(first.windows(2).all(|w| w[0].x < w[1].x), "in order");
+        assert_eq!(kept[1].outer.len(), 3, "a short outline is untouched");
     }
 
     #[test]
