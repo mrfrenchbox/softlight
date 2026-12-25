@@ -126,6 +126,7 @@ mod moved;
 #[cfg(test)]
 mod off_screen;
 mod only_one;
+mod output_delay;
 mod output_view;
 mod output_warp;
 mod output_window;
@@ -292,6 +293,8 @@ struct DesignApp {
     /// The AI bridge (« Autoriser l'IA » in the ☰ menu, off at launch):
     /// its orders are carried out by `serve_ai` (`ai_bridge.rs`).
     ai: ai_bridge::Bridge,
+    /// The pictures kept for the outputs shown with a delay (« Retard »).
+    delays: output_delay::Delays,
 }
 
 /// Pace of the work done while nothing is drawn (the window minimized or
@@ -336,6 +339,8 @@ impl DesignApp {
         let show = first_show(&capture, start.quality);
         let review = capture.active();
         let mut app = Self::around(show, capture, start);
+        // Its copy program, on the card of every window.
+        app.delays = output_delay::Delays::new(cc.wgpu_render_state.clone());
         // Before the first frame: `draw_panels` saves the show's guest
         // settings as the preferences, so the show of the launch must hold
         // them already, even when no last show opens (none, unreadable, or
@@ -413,6 +418,7 @@ impl DesignApp {
             start,
             standing: frame_pace::Standing::default(),
             ai: ai_bridge::Bridge::default(),
+            delays: output_delay::Delays::default(),
         }
     }
 
@@ -440,6 +446,7 @@ impl DesignApp {
         self.panels = PanelState::default();
         self.assets = Assets::default();
         self.layers.forget_show();
+        self.delays.forget();
         self.midi.show_replaced();
         self.pads.show_replaced();
         self.remote.show_replaced();

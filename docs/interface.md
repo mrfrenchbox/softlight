@@ -61,7 +61,6 @@ Modes d'emploi : [creer-des-effets.md](creer-des-effets.md) et [materiaux-isf.md
 - Aucune sortie DMX réelle ; le moniteur DMX montre ce qui serait envoyé.
 - Les images sont calculées par la carte graphique ; leur taille se choisit dans l'inspecteur d'une sortie : Légère 640 × 360, Nette 1280 × 720 (par défaut), Full HD 1920 × 1080.
 - Le pixel mapping mélange les surfaces superposées comme les sorties (opacité et fusion) ; il ne tient pas encore compte des bords adoucis. Le moniteur DMX montre ce qui part : la couleur prise à l'image, pixel par pixel pour une barre LED.
-- Le retard de sortie se règle mais n'est pas encore appliqué.
 - Dans les timelines, raccourcir la durée laisse les clés au-delà de la fin, et glisser une clé par-dessus une autre peut les intervertir.
 - Vidéos décodées par le programme `ffmpeg` ; flux live simulés ; pas encore de sortie NDI.
 - L'export SVG écrit les découpes comme des trous ; à la réimportation, chaque trou revient comme une surface séparée.

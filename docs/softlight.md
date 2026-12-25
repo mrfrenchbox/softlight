@@ -346,7 +346,15 @@ Ces pilotes sont écrits d'après le code libre d'OLA et de QLC+ et les document
 - Mire **« Dalles »** : chaque dalle numérotée, rangée par rangée depuis le haut à gauche, pour vérifier le câblage.
 - Un mur qui était un vidéoprojecteur garde son trapèze, son fondu et son niveau de noir : ils restent appliqués, et un bouton « Les retirer » les enlève.
 
-Pas encore : gamma, contraste et température de couleur par sortie, et le retard (réglable mais pas appliqué).
+### Retard d'une sortie
+
+- **Retard** (section Calage, pour les deux types) : la sortie montre son image plus tard, jusqu'à 500 ms, pour la caler sur une sortie plus lente (un processeur LED, un vidéoprojecteur qui met plus de temps à afficher). Règle-le à l'œil, avec la même vidéo sur les deux sorties. L'image retardée est exactement celle de la sortie sans retard. L'aperçu de l'inspecteur et le plan ne sont pas retardés.
+- Le **noir d'urgence n'est jamais retardé** : il coupe la sortie retardée en même temps que les autres. Quand il est levé, l'image revient avec le retard, comme sur la sortie lente.
+- Juste après avoir réglé le retard, ou quand la fenêtre change de taille, la sortie garde sa première image le temps du retard, puis repart.
+- Les images gardées sont sur la carte graphique, 256 Mo au plus par sortie, et seulement ce que le retard demande. Une très grande sortie avec un long retard (par exemple 3840 × 2160 à 500 ms) en garde moins : son image retardée change moins souvent, et l'inspecteur dit combien de fois par seconde.
+- Le son n'est pas retardé.
+
+Pas encore : gamma, contraste et température de couleur par sortie.
 
 Sur Mac, un écran « inaccessible » (en recopie, ou derrière certains docks) reste dans la liste mais ne reçoit jamais de sortie : passe-le en écran étendu.
 

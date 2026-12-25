@@ -15,7 +15,8 @@
 //! be sure these tests really ran.
 //!
 //! Test only. Used by `layers` (`gpu_tests`, `sample_tests`,
-//! `video_tests`) and `output_view::gpu_tests`.
+//! `video_tests`), `output_view::gpu_tests`, `blend_draw::tests`,
+//! `output_delay::tests` and `off_screen`.
 
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, TryLockError, mpsc};
 use std::time::{Duration, Instant};
