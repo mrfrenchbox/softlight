@@ -131,6 +131,8 @@ mod playback_thread;
 mod preferences;
 mod real_types;
 mod render;
+mod remote;
+mod remote_window;
 mod right_click;
 mod scenes_ui;
 mod session;
@@ -231,6 +233,10 @@ struct DesignApp {
     midi: midi::Midi,
     /// The gamepads, read in the background.
     pads: pads::Pads,
+    /// The phone remote, its web server in the background.
+    remote: remote::Remote,
+    /// The « Télécommande » window.
+    remote_view: remote_window::RemoteView,
     /// « Source du tempo »: the tempo heard in the sound, listened to in
     /// the background.
     listen: listen::Listen,
@@ -360,6 +366,7 @@ impl DesignApp {
         // A review picture never takes the controllers from other programs.
         let midi = if capture.active() { midi::Midi::without_devices() } else { midi::Midi::start() };
         let pads = if capture.active() { pads::Pads::without_devices() } else { pads::Pads::start() };
+        let remote = if capture.active() { remote::Remote::default() } else { remote::Remote::start(files.remote(), files.phones()) };
         let listen = if capture.active() { listen::Listen::without_devices() } else { listen::Listen::start(files.tempo_source().clone()) };
         Self {
             show,
@@ -377,6 +384,8 @@ impl DesignApp {
             interfaces: interfaces::Interfaces::start(),
             midi,
             pads,
+            remote,
+            remote_view: remote_window::RemoteView::default(),
             listen,
             patch,
             dmx: dmx_output::DmxOutput::default(),
@@ -428,6 +437,7 @@ impl DesignApp {
         self.layers.forget_show();
         self.midi.show_replaced();
         self.pads.show_replaced();
+        self.remote.show_replaced();
         self.conversions.forget_show();
         // Opening a show is not a step: its history starts here.
         self.new_history();
@@ -559,6 +569,7 @@ impl DesignApp {
             Some(bars::BarAction::Undo) => self.undo_or_redo(ui.ctx(), history::Way::Undo),
             Some(bars::BarAction::Redo) => self.undo_or_redo(ui.ctx(), history::Way::Redo),
             Some(bars::BarAction::AskBeforeDeleting(ask)) => self.files.ask_before_deleting(ask),
+            Some(bars::BarAction::Remote) => self.remote_view.open = true,
             Some(bars::BarAction::AllowAi(allowed)) => {
                 if let Err(why) = self.ai.allow(allowed) {
                     self.files.tell(why, true);
@@ -605,7 +616,7 @@ impl DesignApp {
             (true, true) => bars::DmxState::Sending,
             (true, false) => bars::DmxState::Failed,
         };
-        let steps = bars::Steps { undo: self.history.next_undo(), redo: self.history.next_redo(), ask_before_deleting: self.files.asks_before_deleting(), ai_allowed: self.ai.allowed() };
+        let steps = bars::Steps { undo: self.history.next_undo(), redo: self.history.next_redo(), ask_before_deleting: self.files.asks_before_deleting(), ai_allowed: self.ai.allowed(), remote_on: self.remote.is_on() };
         egui::Panel::top("top")
             .exact_size(48.0)
             .frame(panel_frame())
@@ -615,7 +626,7 @@ impl DesignApp {
 
     /// The status bar, the sidebar, the inspector and the bottom panel.
     fn side_panels(&mut self, ui: &mut egui::Ui, links: &bars::Links) {
-        for (text, error) in self.midi.take_messages().into_iter().chain(self.pads.take_messages()) {
+        for (text, error) in self.midi.take_messages().into_iter().chain(self.pads.take_messages()).chain(self.remote.take_messages()) {
             self.files.tell(text, error);
         }
         egui::Panel::bottom("status").exact_size(28.0).frame(panel_frame().inner_margin(egui::Margin::symmetric(12, 4))).show(ui, |ui| {
@@ -707,6 +718,7 @@ impl DesignApp {
         real_types::sync(&mut self.show, &self.patch);
         self.midi.input(&mut self.show, now);
         self.pads.input(&mut self.show, now);
+        self.remote.input(&mut self.show, now);
         self.listen.input(&mut self.show, now, std::time::Instant::now());
         self.show.update(now);
         self.timings.lap(perf::Part::Prepare);
@@ -748,6 +760,7 @@ impl DesignApp {
             self.show.release_mouse_cues();
         }
         self.performances(&ctx, frame);
+        self.remote_window(&ctx);
         self.timings.lap(perf::Part::Panels);
         if !asking {
             for action in actions {

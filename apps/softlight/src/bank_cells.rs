@@ -35,11 +35,16 @@ const SIGNS_WIDTH: f32 = 18.0;
 
 /// A cell's colour: its own, or its column's for a cue, grey for a scene.
 fn color(cell: Cell, clip: Clip) -> Color32 {
+    tint(cell, clip).unwrap_or(theme::BG_CARD)
+}
+
+/// The same, `None` for the plain grey (the phones' page has its own).
+pub fn tint(cell: Cell, clip: Clip) -> Option<Color32> {
     let own = cell.color.and_then(|c| COLORS.get(usize::from(c)));
     match (own, clip) {
-        (Some((_, color)), _) => *color,
-        (None, Clip::Cue(_)) => COLORS[cell.column % COLORS.len()].1,
-        (None, Clip::Scene(_)) => theme::BG_CARD,
+        (Some((_, color)), _) => Some(*color),
+        (None, Clip::Cue(_)) => Some(COLORS[cell.column % COLORS.len()].1),
+        (None, Clip::Scene(_)) => None,
     }
 }
 

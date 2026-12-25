@@ -129,7 +129,7 @@ Faire une branche à la fois, dans cet ordre, sauf si l'utilisateur en décide a
 |---|---|---|---|
 | 4.1 | `vague3/invite-memo` | petite | ☑ fusionnée le 19 décembre (`4437a0d`) |
 | 4.2 | `vague3/cue-tenue` | petite | ☑ fusionnée le 20 décembre (`1c47126`) |
-| 4.3 | `vague3/telecommande-web` | moyenne | ☐ |
+| 4.3 | `nuit/telecommande` | moyenne | ☑ écrite dans la nuit du 25 décembre, à essayer sur un téléphone |
 | 4.4 | `vague3/son-video` | moyenne | ☐ |
 | 4.5 | `vague3/timeline` (étapes T1 à T7, une sous-branche par étape) | très grosse | ☐ |
 | 4.6 | `vague3/entrees-video` | grosse | ☐ |

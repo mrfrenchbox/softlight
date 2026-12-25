@@ -1,0 +1,67 @@
+/* The phone remote's look: dark, for a dark room; big targets for thumbs. */
+:root {
+  --bg: #101116; --card: #1c1e26; --edge: #30333f; --text: #e8e9ee; --muted: #9a9dab;
+  --accent: #f0a030; --danger: #e5484d; --ok: #3fb573;
+  color-scheme: dark;
+}
+* { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+[hidden] { display: none !important; }
+html, body { margin: 0; background: var(--bg); color: var(--text); font: 16px/1.35 system-ui, sans-serif; overscroll-behavior: none; }
+body { user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+button { font: inherit; color: var(--text); background: var(--card); border: 1px solid var(--edge); border-radius: 12px; min-height: 48px; padding: 8px 12px; touch-action: manipulation; }
+button:active { filter: brightness(1.35); }
+h1 { font-size: 28px; margin: 0 0 8px; }
+h2 { font-size: 13px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); margin: 18px 0 8px; }
+.go { background: var(--accent); border-color: var(--accent); color: #18120a; font-weight: 700; }
+.danger { border-color: var(--danger); color: var(--danger); font-weight: 700; }
+.danger.on { background: var(--danger); color: #fff; }
+.error { color: var(--danger); min-height: 1.4em; }
+.hint, small { color: var(--muted); }
+
+.screen { min-height: 100dvh; display: flex; flex-direction: column; justify-content: center; padding: 24px; max-width: 420px; margin: auto; }
+.screen input { display: block; width: 100%; margin: 6px 0 14px; padding: 12px; font: inherit; color: var(--text); background: var(--card); border: 1px solid var(--edge); border-radius: 12px; user-select: text; -webkit-user-select: text; }
+#code { font-size: 34px; letter-spacing: .25em; text-align: center; }
+.screen .go { width: 100%; }
+
+main { max-width: 760px; margin: auto; padding: 0 12px 218px; }
+/* Above the question too: the blackout is always at hand. */
+header { position: sticky; top: 0; z-index: 6; display: flex; align-items: center; gap: 8px; padding: calc(8px + env(safe-area-inset-top)) 0 8px; background: var(--bg); }
+#tap { display: flex; flex-direction: column; align-items: center; min-width: 84px; line-height: 1.1; }
+#tap span { font-size: 12px; color: var(--muted); }
+#auto.on { border-color: var(--ok); color: var(--ok); }
+#blackout { margin-left: auto; min-width: 84px; }
+.badge { color: var(--accent); font-size: 14px; }
+.alert { background: var(--danger); color: #fff; text-align: center; border-radius: 12px; padding: 8px; margin: 4px 0; font-weight: 700; }
+
+.chips { display: flex; gap: 8px; overflow-x: auto; padding: 4px 0; scrollbar-width: none; }
+.chips button { flex: none; min-height: 42px; }
+.chips .on { border-color: var(--accent); color: var(--accent); }
+.grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(104px, 1fr)); gap: 8px; }
+.grid.small { grid-template-columns: repeat(6, 1fr); }
+.cell { min-height: 68px; border-left: 6px solid var(--tint, var(--edge)); text-align: left; overflow-wrap: anywhere; font-size: 15px; touch-action: manipulation; }
+.cell.held { border-style: dashed; border-left-style: solid; touch-action: none; }
+.cell.on { background: var(--accent); color: #18120a; font-weight: 700; }
+.swatch { min-height: 46px; background: var(--tint); }
+
+.slider { display: grid; grid-template-columns: auto 1fr; gap: 2px 8px; font-size: 14px; color: var(--muted); margin: 6px 0; }
+.slider output { text-align: right; color: var(--text); }
+.slider input { grid-column: 1 / -1; width: 100%; height: 34px; margin: 0; accent-color: var(--accent); touch-action: none; }
+#pad { height: 46vw; max-height: 300px; border: 1px solid var(--edge); border-radius: 16px; background: var(--card); display: grid; place-items: center; color: var(--muted); touch-action: none; }
+#pad.held { border-color: var(--accent); }
+.check { display: flex; align-items: center; gap: 10px; min-height: 48px; }
+.check input { width: 24px; height: 24px; accent-color: var(--accent); }
+#release { width: 100%; }
+
+footer { position: fixed; inset: auto 0 0; max-width: 760px; margin: auto; padding: 4px 12px calc(8px + env(safe-area-inset-bottom)); background: var(--bg); border-top: 1px solid var(--edge); }
+.row { display: flex; gap: 8px; }
+.row > * { flex: 1; }
+.row > .go { flex: 2; min-height: 60px; font-size: 24px; }
+.row > .go small { display: block; font-size: 13px; font-weight: 400; color: inherit; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.row > .go { min-width: 0; }
+.ask .row > .go { font-size: 17px; }
+.tabs { display: flex; gap: 8px; margin-top: 8px; }
+.tabs button { flex: 1; border-color: transparent; background: none; min-height: 40px; color: var(--muted); }
+.tabs .on { color: var(--accent); }
+
+.ask { position: fixed; inset: 0; z-index: 5; display: grid; place-items: center; padding: 20px; background: #000a; }
+.ask > div { background: var(--card); border: 1px solid var(--edge); border-radius: 16px; padding: 20px; max-width: 380px; }

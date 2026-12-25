@@ -37,6 +37,11 @@ const FAVOURITE_MEDIA: &str = "medias_favoris";
 const RECENT_MEDIA: &str = "medias_recents";
 /// The key of « La carte graphique décode les vidéos lourdes ».
 const CARD_VIDEOS: &str = "videos_par_la_carte";
+/// The keys of « Télécommande » and of its port.
+const REMOTE: &str = "telecommande";
+const REMOTE_PORT: &str = "port_telecommande";
+/// Ports below need special rights on most systems.
+pub const LOWEST_PORT: u16 = 1024;
 
 /// The folders softlight uses on this computer.
 #[derive(Debug, Clone)]
@@ -86,6 +91,8 @@ pub struct Preferences {
     /// The graphics card may decode videos larger than Full HD. On unless
     /// the file says otherwise: turned off for a driver that misbehaves.
     pub card_videos: bool,
+    /// The phone remote. Off unless the file says so.
+    pub remote: crate::remote::Choice,
 }
 
 impl Default for Preferences {
@@ -98,6 +105,7 @@ impl Default for Preferences {
             guest_auto_resume_seconds: 30,
             media_marks: MediaMarks::default(),
             card_videos: true,
+            remote: crate::remote::Choice::default(),
         }
     }
 }
@@ -121,6 +129,7 @@ impl Preferences {
                 .clamp(5, 600),
             media_marks: MediaMarks::read(texts_of(&value, FAVOURITE_MEDIA), texts_of(&value, RECENT_MEDIA)),
             card_videos: value.get(CARD_VIDEOS).and_then(Value::as_bool).unwrap_or(true),
+            remote: remote_of(&value),
         }
     }
 
@@ -137,6 +146,8 @@ impl Preferences {
             FAVOURITE_MEDIA: self.media_marks.favourites,
             RECENT_MEDIA: self.media_marks.recent,
             CARD_VIDEOS: self.card_videos,
+            REMOTE: self.remote.on,
+            REMOTE_PORT: self.remote.port,
         });
         std::fs::write(folder.join(FILE), value.to_string())
     }
@@ -147,6 +158,14 @@ impl Preferences {
 fn texts_of(value: &Value, key: &str) -> Vec<String> {
     let list = value.get(key).and_then(Value::as_array);
     list.into_iter().flatten().filter_map(Value::as_str).map(str::to_owned).collect()
+}
+
+/// The phone remote a preferences file holds; a port that cannot be is the
+/// usual one.
+fn remote_of(value: &Value) -> crate::remote::Choice {
+    let usual = crate::remote::Choice::default();
+    let port = value.get(REMOTE_PORT).and_then(Value::as_u64).and_then(|p| u16::try_from(p).ok()).filter(|p| *p >= LOWEST_PORT);
+    crate::remote::Choice { on: value.get(REMOTE).and_then(Value::as_bool).unwrap_or(usual.on), port: port.unwrap_or(usual.port) }
 }
 
 /// The « Source du tempo » a preferences file holds; an unknown source is
@@ -166,7 +185,7 @@ mod tests {
     fn preferences_read_back_and_bad_files_mean_nothing_remembered() {
         let dir = tempfile::tempdir().unwrap();
         assert_eq!(Preferences::load(dir.path()), Preferences::default());
-        let prefs = Preferences { last_show: Some(PathBuf::from("C:/shows/concert.softlight")), delete_without_asking: false, tempo: sl_beat::Choice::default(), guest_mode: false, guest_auto_resume_seconds: 30, media_marks: MediaMarks::default(), card_videos: false };
+        let prefs = Preferences { last_show: Some(PathBuf::from("C:/shows/concert.softlight")), delete_without_asking: false, tempo: sl_beat::Choice::default(), guest_mode: false, guest_auto_resume_seconds: 30, media_marks: MediaMarks::default(), card_videos: false, remote: crate::remote::Choice { on: true, port: 9000 } };
         prefs.save(dir.path()).unwrap();
         assert_eq!(Preferences::load(dir.path()), prefs);
         let quiet = Preferences { delete_without_asking: true, ..prefs };

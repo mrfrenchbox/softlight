@@ -491,6 +491,30 @@ Une manette de jeu pilote les lyres : PlayStation 5 (DualSense) et PlayStation 4
 - **Assigner un réglage** : le piano à droite d'un réglage de l'inspecteur (comme pour le MIDI), puis appuie sur un bouton ou enfonce une gâchette : le premier contrôle touché, MIDI ou manette, prend le réglage, et la barre d'état dit ce qu'il remplace. Un bouton sur un réglage bascule (comme un bouton MIDI), sur une scène, une cue, Go ou le Tap il déclenche ; une gâchette sur un réglage le suit (à moitié enfoncée : 50 %). Les sticks ne s'assignent pas : ils tournent les lyres. Le survol du piano dit sur quel bouton de la manette est le réglage.
 - Pas de vibration ni de couleur de la barre lumineuse pour l'instant.
 
+## Télécommande sur téléphone
+
+Un téléphone ou une tablette du même Wi-Fi joue le show depuis son navigateur (Android, iPhone, iPad). Rien à installer, pas besoin d'Internet : la page est dans softlight.
+
+### Brancher un téléphone
+
+1. Menu ☰ > **Télécommande sur téléphone…**, coche **Télécommande allumée**. Elle est éteinte tant que tu ne l'as pas cochée ; ton choix est gardé d'un lancement à l'autre.
+2. Sur le téléphone, vise le carré (QR code) avec l'appareil photo, ou tape l'adresse affichée. S'il y a plusieurs réseaux sur l'ordinateur et que la page ne s'ouvre pas, choisis-en un autre dans la liste.
+3. Tape le code à 6 chiffres. Il ne sert qu'une fois : le suivant est différent. Après 5 codes faux, il faut attendre 30 secondes.
+4. C'est fini : ce téléphone est reconnu les fois suivantes, sans code. **Retirer** dans la même fenêtre l'oublie.
+
+Si la page ne s'ouvre pas du tout, le pare-feu de l'ordinateur bloque sans doute le port (8765). Sous CachyOS : `sudo ufw allow 8765/tcp`. Sous Windows, réponds « Autoriser » à la question du pare-feu, pour les réseaux privés.
+
+### Ce que fait la page
+
+- **Toujours visibles** : le tempo (toucher = Tap), l'enchaînement auto (avec la même question qu'à l'écran avant de le lancer), le **Noir**, le master, la scène précédente et **GO** (avec le nom de la scène qui vient).
+- **Jouer** : les scènes et les cues de chaque banque, avec leurs couleurs. Ce qui joue est allumé. Une cue tenue (bord en pointillés) joue tant que le doigt est dessus.
+- **Lumières** : choisis « Tout » ou un groupe, puis l'intensité, une couleur, une palette du show. Le grand carré tourne les lyres comme un pavé tactile : elles suivent le doigt et s'arrêtent avec lui (« Mouvement fin » : dix fois plus doux). **Revenir à la scène** rend la main. Ce choix de projecteurs est celui du téléphone : la sélection à l'écran de l'ordinateur ne bouge pas.
+- Comme la manette : tout ce que règle le téléphone compte comme réglé à la main (devant les cues, derrière le noir et le master), et ce n'est pas une étape de Ctrl+Z.
+- Un téléphone qui part (écran éteint, Wi-Fi perdu) lâche ses cues tenues en 4 secondes au plus. Il se reconnecte tout seul.
+- **Invité** : coche-la pour un téléphone prêté. Il joue les scènes, les cues et les lumières, mais n'a ni le noir, ni le master, ni l'enchaînement auto ; l'auto reprend après le délai du mode invité.
+
+La liaison n'est pas chiffrée et softlight ne répond qu'aux adresses d'un réseau local. Sur un Wi-Fi ouvert au public, éteins la télécommande ou utilise un réseau à toi (le partage de connexion d'un téléphone suffit).
+
 ## Banques de scènes et de cues
 
 Le panneau du bas : un seul tableau, 10 colonnes et autant de lignes que tu veux, où **scènes et cues se mélangent** comme tu veux. Une scène a un trait orange à gauche et un petit clap.

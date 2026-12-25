@@ -229,6 +229,33 @@ impl Files {
         self.remember(|p| p.card_videos = on);
     }
 
+    /// The phone remote's switch and port, as this computer remembers them.
+    #[must_use]
+    pub const fn remote(&self) -> crate::remote::Choice {
+        self.preferences.remote
+    }
+
+    /// Keeps the phone remote's switch and port in the preferences.
+    pub fn set_remote(&mut self, choice: crate::remote::Choice) {
+        self.remember(|p| p.remote = choice);
+    }
+
+    /// The phones paired on this computer.
+    #[must_use]
+    pub fn phones(&self) -> Vec<sl_remote::Phone> {
+        crate::remote::phones::load(&self.folders.settings)
+    }
+
+    /// Keeps the paired phones (a small file, written at once).
+    pub fn keep_phones(&mut self, phones: &[sl_remote::Phone]) {
+        if self.review {
+            return;
+        }
+        if let Err(e) = crate::remote::phones::save(&self.folders.settings, phones) {
+            self.error(format!("téléphones appairés non enregistrés : {e}"));
+        }
+    }
+
     /// Turns guest mode on or off, and keeps it in the preferences
     /// (a small file, written at once).
     pub fn set_guest_mode(&mut self, mode: bool) {

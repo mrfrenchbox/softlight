@@ -62,6 +62,8 @@ pub enum BarAction {
     /// « Autoriser l'IA » ticked (`true`) or not in the ☰ menu
     /// (`ai_bridge::Bridge::allow`).
     AllowAi(bool),
+    /// « Télécommande sur téléphone… » in the ☰ menu.
+    Remote,
 }
 
 /// What the ☰ menu's « Annuler » and « Refaire » would undo and redo: the
@@ -77,6 +79,8 @@ pub struct Steps<'a> {
     pub ask_before_deleting: bool,
     /// Whether an AI may drive the show: the ☰ menu's « Autoriser l'IA ».
     pub ai_allowed: bool,
+    /// Whether the phone remote is on.
+    pub remote_on: bool,
 }
 
 /// The ☰ menu's text for undoing or redoing a step named `label`: the
@@ -126,7 +130,7 @@ pub fn top_bar(ui: &mut Ui, show: &mut Show, listen: &mut crate::listen::Listen,
         let allowed = show.file_actions_allowed();
         ui.menu_button(icon::LIST, |ui| {
             let step = history_entries(ui, steps);
-            file = step.or(file_menu(ui, allowed).map(BarAction::File)).or(ask_entry(ui, steps.ask_before_deleting)).or(ai_entry(ui, steps.ai_allowed));
+            file = step.or(file_menu(ui, allowed).map(BarAction::File)).or(ask_entry(ui, steps.ask_before_deleting)).or(ai_entry(ui, steps.ai_allowed)).or(remote_entry(ui, steps.remote_on));
         });
         ui.label(
             RichText::new("softlight")
@@ -222,6 +226,17 @@ fn ai_entry(ui: &mut Ui, allowed: bool) -> Option<BarAction> {
     let mut ticked = allowed;
     let entry = ui.checkbox(&mut ticked, "Autoriser l'IA (Claude)").on_hover_text(AI_HINT);
     entry.changed().then_some(BarAction::AllowAi(ticked))
+}
+
+/// The ☰ menu's « Télécommande sur téléphone… »: opens its window
+/// (`remote_window.rs`), ticked while phones may come.
+fn remote_entry(ui: &mut Ui, on: bool) -> Option<BarAction> {
+    let text = if on { "Télécommande sur téléphone (allumée)…" } else { "Télécommande sur téléphone…" };
+    let clicked = ui.button(text).on_hover_text("Jouer le show depuis un téléphone ou une tablette du même Wi-Fi, sans rien installer").clicked();
+    if clicked {
+        ui.close();
+    }
+    clicked.then_some(BarAction::Remote)
 }
 
 /// What « Autoriser l'IA » allows, on hover.

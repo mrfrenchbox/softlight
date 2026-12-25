@@ -124,13 +124,23 @@ fn fixtures_around(show: &Show) -> Vec<usize> {
 /// it: what it changed is playing's, never a step of the undo history.
 pub fn revert(show: &mut Show) {
     let selection = show.selection.clone();
-    let concerned = |s: &Setting| fixture_of(*s).is_some_and(|f| selection.contains(&f));
+    revert_these(show, &selection);
+}
+
+/// The same for `fixtures` (the phone remote's own choice): the selection
+/// on screen stays as it is.
+pub fn revert_these(show: &mut Show, fixtures: &BTreeSet<usize>) {
+    // Nothing selected means every fixture to `revert_selection`.
+    if fixtures.is_empty() {
+        return;
+    }
+    let concerned = |s: &Setting| fixture_of(*s).is_some_and(|f| fixtures.contains(&f));
     let mut touched: BTreeSet<Setting> = show.live.iter().map(|(s, _)| *s).filter(concerned).collect();
     touched.extend(show.held().iter().copied().filter(concerned));
-    let focus = show.focus;
-    show.focus = Focus::Fixtures;
+    let focus = std::mem::replace(&mut show.focus, Focus::Fixtures);
+    let selection = std::mem::replace(&mut show.selection, fixtures.clone());
     show.revert_selection();
-    show.focus = focus;
+    (show.focus, show.selection) = (focus, selection);
     touched.extend(show.live.iter().map(|(s, _)| *s).filter(concerned));
     for setting in touched {
         show.note_from_controller(setting);

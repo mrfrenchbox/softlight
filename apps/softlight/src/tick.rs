@@ -8,7 +8,8 @@
 //! output window (the lock is free during every such wait, `shell.rs`).
 //!
 //! A tick begins with what the MIDI controllers (`crate::midi`), the
-//! gamepads (`crate::pads`) and the listening thread (`crate::listen`:
+//! gamepads (`crate::pads`), the phones (`crate::remote`) and the
+//! listening thread (`crate::listen`:
 //! the tempo heard in the sound) sent (before the show is played, so it
 //! counts at once) and ends with what the MIDI controllers show back: both work
 //! with the window hidden too.
@@ -61,6 +62,8 @@ pub(crate) struct Ticking<'a> {
     pub midi: &'a mut crate::midi::Midi,
     /// The gamepads.
     pub pads: &'a mut crate::pads::Pads,
+    /// The phone remote.
+    pub remote: &'a mut crate::remote::Remote,
     /// The tempo heard in the sound.
     pub listen: &'a mut crate::listen::Listen,
     /// The last frame's time on egui's clock, and the real time it was
@@ -87,6 +90,7 @@ impl Ticking<'_> {
         real_types::sync(show, self.patch);
         self.midi.input(show, now);
         self.pads.input(show, now);
+        self.remote.input(show, now);
         self.listen.input(show, now, at);
         show.update(now);
         self.send(show);
@@ -138,7 +142,7 @@ impl crate::DesignApp {
     /// The show, and the other parts a tick uses.
     fn ticking(&mut self) -> (&mut Show, Ticking<'_>) {
         let frame = self.frame_start.map(|read_at| (self.last_frame, read_at));
-        let ticking = Ticking { patch: &self.patch, sampled: self.layers.sampled(), buffers: &mut self.buffers, dmx: &mut self.dmx, frames: &mut self.frames, ticks: &mut self.ticks, midi: &mut self.midi, pads: &mut self.pads, listen: &mut self.listen, frame };
+        let ticking = Ticking { patch: &self.patch, sampled: self.layers.sampled(), buffers: &mut self.buffers, dmx: &mut self.dmx, frames: &mut self.frames, ticks: &mut self.ticks, midi: &mut self.midi, pads: &mut self.pads, remote: &mut self.remote, listen: &mut self.listen, frame };
         (&mut self.show, ticking)
     }
 
@@ -234,7 +238,7 @@ mod tests {
         let mut listen = crate::listen::Listen::without_devices();
         // Two ticks far apart, no picture in between: the window is hidden.
         for seconds in [0, 600] {
-            let mut ticking = Ticking { patch: &patch, sampled: &sampled, buffers: &mut buffers, dmx: &mut dmx, frames: &mut frames, ticks: &mut ticks, midi: &mut midi, pads: &mut pads, listen: &mut listen, frame: Some((1.5, launched)) };
+            let mut ticking = Ticking { patch: &patch, sampled: &sampled, buffers: &mut buffers, dmx: &mut dmx, frames: &mut frames, ticks: &mut ticks, midi: &mut midi, pads: &mut pads, remote: &mut crate::remote::Remote::default(), listen: &mut listen, frame: Some((1.5, launched)) };
             ticking.tick(&mut show, launched + Duration::from_secs(seconds), Ticker::Thread);
             let universe = frames.universe(1).unwrap();
             assert_eq!([1, 2, 3].map(|c| universe.levels.get(c).unwrap()), [0, 200, 100], "{seconds} s");
@@ -251,7 +255,7 @@ mod tests {
         let mut midi = crate::midi::Midi::without_devices();
         let mut pads = crate::pads::Pads::without_devices();
         let mut listen = crate::listen::Listen::without_devices();
-        let mut ticking = Ticking { patch: &patch, sampled: &sampled, buffers: &mut buffers, dmx: &mut dmx, frames: &mut frames, ticks: &mut ticks, midi: &mut midi, pads: &mut pads, listen: &mut listen, frame: None };
+        let mut ticking = Ticking { patch: &patch, sampled: &sampled, buffers: &mut buffers, dmx: &mut dmx, frames: &mut frames, ticks: &mut ticks, midi: &mut midi, pads: &mut pads, remote: &mut crate::remote::Remote::default(), listen: &mut listen, frame: None };
         let launched = Instant::now();
         let after = |ms: u64| launched + Duration::from_millis(ms);
         // The playback thread wakes while the window is still being made:

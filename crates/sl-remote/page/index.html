@@ -1,0 +1,81 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<meta name="theme-color" content="#101116">
+<meta name="mobile-web-app-capable" content="yes">
+<title>softlight · télécommande</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="remote.css">
+</head>
+<body>
+<section id="pair" class="screen" hidden>
+  <h1>softlight</h1>
+  <p>Tape le code affiché par softlight sur l'ordinateur<br><small>Menu ☰, Télécommande</small></p>
+  <form id="pair-form">
+    <input id="code" inputmode="numeric" autocomplete="off" maxlength="7" placeholder="000000" aria-label="Code à 6 chiffres">
+    <label>Nom de ce téléphone <input id="name" maxlength="40" autocomplete="off"></label>
+    <button class="go" type="submit">Entrer</button>
+  </form>
+  <p id="pair-error" class="error" role="alert"></p>
+</section>
+
+<section id="lost" class="screen" hidden>
+  <h1>softlight</h1>
+  <p id="lost-text">Connexion à softlight…</p>
+</section>
+
+<main id="play" hidden>
+  <header>
+    <button id="tap" aria-label="Tap tempo"><b id="bpm">–</b><span>Tap</span></button>
+    <button id="auto">Auto</button>
+    <span id="guest" class="badge" hidden>Invité</span>
+    <button id="blackout" class="danger">Noir</button>
+  </header>
+  <p id="alert" class="alert" hidden>Noir général : rien ne sort</p>
+
+  <div id="tab-show" class="tab">
+    <nav id="banks" class="chips" aria-label="Banques"></nav>
+    <h2>Scènes</h2>
+    <div id="scenes" class="grid"></div>
+    <h2>Cues</h2>
+    <div id="cues" class="grid"></div>
+    <p id="empty" class="hint" hidden>Cette banque est vide.</p>
+  </div>
+
+  <div id="tab-lights" class="tab" hidden>
+    <nav id="groups" class="chips" aria-label="Projecteurs"></nav>
+    <label class="slider">Intensité <output id="level-text"></output><input id="level" type="range" min="0" max="100" value="100"></label>
+    <h2>Couleur</h2>
+    <div id="colors" class="grid small"></div>
+    <h2 id="palettes-title">Palettes</h2>
+    <div id="palettes" class="grid"></div>
+    <h2>Lyres</h2>
+    <div id="pad" aria-label="Déplacer les lyres"><span>Glisse le doigt pour tourner les lyres</span></div>
+    <label class="check"><input id="fine" type="checkbox"> Mouvement fin</label>
+    <button id="release">Revenir à la scène</button>
+  </div>
+
+  <footer>
+    <label id="master-row" class="slider">Master <output id="master-text"></output><input id="master" type="range" min="0" max="100" value="100"></label>
+    <div class="row">
+      <button id="previous">◀ Préc.</button>
+      <button id="go" class="go">GO<small id="go-next"></small></button>
+    </div>
+    <nav class="tabs">
+      <button data-tab="show" class="on">Jouer</button>
+      <button data-tab="lights">Lumières</button>
+    </nav>
+  </footer>
+</main>
+
+<div id="ask" class="ask" hidden role="dialog" aria-modal="true">
+  <div>
+    <p>L'auto va changer les scènes toute seule. Confirmer ?</p>
+    <div class="row"><button id="ask-no">Annuler</button><button id="ask-yes" class="go">Lancer l'auto</button></div>
+  </div>
+</div>
+<script src="remote.js"></script>
+</body>
+</html>

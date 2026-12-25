@@ -20,6 +20,8 @@ if-addrs = "0.15.0"
 image = { version = "0.25.10", default-features = false, features = ["jpeg", "png"] }
 naga = { version = "30.0.2", features = ["glsl-in", "wgsl-in"] }
 pollster = "1.0.1"
+# The phone remote's address as a QR code (MIT, no dependency of its own).
+qrcodegen = "1.8.0"
 rfd = "0.18.0"
 serde = { version = "1.0", features = ["derive"] }
 # "raw_value": scenes already turned into text go into the show's text as
@@ -36,6 +38,7 @@ sl-gdtf = { path = "../../crates/sl-gdtf" }
 sl-hap = { path = "../../crates/sl-hap" }
 sl-midi = { path = "../../crates/sl-midi" }
 sl-mcp = { path = "../../crates/sl-mcp" }
+sl-remote = { path = "../../crates/sl-remote" }
 sl-show = { path = "../../crates/sl-show" }
 sl-store = { path = "../../crates/sl-store" }
 sl-usbdmx = { path = "../../crates/sl-usbdmx" }

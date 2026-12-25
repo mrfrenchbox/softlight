@@ -1,0 +1,21 @@
+[package]
+name = "sl-remote"
+description = "softlight's phone remote: a small web page served on the local network, phones paired by a six-digit code, their orders handed over checked"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+# Random codes and tokens, from the system.
+getrandom = "0.4.3"
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+# The WebSocket protocol over a plain socket, without an async runtime
+# (MIT or Apache-2.0).
+tungstenite = { version = "0.30.0", default-features = false, features = ["handshake"] }
+
+[lints]
+workspace = true
