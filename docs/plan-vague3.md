@@ -134,9 +134,9 @@ Faire une branche à la fois, dans cet ordre, sauf si l'utilisateur en décide a
 | 4.5 | `nuit/timeline` (étapes T1 à T7) | très grosse | ☑ écrite dans la nuit du 25 décembre, à essayer à l'écran, à écouter, et avec un vrai timecode |
 | 4.6 | `vague3/entrees-video` (branche `nuit/entrees-video`) | grosse | ☑ caméras et cartes de capture ; NDI, Spout, Syphon, RTSP proposés |
 | 4.7 | `vague3/laser-dmx` (branche `nuit/laser-dmx`) | moyenne | ☑ écrit dans la nuit du 25 décembre, jamais essayé avec un vrai laser ; onglet ou filtre « Laser » à décider |
-| 4.8 | `vague3/telecommande-android` | moyenne | ☐ |
-| 4.9 | `vague3/laser-ilda` | très grosse | ☐ |
-| 4.10 | `vague3/visualiseur-3d` | très grosse | ☐ |
+| 4.8 | `vague3/telecommande-android` | moyenne | ☐ proposition écrite (`vagues/propositions-2026-12-25.md`, section 1), questions à l'utilisateur |
+| 4.9 | `vague3/laser-ilda` | très grosse | ☐ proposition écrite (même fichier, section 2), questions à l'utilisateur |
+| 4.10 | `vague3/visualiseur-3d` | très grosse | ☐ proposition écrite (même fichier, section 3), questions à l'utilisateur |
 
 ### 4.1 `vague3/invite-memo` : se souvenir du mode invité
 

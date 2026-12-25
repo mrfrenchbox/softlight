@@ -2,9 +2,16 @@
 
 État au 25 décembre 2026. À lire au début d'une nouvelle discussion, après `CLAUDE.md`. À mettre à jour (ou à effacer) quand ce n'est plus vrai.
 
-## En pause : nuit du 25 décembre 2026
+## Nuit du 25 décembre 2026 : finie, à essayer
 
-**Lire d'abord `docs/vagues/nuit-2026-12-25.md`.** La feuille de route est codée d'une traite dans `~/softlight-wt/nuit`, sur des branches `nuit/…` empilées, ni fusionnées ni envoyées en ligne. Arrêté au milieu du laser DMX (`nuit/laser-dmx`) : l'application n'y compile pas encore. La dernière étape complète est `nuit/entrees-video`. Ce qui suit date d'avant cette nuit.
+**Lire d'abord `docs/vagues/nuit-2026-12-25.md`.** La feuille de route est codée d'une traite dans `~/softlight-wt/nuit`, sur des branches `nuit/…` empilées, ni fusionnées ni envoyées en ligne. Toutes sont finies ; la dernière, `nuit/ia-suite`, contient les autres. Dernier contrôle complet : 2 045 tests réussis, 0 échec, `clippy` sans avertissement, la version Windows compile.
+
+- Programmes compilés depuis cette branche : `~/softlight-wt/nuit/target/release/` (`softlight`, `sl-mcp`, `sl-test`). Un lien `materiaux` posé à côté d'eux le 25 décembre mène aux matériaux de l'utilisateur (`~/softlight/materiaux`). Sans lui, softlight prend le dossier `materiaux` de la copie de travail, vide, et joue les copies rangées dans le show, parfois anciennes. Le lien n'est pas dans Git : le refaire si le dossier `target` est effacé.
+- Suite : la procédure d'essai avec l'utilisateur, `docs/vagues/essai-nuit-2026-12-25.md`.
+- Avant de fusionner dans `main` : monter le numéro de format du canevas (`plan-vague3.md`, règle 4). Un softlight plus ancien ouvre un show de ces branches, mais oublie en l'enregistrant ce qu'il ne connaît pas, les grandes timelines par exemple.
+- L'OSC n'est qu'une brique (`crates/sl-osc`) : l'application ne s'en sert pas, ni dans `main` ni dans ces branches (vérifié le 25 décembre). Le lien avec MadMapper (point 6 plus bas) reste à faire.
+
+Ce qui suit date d'avant cette nuit.
 
 ## Où on en est (24 décembre 2026)
 
@@ -20,7 +27,7 @@
   - Branche `ergonomie/calage` : dessin et calage codés, à essayer par l'utilisateur avant de fusionner. Partie avant la publication : la mettre à jour avec `main`.
 - **Publié le 25 décembre** sous GPLv3, annoncé comme bêta (`README.md`, `LICENSE`, `THIRD_PARTY.md`). Le dépôt est public : ne plus écrire d'information personnelle dans les fichiers ni dans les messages de commit.
 - **À faire ensuite, dans l'ordre** :
-  1. Corriger la capture automatique : `SOFTLIGHT_APERCU` remet la « Source du tempo » sur Manuel dans les préférences (`main.rs`, appel de `remember_tempo_source` ; `Listen::without_devices` pendant une capture). Avec un test. D'ici là, lancer les captures avec `XDG_CONFIG_HOME` et `XDG_DATA_HOME` vers un dossier temporaire.
+  1. ~~Corriger la capture automatique~~ (`SOFTLIGHT_APERCU` remettait la « Source du tempo » sur Manuel) : fait sur `nuit/corrections`, pas encore dans `main`. D'ici la fusion, lancer les captures de `main` avec `XDG_CONFIG_HOME` et `XDG_DATA_HOME` vers un dossier temporaire.
   2. Proposer une version bêta Windows et Mac dans les Releases GitHub (accord de l'utilisateur à demander).
   3. Ajouter à la page d'accueil les photos et vidéos de soirée que l'utilisateur fournira.
   4. Faire essayer softlight et recueillir les retours dans les Issues.
@@ -32,7 +39,7 @@
 
 ## Demandes du 14 décembre 2026 (historique)
 
-> Remplacé par `docs/roadmap.md` pour l'ordre. Les points 1 à 6 sont codés depuis (reste au point 5 : `ia-suite`). Gardé pour le détail de ce que l'utilisateur voulait.
+> Remplacé par `docs/roadmap.md` pour l'ordre. Les points 1 à 5 et 7 sont codés depuis (le point 5 complété la nuit du 25 décembre). Point 6 : seule la brique OSC existe, l'application ne s'en sert pas encore. Gardé pour le détail de ce que l'utilisateur voulait.
 
 Première vraie soirée avec softlight le 12-13 décembre : 2 lyres Hero Spot 90, 3 tubes LED, 2 PAR, 9 scènes, boîtier Sunlite. Bilan de l'utilisateur : très content, les scènes automatiques et la manette surtout. Show et script : `Documents/softlight-show-2026-12-13/`. Le script `bpm-carte-son.ps1` faisait de l'extérieur ce que softlight ne sait pas faire : s'en servir comme référence de comportement.
 

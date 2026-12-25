@@ -11,10 +11,12 @@ Décidée avec l'utilisateur le 24 décembre 2026, après la soirée du 20 déce
 | 1 | Découpes gardées en mémoire | Fluidité | dans `main` le 24 décembre, à essayer à l'écran |
 | 2 | Tempo qui ne saute plus au double ni à la moitié | Fluidité | codé le 24 décembre, à essayer avec de la musique |
 | 3 | Choix des médias : grande grille d'images | Ergonomie | codé le 24 décembre, à essayer à l'écran |
-| 4 | Scènes et cues : banques à la MadMapper | Ergonomie | décidé, croquis validé |
-| 5 | Dessin et calage, panneau de réglages, lumières et patch | Ergonomie | à discuter, ordre à fixer |
-| 6 | Entrées vidéo (caméra, NDI), laser, visualiseur 3D | Nouveautés | voir `plan-vague3.md` 4.6, 4.7, 4.9, 4.10 |
-| 7 | Télécommande téléphone, son des vidéos, grande timeline | Nouveautés | voir `plan-vague3.md` 4.3, 4.4, 4.5, 4.8 |
+| 4 | Scènes et cues : banques à la MadMapper | Ergonomie | dans `main` le 24 décembre, à essayer à l'écran |
+| 5 | Dessin et calage, panneau de réglages, lumières et patch | Ergonomie | dessin et calage codés (`ergonomie/calage`, repris dans les branches `nuit/…`) ; panneau de réglages proposé (`vagues/propositions-2026-12-25.md`, section 4) ; lumières et patch à discuter |
+| 6 | Entrées vidéo (caméra, NDI), laser, visualiseur 3D | Nouveautés | caméras et laser DMX écrits dans la nuit du 25 décembre ; NDI, laser de dessin et 3D proposés (`plan-vague3.md` 4.6 à 4.10) |
+| 7 | Télécommande téléphone, son des vidéos, grande timeline | Nouveautés | écrits dans la nuit du 25 décembre, appli Android proposée (`plan-vague3.md` 4.3 à 4.5, 4.8) |
+
+Tout ce qui a été écrit dans la nuit du 25 décembre est sur des branches `nuit/…` empilées, ni fusionnées ni essayées à l'écran : `vagues/nuit-2026-12-25.md`. Essai pas à pas avec l'utilisateur : `vagues/essai-nuit-2026-12-25.md`.
 
 Les corrections de la section 3 n'ont pas encore de place dans cet ordre.
 
@@ -129,7 +131,7 @@ Tous retenus par l'utilisateur. **Dessin et calage d'abord** (choisi le 24 déce
 
 ## 4. À essayer à l'écran
 
-Aucun compte rendu ne parle de : tubes et barres tournés sur le plan, mode invité, cue tenue, OSC, contrôleur MIDI, et les quatre points de `reprise.md`.
+Aucun compte rendu ne parle de : tubes et barres tournés sur le plan, mode invité, cue tenue, contrôleur MIDI, et les quatre points de `reprise.md`. Tous sont dans `vagues/essai-nuit-2026-12-25.md`, avec ce qui a été écrit la nuit du 25 décembre. L'OSC ne s'essaie pas encore : seule la brique `sl-osc` existe, l'application ne s'en sert pas.
 
 ## 5. Sources
 
