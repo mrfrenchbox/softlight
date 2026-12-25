@@ -205,6 +205,19 @@ impl Files {
         }
     }
 
+    /// Whether the graphics card may decode heavy videos, as this computer
+    /// remembers it.
+    #[must_use]
+    pub const fn card_videos(&self) -> bool {
+        self.preferences.card_videos
+    }
+
+    /// Lets the graphics card decode heavy videos or not, and keeps it in
+    /// the preferences.
+    pub fn set_card_videos(&mut self, on: bool) {
+        self.remember(|p| p.card_videos = on);
+    }
+
     /// Turns guest mode on or off, and keeps it in the preferences
     /// (a small file, written at once).
     pub fn set_guest_mode(&mut self, mode: bool) {

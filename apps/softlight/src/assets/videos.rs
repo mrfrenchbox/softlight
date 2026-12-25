@@ -118,8 +118,8 @@ pub struct Videos {
     playing: HashMap<Stream, Playing>,
     /// This frame's time, in seconds, stamped on the players asked for.
     now: f64,
-    /// The graphics card takes HAP's compressed textures.
-    blocks: bool,
+    /// What the graphics card does.
+    able: Able,
     /// Looks at the library's files in the background, once started.
     prober: Option<Prober>,
     /// Files asked of the prober.
@@ -147,33 +147,64 @@ fn idle_limit(interval: f64) -> f64 {
 
 /// How players open their files: with the `ffmpeg` found at start, and
 /// HAP's compressed textures handed over as they are when `blocks`.
-/// A picture that moves under the pointer keeps to one core: it must never
-/// take the processor from what is being shown.
-fn options(blocks: bool, stream: &Stream) -> Options {
-    Options { ffmpeg: crate::assets::ffmpeg().map(Path::to_path_buf), blocks, one_core: matches!(stream, Stream::Hovered(_)) }
+/// A picture that moves under the pointer keeps to one core, and only the
+/// show's own playheads may use the graphics card's decoder: a preview must
+/// never take either from what is being shown.
+fn options(able: Able, stream: &Stream) -> Options {
+    Options {
+        ffmpeg: crate::assets::ffmpeg().map(Path::to_path_buf),
+        blocks: able.blocks,
+        one_core: matches!(stream, Stream::Hovered(_)),
+        card: !able.processor_only && matches!(stream, Stream::Head(_)),
+    }
+}
+
+/// What the graphics card does for videos.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+struct Able {
+    /// It takes HAP's compressed textures.
+    blocks: bool,
+    /// The user keeps it from decoding heavy videos (Performances window).
+    processor_only: bool,
 }
 
 impl Videos {
     /// Says whether the graphics card takes HAP's compressed textures: the
     /// players started from now on hand them over as they are.
     pub const fn set_blocks(&mut self, blocks: bool) {
-        self.blocks = blocks;
+        self.able.blocks = blocks;
+    }
+
+    /// Says whether the graphics card may decode heavy videos. A change
+    /// opens the show's videos again, each keeping its last picture until
+    /// the next one comes.
+    pub fn set_card(&mut self, card: bool) {
+        if self.able.processor_only != card {
+            return;
+        }
+        self.able.processor_only = !card;
+        for (stream, playing) in &mut self.playing {
+            if matches!(stream, Stream::Head(_)) {
+                playing.player = (self.opener.0)(playing.path.clone(), options(self.able, stream));
+                playing.opened = self.now;
+            }
+        }
     }
 
     /// The best picture of `stream`, a playhead of `path` where `want`
     /// says: started the first time (its picture comes a moment later),
     /// and opened again now and then while it cannot play (`try_again`).
     pub fn request(&mut self, stream: Stream, path: &Path, want: &Want) -> Option<Arc<Picture>> {
-        let (now, blocks) = (self.now, self.blocks);
+        let (now, able) = (self.now, self.able);
         match self.playing.get_mut(&stream) {
             None => {
-                let player = (self.opener.0)(path.to_path_buf(), options(blocks, &stream));
+                let player = (self.opener.0)(path.to_path_buf(), options(able, &stream));
                 self.playing.insert(stream.clone(), Playing::new(player, path.to_path_buf(), now));
             }
             Some(playing) => {
                 if playing.try_again(now) {
                     // The new player says nothing yet: the old reason stays.
-                    playing.player = (self.opener.0)(playing.path.clone(), options(blocks, &stream));
+                    playing.player = (self.opener.0)(playing.path.clone(), options(able, &stream));
                     playing.opened = now;
                 }
             }

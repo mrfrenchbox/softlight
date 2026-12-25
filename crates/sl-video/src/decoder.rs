@@ -119,6 +119,9 @@ pub struct Options {
     /// `ffmpeg` decodes on a single core: slower on a heavy video, but it
     /// leaves the others to what is being shown.
     pub one_core: bool,
+    /// `ffmpeg` may ask the graphics card to decode pictures larger than
+    /// Full HD. When the card cannot, the processor does it.
+    pub card: bool,
 }
 
 /// Why a video did not open with the reader tried.
@@ -189,7 +192,7 @@ fn open(path: &Path, options: &Options) -> Result<Box<dyn Decoder>, Failure> {
         Err(OpenError::NotMine) => {}
     }
     let program = options.ffmpeg.as_deref().ok_or(Failure::NoFfmpeg)?;
-    match FfmpegDecoder::open(path, program, options.one_core) {
+    match FfmpegDecoder::open(path, program, options) {
         Ok(decoder) => Ok(Box::new(decoder)),
         Err(failure) => Err(failure),
     }

@@ -120,7 +120,7 @@ Tous retenus par l'utilisateur. **Dessin et calage d'abord** (choisi le 24 déce
 | Sujet | Ce qu'on sait | À décider ou vérifier |
 |---|---|---|
 | ~~Surface sans média~~ | Vue noire en fusion Normal : elle cachait ce qui est dessous | **Fait le 25 décembre** : transparente partout (plan, sorties, pixel mapping) ; seul un masque cache |
-| Vidéos 4K | Une 4K occupait 1,5 à 3,4 cœurs, une copie 720p 0,2 à 0,4. L'image est déjà réduite après décodage ; aucun décodage par la carte graphique trouvé dans `sl-video` | Copie légère proposée par softlight, ou décodage par la carte graphique |
+| ~~Vidéos 4K~~ | Une 4K occupait 1,5 à 3,4 cœurs, une copie 720p 0,2 à 0,4 | **Fait le 25 décembre** : la carte graphique décode ce qui dépasse le Full HD (travail du processeur divisé par trois environ), avec retour automatique au processeur. À vérifier pendant un vrai show, sur chaque ordinateur |
 | Ouvrir un projet coupe la vidéo | Voulu : rien ne sort à l'ouverture d'un show | Garder la règle, ou une exception demandée à l'écran ? |
 | « Autoriser l'IA » se décoche | Voulu : décoché à chaque lancement (`ai_bridge.rs`) | Le retenir ou non |
 | Pont IA limité | Ne peut ni déplacer une forme, ni enregistrer, ni régler la fusion | Branche `ia-suite`, en attente |

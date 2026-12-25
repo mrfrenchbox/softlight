@@ -707,6 +707,7 @@ impl DesignApp {
         self.show.update(now);
         self.timings.lap(perf::Part::Prepare);
         if let Some(render_state) = frame.wgpu_render_state() {
+            self.assets.videos.set_card(self.files.card_videos());
             self.layers.update(render_state, &self.show, &mut self.assets, now);
         }
         // What is known of the videos, for their playheads.

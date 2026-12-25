@@ -145,7 +145,7 @@ fn a_thumbnail_takes_a_picture_a_player_already_gave() {
 #[test]
 fn only_the_picture_under_the_pointer_moves_and_on_one_core() {
     fn opens(_: PathBuf, options: Options) -> Box<dyn Decoder> {
-        assert!(options.one_core);
+        assert!(options.one_core && !options.card);
         Box::new(Fake { status: Status::Playing, clip: Some(clip(25)), picture: Some(picture()), asked: Arc::default() })
     }
     let mut videos = with(HEAD, "un.mov", Status::Playing, 0.0);
@@ -156,6 +156,25 @@ fn only_the_picture_under_the_pointer_moves_and_on_one_core() {
     assert!(!videos.playing.contains_key(&Stream::Hovered("un.mov".into())));
     videos.only_hovered(None);
     assert!(videos.playing.keys().eq([&HEAD]));
+}
+
+#[test]
+fn the_graphics_card_only_decodes_what_the_show_plays_and_can_be_turned_off() {
+    fn on_the_card(_: PathBuf, options: Options) -> Box<dyn Decoder> {
+        let status = if options.card { Status::Playing } else { Status::Starting };
+        Box::new(Fake { status, clip: Some(clip(25)), picture: options.card.then(picture), asked: Arc::default() })
+    }
+    let mut videos = Videos { opener: Opener(on_the_card), ..Videos::default() };
+    let status = |videos: &Videos, stream: &Stream| videos.playing.get(stream).map(|p| p.player.status());
+    assert!(videos.request(HEAD, Path::new("clip.mp4"), &want()).is_some());
+    assert_eq!(status(&videos, &HEAD), Some(Status::Playing), "on the card unless told otherwise");
+    let _ = videos.thumbnail(Path::new("autre.mp4"));
+    assert_eq!(status(&videos, &Stream::Thumbnail("autre.mp4".into())), Some(Status::Starting));
+    videos.set_card(false);
+    assert_eq!(status(&videos, &HEAD), Some(Status::Starting), "opened again without the card");
+    assert!(videos.request(HEAD, Path::new("clip.mp4"), &want()).is_some(), "its last picture stays meanwhile");
+    videos.set_card(true);
+    assert_eq!(status(&videos, &HEAD), Some(Status::Playing));
 }
 
 #[test]

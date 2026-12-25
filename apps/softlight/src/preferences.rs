@@ -35,6 +35,8 @@ const GUEST_AUTO_RESUME: &str = "reprise_auto_invite";
 /// (`media_marks`), lists of texts.
 const FAVOURITE_MEDIA: &str = "medias_favoris";
 const RECENT_MEDIA: &str = "medias_recents";
+/// The key of « La carte graphique décode les vidéos lourdes ».
+const CARD_VIDEOS: &str = "videos_par_la_carte";
 
 /// The folders softlight uses on this computer.
 #[derive(Debug, Clone)]
@@ -81,6 +83,9 @@ pub struct Preferences {
     pub guest_auto_resume_seconds: u32,
     /// The favourite media and the last ones played.
     pub media_marks: MediaMarks,
+    /// The graphics card may decode videos larger than Full HD. On unless
+    /// the file says otherwise: turned off for a driver that misbehaves.
+    pub card_videos: bool,
 }
 
 impl Default for Preferences {
@@ -92,6 +97,7 @@ impl Default for Preferences {
             guest_mode: false,
             guest_auto_resume_seconds: 30,
             media_marks: MediaMarks::default(),
+            card_videos: true,
         }
     }
 }
@@ -114,6 +120,7 @@ impl Preferences {
                 .unwrap_or(30)
                 .clamp(5, 600),
             media_marks: MediaMarks::read(texts_of(&value, FAVOURITE_MEDIA), texts_of(&value, RECENT_MEDIA)),
+            card_videos: value.get(CARD_VIDEOS).and_then(Value::as_bool).unwrap_or(true),
         }
     }
 
@@ -129,6 +136,7 @@ impl Preferences {
             GUEST_AUTO_RESUME: self.guest_auto_resume_seconds,
             FAVOURITE_MEDIA: self.media_marks.favourites,
             RECENT_MEDIA: self.media_marks.recent,
+            CARD_VIDEOS: self.card_videos,
         });
         std::fs::write(folder.join(FILE), value.to_string())
     }
@@ -158,7 +166,7 @@ mod tests {
     fn preferences_read_back_and_bad_files_mean_nothing_remembered() {
         let dir = tempfile::tempdir().unwrap();
         assert_eq!(Preferences::load(dir.path()), Preferences::default());
-        let prefs = Preferences { last_show: Some(PathBuf::from("C:/shows/concert.softlight")), delete_without_asking: false, tempo: sl_beat::Choice::default(), guest_mode: false, guest_auto_resume_seconds: 30, media_marks: MediaMarks::default() };
+        let prefs = Preferences { last_show: Some(PathBuf::from("C:/shows/concert.softlight")), delete_without_asking: false, tempo: sl_beat::Choice::default(), guest_mode: false, guest_auto_resume_seconds: 30, media_marks: MediaMarks::default(), card_videos: false };
         prefs.save(dir.path()).unwrap();
         assert_eq!(Preferences::load(dir.path()), prefs);
         let quiet = Preferences { delete_without_asking: true, ..prefs };
@@ -166,6 +174,7 @@ mod tests {
         assert_eq!(Preferences::load(dir.path()), quiet, "« Ne plus demander » is remembered");
         std::fs::write(dir.path().join(FILE), r#"{"dernier_show": null}"#).unwrap();
         assert!(!Preferences::load(dir.path()).delete_without_asking, "a file from before asks");
+        assert!(Preferences::load(dir.path()).card_videos, "a file from before lets the card decode");
         std::fs::write(dir.path().join(FILE), "{ pas du json").unwrap();
         assert_eq!(Preferences::load(dir.path()), Preferences::default());
     }

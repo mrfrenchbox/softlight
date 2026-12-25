@@ -303,17 +303,18 @@ impl crate::DesignApp {
         }
         self.read_graphics(frame);
         let mut open = true;
-        let mut copy = false;
+        let mut asked = Asked { copy: false, card_videos: self.files.card_videos() };
         let now = self.show.now;
         let facts = self.facts(ctx);
         let copied = self.perf_view.copied_at.is_some_and(|t| now - t < COPIED_FOR);
         egui::Window::new("Performances").open(&mut open).collapsible(false).resizable(false).default_width(480.0).show(ctx, |ui| {
-            copy = window_body(ui, &facts, copied);
+            window_body(ui, &facts, copied, &mut asked);
         });
-        if copy {
+        if asked.copy {
             ctx.copy_text(report(&facts));
             self.perf_view.copied_at = Some(now);
         }
+        self.files.set_card_videos(asked.card_videos);
         self.perf_view.open = open;
     }
 
@@ -377,8 +378,20 @@ const SURFACES_HINT: &str = "Une surface dont l'image ne bouge pas (image fixe, 
 /// What the playback line means, for whoever hovers it.
 const PLAYBACK_HINT: &str = "La lumière est calculée (lecture du show, puis DMX) à chaque image de la fenêtre. Quand la fenêtre est lente, cachée, retenue par un dialogue de fichier ou par l'affichage d'une sortie, le fil de lecture prend le relais toutes les 20 ms. Un écart proche de 20 ms : les fondus restent fluides, quelle que soit la vitesse de l'écran.";
 
-/// The window's inside. Returns whether « Copier le rapport » was pressed.
-fn window_body(ui: &mut egui::Ui, facts: &Facts<'_>, copied: bool) -> bool {
+/// What the « graphics card decodes » box does, for whoever hovers it.
+const CARD_VIDEOS_HINT: &str = "Les vidéos plus grandes que le Full HD (4K par exemple) sont lues par la carte graphique, ce qui soulage beaucoup le processeur. Si la carte ne sait pas lire un fichier, softlight repasse tout seul par le processeur. À décocher si une vidéo 4K s'affiche mal ou reste figée. Les vidéos HAP ne sont pas concernées.";
+
+/// What the window's buttons and boxes say after a frame.
+#[derive(Debug)]
+struct Asked {
+    /// « Copier le rapport » was pressed.
+    copy: bool,
+    /// The graphics card may decode heavy videos.
+    card_videos: bool,
+}
+
+/// The window's inside; what is pressed goes to `asked`.
+fn window_body(ui: &mut egui::Ui, facts: &Facts<'_>, copied: bool, asked: &mut Asked) {
     graphics_section(ui, facts.graphics);
     ui.separator();
     let (w, h) = facts.window_px;
@@ -400,15 +413,14 @@ fn window_body(ui: &mut egui::Ui, facts: &Facts<'_>, copied: bool) -> bool {
     ui.separator();
     let c = facts.counts;
     ui.label(format!("{} surface(s), {} projecteur(s), {} sortie(s) affichée(s), {} lecteur(s) vidéo", c.surfaces, c.fixtures, c.outputs, c.players));
+    ui.checkbox(&mut asked.card_videos, "La carte graphique décode les vidéos 4K").on_hover_text(CARD_VIDEOS_HINT);
     ui.add_space(theme::UNIT);
-    let mut pressed = false;
     ui.horizontal(|ui| {
-        pressed = ui.button("Copier le rapport").on_hover_text("Met tout ce qui est affiché ici dans le presse-papiers, en texte, à coller dans un message.").clicked();
+        asked.copy = ui.button("Copier le rapport").on_hover_text("Met tout ce qui est affiché ici dans le presse-papiers, en texte, à coller dans un message.").clicked();
         if copied {
             ui.label(RichText::new("Copié dans le presse-papiers").color(theme::OK));
         }
     });
-    pressed
 }
 
 /// The card used, its warning if it will be slow, and the cards found.
