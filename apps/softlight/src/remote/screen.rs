@@ -51,6 +51,8 @@ pub(super) fn text(show: &Show, lists: &Lists) -> String {
         "on": playing,
         "master": show.master,
         "blackout": show.blackout,
+        // Lit lasers: the phone offers to cut them, never to light them.
+        "laser": show.has_laser() && show.laser_on,
         "bpm": show.bpm,
         "auto": show.auto.on,
         "wait": show.auto_waits_for().map(f64::ceil),

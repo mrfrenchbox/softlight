@@ -53,9 +53,10 @@ pub(super) fn carry_out(show: &mut Show, lists: &Lists, held: &mut Vec<(LinkId, 
 }
 
 /// What a guest's phone may ask: neither the blackout, nor what amounts to
-/// one (the master), nor the rotation.
+/// one (the master), nor the rotation, nor cutting the lasers (like the
+/// blackout, it would stop the operator's show).
 const fn guest_may(order: Order) -> bool {
-    !matches!(order, Order::Blackout(_) | Order::Master(_) | Order::Auto(_))
+    !matches!(order, Order::Blackout(_) | Order::Master(_) | Order::Auto(_) | Order::LaserCut)
 }
 
 /// The number of the lists an order's places refer to, if it has places.
@@ -68,11 +69,12 @@ const fn seen(order: Order) -> Option<u32> {
         | Order::Palette { lists, .. }
         | Order::Turn { lists, .. }
         | Order::Release { lists, .. } => Some(lists),
-        Order::Go | Order::Previous | Order::Master(_) | Order::Tap | Order::Auto(_) | Order::Blackout(_) => None,
+        Order::Go | Order::Previous | Order::Master(_) | Order::Tap | Order::Auto(_) | Order::Blackout(_) | Order::LaserCut => None,
     }
 }
 
-/// Scenes, tempo, master and blackout.
+/// Scenes, tempo, master, blackout and cutting the lasers (never turning
+/// them on: only the screen's question does).
 fn play(show: &mut Show, order: Order, now: f64) -> Option<&'static str> {
     match order {
         Order::Go => show.go(),
@@ -85,6 +87,10 @@ fn play(show: &mut Show, order: Order, now: f64) -> Option<&'static str> {
         Order::Blackout(on) if on != show.blackout => {
             show.blackout = on;
             return Some(if on { "Noir (téléphone)" } else { "Noir retiré (téléphone)" });
+        }
+        Order::LaserCut if show.laser_on => {
+            show.cut_lasers();
+            return Some("Lasers coupés (téléphone)");
         }
         _ => {}
     }

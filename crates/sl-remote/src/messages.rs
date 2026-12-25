@@ -41,6 +41,9 @@ pub enum Order {
     Auto(bool),
     /// Everything black, or not.
     Blackout(bool),
+    /// The lasers' switch cut. There is no order to turn it on: only the
+    /// operator does, on softlight's screen, after its question.
+    LaserCut,
     /// Intensity, 0 to 1.
     Intensity { lists: u32, target: Target, level: f32 },
     /// A colour (red, green, blue).
@@ -91,6 +94,7 @@ enum Text {
     Tap,
     Auto { on: bool },
     Blackout { on: bool },
+    Lasercut,
     Dim { r: u32, g: Option<usize>, v: f32 },
     Color { r: u32, g: Option<usize>, c: [u8; 3] },
     Palette { r: u32, g: Option<usize>, i: usize },
@@ -116,6 +120,7 @@ pub fn read(text: &str) -> Option<Said> {
         Text::Tap => Order::Tap,
         Text::Auto { on } => Order::Auto(on),
         Text::Blackout { on } => Order::Blackout(on),
+        Text::Lasercut => Order::LaserCut,
         Text::Dim { r, g, v } => Order::Intensity { lists: r, target: target(g), level: within(v, 0.0)? },
         Text::Color { r, g, c } => Order::Color { lists: r, target: target(g), rgb: c },
         Text::Palette { r, g, i } => Order::Palette { lists: r, target: target(g), index: i },
@@ -155,6 +160,7 @@ mod tests {
         assert_eq!(order(r#"{"t":"color","r":1,"c":[255,0,10]}"#), Order::Color { lists: 1, target: Target::All, rgb: [255, 0, 10] });
         assert_eq!(order(r#"{"t":"turn","r":1,"g":0,"x":-0.1,"y":0.2}"#), Order::Turn { lists: 1, target: Target::Group(0), delta: [-0.1, 0.2] });
         assert_eq!(order(r#"{"t":"blackout","on":true}"#), Order::Blackout(true));
+        assert_eq!(order(r#"{"t":"lasercut"}"#), Order::LaserCut);
         assert_eq!(read(r#"{"t":"ping"}"#), Some(Said::Alive));
     }
 

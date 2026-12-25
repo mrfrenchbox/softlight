@@ -1,6 +1,8 @@
 //! What a MIDI control drives (`MidiTarget`): one setting, an attribute
 //! of several fixtures, the master, the blackout, Go, Tap, the video, a
-//! scene, a cue, or a scene's fade time. Each target has a key that does
+//! scene, a cue, a scene's fade time, the big timeline, or cutting the
+//! lasers (only cutting: lighting them is for the screen's question,
+//! `laser_ui.rs`). Each target has a key that does
 //! not change when things are renamed, and can be read (its value from
 //! 0 to 1, what its LED shows), set, switched and fired.
 //!
@@ -48,6 +50,9 @@ pub enum Drives {
     TimelinePlay,
     /// Taking it out.
     TimelineStop,
+    /// Cutting the lasers' switch, at once. Never turning it on: only the
+    /// operator does, on the screen, after its question.
+    LaserCut,
 }
 
 /// What a MIDI control drives. The key stays the same when things are
@@ -127,6 +132,12 @@ impl MidiTarget {
         Self::named("timeline:stop", "Grande timeline : arrêter", Drives::TimelineStop)
     }
 
+    /// Cutting the lasers.
+    #[must_use]
+    pub fn laser_cut() -> Self {
+        Self::named("laser:cut", "Couper les lasers", Drives::LaserCut)
+    }
+
     /// Scene number `index`.
     #[must_use]
     pub fn scene(index: usize) -> Self {
@@ -154,7 +165,7 @@ impl MidiTarget {
             Drives::Scene(index) => format!("scene:{index}"),
             Drives::Cue(index) => format!("cue:{index}"),
             Drives::SceneFade(index) => format!("fade:{index}"),
-            Drives::Master | Drives::Blackout | Drives::Go | Drives::Tap | Drives::Video | Drives::TimelinePlay | Drives::TimelineStop => self.key,
+            Drives::Master | Drives::Blackout | Drives::Go | Drives::Tap | Drives::Video | Drives::TimelinePlay | Drives::TimelineStop | Drives::LaserCut => self.key,
         };
         self.drives = drives;
         self
@@ -180,11 +191,11 @@ impl MidiTarget {
 }
 
 impl Drives {
-    /// Whether it is a moment (a scene, a cue, Go, Tap, a timeline) rather than a
-    /// value that stays.
+    /// Whether it is a moment (a scene, a cue, Go, Tap, a timeline,
+    /// cutting the lasers) rather than a value that stays.
     #[must_use]
     pub const fn fires(&self) -> bool {
-        matches!(self, Self::Go | Self::Tap | Self::Scene(_) | Self::Cue(_) | Self::TimelinePlay | Self::TimelineStop)
+        matches!(self, Self::Go | Self::Tap | Self::Scene(_) | Self::Cue(_) | Self::TimelinePlay | Self::TimelineStop | Self::LaserCut)
     }
 
     /// Whether it is on or off, nothing between (the blackout, the
@@ -201,7 +212,7 @@ impl Drives {
         match self {
             Self::Setting(setting) => setting_exists(show, *setting),
             Self::Attribute { fixtures, .. } => !fixtures.is_empty() && fixtures.iter().all(|f| *f < show.elements.len()),
-            Self::Master | Self::Blackout | Self::Go | Self::Tap | Self::Video | Self::TimelinePlay | Self::TimelineStop => true,
+            Self::Master | Self::Blackout | Self::Go | Self::Tap | Self::Video | Self::TimelinePlay | Self::TimelineStop | Self::LaserCut => true,
             Self::Scene(index) | Self::SceneFade(index) => *index < show.scenes.len(),
             Self::Cue(index) => *index < show.cues.len(),
         }
@@ -218,7 +229,7 @@ impl Drives {
             Self::Blackout => Some(f32::from(u8::from(show.blackout))),
             Self::Video => Some(f32::from(u8::from(show.video_on))),
             Self::SceneFade(index) => show.scenes.get(*index).map(|s| (s.fade / MAX_FADE).clamp(0.0, 1.0)),
-            Self::Go | Self::Tap | Self::Scene(_) | Self::Cue(_) | Self::TimelinePlay | Self::TimelineStop => None,
+            Self::Go | Self::Tap | Self::Scene(_) | Self::Cue(_) | Self::TimelinePlay | Self::TimelineStop | Self::LaserCut => None,
         }
     }
 
@@ -249,7 +260,7 @@ impl Drives {
             Self::Blackout => show.blackout = unit >= 0.5,
             Self::Video => show.video_on = unit >= 0.5,
             Self::SceneFade(index) => show.set_fade_from_controller(*index, unit * MAX_FADE),
-            Self::Go | Self::Tap | Self::Scene(_) | Self::Cue(_) | Self::TimelinePlay | Self::TimelineStop => {}
+            Self::Go | Self::Tap | Self::Scene(_) | Self::Cue(_) | Self::TimelinePlay | Self::TimelineStop | Self::LaserCut => {}
         }
     }
 
@@ -262,7 +273,8 @@ impl Drives {
     }
 
     /// Fires a moment at `at` (the show's seconds): launches the scene,
-    /// starts or stops the cue, Go, Tap. Nothing for a target that stays.
+    /// starts or stops the cue, Go, Tap, cuts the lasers. Nothing for a
+    /// target that stays.
     pub fn fire(&self, show: &mut Show, at: f64) {
         match self {
             Self::Scene(index) => show.launch_scene(*index),
@@ -278,6 +290,7 @@ impl Drives {
             Self::Tap => show.tap(at),
             Self::TimelinePlay => show.play_or_pause(),
             Self::TimelineStop => show.stop_timeline(),
+            Self::LaserCut => show.cut_lasers(),
             _ => {}
         }
     }
@@ -319,6 +332,10 @@ impl Drives {
             }
             Self::Tap => {
                 if show.beat_clock.rem_euclid(1.0) < TAP_LIGHT { Led::On } else { Led::Off }
+            }
+            // Lit while the lasers may shine: what a press would cut.
+            Self::LaserCut => {
+                if show.has_laser() && show.laser_on { Led::On } else { Led::Off }
             }
             _ => {
                 if self.is_on(show) { Led::On } else { Led::Off }

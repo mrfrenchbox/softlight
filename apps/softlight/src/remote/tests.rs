@@ -193,3 +193,38 @@ fn nothing_a_phone_does_is_a_step_of_the_undo_history() {
         assert!(!history.look(&mut show, &mut patch, &[]), "{order:?}: {:?}", history.next_undo());
     }
 }
+
+/// The built-in laser added to `show`'s patch, the mirror of the patch
+/// built again, as each tick does.
+fn with_a_laser(show: &mut Show) {
+    let mut patch = sl_show::Show::new();
+    let laser = sl_show::Fixture {
+        id: sl_show::FixtureId(1),
+        name: "Laser".to_owned(),
+        fixture_type: sl_show::builtin::LASER,
+        mode: 0,
+        address: Some(sl_show::Address { universe: 1, channel: 1 }),
+        position: sl_show::Position::default(),
+    };
+    crate::patch_bridge::add(show, &mut patch, vec![laser], crate::model::Kind::LedBar, &crate::patch_bridge::GroupChoice::Without).unwrap();
+    crate::real_types::sync(show, &patch);
+}
+
+#[test]
+fn a_phone_cuts_lit_lasers_but_never_lights_them_and_a_guest_s_cannot() {
+    let (mut remote, mut show) = bench();
+    with_a_laser(&mut show);
+    let read = |remote: &Remote, show: &Show| serde_json::from_str::<serde_json::Value>(&screen::text(show, &remote.lists)).unwrap();
+    assert_eq!(read(&remote, &show)["laser"], false, "cut: the phone offers nothing");
+    show.light_lasers();
+    assert_eq!(read(&remote, &show)["laser"], true, "lit: the phone offers to cut them");
+    ask_as(&mut remote, &mut show, PHONE, true, Order::LaserCut);
+    assert!(show.laser_on, "a guest's phone cannot");
+    ask(&mut remote, &mut show, Order::LaserCut);
+    assert!(!show.laser_on);
+    ask(&mut remote, &mut show, Order::LaserCut);
+    assert!(!show.laser_on, "asked again, they stay cut: no order lights them");
+    let said = remote.take_messages();
+    assert_eq!(said.len(), 2, "the guest's refusal, then the cut, once: {said:?}");
+    assert_eq!(said[1], ("Lasers coupés (téléphone)".to_owned(), false));
+}

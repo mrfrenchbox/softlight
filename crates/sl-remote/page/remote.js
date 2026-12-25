@@ -136,6 +136,8 @@ function draw() {
   $('auto').textContent = !show.auto ? 'Auto' : show.wait ? `Auto ${show.wait} s` : 'Auto en marche';
   $('blackout').classList.toggle('on', show.blackout);
   $('alert').hidden = !show.blackout;
+  // Only cutting: lighting them is for softlight's screen. Not for guests.
+  $('laser').hidden = guest || !show.laser;
   $('go-next').textContent = show.next === null ? '' : show.scenes[show.next].n;
   slide('master', show.master);
   slide('level', show.levels[group === null ? 0 : group + 1] ?? 0);
@@ -209,6 +211,7 @@ $('previous').addEventListener('click', () => send({ t: 'previous' }));
 // The finger's arrival, not its departure: a tempo is tapped.
 $('tap').addEventListener('pointerdown', () => send({ t: 'tap' }));
 $('blackout').addEventListener('click', () => show && send({ t: 'blackout', on: !show.blackout }));
+$('laser-cut').addEventListener('click', () => show && send({ t: 'lasercut' }));
 $('auto').addEventListener('click', () => {
   if (show && show.auto) send({ t: 'auto', on: false });
   else $('ask').hidden = false;

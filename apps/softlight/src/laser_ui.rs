@@ -8,8 +8,10 @@
 //! (« Allumer les lasers ? »: nobody in the beams, the laser's key or
 //! emergency stop at hand); only « Allumer les lasers » turns it on, never
 //! Enter, so a key held for something else cannot. On, it is orange
-//! (« Laser allumé ») and one click cuts it, at once. The blackout cuts it
-//! too (`Show::follow_lasers`): during one, the question says to lift the
+//! (« Laser allumé ») and one click cuts it, at once. Its right-click
+//! assigns a MIDI key or a pad button that only cuts it (« Couper les
+//! lasers », `Drives::LaserCut`); a phone has the same button while they
+//! are lit. The blackout cuts it too (`Show::follow_lasers`): during one, the question says to lift the
 //! blackout first and its button is greyed. While the question is on
 //! screen (`asking`) the window runs no shortcut, palette entry nor
 //! action; Ctrl+B still answers first. The question waits in egui's
@@ -23,7 +25,7 @@ use egui::{Id, Key, RichText, Ui};
 use egui_phosphor::regular as icon;
 use sl_show::Attribute as Real;
 
-use crate::model::Show;
+use crate::model::{MidiTarget, Show};
 use crate::theme;
 
 /// The question's width, in points.
@@ -50,8 +52,8 @@ pub fn asking(ctx: &egui::Context) -> bool {
 
 /// The switch of the top bar, when the show has a laser: « Laser coupé »
 /// (a click asks before turning it on) or, orange, « Laser allumé » (a
-/// click cuts it). `short`: « Laser » alone, its icon and colour saying
-/// which.
+/// click cuts it); its right-click assigns « Couper les lasers » to a
+/// control. `short`: « Laser » alone, its icon and colour saying which.
 pub fn top_button(ui: &mut Ui, show: &mut Show, short: bool) {
     if !show.has_laser() {
         return;
@@ -64,13 +66,16 @@ pub fn top_button(ui: &mut Ui, show: &mut Show, short: bool) {
     } else {
         (format!("{} {}", icon::PROHIBIT, if short { "Laser" } else { "Laser coupé" }), theme::BG_CARD, theme::TEXT, "Les lasers sont coupés : rien ne sort, quoi que demande le show. Cliquer pour les allumer (une question est posée avant).".to_owned())
     };
-    if ui.add(egui::Button::new(RichText::new(text).color(color)).fill(fill)).on_hover_text(hint).clicked() {
+    let hint = format!("{hint}\nClic droit : une touche MIDI ou un bouton de la manette pour les couper (jamais pour les allumer).");
+    let button = ui.add(egui::Button::new(RichText::new(text).color(color)).fill(fill)).on_hover_text(hint);
+    if button.clicked() {
         if show.laser_on {
             show.cut_lasers();
         } else {
             ask(ui.ctx());
         }
     }
+    crate::midi_list::assign_menu(&button, show, MidiTarget::laser_cut);
 }
 
 /// Shows « Allumer les lasers ? » while it waits; turns them on when

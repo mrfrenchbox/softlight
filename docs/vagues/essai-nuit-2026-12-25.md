@@ -154,6 +154,8 @@ Horloge « Timecode » d'une grande timeline, puis MIDI, réseau (Art-Net) ou en
 | Noir d'urgence, puis relève-le | il s'éteint aussitôt et **reste éteint** ; l'interrupteur est coupé, il faut le rallumer | |
 | Master à 0, puis remonte-le | il s'éteint, puis revient avec le master | |
 | Un clic sur l'interrupteur | coupé tout de suite | |
+| Clic droit sur « Laser », « Assigner au MIDI », puis une touche du contrôleur (ou un bouton de la manette) ; allume les lasers, puis appuie sur la touche, deux fois | la touche est allumée tant que les lasers peuvent sortir ; le premier appui les coupe, le second ne les rallume pas ; le reste de la lumière ne bouge pas | |
+| Lasers allumés, regarde le téléphone ; touche « Couper les lasers » | un bandeau orange « Lasers allumés » ; il les coupe et disparaît ; rien sur un téléphone invité | |
 | Ferme et rouvre le show | l'interrupteur est coupé | |
 
 ## 8. L'IA

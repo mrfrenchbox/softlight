@@ -31,6 +31,7 @@ header { position: sticky; top: 0; z-index: 6; display: flex; align-items: cente
 #auto.on { border-color: var(--ok); color: var(--ok); }
 #blackout { margin-left: auto; min-width: 84px; }
 .badge { color: var(--accent); font-size: 14px; }
+.laser { display: flex; align-items: center; justify-content: space-between; gap: 8px; border: 1px solid var(--accent); color: var(--accent); border-radius: 12px; padding: 4px 4px 4px 12px; margin: 4px 0; font-weight: 700; }
 .alert { background: var(--danger); color: #fff; text-align: center; border-radius: 12px; padding: 8px; margin: 4px 0; font-weight: 700; }
 
 .chips { display: flex; gap: 8px; overflow-x: auto; padding: 4px 0; scrollbar-width: none; }

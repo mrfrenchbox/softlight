@@ -265,3 +265,15 @@ fn in_guest_mode_a_learnt_blackout_button_does_nothing() {
     press(&mut pads, &mut show, Button::North);
     assert!(show.blackout, "a guest never lifts the blackout, even through a learnt button");
 }
+
+#[test]
+fn a_pad_button_assigned_to_cut_the_lasers_cuts_them_and_never_lights_them() {
+    let (mut pads, mut show) = bench();
+    show.midi_map.pads.set(PadInput::Button(Button::East), PadAction::Target(crate::midi::MidiTarget::laser_cut()));
+    show.laser_on = true;
+    for (at, expected) in [(0.1, false), (0.3, false)] {
+        send(&mut pads, &mut show, at, vec![Change::Button(Button::East, true)]);
+        send(&mut pads, &mut show, at + 0.1, vec![Change::Button(Button::East, false)]);
+        assert_eq!(show.laser_on, expected, "cut at the first press, still cut at the next");
+    }
+}

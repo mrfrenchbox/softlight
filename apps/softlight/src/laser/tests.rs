@@ -256,3 +256,52 @@ fn images_of_the_lasers() {
         });
     }
 }
+
+#[test]
+fn the_laser_cut_target_cuts_them_lights_while_they_may_shine_and_never_lights_them() {
+    use sl_midi::feedback::Led;
+    let (mut show, patch) = rig();
+    crate::real_types::sync(&mut show, &patch);
+    let cut = crate::model::MidiTarget::laser_cut();
+    assert_eq!(cut.drives.led(&show), Led::Off, "cut: nothing to cut");
+    show.light_lasers();
+    assert_eq!(cut.drives.led(&show), Led::On, "lit while the lasers may shine");
+    cut.drives.fire(&mut show, 0.0);
+    assert!(!show.laser_on);
+    assert_eq!(cut.drives.led(&show), Led::Off);
+    cut.drives.fire(&mut show, 0.0);
+    cut.drives.set_unit(&mut show, 1.0);
+    assert!(!show.laser_on, "pressed again, or a fader at the top: never lit");
+    assert!(cut.drives.fires() && cut.drives.unit(&show).is_none() && cut.drives.exists(&show));
+}
+
+#[test]
+fn the_right_click_of_the_laser_button_assigns_a_control_that_cuts_them() {
+    let (mut show, patch) = rig();
+    crate::real_types::sync(&mut show, &patch);
+    let ctx = egui::Context::default();
+    crate::theme::apply(&ctx);
+    let mut time = 0.0;
+    let mut frame = |show: &mut Show, events: Vec<egui::Event>| {
+        time += 0.03;
+        let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::Vec2::new(400.0, 300.0));
+        let input = egui::RawInput { time: Some(time), events, screen_rect: Some(screen), ..Default::default() };
+        let mut output = ctx.run_ui(input, |ui| crate::laser_ui::top_button(ui, show, false));
+        output.textures_delta.clear();
+        output
+    };
+    let click = |at: egui::Pos2, button: egui::PointerButton| {
+        let press = move |pressed| egui::Event::PointerButton { pos: at, button, pressed, modifiers: egui::Modifiers::NONE };
+        [vec![egui::Event::PointerMoved(at)], vec![press(true)], vec![press(false)]]
+    };
+    let switch = crate::off_screen::places_in(&frame(&mut show, Vec::new()), "Laser coupé").first().copied().expect("the switch is drawn");
+    for events in click(switch, egui::PointerButton::Secondary) {
+        frame(&mut show, events);
+    }
+    let entry = crate::off_screen::places_in(&frame(&mut show, Vec::new()), "Assigner au MIDI").first().copied().expect("its right-click offers a control");
+    for events in click(entry, egui::PointerButton::Primary) {
+        frame(&mut show, events);
+    }
+    assert_eq!(show.midi_learn.as_ref().map(|target| target.key.as_str()), Some("laser:cut"), "the next control moved will cut them");
+    assert!(!show.laser_on && !crate::laser_ui::asking(&ctx), "the right-click neither lights them nor asks to");
+}

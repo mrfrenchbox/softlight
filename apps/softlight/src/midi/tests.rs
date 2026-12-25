@@ -767,3 +767,19 @@ fn without_midi_everything_still_runs() {
     assert!(midi.rows(&show).is_empty() && midi.problems().is_empty());
     assert_eq!(midi.profile_names().next(), Some(GENERIC));
 }
+
+#[test]
+fn a_key_assigned_to_cut_the_lasers_cuts_them_and_never_lights_them() {
+    let mut bench = Bench::new(&[NANO]);
+    bench.assign(MidiTarget::laser_cut(), NANO, note(40), Behaviour::Trigger);
+    bench.show.laser_on = true;
+    bench.tick();
+    assert!(bench.show.laser_on, "nothing but the key cuts them");
+    for _ in 0..2 {
+        bench.fake.moves(NANO, note(40), Raw::seven(127));
+        bench.tick();
+        bench.fake.moves(NANO, note(40), Raw::seven(0));
+        bench.tick();
+        assert!(!bench.show.laser_on, "cut at the first press, still cut at the next");
+    }
+}
