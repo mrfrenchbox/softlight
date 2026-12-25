@@ -1,6 +1,6 @@
 # Propositions de la nuit du 25 décembre 2026
 
-Rien de ce qui suit n'est codé. Pour chaque sujet : ce que ça apporterait, comment je m'y prendrais, ce que ça coûte, puis les questions pour l'utilisateur. Ses réponses se notent ici ; le plan (`plan-vague3.md`) et la feuille de route (`roadmap.md`) suivent ensuite.
+Rien de ce qui suit n'est codé, sauf la colonne de droite (section 4), choisie et codée le 25 décembre. Pour chaque sujet : ce que ça apporterait, comment je m'y prendrais, ce que ça coûte, puis les questions pour l'utilisateur. Ses réponses se notent ici ; le plan (`plan-vague3.md`) et la feuille de route (`roadmap.md`) suivent ensuite.
 
 ## 1. Appli Android de la télécommande (étape 4.8)
 
@@ -102,6 +102,8 @@ Possible avec l'un ou l'autre : une colonne qu'on élargit à la souris ; MIDI e
 2. Croquis A, B, ou autre chose ?
 3. Les petites icônes MIDI et tempo de chaque ligne : à garder en vue, ou dans le clic droit ?
 
+**Réponse du 25 décembre** : croquis B, MIDI et tempo dans le clic droit. Codé depuis sur la branche `suite/finitions` (étape 9 de `suite-2026-12-25.md`), à essayer ; la « Fiche » attend l'écran « Lumières et patch » (section 6).
+
 ## 5. Suite des entrées vidéo : NDI, Spout, Syphon, caméras réseau, son des cartes de capture (étape 4.6)
 
 **En attendant** : un logiciel qui transforme ces sources en caméra virtuelle les met déjà dans la liste de softlight (OBS, « NDI Webcam Input » des outils NDI gratuits, SpoutCam).
@@ -110,6 +112,62 @@ Possible avec l'un ou l'autre : une colonne qu'on élargit à la souris ; MIDI e
 - **Spout** (Windows) et **Syphon** (Mac) : partager l'image avec Resolume, TouchDesigner ou MadMapper sur le même ordinateur. Libres. Travail délicat : brancher la carte graphique de softlight sur celle de l'autre logiciel, et rien ici pour essayer (Syphon seulement sur le Mac). Question : en as-tu besoin, et avec quel logiciel ?
 - **Caméras réseau** (adresse « rtsp:// ») : ffmpeg sait déjà les lire. Règle proposée : l'adresse de la caméra, et son mot de passe s'il y en a un, restent dans les réglages de l'ordinateur, écrits par l'utilisateur, jamais dans le show ; le show garde seulement le nom de la caméra. Ainsi un show reçu de quelqu'un ne fait jamais ouvrir une adresse. Travail : petit à moyen. Question : as-tu une caméra réseau ?
 - **Son des cartes de capture** : ffmpeg peut lire l'entrée son de la carte ; il faudrait le mêler au son des vidéos, calé sur l'image. Travail : moyen. Question : utile pour toi (un musicien filmé, la sortie d'une console) ?
+
+## 6. Écran « Lumières et patch » (feuille de route 2.3)
+
+Croquis seulement, comme convenu le 25 décembre : rien n'est codé. Même règle que pour la colonne de droite : tu dis d'abord ce qui te gêne, puis on choisit.
+
+**Ce que je vois dans le code** (25 décembre) :
+- **Ajouter** : une fenêtre à part (type intégré ou fichier GDTF, mode, nombre, nom, univers et adresse, onglet, groupe), ouverte depuis Lyres, Fixes ou la vue Patch. Bien rodée.
+- **Adresser** : la vue Patch, un tableau (N°, nom, type, mode, univers, adresse, canaux, DIP). Le nom et le mode ne s'y changent pas : pour un autre mode, il faut supprimer le projecteur et le rajouter, alors que la vue elle-même conseille « Choisis un autre mode » quand softlight ne peut pas régler la lumière d'un mode.
+- **Deux sélections** : la vue Patch a la sienne, le plan et la colonne de droite la leur. Cliquer une ligne du patch ne montre pas le projecteur sur le plan, et inversement ; « Localiser » n'est que dans le clic droit du plan et des listes.
+- **Où est quoi** : rien ne montre un univers en entier, ses trous et ses chevauchements ; on le devine en lisant les adresses ligne par ligne.
+- **Régler et faire bouger** : la colonne de droite (épinglés, joystick, presets, effets), le panneau Palettes en bas (positions et mouvements du groupe), « Viser ici » au clic droit du plan, la manette. Éparpillé, mais chaque morceau marche.
+- **Envoyer** : les destinations de chaque univers sont dans la vue Interfaces, loin du patch.
+
+**Croquis A, une vue « Lumières » à la place de la vue Patch** : le tableau à gauche, la carte de l'univers à droite, une seule sélection avec le plan.
+
+```
++-----------------------------------------------------------------------+
+| Lumières  [+ Ajouter] [Adresser à la suite…] [Localiser]  [Recherche] |
++--------------------------------------------+--------------------------+
+| N°  Nom      Type · mode        U.Adr   Ch | Univers [1] 2  3   → Art-Net 2.0.0.10
+|  1  Spot 1   MegaPointe · 39ch  1.001   39 | ##########====....       |
+|  2  Spot 2   MegaPointe · 39ch  1.040   39 | ......................   |
+|  3  Wash 1   Aura XB · 14ch     1.079   14 | ......!!.............    |
+|  …                                         | (512 cases, une par canal ;
+|                                            |  ! orange : chevauchement)
++--------------------------------------------+--------------------------+
+```
+
+- Un clic sur une ligne sélectionne aussi le projecteur sur le plan et dans la colonne de droite ; un clic sur un bloc de la carte aussi. Glisser un bloc le réadresse (même refus qu'aujourd'hui pour un chevauchement).
+- La destination de l'univers (boîtier USB, node Art-Net, sACN) est rappelée au-dessus de sa carte, avec un lien vers la vue Interfaces.
+
+**Croquis B, une « Fiche » dans la colonne de droite** : la vue Patch garde son tableau (avec la même sélection que le plan), et chaque projecteur a sa fiche, repliée comme les autres sections, qu'on peut épingler.
+
+```
++------------------------------------------+
+| v FICHE                                  |
+|   Nom      [Spot 3                 ]     |
+|   Type     Martin MAC Aura XB            |
+|   Mode     [14 canaux           v]       |
+|   Adresse  U [1] . [033]   33 → 46       |
+|            DIP : lever 1, 6              |
+|   [Localiser]                            |
++------------------------------------------+
+```
+
+- Plusieurs projecteurs sélectionnés : « Adresser à la suite à partir de U.Adr » au lieu de l'adresse, et le mode pour tous ceux du même type.
+- Changer de mode garde le projecteur à sa place sur le plan, dans ses groupes, ses scènes et ses cues ; les réglages que le nouveau mode n'a pas sont oubliés, et Ctrl+Z les rend.
+
+Possible avec l'un ou l'autre : renommer et changer de mode sans supprimer ; une seule sélection pour le plan et le patch ; « Localiser » à côté de chaque projecteur.
+
+**Questions** :
+1. Qu'est-ce qui te gêne le plus quand tu prépares les lumières d'une soirée : ajouter, adresser, retrouver qui est qui, régler, faire bouger ?
+2. Une seule sélection pour le plan et le patch : oui ?
+3. Changer le mode ou le nom d'un projecteur sans le supprimer : utile ? (C'est le plus gros des deux travaux : le patch et le canevas doivent suivre ensemble, annulation comprise.)
+4. Croquis A (une vue Lumières à part), B (la fiche dans la colonne de droite), les deux, ou autre chose ?
+5. La carte des univers, où l'on glisse un bloc pour le réadresser : utile, ou gadget ?
 
 ## Sources
 

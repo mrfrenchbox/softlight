@@ -114,8 +114,8 @@ Tous retenus par l'utilisateur. **Dessin et calage d'abord** (choisi le 24 déce
   - double-clic sur un bord : ajouter un point ; clic droit sur un point : l'enlever (découpes comprises) ;
   - loupe à côté du point pendant qu'il bouge ;
   - sur le vrai mur, avec « Curseur sur les sorties » (C) : la croix sur le point et le contour de la forme.
-- **Panneau de réglages** : la colonne de droite. Deux croquis et les questions : `vagues/propositions-2026-12-25.md`, section 4.
-- **Lumières et patch** : ajouter, adresser et régler les projecteurs, faire bouger les lyres.
+- **Panneau de réglages** : la colonne de droite. Croquis B choisi le 25 décembre (les réglages épinglés en haut, le reste replié, MIDI et tempo dans le clic droit) ; codé sur la branche `suite/finitions`, à essayer (`vagues/suite-2026-12-25.md`, étape 9).
+- **Lumières et patch** : ajouter, adresser et régler les projecteurs, faire bouger les lyres. Deux croquis et les questions : `vagues/propositions-2026-12-25.md`, section 6.
 
 ## 3. Autres corrections venues de la soirée du 20 décembre
 
