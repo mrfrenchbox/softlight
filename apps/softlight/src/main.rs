@@ -337,7 +337,7 @@ impl DesignApp {
         // A review picture never touches the user's shows, and closes by
         // itself without the unsaved-changes question.
         if review {
-            app.files.close_without_asking();
+            app.files.for_review();
         } else {
             app.open_at_launch();
         }

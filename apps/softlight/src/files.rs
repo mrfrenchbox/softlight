@@ -57,6 +57,9 @@ pub struct Files {
     session: Session,
     folders: Folders,
     preferences: Preferences,
+    /// A review picture is being taken: the user's preferences are left
+    /// as they are.
+    review: bool,
     /// The question waiting for an answer, if any.
     question: Option<Question>,
     /// Files the show just opened cannot find, to be told once the question
@@ -80,7 +83,11 @@ impl Files {
     /// A new untitled session for `show`.
     #[must_use]
     pub fn new(show: &Show, patch: &sl_show::Show, monitors: &[crate::output_window::Monitor]) -> Self {
-        let folders = Folders::of_this_computer();
+        Self::in_folders(Folders::of_this_computer(), show, patch, monitors)
+    }
+
+    /// `new`, with softlight's folders somewhere else (tests).
+    fn in_folders(folders: Folders, show: &Show, patch: &sl_show::Show, monitors: &[crate::output_window::Monitor]) -> Self {
         let preferences = Preferences::load(&folders.settings);
         let mut scene_texts = document::SceneTexts::default();
         let (canvas, message) = match document::to_text_with(show, monitors, &mut scene_texts) {
@@ -88,13 +95,32 @@ impl Files {
             Err(e) => (String::new(), Some((e, true, Instant::now()))),
         };
         let session = Session::new(&folders.data, Current { canvas: &canvas, patch });
-        Self { session, folders, preferences, question: None, waiting_missing: None, closing: false, modified: false, checked: None, message, title: String::new(), scene_texts }
+        Self { session, folders, preferences, review: false, question: None, waiting_missing: None, closing: false, modified: false, checked: None, message, title: String::new(), scene_texts }
     }
 
-    /// The window may close without asking anything: a review picture,
-    /// which never saves, must never leave a question on screen.
-    pub const fn close_without_asking(&mut self) {
+    /// A review picture is being taken: the window may close without asking
+    /// anything (nothing is saved, no question must stay on screen), and
+    /// nothing it plays or shows changes the user's preferences.
+    pub const fn for_review(&mut self) {
         self.closing = true;
+        self.review = true;
+    }
+
+    /// Changes what this computer remembers, and writes it at once (a small
+    /// file) when something did change. Never for a review picture.
+    fn remember(&mut self, change: impl FnOnce(&mut Preferences)) {
+        if self.review {
+            return;
+        }
+        let mut changed = self.preferences.clone();
+        change(&mut changed);
+        if changed == self.preferences {
+            return;
+        }
+        self.preferences = changed;
+        if let Err(e) = self.preferences.save(&self.folders.settings) {
+            self.error(format!("préférences non enregistrées : {e}"));
+        }
     }
 
     /// Whether a question is waiting for an answer.
@@ -159,12 +185,8 @@ impl Files {
 
     /// Keeps a new « Source du tempo » in the preferences (written at once).
     pub fn remember_tempo_source(&mut self, choice: &sl_beat::Choice) {
-        if self.preferences.tempo == *choice {
-            return;
-        }
-        self.preferences.tempo = choice.clone();
-        if let Err(e) = self.preferences.save(&self.folders.settings) {
-            self.error(format!("préférences non enregistrées : {e}"));
+        if self.preferences.tempo != *choice {
+            self.remember(|p| p.tempo = choice.clone());
         }
     }
 
@@ -178,24 +200,16 @@ impl Files {
     /// Keeps the favourite media and the last ones played in the
     /// preferences (written at once when they changed).
     pub fn remember_media_marks(&mut self, marks: &crate::media_marks::MediaMarks) {
-        if self.preferences.media_marks == *marks {
-            return;
-        }
-        self.preferences.media_marks = marks.clone();
-        if let Err(e) = self.preferences.save(&self.folders.settings) {
-            self.error(format!("préférences non enregistrées : {e}"));
+        if self.preferences.media_marks != *marks {
+            self.remember(|p| p.media_marks = marks.clone());
         }
     }
 
     /// Turns guest mode on or off, and keeps it in the preferences
     /// (a small file, written at once).
     pub fn set_guest_mode(&mut self, mode: bool) {
-        if self.preferences.guest_mode == mode {
-            return;
-        }
-        self.preferences.guest_mode = mode;
-        if let Err(e) = self.preferences.save(&self.folders.settings) {
-            self.error(format!("préférences non enregistrées : {e}"));
+        if self.preferences.guest_mode != mode {
+            self.remember(|p| p.guest_mode = mode);
         }
     }
 
@@ -204,25 +218,15 @@ impl Files {
     #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
     pub fn set_guest_delay(&mut self, delay: f64) {
         let delay = delay.clamp(5.0, 600.0) as u32;
-        if self.preferences.guest_auto_resume_seconds == delay {
-            return;
-        }
-        self.preferences.guest_auto_resume_seconds = delay;
-        if let Err(e) = self.preferences.save(&self.folders.settings) {
-            self.error(format!("préférences non enregistrées : {e}"));
+        if self.preferences.guest_auto_resume_seconds != delay {
+            self.remember(|p| p.guest_auto_resume_seconds = delay);
         }
     }
 
     /// Turns the question before deleting fixtures on or off, and keeps it
     /// in the preferences (a small file, written at once).
     pub fn ask_before_deleting(&mut self, ask: bool) {
-        if self.asks_before_deleting() == ask {
-            return;
-        }
-        self.preferences.delete_without_asking = !ask;
-        if let Err(e) = self.preferences.save(&self.folders.settings) {
-            self.error(format!("préférences non enregistrées : {e}"));
-        }
+        self.remember(|p| p.delete_without_asking = !ask);
     }
 }
 
@@ -420,10 +424,7 @@ impl crate::DesignApp {
 
     /// `path` becomes the show opened at the next launch.
     fn remember(&mut self, path: &Path) {
-        self.files.preferences.last_show = Some(path.to_path_buf());
-        if let Err(e) = self.files.preferences.save(&self.files.folders.settings) {
-            self.files.error(format!("préférences non enregistrées : {e}"));
-        }
+        self.files.remember(|p| p.last_show = Some(path.to_path_buf()));
     }
 
     /// Saves to the show's file (asking where for a show never saved);
@@ -663,6 +664,45 @@ mod tests {
         }
         assert!(refused_in_live(FileAction::Save, false), "a show never saved asks where");
         assert!(!refused_in_live(FileAction::Save, true), "Ctrl+S on a show that has its file");
+    }
+
+    /// The file side of an empty show, its preferences and copies in `dir`.
+    fn files_in(dir: &Path) -> Files {
+        let folders = Folders { settings: dir.join("config"), data: dir.join("data") };
+        Files::in_folders(folders, &Show::empty(materials()), &sl_show::Show::new(), &[])
+    }
+
+    #[test]
+    fn a_review_picture_leaves_the_preferences_alone() {
+        let dir = tempfile::tempdir().unwrap();
+        let sound = sl_beat::Choice { source: sl_beat::Source::Computer, device: None };
+        let mut files = files_in(dir.path());
+        files.remember_tempo_source(&sound);
+        files.set_guest_mode(true);
+
+        // The review listens to nothing (« Manuel ») and plays a scenario.
+        let mut review = files_in(dir.path());
+        review.for_review();
+        review.remember_tempo_source(&sl_beat::Choice::default());
+        review.set_guest_mode(false);
+        review.set_guest_delay(300.0);
+        review.ask_before_deleting(false);
+        review.remember_media_marks(&crate::media_marks::MediaMarks { favourites: Vec::new(), recent: vec!["fichier:/v/Demo.mp4".into()] });
+
+        let again = files_in(dir.path());
+        assert_eq!(again.preferences, files.preferences);
+        assert_eq!(again.tempo_source(), &sound, "the sound still sets the tempo");
+    }
+
+    #[test]
+    fn a_change_of_preference_is_written_at_once() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut files = files_in(dir.path());
+        files.set_guest_delay(45.0);
+        files.ask_before_deleting(false);
+        let again = files_in(dir.path());
+        assert_eq!(again.guest_delay(), 45);
+        assert!(!again.asks_before_deleting());
     }
 
     /// Never asked: the work of these tests opens no dialog.
