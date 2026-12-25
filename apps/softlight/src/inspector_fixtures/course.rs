@@ -34,6 +34,10 @@ use crate::widgets::{LABEL_WIDTH, choice_button};
 const TILE: f32 = 34.0;
 /// Width of the sliders of a named row.
 const SLIDER_WIDTH: f32 = 140.0;
+/// Values are only rounded and brought into range when the slider is moved:
+/// egui's default does it each time a slider is drawn, which counted as a
+/// change by hand, and the scene lost the fixtures just by opening the panel.
+const EDITS: egui::SliderClamping = egui::SliderClamping::Edits;
 
 /// A described channel's row for the fixtures of `row`, read through the
 /// first one's `course`.
@@ -118,7 +122,7 @@ fn shutter_body(ui: &mut Ui, show: &Show, row: &Row, (course, parts): (&Course, 
         let mut hz = strobe_hz(course, parts, value);
         ui.horizontal(|ui| {
             ui.spacing_mut().slider_width = SLIDER_WIDTH;
-            let slider = egui::Slider::new(&mut hz, slow..=fast).suffix(" Hz").max_decimals(1).text("flashs par seconde");
+            let slider = egui::Slider::new(&mut hz, slow..=fast).clamping(EDITS).suffix(" Hz").max_decimals(1).text("flashs par seconde");
             if ui.add(slider).changed() {
                 choice = Some(ShutterChoice::Strobe(hz));
             }
@@ -296,7 +300,7 @@ fn within_slider(ui: &mut Ui, function: &Function, value: f32) -> Option<Within>
                 let mut physical = function.physical_at(at).unwrap_or(span.from);
                 let (low, high) = (span.from.min(span.to), span.from.max(span.to));
                 let unit = function.unit.symbol();
-                let slider = egui::Slider::new(&mut physical, low..=high).max_decimals(1).suffix(if unit.is_empty() { String::new() } else { format!(" {unit}") });
+                let slider = egui::Slider::new(&mut physical, low..=high).clamping(EDITS).max_decimals(1).suffix(if unit.is_empty() { String::new() } else { format!(" {unit}") });
                 if ui.add(slider).changed() {
                     moved = Some(Within::Physical(physical));
                 }

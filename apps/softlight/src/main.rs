@@ -112,6 +112,7 @@ mod midi_list;
 mod missing_files;
 mod model;
 mod motion;
+mod only_one;
 mod output_view;
 mod output_warp;
 mod output_window;
@@ -341,6 +342,8 @@ impl DesignApp {
             app.files.for_review();
         } else {
             app.open_at_launch();
+            // Last, so that its line is the one that stays.
+            app.files.watch_for_another();
         }
         app
     }
@@ -439,6 +442,7 @@ impl DesignApp {
         match action {
             Action::Undo => return self.undo_or_redo(ctx, history::Way::Undo),
             Action::Redo => return self.undo_or_redo(ctx, history::Way::Redo),
+            Action::ToggleDmx => return self.toggle_dmx(),
             _ => {}
         }
         let show = &mut self.show;
@@ -491,7 +495,7 @@ impl DesignApp {
             Action::Output(action) => outputs::ops::run(ctx, show, action),
             Action::DeleteFixtures => fixture_delete::request(ctx, show.selection.iter().copied()),
             // Answered above.
-            Action::Undo | Action::Redo => {}
+            Action::Undo | Action::Redo | Action::ToggleDmx => {}
         }
     }
 

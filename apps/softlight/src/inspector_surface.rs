@@ -186,7 +186,7 @@ pub fn corner_fields(ui: &mut Ui, show: &mut Show, index: usize) {
 fn number(ui: &mut Ui, label: &str, value: &mut f32, range: std::ops::RangeInclusive<f32>, tip: &str) {
     ui.horizontal(|ui| {
         ui.add_sized([crate::widgets::LABEL_WIDTH, theme::ROW_HEIGHT], egui::Label::new(RichText::new(label).color(theme::TEXT_MUTED)));
-        ui.add(egui::Slider::new(value, range).max_decimals(2)).on_hover_text(tip);
+        ui.add(egui::Slider::new(value, range).clamping(egui::SliderClamping::Edits).max_decimals(2)).on_hover_text(tip);
     });
 }
 

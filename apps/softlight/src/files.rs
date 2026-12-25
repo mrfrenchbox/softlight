@@ -60,6 +60,8 @@ pub struct Files {
     /// A review picture is being taken: the user's preferences are left
     /// as they are.
     review: bool,
+    /// Whether this is the only softlight open: the lock is held here.
+    only_one: crate::only_one::Standing,
     /// The question waiting for an answer, if any.
     question: Option<Question>,
     /// Files the show just opened cannot find, to be told once the question
@@ -95,7 +97,7 @@ impl Files {
             Err(e) => (String::new(), Some((e, true, Instant::now()))),
         };
         let session = Session::new(&folders.data, Current { canvas: &canvas, patch });
-        Self { session, folders, preferences, review: false, question: None, waiting_missing: None, closing: false, modified: false, checked: None, message, title: String::new(), scene_texts }
+        Self { session, folders, preferences, review: false, only_one: crate::only_one::Standing::default(), question: None, waiting_missing: None, closing: false, modified: false, checked: None, message, title: String::new(), scene_texts }
     }
 
     /// A review picture is being taken: the window may close without asking
@@ -120,6 +122,15 @@ impl Files {
         self.preferences = changed;
         if let Err(e) = self.preferences.save(&self.folders.settings) {
             self.error(format!("préférences non enregistrées : {e}"));
+        }
+    }
+
+    /// Looks whether another softlight is open on this computer, and says
+    /// so in the status bar. Called once, at launch.
+    pub fn watch_for_another(&mut self) {
+        self.only_one = crate::only_one::Standing::take(&self.folders.data);
+        if self.only_one.is_second() {
+            self.error(crate::only_one::WARNING);
         }
     }
 

@@ -287,3 +287,6 @@ fn position_presets(ui: &mut Ui, show: &mut Show, selected: &[usize]) {
         }
     });
 }
+
+#[cfg(test)]
+mod tests;

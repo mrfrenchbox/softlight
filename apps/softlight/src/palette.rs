@@ -28,6 +28,8 @@ pub enum Action {
     ToggleBlackout,
     /// The "Vidéo" button: outputs on their screens, or not.
     ToggleVideo,
+    /// The "DMX" button: light sent to the fixtures, or not.
+    ToggleDmx,
     /// Edit (E) or Live (L) mode.
     SetMode(Mode),
     /// Selects a group's fixtures: index in `show.groups`.
@@ -101,7 +103,7 @@ pub struct PaletteState {
 }
 
 /// The actions every show has: action, label, shortcut.
-const GENERAL: [(Action, &str, &str); 22] = [
+const GENERAL: [(Action, &str, &str); 23] = [
     (Action::NextScene, "Go : scène suivante", "G"),
     (Action::Tap, "Tap tempo", "T"),
     (Action::Undo, "Annuler", "Ctrl+Z"),
@@ -110,6 +112,7 @@ const GENERAL: [(Action, &str, &str); 22] = [
     (Action::UpdateScene, "Mettre à jour la scène en cours", "Ctrl+U"),
     (Action::ToggleBlackout, "Noir général", "Ctrl+B"),
     (Action::ToggleVideo, "Envoyer ou arrêter la vidéo sur les écrans", ""),
+    (Action::ToggleDmx, "Envoyer ou arrêter le DMX (lumières)", ""),
     (Action::SetMode(Mode::Live), "Passer en mode Live", "L"),
     (Action::SetMode(Mode::Edit), "Passer en mode Édition", "E"),
     (Action::SelectAll, "Tout sélectionner", "Ctrl+A"),
