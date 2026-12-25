@@ -394,3 +394,95 @@ fn timelines_are_saved_with_the_show_but_not_what_plays() {
     assert_eq!(back.timelines, show.timelines);
     assert!(back.running_timeline().is_none());
 }
+
+/// Ticks every 20 ms for `seconds`, the timecode going on from `from` (or
+/// standing there).
+fn follow(show: &mut Show, from: f64, seconds: f64, running: bool) {
+    let end = show.now + seconds - 0.01;
+    let start = show.now;
+    while show.now < end {
+        let since = if running { show.now + 0.02 - start } else { 0.0 };
+        show.timecode = crate::timecode::Current::midi_at(from + since, running);
+        show.update(show.now + 0.02);
+    }
+}
+
+/// A timeline of ten seconds that starts at 1:00:00 of the MIDI timecode.
+fn on_timecode() -> Show {
+    let mut show = show(10.0);
+    show.timelines[0].set_clock(Clock::Timecode { source: crate::show_timeline::TimecodeSource::Midi, offset: 3600.0 }, 120.0);
+    show.timelines[0].add_block(0.0, 2.0, 0, Plays::Scene(0));
+    show.timelines[0].add_block(4.0, 2.0, 0, Plays::Scene(1));
+    show.timelines[0].add_block(6.0, 1.0, 1, Plays::Cue(0));
+    show.start_timeline(0, 0.0);
+    show
+}
+
+#[test]
+fn a_timecode_leads_its_timeline_wherever_it_goes() {
+    let mut show = on_timecode();
+    play(&mut show, 1.0);
+    assert!(!show.running_timeline().unwrap().is_out() && show.current_scene.is_none(), "nothing received");
+    follow(&mut show, 3598.0, 1.5, true);
+    assert!(!show.running_timeline().unwrap().is_out(), "before its start");
+    follow(&mut show, 3599.5, 2.0, true);
+    assert!((at(&show) - 1.5).abs() < 0.03, "{}", at(&show));
+    assert_eq!(show.current_scene, Some(0));
+    // Sent to the middle, then back.
+    follow(&mut show, 3606.2, 0.5, true);
+    close(number(&show, OTHER), 0.8);
+    assert_eq!(show.current_scene, Some(1));
+    follow(&mut show, 3601.0, 0.5, true);
+    close(number(&show, OTHER), 0.0);
+    assert_eq!(show.current_scene, Some(0));
+}
+
+#[test]
+fn a_timecode_that_stops_leaves_everything_in_place() {
+    let mut show = on_timecode();
+    follow(&mut show, 3606.0, 0.5, true);
+    follow(&mut show, 3606.55, 3.0, false);
+    assert!((at(&show) - 6.5).abs() < 0.03, "{}", at(&show));
+    assert!(show.running_timeline().unwrap().is_halted());
+    close(number(&show, OTHER), 0.8);
+    // Looked at elsewhere by hand meanwhile, it goes back when it plays.
+    show.seek_timeline(1.0);
+    follow(&mut show, 3606.55, 0.1, false);
+    assert!((at(&show) - 1.0).abs() < 1e-6);
+    follow(&mut show, 3606.6, 0.2, true);
+    assert!((at(&show) - 6.8).abs() < 0.03, "{}", at(&show));
+}
+
+#[test]
+fn a_small_gap_is_made_up_for_without_a_jump() {
+    let mut show = on_timecode();
+    follow(&mut show, 3600.0, 1.0, true);
+    let mut before = at(&show);
+    // The sender is a tenth of a second ahead from now on.
+    for tick in 1..=100_u32 {
+        show.timecode = crate::timecode::Current::midi_at(3601.1 + f64::from(tick) * 0.02, true);
+        show.update(show.now + 0.02);
+        let step = at(&show) - before;
+        assert!((0.0..0.03).contains(&step), "{step}");
+        before = at(&show);
+    }
+    assert!((before - 3.1).abs() < 0.005, "{before}");
+}
+
+#[test]
+fn at_the_end_of_its_song_a_timecode_goes_to_the_next_timeline_or_may_come_back() {
+    let mut show = on_timecode();
+    follow(&mut show, 3609.0, 2.0, true);
+    assert_eq!((show.running_timeline().unwrap().index, at(&show)), (0, 10.0));
+    follow(&mut show, 3605.0, 0.2, true);
+    assert_eq!(show.current_scene, Some(1), "wound back");
+    show.timelines.push(show.timelines[0].clone());
+    show.timelines[0].at_end = AtEnd::Next;
+    if let Clock::Timecode { offset, .. } = &mut show.timelines[1].clock {
+        *offset = 3700.0;
+    }
+    follow(&mut show, 3609.5, 1.0, true);
+    assert_eq!(show.running_timeline().unwrap().index, 1);
+    follow(&mut show, 3701.0, 1.0, true);
+    assert!((at(&show) - 2.0).abs() < 0.03, "{}", at(&show));
+}

@@ -42,6 +42,9 @@ const CARD_VIDEOS: &str = "videos_par_la_carte";
 const SOUND: &str = "son_des_videos";
 const SOUND_DEVICE: &str = "sortie_son";
 const SOUND_VOLUME: &str = "volume_du_son";
+/// The key of the sound input a timecode comes by (absent or null: the
+/// system's).
+const TIMECODE_INPUT: &str = "entree_du_timecode";
 /// The keys of « Télécommande » and of its port.
 const REMOTE: &str = "telecommande";
 const REMOTE_PORT: &str = "port_telecommande";
@@ -100,6 +103,8 @@ pub struct Preferences {
     pub remote: crate::remote::Choice,
     /// The videos' sound. Off unless the file says so.
     pub sound: crate::sound::Choice,
+    /// The sound input a timecode comes by; `None`: the system's.
+    pub timecode_input: Option<String>,
 }
 
 impl Default for Preferences {
@@ -114,6 +119,7 @@ impl Default for Preferences {
             card_videos: true,
             remote: crate::remote::Choice::default(),
             sound: crate::sound::Choice::default(),
+            timecode_input: None,
         }
     }
 }
@@ -139,6 +145,7 @@ impl Preferences {
             card_videos: value.get(CARD_VIDEOS).and_then(Value::as_bool).unwrap_or(true),
             remote: remote_of(&value),
             sound: sound_of(&value),
+            timecode_input: value.get(TIMECODE_INPUT).and_then(Value::as_str).map(str::to_owned),
         }
     }
 
@@ -160,6 +167,7 @@ impl Preferences {
             SOUND: self.sound.on,
             SOUND_DEVICE: self.sound.device,
             SOUND_VOLUME: self.sound.volume,
+            TIMECODE_INPUT: self.timecode_input,
         });
         std::fs::write(folder.join(FILE), value.to_string())
     }
@@ -208,7 +216,7 @@ mod tests {
     fn preferences_read_back_and_bad_files_mean_nothing_remembered() {
         let dir = tempfile::tempdir().unwrap();
         assert_eq!(Preferences::load(dir.path()), Preferences::default());
-        let prefs = Preferences { last_show: Some(PathBuf::from("C:/shows/concert.softlight")), delete_without_asking: false, tempo: sl_beat::Choice::default(), guest_mode: false, guest_auto_resume_seconds: 30, media_marks: MediaMarks::default(), card_videos: false, remote: crate::remote::Choice { on: true, port: 9000 }, sound: crate::sound::Choice { on: true, device: Some("Table de mixage".to_owned()), volume: 70 } };
+        let prefs = Preferences { last_show: Some(PathBuf::from("C:/shows/concert.softlight")), delete_without_asking: false, tempo: sl_beat::Choice::default(), guest_mode: false, guest_auto_resume_seconds: 30, media_marks: MediaMarks::default(), card_videos: false, remote: crate::remote::Choice { on: true, port: 9000 }, sound: crate::sound::Choice { on: true, device: Some("Table de mixage".to_owned()), volume: 70 }, timecode_input: Some("Entrée ligne".to_owned()) };
         prefs.save(dir.path()).unwrap();
         assert_eq!(Preferences::load(dir.path()), prefs);
         let quiet = Preferences { delete_without_asking: true, ..prefs };

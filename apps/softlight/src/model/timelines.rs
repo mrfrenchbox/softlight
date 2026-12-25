@@ -3,7 +3,8 @@
 //! order).
 //!
 //! - It moves on at every tick by the beats or the seconds gone by, or
-//!   follows a timecode (`model/timecode.rs`).
+//!   follows a timecode (`crate::timecode`): it then goes wherever that
+//!   goes, forwards or back, and stays where it is when that stops.
 //! - On the tempo it starts on the beat of the bar its place asks: a
 //!   timeline launched in the middle of a bar waits for the next one.
 //! - A scene block launches its scene when the playhead enters it, and
@@ -23,9 +24,14 @@
 use super::*;
 use crate::show_timeline::{AtEnd, BAR, Clock, Plays, ShowTimeline, Song, Unit};
 use crate::video_play::Viewer;
+use sl_timecode::Heard;
 
 /// Seconds the curves take to leave when a timeline is stopped.
 const RELEASE: f32 = 1.0;
+/// Further from its timecode than this, in seconds, a timeline jumps…
+const FAR: f64 = 0.2;
+/// … nearer, it catches up in about this long.
+const CATCH_UP: f64 = 0.5;
 /// A start this close to its beat does not wait.
 const ON_THE_BAR: f64 = 1e-6;
 /// A timeline and its song as long as each other, in seconds: it loops
@@ -65,11 +71,16 @@ pub struct Running {
     cues: Vec<(u64, usize, bool)>,
     /// The video blocks whose video is at its place.
     clips: BTreeSet<u64>,
+    /// The timecode it follows stands still, or is gone: its videos stand
+    /// still too.
+    halted: bool,
+    /// The place it was brought to when the timecode stopped.
+    halted_at: Option<f64>,
 }
 
 impl Running {
     const fn new(index: usize, at: f64, going: Going) -> Self {
-        Self { index, at, going, begun: false, reached: at, scene: None, cues: Vec::new(), clips: BTreeSet::new() }
+        Self { index, at, going, begun: false, reached: at, scene: None, cues: Vec::new(), clips: BTreeSet::new(), halted: false, halted_at: None }
     }
 
     /// The playhead is put at `at`: what is there is entered again.
@@ -78,6 +89,49 @@ impl Running {
         self.reached = at;
         self.scene = None;
         self.clips.clear();
+    }
+
+    /// Whether its curves and its blocks are on.
+    #[must_use]
+    pub const fn is_out(&self) -> bool {
+        self.begun
+    }
+
+    /// Whether the timecode it follows stands still, or is gone.
+    #[must_use]
+    pub const fn is_halted(&self) -> bool {
+        self.halted
+    }
+
+    /// Goes where the timecode `heard` says, `offset` being its start. A
+    /// small gap is made up for little by little, a large one at once. A
+    /// timecode that stops leaves it where it is.
+    fn follow(&mut self, heard: Option<Heard>, offset: f64, (seconds, length): (f64, f64)) {
+        let Some(heard) = heard else {
+            self.halted = true;
+            return;
+        };
+        let place = heard.position - offset;
+        self.halted = !heard.running || !(0.0..length).contains(&place);
+        // Not there yet: the scene plays on.
+        if !self.begun && place < 0.0 {
+            return;
+        }
+        let place = place.clamp(0.0, length);
+        if !self.begun {
+            self.jump(place);
+        } else if heard.running {
+            let gap = place - (self.at + seconds);
+            if gap.abs() > FAR {
+                self.jump(place);
+            } else {
+                self.at = (self.at + (seconds + gap * (seconds / CATCH_UP).min(1.0)).max(0.0)).min(length);
+            }
+        } else if self.halted_at != Some(place) && (place - self.at).abs() > FAR {
+            self.jump(place);
+        }
+        self.halted_at = (!heard.running).then_some(place);
+        self.begun = true;
     }
 
     /// Whether it goes on, or is about to.
@@ -214,12 +268,14 @@ impl Show {
         let Some(mut running) = self.timeline_running.take() else { return };
         let Some(timeline) = self.timelines.get(running.index) else { return };
         let (unit, length, at_end) = (timeline.clock.unit(), timeline.length, timeline.at_end);
+        let timecode = if let Clock::Timecode { source, offset } = &timeline.clock { Some((self.timecode.of(*source), *offset)) } else { None };
         match running.going {
             Going::Waiting { until } if self.beat_clock + ON_THE_BAR >= until => {
                 running.going = Going::Playing;
                 running.at += (self.beat_clock - until).max(0.0);
                 running.begun = true;
             }
+            Going::Playing if let Some((heard, offset)) = timecode => running.follow(heard, offset, (seconds, length)),
             Going::Playing => {
                 // Just started: exactly where it was asked.
                 if running.begun {
@@ -229,7 +285,10 @@ impl Show {
             }
             Going::Waiting { .. } | Going::Paused | Going::Ended => {}
         }
-        if running.going == Going::Playing && running.at >= length {
+        // A timecode may come back from the end: only the next timeline
+        // takes the place.
+        let stays = timecode.is_some() && !(at_end == AtEnd::Next && running.index + 1 < self.timelines.len());
+        if running.going == Going::Playing && running.at >= length && !stays {
             running = self.at_the_end(running, length, at_end);
         }
         running.reached = running.reached.max(running.at);
@@ -320,7 +379,7 @@ impl Show {
             self.videos.place(Viewer::Surface(*surface), *media, (seconds, beats));
         }
         running.clips = clips.iter().map(|(id, ..)| *id).collect();
-        let still = if running.going == Going::Playing { BTreeSet::new() } else { clips.iter().map(|(_, surface, ..)| Viewer::Surface(*surface)).collect() };
+        let still = if running.going == Going::Playing && !running.halted { BTreeSet::new() } else { clips.iter().map(|(_, surface, ..)| Viewer::Surface(*surface)).collect() };
         self.videos.hold(still);
     }
 

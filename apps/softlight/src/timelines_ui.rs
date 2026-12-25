@@ -24,10 +24,12 @@ mod curves;
 mod ground;
 mod settings;
 pub mod songs;
+mod timecode_menu;
 
 use blocks::{Asked, Grab};
 use ground::Sight;
 use songs::Songs;
+use timecode_menu::TimecodeView;
 
 /// Width of the column of names.
 const NAME_WIDTH: f32 = 150.0;
@@ -53,6 +55,7 @@ pub struct TimelinesPanel {
     /// Where the playhead was at the last frame.
     before: f64,
     pub songs: Songs,
+    pub timecode: TimecodeView,
 }
 
 /// The timeline looked at, this frame: where things are, and the rules.
@@ -136,7 +139,7 @@ pub fn panel(ui: &mut Ui, show: &mut Show, state: &mut TimelinesPanel) {
         ui.separator();
         transport(ui, show, state);
         ui.separator();
-        settings::settings(ui, show, &mut state.songs, state.open, editable);
+        settings::settings(ui, show, state, editable);
         ui.separator();
         view_buttons(ui, state);
     });
@@ -232,7 +235,13 @@ fn transport(ui: &mut Ui, show: &mut Show, state: &mut TimelinesPanel) {
         Some(Going::Waiting { .. }) => Some("part sur la mesure…"),
         Some(Going::Paused) => Some("en pause"),
         Some(Going::Ended) => Some("finie, garde son dernier état"),
-        Some(Going::Playing) | None => None,
+        // Told by its timecode.
+        Some(Going::Playing) => show.running_at(index).and_then(|r| match (r.is_out(), r.is_halted()) {
+            (_, false) => None,
+            (false, true) => Some("attend le timecode"),
+            (true, true) => Some("le timecode ne tourne pas"),
+        }),
+        None => None,
     };
     if let Some(note) = note {
         ui.label(RichText::new(note).small().color(theme::ACCENT));

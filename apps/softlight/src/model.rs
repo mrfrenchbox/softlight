@@ -398,6 +398,9 @@ pub struct Show {
     /// The one in place, playing or not (`model/timelines.rs`, never
     /// saved).
     timeline_running: Option<Running>,
+    /// Where the timecodes received are, told at each tick
+    /// (`crate::timecode`).
+    pub timecode: crate::timecode::Current,
     /// The banks' names, at least one: scenes and cues say which is theirs
     /// (`Cell::bank`).
     pub banks: Vec<String>,
@@ -550,6 +553,7 @@ impl Show {
             cues: Vec::new(),
             timelines: Vec::new(),
             timeline_running: None,
+            timecode: crate::timecode::Current::default(),
             banks: banks::first_bank(),
             bank_view: BankView::default(),
             mouse_pressed_cues: HashSet::new(),

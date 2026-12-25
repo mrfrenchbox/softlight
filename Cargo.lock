@@ -4271,6 +4271,7 @@ name = "sl-beat"
 version = "0.1.0"
 dependencies = [
  "cpal",
+ "sl-timecode",
 ]
 
 [[package]]
@@ -4333,6 +4334,7 @@ dependencies = [
  "midir",
  "serde",
  "serde_json",
+ "sl-timecode",
 ]
 
 [[package]]
@@ -4385,6 +4387,10 @@ dependencies = [
  "sl-show",
  "sl-usbdmx",
 ]
+
+[[package]]
+name = "sl-timecode"
+version = "0.1.0"
 
 [[package]]
 name = "sl-usbdmx"
@@ -4547,6 +4553,7 @@ dependencies = [
  "sl-remote",
  "sl-show",
  "sl-store",
+ "sl-timecode",
  "sl-usbdmx",
  "sl-video",
  "socket2",

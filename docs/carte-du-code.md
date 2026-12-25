@@ -85,7 +85,7 @@ Ordre de lecture conseillé : la section 0 (repères), la 1 (qui tourne où), la
 
 | Dossier | Contenu |
 |---|---|
-| `crates/` | Le moteur, sans interface : `sl-dmx`, `sl-usbdmx`, `sl-engine`, `sl-show`, `sl-gdtf`, `sl-store` ; `sl-hap` (la lecture des vidéos HAP), `sl-video` (le lecteur vidéo : têtes de lecture, HAP et ffmpeg), `sl-midi` (les contrôleurs MIDI), `sl-gamepad` (les manettes de jeu), `sl-remote` (la télécommande sur téléphone) et `sl-audio` (le son des vidéos). |
+| `crates/` | Le moteur, sans interface : `sl-dmx`, `sl-usbdmx`, `sl-engine`, `sl-show`, `sl-gdtf`, `sl-store` ; `sl-hap` (la lecture des vidéos HAP), `sl-video` (le lecteur vidéo : têtes de lecture, HAP et ffmpeg), `sl-midi` (les contrôleurs MIDI), `sl-gamepad` (les manettes de jeu), `sl-remote` (la télécommande sur téléphone), `sl-audio` (le son des vidéos et des morceaux), `sl-beat` (le tempo entendu et l'entrée son d'un timecode) et `sl-timecode` (lire et suivre un timecode). |
 | `apps/softlight/` | Le logiciel : fenêtre egui/eframe 0.36 sur wgpu 30. `src/` (97 fichiers, dont sept fichiers de tests à part), `materials/` (34 ISF livrés, inclus dans le programme), `demo/` (vidéos et images du show de démo). |
 | `apps/sl-test/` | Outil en ligne de commande pour essayer du vrai matériel (nodes Art-Net, sACN, boîtiers USB) avec le vrai moteur. |
 | `materiaux/` | Les matériaux ISF de l'utilisateur, relus chaque seconde. |
@@ -117,7 +117,9 @@ sl-midi           + midir (ports MIDI), serde, serde_json : les contrôleurs, sa
 sl-gamepad        + gilrs (manettes du système), hidapi (manettes Sony en direct), serde : les manettes, sans interface ni moteur
 sl-remote         + tungstenite (WebSocket), getrandom, serde, serde_json : la télécommande sur téléphone, sans interface ni moteur
 sl-audio          + cpal (sorties son), rtrb (file sans attente), sl-video (pour trouver ffmpeg) : le son des vidéos, sans interface ni moteur
-apps/softlight  → les quinze crates + eframe/egui 0.36, egui-phosphor, wgpu 30, naga, pollster,
+sl-beat           + cpal, sl-timecode : écoute le son, pour le tempo et pour le timecode
+sl-timecode       aucune dépendance : lit un timecode (MIDI, son) et le suit, calcul pur ; pris par sl-midi, sl-beat et l'application
+apps/softlight  → les seize crates + eframe/egui 0.36, egui-phosphor, wgpu 30, naga, pollster,
                   display-info, if-addrs, socket2, rfd, usvg, geo, earcutr, image, serde,
                   serde_json, directories
 ```
@@ -196,6 +198,7 @@ Pièges de recherche :
 | « softlight son » | `Speaker::start` (`crates/sl-audio/src/speaker.rs`), la première fois que « Son des vidéos » est allumé | toutes les 10 ms quand un son joue, 40 ms sinon | Ouvre et ferme la sortie son (fermée après 8 s de silence, réessayée toutes les 5 s), lance et arrête les lecteurs de son. Sans nouvelle du show depuis 1,5 s : silence | la dernière demande (`Wanted`), remplacée en entier au tic ; `Said`, une copie de ce qui joue |
 | « softlight son décodage », un par vidéo entendue | `Track` (`crates/sl-audio/src/track.rs`) | lit `ffmpeg` avec 1,5 s d'avance au plus | Donne les échantillons à la sortie, boucles coupées à l'échantillon près | file bornée sans verrou (`rtrb`) |
 | « softlight morceau », un par fichier son choisi | `timelines_ui/songs.rs` → `sl_audio::overview` | une fois, 1 à 2 s pour une chanson | Lit tout le fichier avec `ffmpeg` : durée et forme d'onde | un résultat sous verrou, lu par le panneau |
+| « softlight timecode » | `timecode.rs` → `sl_beat::timecode::Ear::open`, seulement si le show a une grande timeline sur « Entrée son (LTC) » | à chaque morceau de son capté (10 ms environ) | Écoute l'entrée son et décode le timecode ; réessaie toutes les 3 s | file bornée (64), lue par le tic |
 | Rappel son du système (`cpal`) | la sortie ouverte | au rythme de la carte son | `Mixer::fill` : mélange les pistes, chacune tenue à la place de son image. Ne prend aucun verrou, n'alloue rien | `rtrb` |
 | « softlight interfaces » | `Interfaces::start` (`interfaces.rs`), au lancement | toutes les 3 s | Liste les cartes réseau (`discovery::cards`, crate `if-addrs`) et les boîtiers USB (`sl_usbdmx::list`, sous `catch_unwind`) | `Arc<Mutex<Arc<Watched>>>`, remplacé en entier : la fenêtre clone l'`Arc` à chaque image, jamais les listes |
 | « softlight découverte » | `Discovery::start` (`discovery.rs`), au lancement | un ArtPoll toutes les 3 s, écoute continue (attente de 200 ms) | Trouve les nodes Art-Net sur le port 6454 ouvert en partage ; oublie un node muet depuis 12 s ; 256 nodes au plus ; si le port est pris, réessaie toutes les 5 s | `Arc<Mutex<Found>>`, dont la liste est un `Arc<Vec<Node>>` changé sur place (`Arc::make_mut`) : la fenêtre clone l'`Arc` |
@@ -412,7 +415,7 @@ Média de la bibliothèque + réglages de la surface (show.output)
 |---|---|---|
 | `lib.rs` | Point d'entrée. Réexporte `DmxFrame`, `DMX_SLOTS`, `DMX_SLOT_COUNT`, `ChannelOutOfRange`, `TooManySlots`. Rien ne touche au réseau : on construit et on relit des paquets. Les lecteurs de paquets DMX (`parse_art_dmx`, `parse_sacn_dmx`) ne servent qu'aux tests et aux essais : softlight envoie du DMX, il n'en reçoit pas. | — |
 | `universe.rs` | `DmxFrame` : 512 valeurs. `get`, `set`, `with` (copie modifiée) refusent un canal hors de 1 à 512 (`ChannelOutOfRange`) ; `from_leading_slots` (`TooManySlots`) ; `blackout()` : trame entièrement à 0 ; `slots()` : les 512 valeurs. | Partout où il y a des niveaux : `sl-engine`, pilotes de `sl-usbdmx`, `sl-show/src/render.rs`, moniteur DMX (`panels.rs`). |
-| `artnet.rs` | ArtDmx : écriture stricte (`write_art_dmx`, toujours 512 canaux, version 14), lecture tolérante (`parse_art_dmx`). `PortAddress` (15 bits : Net, Sub-Net, Universe), `Sequence` (1 à 255, `FIRST`), `ARTNET_PORT` = 6454. | Fil réseau à chaque trame ; `sl-store/src/routes.rs` et `dmx_routes.rs` pour les numéros Art-Net. |
+| `artnet.rs` | ArtDmx : écriture stricte (`write_art_dmx`, toujours 512 canaux, version 14), lecture tolérante (`parse_art_dmx`), et le timecode du même port (`parse_time_code`, `TimeCode`). `PortAddress` (15 bits : Net, Sub-Net, Universe), `Sequence` (1 à 255, `FIRST`), `ARTNET_PORT` = 6454. | Fil réseau à chaque trame ; `sl-store/src/routes.rs` et `dmx_routes.rs` pour les numéros Art-Net. |
 | `artpoll.rs` | Découverte : `write_art_poll`, `parse_art_poll_reply` → `NodeInfo` (IP, noms, état, univers de sortie). | `discovery.rs` (toutes les 3 s) ; `apps/sl-test/src/discover.rs`. |
 | `sacn.rs` | sACN E1.31 : `write_sacn_dmx`, `parse_sacn_dmx`, `SacnUniverse` (1 à 63 999, groupe multicast 239.255.x.y), `SacnSource` (identifiant, nom, priorité jusqu'à 200), `PacketOptions` (aperçu, fin d'émission). `SACN_PORT` = 5568. | Fil réseau à chaque trame ; `dmx_output.rs` crée la source à chaque ouverture du réseau. |
 
@@ -529,7 +532,7 @@ Sans interface ni moteur. Rien n'a encore été essayé sur un vrai contrôleur 
 | Fichier | Rôle | Appelé par / quand |
 |---|---|---|
 | `message.rs` | `Parser` : octets → `Message` (running status, plusieurs messages par tampon, horloge au milieu d'un message, système exclusif borné à `SYSEX_LIMIT` = 256). | Rappel d'une entrée (`hub.rs`), fil MIDI du système. |
-| `assemble.rs` | `Assembler` : messages → `Input` (contrôle et sa valeur brute, horloge, système exclusif). Contrôles 14 bits (huit paires de suite dans le même instant ; jamais sur un contrôleur au profil connu, jamais d'après 0 ou 127), NRPN en 7 ou 14 bits, RPN ignorés. | Le même rappel. |
+| `assemble.rs` | `Assembler` : messages → `Input` (contrôle et sa valeur brute, horloge, système exclusif, timecode). Contrôles 14 bits (huit paires de suite dans le même instant ; jamais sur un contrôleur au profil connu, jamais d'après 0 ou 127), NRPN en 7 ou 14 bits, RPN ignorés. | Le même rappel. |
 | `control.rs` | `ControlKey` (canal 1 à 16, sorte, numéro ; `same_control` : le même en 7 et 14 bits), `Raw`, `encode` : renvoyer une valeur sur le même message. | Partout. |
 | `learn.rs` | `Learner` : quel contrôle a bougé, et s'il a l'air d'un bouton, d'un fader ou d'un encodeur (un tremblement ne compte pas). | Le tic, pendant un apprentissage. |
 | `behaviour.rs` | `Behaviour` et ses règles : prise au passage (`Pickup`), les trois codages relatifs (`steps`, `EncodingGuess`) et l'accélération, boutons (`Button`, `Edge`). | Le tic. |
@@ -605,6 +608,26 @@ Ne sait rien du show : on lui dit quels fichiers doivent s'entendre, où en est 
 | `output.rs` | Les sorties son du système par `cpal` : noms, ouverture, format. | `speaker.rs`. |
 | `speaker.rs` | `Speaker` (`start`, `play`, `said`, `list_devices`) et le fil « softlight son ». | `sound.rs` (application). |
 
+### 3.6 octies `crates/sl-timecode` : les timecodes
+
+Calcul pur : aucun port, aucun périphérique, aucune interface.
+
+| Fichier | Rôle | Appelé par / quand |
+|---|---|---|
+| `lib.rs` | `Rate` (24, 25, 29,97 « drop », 30), `Timecode` (vérifié, en secondes, écrit « 01:02:03:04 »), `Reading` (un timecode reçu et où en est l'émetteur à cet instant). | Partout où un timecode arrive. |
+| `mtc.rs` | MIDI : `QuarterFrames` (huit petits messages font un timecode), `full_frame` (le message long d'un émetteur à l'arrêt). | `sl-midi/assemble.rs`, sur le fil du port. |
+| `ltc.rs` | Le son d'un timecode : `Decoder`, à toute vitesse proche de la normale, tout volume, les deux polarités ; ne donne rien sur de la musique. | `sl-beat/timecode.rs`. |
+| `follow.rs` | `Follower` : une horloge qui continue entre deux messages, ignore un message reçu deux fois, et dit si l'émetteur tourne, est à l'arrêt ou se tait (0,5 s). | `timecode.rs` (application). |
+
+### 3.6 nonies `crates/sl-beat` : ce qui s'entend
+
+| Fichier | Rôle | Appelé par / quand |
+|---|---|---|
+| `detector.rs`, `ears.rs` | Le tempo trouvé dans un son, et quand il est assez sûr pour être donné au show (calcul pur). | `listener.rs`. |
+| `listener.rs` | Fil « softlight tempo ». | L'application, au lancement. |
+| `timecode.rs` | Fil « softlight timecode » : `Ear` (`open`, `take`, `state`). | `timecode.rs` (application). |
+| `capture.rs` | Le son d'un appareil, pour les deux fils ; liste des entrées (`devices`). | Les deux fils. |
+
 ### 3.7 `apps/sl-test` : outil de la soirée de test
 
 | Fichier | Rôle | Appelé par / quand |
@@ -646,6 +669,7 @@ Ne sait rien du show : on lui dit quels fichiers doivent s'entendre, où en est 
 | `perf_window.rs` | Fenêtre « Performances » (`PerfView`, méthode `DesignApp::performances`) : carte utilisée (nom, type, langage, pilote, alerte rouge pour une carte logicielle, orange pour OpenGL : `advice`), `SOFTLIGHT_GPU` (`Forced` : « Choix forcé par… » ou « … : sans effet, aucune carte ne correspond »), cartes trouvées, présentation, taille de la fenêtre en pixels, plafond, premier plan ou non (`standing_line`) et le conseil `BEHIND_ADVICE` dès que softlight a été ralenti en arrière-plan (lu aussi par la barre d'état), temps par partie, ligne « Lecture » (`playback_line` : tics de la fenêtre et du fil, plus long écart, en orange à partir de 60 ms) et ligne « DMX » (`dmx_line` : calculs par seconde, état de la sortie), ligne « Surfaces : N dessinée(s), M gardée(s) » (`surfaces_line`, d'après `Layers::work`), contenu (`Counts`) ; « Copier le rapport » (`report`, texte). `facts` rassemble tout une fois par image affichée. `write_perf_log` pour `SOFTLIGHT_PERF_LOG` : une écriture ratée est notée et réessayée (`Capture::perf_log_failed`), jamais prise pour un rapport écrit. | `main.rs::frame`, à chaque image (rien tant que fermée) ; ouverte par le compteur d'images/s de la barre d'état ou `Action::Performances`. |
 | `remote_window.rs` | Fenêtre « Télécommande » (`RemoteView`, méthode `DesignApp::remote_window`) : interrupteur, port, adresse en grand et en QR code (`qrcodegen`), code, téléphones (« Invité », « Retirer »). Enregistre aussi les téléphones appairés quand ils changent. | `DesignApp::frame`, à chaque image ; ouverte par le menu ☰. |
 | `sound.rs` | `Sound` : le son des vidéos et le morceau de la grande timeline en place dans l'application, entre le show et `sl_audio::Speaker`. `follow` (après chaque lecture du show) dit quelles vidéos s'entendent, où elles en sont et à quel volume (`voices`) ; `Choice` : interrupteur, sortie et volume général, enregistrés sur l'ordinateur (`preferences.rs`), éteint par défaut. |
+| `timecode.rs` | `Timecodes` : ce qui arrive des contrôleurs MIDI, du port Art-Net (`discovery.rs` laisse les timecodes dans une petite boîte, `Mail`) et de l'entrée son (`sl_beat::timecode::Ear`, ouverte seulement si une grande timeline la suit) ; un `Follower` par source ; dit au show où en est chacun (`Show::timecode`), et à l'utilisateur ce qui est reçu (`describe`). L'entrée choisie est une préférence de l'ordinateur. | `tick.rs` et `prepare_frame`, avant la lecture du show. |
 | `sound_menu.rs` | Le bouton haut-parleur de la barre du haut et son menu. |
 
 #### B. Modèle du canevas
@@ -813,6 +837,7 @@ Ne sait rien du show : on lui dit quels fichiers doivent s'entendre, où en est 
 | `curve_editor.rs` | Dessiner et modifier une courbe (clés, forme, clic droit), commun à la petite timeline et aux grandes : `Scale` (temps ↔ écran), `Rules` (durée, accroche, modifiable ou non), `curve`. | `timeline_ui.rs` ; `timelines_ui/curves.rs`. |
 | `timelines_ui.rs` | L'onglet « Grandes timelines » : transport, règle, marqueurs, tête de lecture, bloc choisi, « Ajouter ». `timelines_ui/ground.rs` (zoom, grille, règle, `moment` : « 5.1 » ou « 1:02 »), `blocks.rs` (blocs à glisser et étirer, menus, média déposé), `curves.rs` (courbes), `settings.rs` (liste, horloge, durée, fin). En Live : lecture oui, modification non. | `panels.rs`. |
 | `timelines_ui/songs.rs` | Le morceau d'une grande timeline : choisi (`Ask::Song`), glissé sur la fenêtre (une timeline par fichier), lu dans un fil à part (`sl_audio::overview` : durée et forme d'onde) ; la timeline ne le prend qu'une fois lu, en une seule étape à annuler. Bouton du morceau, volume, ligne « Morceau ». Le jouer est dans `sound.rs`. | `timelines_ui.rs` ; `main.rs::import_dropped` ; `deferred.rs`. |
+| `timelines_ui/timecode_menu.rs` | Le menu d'une timeline qui suit un timecode : source, ce qui est reçu, entrée son, timecode de départ. | `timelines_ui/settings.rs` ; `main.rs::follow_timecode_choice`. |
 | `palette.rs` | `Action` (tout ce qu'un raccourci ou la palette peut faire, dont `Undo` et `Redo` (Ctrl+Z, Ctrl+Y), `ToggleVideo`, `ShowAll` « Tout voir » sur Origine, et `SelectModel` « Sélectionner les <modèle> (N) », `DeleteFixtures` « Supprimer les projecteurs sélectionnés » (Suppr, proposée seulement quand la touche Suppr le ferait : `keys::deletes_fixtures`, le plan affiché), `Performances`, et `Output` pour la sortie ouverte dans l'inspecteur : `outputs::ops::palette_entries`), palette (Ctrl+K), aide (F1) ; les gestes du plan de l'aide diffèrent sur Mac (trackpad d'abord : `canvas_keys`). | `main.rs`. |
 | `dialogs.rs` | Questions qui bloquent : changements non enregistrés, copie de secours trouvée. | `files.rs`. |
 | `widgets.rs` | Composants communs : en-têtes, boutons, puces (`origin_chip` : « À la main » pour ce qui est tenu), ligne de réglage avec MIDI et tempo (`setting_row`, réglée à la main : `Show::set_by_hand`), ligne de choix avec MIDI (`choice_row`, un bouton par choix, rangé en nombre de 0 à 1), « Changé depuis la scène · Revenir à la scène » (`revert_row`, pour une surface, un média, un groupe). | Tous les panneaux. |
@@ -862,7 +887,7 @@ L'ancien `usb.rs` a disparu : la reconnaissance et la liste des boîtiers sont d
 | Fichier | Rôle | Appelé par / quand |
 |---|---|---|
 | `interfaces.rs` | `Interfaces` : fil « softlight interfaces » (cartes réseau et `sl_usbdmx::list` toutes les 3 s, `Watched`, liste périmée après 10 s : `STALE_AFTER`) et `Discovery`. Les listes sont rendues en `Arc`. | `main.rs` (créé au lancement, lu à chaque image). |
-| `discovery.rs` | Fil « softlight découverte » : ArtPoll toutes les 3 s (diffusion, 2.255.255.255, 10.255.255.255 et la diffusion de chaque carte), nodes gardés 12 s, 256 au plus ; `cards()` (cartes réseau IPv4, avec leur adresse de diffusion). | `interfaces.rs` ; `dmx_output.rs::card_broadcast`. |
+| `discovery.rs` | Fil « softlight découverte » : ArtPoll toutes les 3 s (diffusion, 2.255.255.255, 10.255.255.255 et la diffusion de chaque carte), nodes gardés 12 s, 256 au plus ; un timecode Art-Net reçu sur ce port est laissé dans une boîte (`timecodes()`) ; `cards()` (cartes réseau IPv4, avec leur adresse de diffusion). | `interfaces.rs` ; `dmx_output.rs::card_broadcast`. |
 | `interfaces_midi.rs` | Section « Contrôleurs MIDI » de la vue Interfaces : voyant, état (`state_line`), « Utilisé », profil, « Suivre l'horloge MIDI ». | `interfaces_view.rs`, à chaque image de cette vue. |
 | `interfaces_pads.rs` | Section « Manettes » de la vue Interfaces : voyant, nom, « lue par le système » ou « lue en direct (HID) », « Utilisée », vue en direct (gâchettes, sticks, boutons allumés), « Assignations des manettes » (repliée : un menu par entrée, `PadAction::choices`), « Revenir au préréglage « Lyres » ». | `interfaces_view.rs`. |
 | `interfaces_view.rs` | Vue « Interfaces » : la section DMX (`dmx_routes.rs`), écrans (inaccessibles signalés, sorties qui attendent leur écran), cartes (VPN et 169.254 signalés), nodes, boîtiers USB (état d'après la liste et d'après leur fil : `box_state` ; boîtiers attendus mais pas branchés), puis les contrôleurs MIDI (`interfaces_midi.rs`). | `main.rs::central_view` (vue Interfaces). |

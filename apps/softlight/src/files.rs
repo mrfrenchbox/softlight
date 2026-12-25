@@ -253,6 +253,18 @@ impl Files {
         }
     }
 
+    /// The sound input timecodes come by; `None`: the system's.
+    #[must_use]
+    pub const fn timecode_input(&self) -> &Option<String> {
+        &self.preferences.timecode_input
+    }
+
+    pub fn remember_timecode_input(&mut self, device: &Option<String>) {
+        if self.preferences.timecode_input != *device {
+            self.remember(|p| p.timecode_input.clone_from(device));
+        }
+    }
+
     /// The phones paired on this computer.
     #[must_use]
     pub fn phones(&self) -> Vec<sl_remote::Phone> {

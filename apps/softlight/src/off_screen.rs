@@ -28,7 +28,8 @@ pub fn picture(name: &str, size: Vec2, events: &[Vec<egui::Event>], mut draw: im
     let ctx = egui::Context::default();
     theme::apply(&ctx);
     let mut shown = None;
-    for frame in 0..FRAMES + events.len() {
+    // As many frames after the events: a menu opens, then finds its size.
+    for frame in 0..2 * FRAMES + events.len() {
         let mut input = egui::RawInput {
             screen_rect: Some(Rect::from_min_size(Pos2::ZERO, size)),
             time: Some(frame as f64 * 0.5),

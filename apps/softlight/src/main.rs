@@ -159,6 +159,7 @@ mod tiles;
 mod tiles_ui;
 mod timeline;
 mod timeline_ui;
+mod timecode;
 mod timelines_ui;
 mod video_convert;
 mod video_play;
@@ -249,6 +250,8 @@ struct DesignApp {
     listen: listen::Listen,
     /// The videos' sound, played in the background.
     sound: sound::Sound,
+    /// The timecodes received, that a big timeline may follow.
+    timecode: timecode::Timecodes,
     /// The real patch: fixture types, fixtures, addresses, destinations.
     patch: sl_show::Show,
     /// The DMX output: off at launch and whenever another show is put in
@@ -378,6 +381,8 @@ impl DesignApp {
         let remote = if capture.active() { remote::Remote::default() } else { remote::Remote::start(files.remote(), files.phones()) };
         let listen = if capture.active() { listen::Listen::without_devices() } else { listen::Listen::start(files.tempo_source().clone()) };
         let sound = sound::Sound::start(if capture.active() { sound::Choice::default() } else { files.sound().clone() });
+        let interfaces = interfaces::Interfaces::start();
+        let timecode = timecode::Timecodes::new(files.timecode_input().clone(), interfaces.timecodes());
         Self {
             show,
             canvas: CanvasState::default(),
@@ -391,13 +396,14 @@ impl DesignApp {
             monitors,
             monitors_checked: std::time::Instant::now(),
             files,
-            interfaces: interfaces::Interfaces::start(),
+            interfaces,
             midi,
             pads,
             remote,
             remote_view: remote_window::RemoteView::default(),
             listen,
             sound,
+            timecode,
             patch,
             dmx: dmx_output::DmxOutput::default(),
             frames: sl_engine::Frames::default(),
@@ -661,8 +667,23 @@ impl DesignApp {
             });
         egui::Panel::bottom("bottom").resizable(true).default_size(BOTTOM_HEIGHT).frame(panel_frame()).show(ui, |ui| {
             self.panels.timelines.songs.hear(self.sound.song_trouble(&self.show));
+            self.panels.timelines.timecode.see(&self.timecode, &self.listen.devices.inputs);
             panels::bottom_panel(ui, &mut self.show, &mut self.panels, &self.frames);
+            self.follow_timecode_choice();
         });
+    }
+
+    /// What the timelines' panel asked about the sound input a timecode
+    /// comes by: a preference of this computer.
+    fn follow_timecode_choice(&mut self) {
+        let view = &mut self.panels.timelines.timecode;
+        if std::mem::take(&mut view.list_inputs) {
+            self.listen.ask_devices();
+        }
+        if let Some(device) = view.chosen.take() {
+            self.files.remember_timecode_input(&device);
+            self.timecode.choose(device);
+        }
     }
 
     /// The canvas, the patch or the Interfaces view. Returns what the DMX
@@ -736,6 +757,7 @@ impl DesignApp {
         self.pads.input(&mut self.show, now);
         self.remote.input(&mut self.show, now);
         self.listen.input(&mut self.show, now, std::time::Instant::now());
+        self.timecode.input(&mut self.show, self.midi.take_timecodes(), at);
         self.show.update(now);
         self.sound.follow(&self.show, at);
         self.timings.lap(perf::Part::Prepare);

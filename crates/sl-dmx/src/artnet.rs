@@ -25,6 +25,10 @@ pub const ARTNET_PORT: u16 = 6454;
 const ID: &[u8; 8] = b"Art-Net\0";
 /// OpCode of an ArtDmx packet (little-endian on the wire).
 const OP_DMX: u16 = 0x5000;
+/// OpCode of an ArtTimeCode packet.
+const OP_TIME_CODE: u16 = 0x9700;
+/// Size of an ArtTimeCode packet.
+const TIME_CODE_LEN: usize = 19;
 /// Art-Net protocol revision carried in every packet; receivers accept this or higher.
 const PROTOCOL_VERSION: u16 = 14;
 /// Size of the ArtDmx header before the slot data.
@@ -312,6 +316,31 @@ pub fn parse_art_dmx(packet: &[u8]) -> Result<ArtDmx, ParseError> {
     })
 }
 
+/// The time an ArtTimeCode packet carries, as it is on the wire: nothing
+/// says it is a time that exists.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct TimeCode {
+    pub hours: u8,
+    pub minutes: u8,
+    pub seconds: u8,
+    pub frames: u8,
+    /// 0: film (24 frames a second), 1: EBU (25), 2: drop-frame (29.97),
+    /// 3: SMPTE (30).
+    pub kind: u8,
+}
+
+/// The time in `packet`, if it is an ArtTimeCode. Read by the node search
+/// for every datagram that reaches the Art-Net port.
+#[must_use]
+pub fn parse_time_code(packet: &[u8]) -> Option<TimeCode> {
+    let packet = packet.get(..TIME_CODE_LEN)?;
+    if &packet[..8] != ID || u16::from_le_bytes([packet[8], packet[9]]) != OP_TIME_CODE {
+        return None;
+    }
+    let [frames, seconds, minutes, hours, kind] = *packet[14..].as_array::<5>()?;
+    Some(TimeCode { hours, minutes, seconds, frames, kind })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -494,6 +523,14 @@ mod tests {
             AddressError::Net(200).to_string(),
             "Art-Net Net 200 is above 127"
         );
+    }
+
+    #[test]
+    fn a_time_code_packet_is_read_and_nothing_else_is() {
+        let packet = [b"Art-Net\0".as_slice(), &[0x00, 0x97, 0, 14, 0, 0, 24, 59, 30, 21, 1]].concat();
+        assert_eq!(parse_time_code(&packet), Some(TimeCode { hours: 21, minutes: 30, seconds: 59, frames: 24, kind: 1 }));
+        assert_eq!(parse_time_code(&packet[..18]), None);
+        assert_eq!(parse_time_code(&packet_with(&DmxFrame::blackout(), PortAddress::new(5).unwrap())), None);
     }
 
     #[test]

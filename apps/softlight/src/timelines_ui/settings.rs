@@ -7,10 +7,9 @@
 use egui::{RichText, Ui};
 use egui_phosphor::regular as icon;
 
-use super::songs::{self, Songs};
-use super::TimelinesPanel;
+use super::{TimelinesPanel, songs, timecode_menu};
 use crate::model::{MAX_TIMELINES, Show};
-use crate::show_timeline::{AtEnd, BAR, Clock, MAX_LENGTH, MIN_LENGTH, Unit};
+use crate::show_timeline::{AtEnd, BAR, Clock, MAX_LENGTH, MIN_LENGTH, TimecodeSource, Unit};
 use crate::theme;
 
 /// The name of the one looked at, and the list of all.
@@ -62,8 +61,10 @@ pub fn list_menu(ui: &mut Ui, show: &mut Show, state: &mut TimelinesPanel, edita
 }
 
 /// Its clock, its length and its end.
-pub fn settings(ui: &mut Ui, show: &mut Show, songs: &mut Songs, index: usize, editable: bool) {
-    let bpm = show.bpm;
+pub fn settings(ui: &mut Ui, show: &mut Show, state: &mut TimelinesPanel, editable: bool) {
+    let TimelinesPanel { open, songs, timecode, .. } = state;
+    let index = *open;
+    let (bpm, current) = (show.bpm, show.timecode);
     let has_next = index + 1 < show.timelines.len();
     // Another clock under a timeline that plays would make it jump.
     let running = show.running_at(index).is_some();
@@ -72,7 +73,7 @@ pub fn settings(ui: &mut Ui, show: &mut Show, songs: &mut Songs, index: usize, e
         ui.add_enabled_ui(!running, |ui| {
             let mut clock = None;
             egui::ComboBox::from_id_salt("horloge").selected_text(clock_name(&timeline.clock)).show_ui(ui, |ui| {
-                for choice in [Clock::Tempo, Clock::seconds()] {
+                for choice in [Clock::Tempo, Clock::seconds(), Clock::Timecode { source: TimecodeSource::Midi, offset: 0.0 }] {
                     let current = std::mem::discriminant(&choice) == std::mem::discriminant(&timeline.clock);
                     if ui.selectable_label(current, clock_name(&choice)).clicked() && !current {
                         clock = Some(choice);
@@ -87,6 +88,7 @@ pub fn settings(ui: &mut Ui, show: &mut Show, songs: &mut Songs, index: usize, e
             }
         });
         songs::button(ui, songs, timeline, (index, running));
+        timecode_menu::button(ui, timecode, timeline, current);
         length_field(ui, &mut timeline.length, timeline.clock.unit());
         egui::ComboBox::from_id_salt("fin").selected_text(format!("À la fin : {}", end_name(timeline.at_end))).width(170.0).show_ui(ui, |ui| {
             for end in [AtEnd::Stop, AtEnd::Next, AtEnd::Loop] {

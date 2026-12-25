@@ -10,7 +10,8 @@
 //! A tick begins with what the MIDI controllers (`crate::midi`), the
 //! gamepads (`crate::pads`), the phones (`crate::remote`) and the
 //! listening thread (`crate::listen`:
-//! the tempo heard in the sound) sent (before the show is played, so it
+//! the tempo heard in the sound) sent, and the timecodes
+//! (`crate::timecode`) (before the show is played, so it
 //! counts at once) and ends with what the MIDI controllers show back: both work
 //! with the window hidden too.
 //!
@@ -68,6 +69,8 @@ pub(crate) struct Ticking<'a> {
     pub listen: &'a mut crate::listen::Listen,
     /// The videos' sound.
     pub sound: &'a mut crate::sound::Sound,
+    /// The timecodes received.
+    pub timecode: &'a mut crate::timecode::Timecodes,
     /// The last frame's time on egui's clock, and the real time it was
     /// read at: where the show's clock carries on from. `None` until the
     /// window's first frame.
@@ -94,6 +97,7 @@ impl Ticking<'_> {
         self.pads.input(show, now);
         self.remote.input(show, now);
         self.listen.input(show, now, at);
+        self.timecode.input(show, self.midi.take_timecodes(), at);
         show.update(now);
         self.sound.follow(show, at);
         self.send(show);
@@ -145,7 +149,7 @@ impl crate::DesignApp {
     /// The show, and the other parts a tick uses.
     fn ticking(&mut self) -> (&mut Show, Ticking<'_>) {
         let frame = self.frame_start.map(|read_at| (self.last_frame, read_at));
-        let ticking = Ticking { patch: &self.patch, sampled: self.layers.sampled(), buffers: &mut self.buffers, dmx: &mut self.dmx, frames: &mut self.frames, ticks: &mut self.ticks, midi: &mut self.midi, pads: &mut self.pads, remote: &mut self.remote, listen: &mut self.listen, sound: &mut self.sound, frame };
+        let ticking = Ticking { patch: &self.patch, sampled: self.layers.sampled(), buffers: &mut self.buffers, dmx: &mut self.dmx, frames: &mut self.frames, ticks: &mut self.ticks, midi: &mut self.midi, pads: &mut self.pads, remote: &mut self.remote, listen: &mut self.listen, sound: &mut self.sound, timecode: &mut self.timecode, frame };
         (&mut self.show, ticking)
     }
 
@@ -241,7 +245,7 @@ mod tests {
         let mut listen = crate::listen::Listen::without_devices();
         // Two ticks far apart, no picture in between: the window is hidden.
         for seconds in [0, 600] {
-            let mut ticking = Ticking { patch: &patch, sampled: &sampled, buffers: &mut buffers, dmx: &mut dmx, frames: &mut frames, ticks: &mut ticks, midi: &mut midi, pads: &mut pads, remote: &mut crate::remote::Remote::default(), listen: &mut listen, sound: &mut crate::sound::Sound::default(), frame: Some((1.5, launched)) };
+            let mut ticking = Ticking { patch: &patch, sampled: &sampled, buffers: &mut buffers, dmx: &mut dmx, frames: &mut frames, ticks: &mut ticks, midi: &mut midi, pads: &mut pads, remote: &mut crate::remote::Remote::default(), listen: &mut listen, sound: &mut crate::sound::Sound::default(), timecode: &mut crate::timecode::Timecodes::default(), frame: Some((1.5, launched)) };
             ticking.tick(&mut show, launched + Duration::from_secs(seconds), Ticker::Thread);
             let universe = frames.universe(1).unwrap();
             assert_eq!([1, 2, 3].map(|c| universe.levels.get(c).unwrap()), [0, 200, 100], "{seconds} s");
@@ -258,7 +262,7 @@ mod tests {
         let mut midi = crate::midi::Midi::without_devices();
         let mut pads = crate::pads::Pads::without_devices();
         let mut listen = crate::listen::Listen::without_devices();
-        let mut ticking = Ticking { patch: &patch, sampled: &sampled, buffers: &mut buffers, dmx: &mut dmx, frames: &mut frames, ticks: &mut ticks, midi: &mut midi, pads: &mut pads, remote: &mut crate::remote::Remote::default(), listen: &mut listen, sound: &mut crate::sound::Sound::default(), frame: None };
+        let mut ticking = Ticking { patch: &patch, sampled: &sampled, buffers: &mut buffers, dmx: &mut dmx, frames: &mut frames, ticks: &mut ticks, midi: &mut midi, pads: &mut pads, remote: &mut crate::remote::Remote::default(), listen: &mut listen, sound: &mut crate::sound::Sound::default(), timecode: &mut crate::timecode::Timecodes::default(), frame: None };
         let launched = Instant::now();
         let after = |ms: u64| launched + Duration::from_millis(ms);
         // The playback thread wakes while the window is still being made:

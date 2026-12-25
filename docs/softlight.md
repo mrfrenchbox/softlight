@@ -560,10 +560,17 @@ Une grande timeline par morceau : la ligne de temps de toute la chanson, sur laq
 **Créer et régler**
 
 - **+** ajoute une timeline ; le menu à son nom sert à choisir, renommer, dupliquer, supprimer. Il y en a autant que tu veux dans le show.
-- **Son horloge** : « Suit le tempo » (la ligne est en mesures, et suit le BPM quand il change) ou « Secondes ». Changer d'horloge garde chaque chose à son moment.
+- **Son horloge** : « Suit le tempo » (la ligne est en mesures, et suit le BPM quand il change), « Secondes », ou « Timecode ». Changer d'horloge garde chaque chose à son moment.
 - **Avec un morceau** : en « Secondes », « Choisir un morceau… » (mp3, wav, flac, ogg, m4a…). La timeline prend sa durée, dessine sa forme d'onde, et le joue quand elle joue. Plus rapide encore : **glisse un ou plusieurs fichiers son sur la fenêtre**, chacun devient une timeline à son nom. Le fichier reste où il est : si tu changes d'ordinateur, prends-le avec toi (softlight dit à l'ouverture quels fichiers manquent, et la timeline joue sans son).
 - **Sa durée** : glisse le nombre ou double-clique pour le taper (en mesures, ou « 3:25 »).
 - **À la fin** : s'arrêter (elle reste sur son dernier état jusqu'à ce que tu l'arrêtes ou que tu lances une scène), passer à la timeline suivante de la liste, ou recommencer.
+
+**Suivre le timecode d'une autre machine** (table de mixage, lecteur, autre console)
+
+- Horloge « Timecode », puis le bouton à côté : **MIDI** (MTC), **réseau** (Art-Net) ou **entrée son** (LTC, le timecode en son, sur l'entrée de ton choix). Le menu affiche ce qui est reçu, en vert quand ça tourne.
+- **La timeline commence à** : le timecode de son début, tapé (« 1:00:00 ») ou pris au vol avec « Commencer au timecode reçu maintenant ».
+- Appuie sur Lecture : elle attend le timecode, puis va partout où il va, en avant comme en arrière. S'il s'arrête, elle reste où elle est, rien ne s'éteint. S'il avance de travers, elle rattrape doucement, ou saute au-delà d'un cinquième de seconde.
+- « À la fin : timeline suivante » fonctionne : chaque morceau garde son propre début.
 
 **Poser des choses**
 

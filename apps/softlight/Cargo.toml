@@ -40,6 +40,7 @@ sl-hap = { path = "../../crates/sl-hap" }
 sl-midi = { path = "../../crates/sl-midi" }
 sl-mcp = { path = "../../crates/sl-mcp" }
 sl-remote = { path = "../../crates/sl-remote" }
+sl-timecode = { path = "../../crates/sl-timecode" }
 sl-show = { path = "../../crates/sl-show" }
 sl-store = { path = "../../crates/sl-store" }
 sl-usbdmx = { path = "../../crates/sl-usbdmx" }

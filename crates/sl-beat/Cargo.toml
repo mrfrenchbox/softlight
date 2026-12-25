@@ -1,6 +1,6 @@
 [package]
 name = "sl-beat"
-description = "softlight tempo from the sound: beat detection (pure), and a background thread that listens to the computer's own sound or a line/microphone input (cpal)"
+description = "softlight tempo and timecode from the sound: beat detection (pure), and a background thread that listens to the computer's own sound or a line/microphone input (cpal)"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -10,6 +10,7 @@ repository.workspace = true
 
 [dependencies]
 cpal = "0.18.2"
+sl-timecode = { path = "../sl-timecode" }
 
 # Linux: PulseAudio's own protocol, in Rust (no system library), which
 # PipeWire speaks too: it lists the « Monitor of … » sources, the sound the

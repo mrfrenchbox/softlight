@@ -91,6 +91,14 @@ fn images_of_the_big_timelines() {
     show.timelines[0].set_song(crate::show_timeline::Song { path: "/musique/Le tube de l'été (version longue).mp3".into(), seconds: 205.0 }, 120.0);
     let mut state = TimelinesPanel { songs: Songs::knowing("/musique/Le tube de l'été (version longue).mp3", sl_audio::Overview { seconds: 205.0, peaks }), selected: Some(2), ..Default::default() };
     crate::off_screen::picture("timeline-morceau", size, &[], |ui| panel(ui, &mut show, &mut state));
+    // Following a timecode that does not come, its menu open.
+    show.timelines[0].set_clock(crate::show_timeline::Clock::Timecode { source: crate::show_timeline::TimecodeSource::Midi, offset: 3600.0 }, 120.0);
+    show.start_timeline(0, 0.0);
+    show.update(1.0);
+    let mut state = TimelinesPanel::default();
+    state.timecode.see(&crate::timecode::Timecodes::default(), &[]);
+    let on_menu = Pos2::new(622.0, 24.0);
+    crate::off_screen::picture("timeline-timecode", size, &[vec![egui::Event::PointerMoved(on_menu)], vec![click(on_menu, true)], vec![click(on_menu, false)]], |ui| panel(ui, &mut show, &mut state));
     show.timelines.clear();
     crate::off_screen::picture("timeline-vide", size, &[], |ui| panel(ui, &mut show, &mut state));
 }
