@@ -376,16 +376,15 @@ impl Sink {
         }
     }
 
-    /// A mesh of the picture (a surface).
-    pub fn mesh(&mut self, mesh: Mesh) {
+    /// A mesh of the picture (a surface), laid with its fusion
+    /// (`blend_draw`).
+    pub fn mesh(&mut self, mesh: Mesh, laying: &crate::blend_draw::Laying<'_>) {
         match &self.keystone {
             Some(k) => {
                 let bent = bend_mesh(&mesh, k, &mut self.budget);
-                self.painter.add(Shape::mesh(bent));
+                laying.lay(&self.painter, bent);
             }
-            None => {
-                self.painter.add(Shape::mesh(mesh));
-            }
+            None => laying.lay(&self.painter, mesh),
         }
     }
 

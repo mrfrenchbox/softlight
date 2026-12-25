@@ -112,6 +112,11 @@ impl Bench {
     pub(super) fn set(&mut self, setting: Setting, value: Value) {
         self.show.live.set(setting, value);
     }
+
+    /// The pixels of an RGBA texture drawn on this bench's card.
+    pub(super) fn read_back(&self, texture: &wgpu::Texture) -> Vec<[u8; 4]> {
+        self._card.read_back(texture)
+    }
 }
 
 pub(super) const DRAWN: Work = Work { drawn: 1, kept: 0 };

@@ -25,7 +25,7 @@ Modes d'emploi : [creer-des-effets.md](creer-des-effets.md) et [materiaux-isf.md
 
 - **Lyres et wash** : les attributs sont rangés par familles, comme sur une console (Dimmer, Position, Couleur, Gobo, Faisceau, Focus). Seuls les attributs que tous les projecteurs sélectionnés possèdent apparaissent : un wash ne montre ni gobo ni prisme. Un effet au tempo se répartit sur la sélection : Ensemble, Demi-vague ou Vague.
 - **Médias** : les réglages propres à chaque matériau, lus dans son fichier ISF (un nombre dans son unité, une couleur, une case, une liste), avec MIDI et tempo. Sous la bibliothèque : « Nouveau matériau » et « Dossier » pour écrire les siens ; un crayon marque tes fichiers, un triangle rouge un fichier en erreur. Le bouton « Dupliquer (variante) » crée une copie à régler autrement. La liste « Joué sur » mène aux surfaces qui le jouent.
-- **Surfaces** : les réglages du média pour cette surface seulement (le même média peut tourner plus vite ailleurs), l'opacité, la correction de couleur, la fusion (Normal ou Addition) et les découpes. Le **Calage** regroupe :
+- **Surfaces** : les réglages du média pour cette surface seulement (le même média peut tourner plus vite ailleurs), l'opacité, la correction de couleur, la fusion (Normal, Addition, Produit ou Écran) et les découpes. Le **Calage** regroupe :
   - la grille fine (3 × 3, 4 × 4 ou 6 × 6 points, en losanges violets à glisser) ;
   - les bords adoucis ;
   - l'image dans la surface : zoom, décalage, rotation ;
@@ -60,8 +60,8 @@ Modes d'emploi : [creer-des-effets.md](creer-des-effets.md) et [materiaux-isf.md
 
 - Aucune sortie DMX réelle ; le moniteur DMX montre ce qui serait envoyé.
 - Les images sont calculées par la carte graphique ; leur taille se choisit dans l'inspecteur d'une sortie : Légère 640 × 360, Nette 1280 × 720 (par défaut), Full HD 1920 × 1080.
-- Le pixel mapping lit l'image de la surface du dessus seulement : il ne tient pas encore compte des bords adoucis, de la fusion Addition ni du mélange d'opacité avec la surface du dessous. Le moniteur DMX montre ce qui part : la couleur prise à l'image, pixel par pixel pour une barre LED.
-- Le retard de sortie se règle mais n'est pas encore appliqué ; les fusions Produit et Écran ne sont pas encore appliquées (Normal et Addition marchent).
+- Le pixel mapping mélange les surfaces superposées comme les sorties (opacité et fusion) ; il ne tient pas encore compte des bords adoucis. Le moniteur DMX montre ce qui part : la couleur prise à l'image, pixel par pixel pour une barre LED.
+- Le retard de sortie se règle mais n'est pas encore appliqué.
 - Dans les timelines, raccourcir la durée laisse les clés au-delà de la fin, et glisser une clé par-dessus une autre peut les intervertir.
 - Vidéos décodées par le programme `ffmpeg` ; flux live simulés ; pas encore de sortie NDI.
 - L'export SVG écrit les découpes comme des trous ; à la réimportation, chaque trou revient comme une surface séparée.

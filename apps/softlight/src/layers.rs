@@ -45,6 +45,8 @@
 //! for pixel mapping in `layers/read_back.rs`.
 
 #[cfg(test)]
+mod blend_tests;
+#[cfg(test)]
 mod camera_tests;
 #[cfg(test)]
 mod gpu_tests;
@@ -366,6 +368,15 @@ impl Layers {
     #[must_use]
     pub fn trial_texture(&self, surface: SurfaceId) -> Option<TextureId> {
         self.pictures()?.trial_texture(surface)
+    }
+
+    /// The picture on the graphics card behind the texture of a surface or
+    /// of what is tried on one, for the programs that read it themselves
+    /// (`blend_draw`: « Produit », « Écran »).
+    #[must_use]
+    pub fn surface_view(&self, texture: TextureId) -> Option<wgpu::TextureView> {
+        let gpu = self.pictures()?;
+        gpu.chains.iter().find(|chain| chain.drawn && chain.id == texture).map(|chain| chain.picture.view.clone()).or_else(|| gpu.trial_view(texture))
     }
 
     /// Texture of a library entry's thumbnail, once drawn (refreshed only

@@ -60,9 +60,10 @@ pub fn draw_on_black(painter: &Painter, scene: &Scene<'_>, output: &Output, targ
     let s = output.settings;
     let aids = scene.show.aids.on_outputs && scene.show.layout_editable();
     if s.pattern == Pattern::Off {
+        let level = crate::surface_draw::surface_level(scene.show);
         for index in (0..scene.show.surfaces.len()).filter(|i| surface_visible(scene.show, *i)) {
             if let Some(mesh) = output_mesh(scene, &view, index) {
-                sink.mesh(mesh);
+                sink.mesh(mesh, &crate::surface_draw::laying(scene, index, level));
             }
         }
         // Never on the real projection during a show (Live mode).

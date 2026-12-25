@@ -54,6 +54,7 @@ mod bank_cells;
 mod bar_fit;
 mod bars;
 mod between_frames;
+mod blend_draw;
 mod builtin_shaders;
 mod camera;
 mod camera_ui;
@@ -351,6 +352,10 @@ impl DesignApp {
         // The processor drawing alone (no driver for the real card):
         // lighter pictures and a lower cap to start with.
         let card = cc.wgpu_render_state.as_ref().map_or(eframe::wgpu::DeviceType::Other, |state| state.adapter.get_info().device_type);
+        // The programs of « Produit » and « Écran », for every window.
+        if let Some(state) = cc.wgpu_render_state.as_ref() {
+            blend_draw::install(&cc.egui_ctx, state);
+        }
         let start = gpu_choice::start_settings(card);
         let show = first_show(&capture, start.quality);
         let review = capture.active();

@@ -116,7 +116,7 @@ fn setting_tools() -> Vec<Tool> {
         tool("store_scene", "Enregistre ce qui joue comme une nouvelle scène, qui devient la scène en cours. Annulable par Ctrl+Z.", vec![text("name", "le nom de la scène")]),
         tool("update_scene", "Écrit ce qui joue dans la scène en cours. Annulable par Ctrl+Z.", vec![]),
         tool("create_cue", "Crée une cue avec les réglages actuels de ces projecteurs. Annulable par Ctrl+Z.", vec![text("name", "le nom de la cue"), targets()]),
-        tool("set_surface_blend", "Choisit comment une surface se mélange à ce qui est dessous : Normal (elle le cache) ou Addition (ses couleurs s'ajoutent, son noir laisse voir dessous). Annulable par Ctrl+Z.", vec![text("surface", "nom ou numéro de la surface (list_surfaces)"), text("mode", "Normal ou Addition")]),
+        tool("set_surface_blend", "Choisit comment une surface se mélange à ce qui est dessous : Normal (elle le cache), Addition (ses couleurs s'ajoutent, son noir laisse voir dessous), Produit (ses couleurs multiplient ce qui est dessous : son blanc le laisse voir, son noir le cache) ou Écran (l'inverse : son noir laisse voir dessous, son blanc l'éclaircit). Annulable par Ctrl+Z.", vec![text("surface", "nom ou numéro de la surface (list_surfaces)"), text("mode", "Normal, Addition, Produit ou Écran")]),
         tool("set_surface_volume", "Règle le volume de la vidéo que joue une surface (0 muette, 1 son plein), sous le volume général. Annulable par Ctrl+Z.", vec![text("surface", "nom ou numéro de la surface (list_surfaces)"), unit("level", "0 à 1")]),
     ]
 }

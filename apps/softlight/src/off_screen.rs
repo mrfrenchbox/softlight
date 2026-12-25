@@ -27,6 +27,7 @@ pub fn picture(name: &str, size: Vec2, events: &[Vec<egui::Event>], mut draw: im
     let rs = card.render_state();
     let ctx = egui::Context::default();
     theme::apply(&ctx);
+    crate::blend_draw::install(&ctx, &rs);
     let mut shown = None;
     // As many frames after the events: a menu opens, then finds its size.
     for frame in 0..2 * FRAMES + events.len() {

@@ -38,12 +38,12 @@ use crate::tiles::{self, Action, Family};
 
 /// The lowest and highest tempo, as the top bar allows.
 const BPM_RANGE: std::ops::RangeInclusive<f32> = 20.0..=300.0;
-/// « Normal » and « Addition », by their place in `state::BLEND_MODES`:
-/// the two blend modes softlight draws. The others are listed there for
-/// later (« version finale ») and draw as Normal, so the AI is not
-/// offered them.
+/// The blend modes by their place in `state::BLEND_MODES`
+/// (`blend_draw::Blend::from_index`).
 const NORMAL: usize = 0;
 const ADDITION: usize = 1;
+const PRODUCT: usize = 2;
+const SCREEN: usize = 3;
 
 /// What the bridge does around a request.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -359,16 +359,16 @@ fn playing_surface(show: &Show, surface: &str) -> Result<usize, String> {
     Ok(i)
 }
 
-/// The blend mode the AI names (`NORMAL`, `ADDITION`).
+/// The blend mode the AI names, in French or in English.
 fn blend_named(mode: &str) -> Result<usize, String> {
     let folded = fold(mode);
     match folded.as_str() {
         "normal" => Ok(NORMAL),
         "addition" | "add" | "additif" => Ok(ADDITION),
-        _ if ["produit", "multipl", "ecran", "screen"].iter().any(|later| folded.starts_with(later)) => {
-            Err(format!("la fusion « {mode} » n'est pas encore faite dans softlight : Normal ou Addition. Rien n'a été fait."))
-        }
-        _ => Err(format!("fusion « {mode} » inconnue : Normal ou Addition. Rien n'a été fait.")),
+        "screen" => Ok(SCREEN),
+        _ if folded.starts_with("produit") || folded.starts_with("multipl") => Ok(PRODUCT),
+        _ if folded.starts_with("ecran") => Ok(SCREEN),
+        _ => Err(format!("fusion « {mode} » inconnue : Normal, Addition, Produit ou Écran. Rien n'a été fait.")),
     }
 }
 

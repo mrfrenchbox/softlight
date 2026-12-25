@@ -37,6 +37,11 @@ impl Gpu {
         self.trials.iter().find(|t| t.surface == surface && t.drawn).map(|t| t.id)
     }
 
+    /// The picture behind a texture of `trial_texture` (`Layers::surface_view`).
+    pub(super) fn trial_view(&self, texture: TextureId) -> Option<wgpu::TextureView> {
+        self.trials.iter().find(|t| t.drawn && t.id == texture).map(|t| t.picture.view.clone())
+    }
+
     /// Frees the pictures of the surfaces `keep` refuses.
     pub(super) fn free_trials(&mut self, renderer: &mut Renderer, keep: impl Fn(&TrialPicture) -> bool) {
         self.trials.retain(|trial| {

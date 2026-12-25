@@ -30,14 +30,16 @@ fn a_surface_s_blend_mode_is_set_as_the_inspector_sets_it() {
     let chosen = bench.show.live.index(Setting::SurfaceBlend(0));
     assert_eq!(chosen.map(|i| BLEND_MODES[i]), Some("Addition"));
     assert!(bench.show.held_by_hand(Setting::SurfaceBlend(0)), "by hand, over the cues");
-    let why = refusal(ask(&mut bench, blend("Produit")));
-    assert!(why.contains("pas encore"), "a mode not made yet is not offered: {why}");
+    for (asked, named) in [("Produit", "Produit"), ("multiply", "Produit"), ("écran", "Écran"), ("Screen", "Écran"), ("Normal", "Normal")] {
+        assert!(is_done(&ask(&mut bench, blend(asked))), "{asked}");
+        assert_eq!(bench.show.live.index(Setting::SurfaceBlend(0)).map(|i| BLEND_MODES[i]), Some(named), "{asked}");
+    }
     let why = refusal(ask(&mut bench, blend("soustraction")));
-    assert!(why.contains("Normal ou Addition"), "{why}");
+    assert!(why.contains("Normal, Addition, Produit ou Écran"), "{why}");
     let why = refusal(ask(&mut bench, Request::SetSurfaceBlend { surface: "Masque poutre".to_owned(), mode: "Normal".to_owned() }));
     assert!(why.contains("masque"), "a mask plays nothing: {why}");
     assert!(done(&bench.undo()));
-    assert_ne!(bench.show.live.index(Setting::SurfaceBlend(0)), chosen, "Ctrl+Z");
+    assert_eq!(bench.show.live.index(Setting::SurfaceBlend(0)).map(|i| BLEND_MODES[i]), Some("Écran"), "Ctrl+Z: one step back");
 }
 
 #[test]

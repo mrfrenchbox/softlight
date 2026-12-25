@@ -25,6 +25,8 @@ Pour chaque point : **fais**, puis regarde si tu vois ce qui est écrit. Dis à 
 | « Ajouter des projecteurs », vue Patch, destinations DMX | les flèches s'affichent (« 1 → 11 »), plus de carré vide | |
 | Ouvre un deuxième softlight | il est signalé, pas refusé | |
 | Ouvre un show, ne touche à rien pendant deux minutes, puis ferme | pas de question « enregistrer ? », pas de copie `.secours` à côté du show | |
+| Deux surfaces l'une sur l'autre, une sortie vidéo ouverte ; celle du dessus en « Produit », puis en « Écran » (inspecteur, Fusion) | Produit : son blanc laisse voir dessous, son noir cache ; Écran : son noir laisse voir dessous, son blanc éclaircit ; pareil sur la sortie que sur le plan | |
+| La même chose avec une barre LED en pixel mapping sous les deux surfaces, puis le master à moitié, puis Noir | la barre prend la couleur mélangée qu'on voit ; tout baisse avec le master ; Noir éteint tout | |
 
 **Grandes timelines** (panneau du bas, onglet « Grandes timelines ») :
 
@@ -130,7 +132,7 @@ Coche **« Autoriser l'IA »** dans le menu ☰ (personne d'autre ne peut le fai
 | « Déplace telle surface d'un mètre vers la droite », en Édition | elle bouge ; Ctrl+Z la remet | |
 | La même chose en Live | refusé, rien ne bouge | |
 | « Tourne les tubes à 45° » | les tubes tournent, pas les lyres | |
-| « Mets telle surface en Addition », « mets le volume de sa vidéo à 50 % » | c'est fait ; « Produit » est refusé (pas encore dessiné) | |
+| « Mets telle surface en Produit », « mets le volume de sa vidéo à 50 % » | c'est fait (les quatre fusions sont acceptées) | |
 | « Lance telle grande timeline », « pause », « retire-la » | elle part, s'arrête, s'en va | |
 | « Lance l'enchaînement auto » | il part (sans la question du menu : la demande en tient lieu) | |
 | « Prends le tempo au son du PC », « allume le son des vidéos » | c'est fait ; ce ne sont pas des étapes de Ctrl+Z | |

@@ -268,7 +268,7 @@ Avec la case **Pixel mapping** de l'inspecteur (section Couleur), un projecteur 
 - Sur le plan, une barre est couchée de gauche à droite : le pixel 1 est à gauche. Elle mesure toujours 1,10 m, et ne tourne pas encore.
 - Sans pixel mapping, tous les pixels prennent la couleur du projecteur.
 - Quand la fenêtre de softlight est **réduite**, la carte graphique ne dessine plus : les couleurs lues dans l'image restent celles de la dernière image. La lumière continue, avec ces couleurs. Les fondus d'intensité, eux, continuent.
-- Le pixel mapping lit la surface du dessus seulement, sans tenir compte des bords adoucis, de la fusion Addition ni du mélange avec la surface du dessous.
+- Là où des surfaces se superposent, le pixel mapping les mélange comme les sorties vidéo : opacité et fusion (Normal, Addition, Produit, Écran). Il ne tient pas encore compte des bords adoucis d'une surface.
 
 ## Lasers
 
@@ -352,6 +352,15 @@ Sur Mac, un écran « inaccessible » (en recopie, ou derrière certains docks) 
 ## Médias
 
 Onglet **Médias** : un clic sur un média l'ouvre dans l'inspecteur (réglages par défaut des matériaux, variante, surfaces qui le jouent). Glisser un média sur une surface du canevas le joue dessus. Pour choisir ce que joue une surface, le plus simple est la **grille des médias** (ci-dessous). Une image ou une vidéo se règle sur la surface qui la joue (cadrage, couleur, fusion, effets).
+
+**Fusion** (inspecteur de la surface) : comment une surface se mélange à celles qui sont dessous.
+
+- **Normal** la pose par-dessus ; son opacité laisse voir ce qui est dessous.
+- **Addition** ajoute ses couleurs : son noir laisse voir dessous.
+- **Produit** multiplie : son blanc laisse voir dessous, son noir le cache. Pour assombrir, ou découper une forme dans une vidéo avec une image noir et blanc.
+- **Écran** fait l'inverse : son noir laisse voir dessous, son blanc éclaircit. Pour ajouter de la lumière sans tout brûler.
+
+Les sorties vidéo, le plan et le pixel mapping mélangent de la même façon, et le master comme le noir d'urgence ne comptent qu'une fois. Une surface en Produit au-dessus du vide est noire sur les sorties (rien à multiplier) ; sur le plan, elle se mélange au fond gris du plan.
 
 Tes propres matériaux et effets (fichiers `.fs` du dossier `materiaux`) sont retrouvés par leur nom de fichier. Un show passe ainsi du PC au Mac, ou survit au déplacement du dossier du projet, tant que ce dossier contient les mêmes fichiers. Quand tu enregistres un fichier `.fs`, softlight le recharge, variantes comprises (« Dupliquer (variante) »). Si le dossier ne répond plus (clé USB débranchée, réseau coupé), les matériaux déjà chargés continuent de jouer.
 
@@ -791,7 +800,7 @@ L'IA lit l'état du show et envoie des ordres, exactement comme le ferait une ma
 - Régler la couleur, l'intensité et les attributs des projecteurs (pan, tilt, couleur, gobo, prisme, etc.).
 - Jouer un look du panneau Palettes sur des projecteurs ou des groupes.
 - Arrêter les mouvements en cours, relâcher tout (les projecteurs reviennent à la scène).
-- Changer le média et les effets d'une surface, son opacité, sa fusion (Normal ou Addition) et le volume de sa vidéo. Une caméra se met sur une surface comme un autre média, si tu l'as déjà ajoutée à la bibliothèque : l'IA n'en ajoute pas.
+- Changer le média et les effets d'une surface, son opacité, sa fusion (Normal, Addition, Produit ou Écran) et le volume de sa vidéo. Une caméra se met sur une surface comme un autre média, si tu l'as déjà ajoutée à la bibliothèque : l'IA n'en ajoute pas.
 - Sur le plan, en mode Édition seulement et jamais ce qui est verrouillé (lui ou son groupe) : déplacer une surface ou un projecteur, tourner les barres et les tubes. Les places sont en mètres depuis le coin du plateau en haut à gauche (lointain jardin).
 - Lancer une grande timeline depuis son début, la mettre en pause, la retirer.
 - Lancer ou arrêter l'enchaînement auto.

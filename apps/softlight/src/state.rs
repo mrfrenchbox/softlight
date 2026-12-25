@@ -110,7 +110,7 @@ impl Setting {
 }
 
 /// Blend modes offered for surfaces.
-pub const BLEND_MODES: [&str; 4] = ["Normal", "Addition", "Produit (version finale)", "Écran (version finale)"];
+pub const BLEND_MODES: [&str; 4] = ["Normal", "Addition", "Produit", "Écran"];
 
 /// Colour correction of a surface's picture.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, serde::Serialize, serde::Deserialize)]
