@@ -26,10 +26,11 @@ use crate::theme;
 use crate::widgets::{chip, origin_chip, section_header, setting_row};
 
 /// The inspector: the panel for `show.focus`, in a scroll area.
+/// `patch`: the fixtures' card changes it with the plan.
 /// `pins`: what is pinned at the top of the fixtures' panel, a preference
 /// of this computer that its right-clicks change (`inspector_fixtures/pins.rs`).
 /// `monitors`: the displays, offered as an output's destination.
-pub fn inspector(ui: &mut Ui, show: &mut Show, pins: &mut crate::inspector_fixtures::pins::Pins, layers: &Layers, monitors: &[Monitor]) {
+pub fn inspector(ui: &mut Ui, show: &mut Show, patch: &mut sl_show::Show, pins: &mut crate::inspector_fixtures::pins::Pins, layers: &Layers, monitors: &[Monitor]) {
     egui::ScrollArea::vertical()
         .auto_shrink(false)
         .show(ui, |ui| match show.focus {
@@ -39,7 +40,7 @@ pub fn inspector(ui: &mut Ui, show: &mut Show, pins: &mut crate::inspector_fixtu
             Focus::Group(index) => crate::inspector_groups::group_panel(ui, show, index),
             Focus::Scene(index) => scene_panel(ui, show, index),
             Focus::Cue(index) => cue_panel(ui, show, index),
-            Focus::Fixtures => crate::inspector_fixtures::fixtures_panel(ui, show, pins),
+            Focus::Fixtures => crate::inspector_fixtures::fixtures_panel(ui, show, patch, pins),
         });
 }
 

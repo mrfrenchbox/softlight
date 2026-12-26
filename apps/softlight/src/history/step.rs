@@ -17,6 +17,7 @@ use crate::media::Media;
 use super::midi_edit::{MidiEdit, midi_edit};
 use crate::model::{Cue, Element, Group, Mode, Renumber, Renumbering, Scene, Show, Stage};
 use crate::outputs::Output;
+use crate::real_types::new_places::NewPlaces;
 use crate::state::{Setting, State, Value};
 use crate::show_timeline::ShowTimeline;
 use crate::surfaces::Surface;
@@ -76,8 +77,9 @@ pub struct Step {
     pub label: String,
     /// The live settings it changed, numbered as after it.
     pub live: Vec<LiveChange>,
-    /// The live settings that went with their layer: numbered as on the
-    /// side it goes back to next (before it, until undone).
+    /// The live settings that went with their layer, or with the channel a
+    /// fixture's new mode does not have: numbered as on the side they go
+    /// back to next (before it, until undone).
     pub gone: Vec<Kept>,
     pub groups: Option<ListEdit<Group>>,
     pub elements: Option<ListEdit<Element>>,
@@ -101,6 +103,9 @@ pub struct Step {
     /// « Vitesse des moteurs », and what a GDTF file said of a type added.
     pub motion: Option<Pair<crate::motion::MotionTable>>,
     pub patch: Option<Pair<Arc<sl_show::Show>>>,
+    /// Where the attributes of the fixtures it put in another type or mode
+    /// go, back (`before`) and forward (`after`).
+    pub attributes: Option<Pair<Arc<NewPlaces>>>,
     /// The running scene, when a scene stored or deleted changed which
     /// one it is (`put.rs` says when it comes back).
     pub current: Option<Pair<Option<usize>>>,
@@ -137,6 +142,7 @@ pub fn diff(base: &Snapshot, noted: (&State, &BTreeSet<Setting>), now: &Now<'_>,
         ..Step::default()
     };
     step.moved = moves(&base.surfaces, now.surfaces, step.surfaces.as_ref());
+    step.attributes = step.patch.as_ref().and_then(|_| retyped(base, now));
     (step.library, step.media) = library_edit(base, now);
     let places = step.renumbering(Way::Redo);
     (step.live, step.gone) = live_edit(noted, (now.live, now.held), &places);
@@ -180,6 +186,14 @@ fn moves(before: &[Surface], after: &[Surface], edit: Option<&ListEdit<Surface>>
         moves.push((from, *to));
     }
     moves
+}
+
+/// Where the attributes of the fixtures now in another type or mode go,
+/// both ways, if any is.
+fn retyped(base: &Snapshot, now: &Now<'_>) -> Option<Pair<Arc<NewPlaces>>> {
+    let (was, is) = (base.patch.patch(), now.patch.patch());
+    let forward = NewPlaces::between(&base.elements, was, is);
+    (!forward.is_empty()).then(|| Pair { before: Arc::new(NewPlaces::between(now.elements, is, was)), after: Arc::new(forward) })
 }
 
 /// Media the gesture added to the end of the library, and entries whose
@@ -255,6 +269,7 @@ impl Step {
             _ => Renumber::Same,
         };
         Renumbering {
+            attributes: self.attributes.as_ref().map(|places| Arc::clone(places.to(way))),
             surfaces,
             fixtures: of(self.elements.as_ref(), way),
             media,

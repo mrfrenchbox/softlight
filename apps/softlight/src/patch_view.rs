@@ -26,8 +26,8 @@
 //! is applied once the table is drawn. The add dialog is not drawn here
 //! but by `DesignApp::draw_panels`, whatever the view (`add_fixtures`).
 
-mod address;
-mod dip;
+pub mod address;
+pub mod dip;
 mod off_patch;
 
 use std::collections::HashMap;
@@ -276,7 +276,8 @@ fn address_cells(ui: &mut Ui, patch: &sl_show::Patch, state: &mut PatchViewState
         }
         return None;
     };
-    let (shown, asked) = address::address_fields(ui, row.fixture, address, row.footprint, row.editable);
+    let hint = format!("Adresse de départ dans l'univers, de 1 à 512 : le projecteur prend ses {} canaux à partir d'elle", row.footprint);
+    let (shown, asked) = address::address_fields(ui, ui.id().with(("adresse", id)), address, &hint, false, row.editable);
     let preview = (shown != address).then(|| address::problem(patch, row.fixture, shown)).flatten();
     let span = RichText::new(span_text(Some(shown), row.footprint));
     ui.label(if preview.is_some() { span.color(theme::WARN) } else { span });

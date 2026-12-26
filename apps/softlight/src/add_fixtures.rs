@@ -177,15 +177,7 @@ impl AddDialog {
     /// Each fixture's start address, one after the other, moving to the
     /// next universe when one is full. Computed as it goes, nothing kept.
     fn addresses(&self, footprint: u16) -> impl Iterator<Item = Address> {
-        let mut address = self.start;
-        (0..self.count).map(move |_| {
-            if u32::from(address.channel) + u32::from(footprint) - 1 > u32::from(sl_dmx::DMX_SLOT_COUNT) {
-                address = Address { universe: address.universe.saturating_add(1), channel: 1 };
-            }
-            let here = address;
-            address.channel = address.channel.saturating_add(footprint);
-            here
-        })
+        sl_show::in_a_row(self.start, (0..self.count).map(move |_| footprint))
     }
 
     /// The fixtures to add: numbers, names, consecutive addresses. Built
@@ -308,11 +300,11 @@ fn settings(ui: &mut Ui, dialog: &mut AddDialog, show: &Show, patch: &sl_show::S
     egui::Grid::new("ajout").num_columns(2).spacing([theme::UNIT * 2.0, theme::UNIT]).show(ui, |ui| {
         ui.label("Mode");
         let modes: &[sl_show::Mode] = patch.patch().types.get(dialog.fixture_type).map_or(&[], |t| t.modes.as_slice());
-        let current = modes.get(dialog.mode).map_or_else(String::new, |m| format!("{} ({} canaux)", m.name, m.footprint()));
+        let current = modes.get(dialog.mode).map_or_else(String::new, crate::fixture_change::mode_text);
         let mode_before = dialog.mode;
         egui::ComboBox::from_id_salt("mode").selected_text(current).width(280.0).show_ui(ui, |ui| {
             for (index, mode) in modes.iter().enumerate() {
-                ui.selectable_value(&mut dialog.mode, index, format!("{} ({} canaux)", mode.name, mode.footprint()));
+                ui.selectable_value(&mut dialog.mode, index, crate::fixture_change::mode_text(mode));
             }
         });
         if dialog.mode != mode_before {

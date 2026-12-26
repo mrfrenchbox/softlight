@@ -28,7 +28,9 @@
 //! channel tests. A selection of lasers has them in a « Laser » section
 //! instead (pattern, rotation, size, the other channels of its table: what
 //! a laser plays with), under a line saying whether the « Laser » switch
-//! lets them light up (`laser_ui.rs`).
+//! lets them light up (`laser_ui.rs`). « Fiche », the first section, is
+//! what the fixtures are and where they are in DMX (`card.rs`), open at
+//! first in the Patch view.
 //!
 //! With nothing selected it shows the stage's « Plateau » section instead
 //! (`inspector_stage.rs`).
@@ -41,12 +43,14 @@ use egui::{Rect, Response, RichText, Sense, Ui, Vec2};
 use egui_phosphor::regular as icon;
 
 use crate::fixtures::{AttributeEffect, Family};
-use crate::model::{MidiTarget, Show, attr_setting};
+use crate::model::{MidiTarget, Show, View, attr_setting};
 use crate::row_menu::{self, Offer};
 use crate::state::Setting;
 use crate::theme;
 use crate::widgets::{choice_button, default_effect, draw_learning_outline, effect_editor, empty_state, origin_chip, section_header, stop_effect_button};
 
+/// « Fiche »: name, type, mode and DMX address, changed in place.
+mod card;
 /// The colour section, its notes and the « Autres canaux » list.
 pub mod color;
 /// The header: name, real type or models, lock, « Revenir à la scène ».
@@ -86,7 +90,7 @@ const SPREADS: [(&str, f32); 3] = [("Ensemble", 0.0), ("Demi-vague", 0.5), ("Vag
 /// The panel for the selected fixtures, in group order, with `pins` at
 /// the top; when nothing is selected, the stage's size (`inspector_stage`)
 /// and a hint.
-pub fn fixtures_panel(ui: &mut Ui, show: &mut Show, pins: &mut Pins) {
+pub fn fixtures_panel(ui: &mut Ui, show: &mut Show, patch: &mut sl_show::Show, pins: &mut Pins) {
     if show.selection_in_order().is_empty() {
         crate::inspector_stage::stage_section(ui, show);
         empty_state(ui, icon::CURSOR, "Rien de sélectionné", "Clique un projecteur, une surface ou une sortie sur le plan, ou choisis un onglet à gauche.");
@@ -102,11 +106,18 @@ pub fn fixtures_panel(ui: &mut Ui, show: &mut Show, pins: &mut Pins) {
     let lasers = selected.iter().all(|i| show.is_laser(*i));
     let rows = rules::rows(show, &selected);
     let sections = sections_of(&rows, pins, lasers);
-    pinned_area(ui, show, pins, (&rows, &selected), &sections);
+    pinned_area(ui, show, patch, pins, (&rows, &selected), &sections);
     let folded: Vec<Section> = sections.iter().copied().filter(|s| !pins.has_section(*s)).collect();
     for section in folded {
-        let key = if section == Section::Laser { "laser" } else { section.title() };
-        if folding_section(ui, key, section.title(), Some(false), |ui| section_body(ui, show, pins, (&rows, &selected), section)) {
+        // The card opens by itself in the Patch view, whose fixtures it
+        // edits; elsewhere it is folded like the others.
+        let (key, open) = match section {
+            Section::Card if show.view == View::Patch => ("fiche-patch", true),
+            Section::Card => ("fiche", false),
+            Section::Laser => ("laser", false),
+            Section::Family(_) => (section.title(), false),
+        };
+        if folding_section(ui, key, section.title(), open, Some(false), |ui| section_body(ui, show, patch, pins, (&rows, &selected), section)) {
             *pins = pins.with_section_toggled(section);
         }
     }
@@ -132,41 +143,42 @@ pub fn fixtures_panel(ui: &mut Ui, show: &mut Show, pins: &mut Pins) {
 const LASER_FAMILIES: [Family; 4] = [Family::Gobo, Family::Beam, Family::Focus, Family::Other];
 
 /// The sections the selection shows, in the inspector's order, pinned or
-/// not: a family's when one of its rows is there (Couleur always: the
+/// not: Fiche, then a family's when one of its rows is there (Couleur always: the
 /// swatches colour the plan whatever the type), Dimmer only for a row not
 /// pinned on its own; Focus and Autres have only raw values, under
 /// « Valeurs manuelles »; a laser's gobo and beam rows are in « Laser ».
 fn sections_of(rows: &[Row], pins: &Pins, lasers: bool) -> Vec<Section> {
     let has = |family: Family| rows.iter().any(|r| r.attribute.family() == family);
     let unpinned = |families: &[Family]| rows.iter().any(|r| families.contains(&r.attribute.family()) && !pins.has_row(r.attribute));
-    let mut sections: Vec<Section> = Family::ALL
-        .into_iter()
-        .filter(|family| match family {
-            Family::Dimmer => unpinned(&[Family::Dimmer]),
-            Family::Color => true,
-            Family::Focus | Family::Other => false,
-            family => has(*family) && !(lasers && LASER_FAMILIES.contains(family)),
-        })
-        .map(Section::Family)
-        .collect();
+    let families = Family::ALL.into_iter().filter(|family| match family {
+        Family::Dimmer => unpinned(&[Family::Dimmer]),
+        Family::Color => true,
+        Family::Focus | Family::Other => false,
+        family => has(*family) && !(lasers && LASER_FAMILIES.contains(family)),
+    });
+    let mut sections: Vec<Section> = std::iter::once(Section::Card).chain(families.map(Section::Family)).collect();
     if lasers && unpinned(&LASER_FAMILIES) {
         sections.push(Section::Laser);
     }
     sections
 }
 
-/// What a section holds: the palettes line of its family, then its
-/// swatches, joystick or rows (none of them pinned on its own).
-fn section_body(ui: &mut Ui, show: &mut Show, pins: &mut Pins, (rows, selected): (&[Row], &[usize]), section: Section) {
+/// What a section holds: the card, or the palettes line of its family,
+/// then its swatches, joystick or rows (none of them pinned on its own).
+fn section_body(ui: &mut Ui, show: &mut Show, patch: &mut sl_show::Show, pins: &mut Pins, (rows, selected): (&[Row], &[usize]), section: Section) {
     let total = selected.len();
-    let Section::Family(family) = section else {
+    let family = match section {
+        Section::Card => return card::card(ui, show, patch, selected),
+        Section::Family(family) => family,
         // « Laser »: pattern, rotation, size and the other channels of
         // their table, in channel family order.
-        let laser: Vec<&Row> = rows.iter().filter(|r| LASER_FAMILIES.contains(&r.attribute.family()) && !pins.has_row(r.attribute)).collect();
-        for row in laser {
-            attr_row(ui, show, pins, total, row);
+        Section::Laser => {
+            let laser: Vec<&Row> = rows.iter().filter(|r| LASER_FAMILIES.contains(&r.attribute.family()) && !pins.has_row(r.attribute)).collect();
+            for row in laser {
+                attr_row(ui, show, pins, total, row);
+            }
+            return;
         }
-        return;
     };
     if let Some(pool) = crate::fixture_palettes::Pool::of_family(family) {
         palettes::palette_line(ui, show, selected, pool);
@@ -191,7 +203,7 @@ fn section_body(ui: &mut Ui, show: &mut Show, pins: &mut Pins, (rows, selected):
 
 /// « Épinglés »: the pinned rows the selection has, then the pinned
 /// sections it shows, open, and a line; when there is none, how to pin.
-fn pinned_area(ui: &mut Ui, show: &mut Show, pins: &mut Pins, (rows, selected): (&[Row], &[usize]), sections: &[Section]) {
+fn pinned_area(ui: &mut Ui, show: &mut Show, patch: &mut sl_show::Show, pins: &mut Pins, (rows, selected): (&[Row], &[usize]), sections: &[Section]) {
     let pinned_rows: Vec<&Row> = pins.rows().iter().filter_map(|a| rows.iter().find(|r| r.attribute == *a)).collect();
     let pinned_sections: Vec<Section> = pins.sections().iter().copied().filter(|s| sections.contains(s)).collect();
     if pinned_rows.is_empty() && pinned_sections.is_empty() {
@@ -207,7 +219,7 @@ fn pinned_area(ui: &mut Ui, show: &mut Show, pins: &mut Pins, (rows, selected): 
         }
     }
     for section in pinned_sections {
-        if pinned_section(ui, section.title(), |ui| section_body(ui, show, pins, (rows, selected), section)) {
+        if pinned_section(ui, section.title(), |ui| section_body(ui, show, patch, pins, (rows, selected), section)) {
             *pins = pins.with_section_toggled(section);
         }
     }
@@ -223,7 +235,7 @@ fn manual_values(ui: &mut Ui, show: &mut Show, pins: &mut Pins, rows: &[Row], to
     if manual.is_empty() {
         return;
     }
-    folding_section(ui, "valeurs-manuelles", "Valeurs manuelles", None, |ui| {
+    folding_section(ui, "valeurs-manuelles", "Valeurs manuelles", false, None, |ui| {
         ui.label(RichText::new("Canal par canal, pour tester. Pour jouer : panneau Palettes, en bas.").small().color(theme::TEXT_FAINT));
         for family in Family::ALL {
             let family_rows: Vec<&&Row> = manual.iter().filter(|r| r.attribute.family() == family).collect();
@@ -238,17 +250,17 @@ fn manual_values(ui: &mut Ui, show: &mut Show, pins: &mut Pins, rows: &[Row], to
     });
 }
 
-/// A section with a quiet title that folds, folded at first; open or
-/// folded is remembered by egui under `key` for the session (the same for
+/// A section with a quiet title that folds, `open` or folded at first,
+/// then as egui remembers it under `key` for the session (the same for
 /// every selection, whatever the title counts). A click on the title opens
 /// or folds it, as its arrow does; its right-click pins it when `pinned`
 /// says whether it is (`None`: it cannot be). Returns whether
 /// « Épingler en haut » was chosen.
-fn folding_section(ui: &mut Ui, key: &str, title: &str, pinned: Option<bool>, add_body: impl FnOnce(&mut Ui)) -> bool {
+fn folding_section(ui: &mut Ui, key: &str, title: &str, open: bool, pinned: Option<bool>, add_body: impl FnOnce(&mut Ui)) -> bool {
     ui.add_space(theme::UNIT * 0.5);
     let id = ui.make_persistent_id(("fixture-section", key));
     let mut title_response = None;
-    let mut header = CollapsingState::load_with_default_open(ui.ctx(), id, false).show_header(ui, |ui| {
+    let mut header = CollapsingState::load_with_default_open(ui.ctx(), id, open).show_header(ui, |ui| {
         let tip = if pinned.is_some() { "Clic : ouvrir ou replier · clic droit : épingler en haut" } else { "Clic : ouvrir ou replier" };
         title_response = Some(ui.add(section_title(title)).on_hover_text(tip));
     });

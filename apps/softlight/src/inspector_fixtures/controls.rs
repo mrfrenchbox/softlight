@@ -65,7 +65,7 @@ pub fn controls_section(ui: &mut Ui, show: &mut Show, selected: &[usize]) {
         return;
     }
     let asking = Id::new("softlight-commande-a-confirmer");
-    folding_section(ui, "Contrôle", "Contrôle", None, |ui| {
+    folding_section(ui, "Contrôle", "Contrôle", false, None, |ui| {
         ui.label(RichText::new(format!("Une commande est tenue {HOLD:.0} s puis relâchée ; jamais enregistrée dans une scène.")).small().color(theme::TEXT_FAINT));
         // Kept as an `Option`, read back as one: egui keeps by type.
         let mut waiting = ui.data(|d| d.get_temp::<Option<String>>(asking)).flatten();

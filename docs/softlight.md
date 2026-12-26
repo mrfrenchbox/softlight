@@ -117,11 +117,28 @@ Ctrl+Z remet l'ancienne taille et tout ce qui avait bougé (voir « Annuler et r
 ### Épinglés en haut, le reste replié
 
 - En haut, **Épinglés** : les réglages que tu touches le plus. Au départ, l'intensité.
-- Clic droit sur un réglage (son nom ou son curseur), **Épingler en haut** : il passe dans les épinglés, dans l'ordre où tu les épingles. Clic droit sur le titre d'une section (Dimmer, Position, Couleur, Gobo, Faisceau, Laser), **Épingler en haut** : la section entière reste ouverte en haut, par exemple les pastilles de couleur ou le joystick. **Ne plus épingler** au même endroit.
+- Clic droit sur un réglage (son nom ou son curseur), **Épingler en haut** : il passe dans les épinglés, dans l'ordre où tu les épingles. Clic droit sur le titre d'une section (Fiche, Dimmer, Position, Couleur, Gobo, Faisceau, Laser), **Épingler en haut** : la section entière reste ouverte en haut, par exemple les pastilles de couleur ou le joystick. **Ne plus épingler** au même endroit.
 - Ce sont des réglages de cet ordinateur, gardés d'un lancement à l'autre et pour tous les shows ; un épinglé que la sélection n'a pas ne s'affiche pas. Les autres canaux d'un fichier GDTF (shows automatiques, programmes…) ne s'épinglent pas : ils changent d'un modèle à l'autre.
 - Les autres sections sont repliées au départ. Un clic sur leur titre les ouvre ou les replie ; softlight s'en souvient jusqu'à ce que tu le fermes.
 - Le clic droit d'un réglage propose aussi **Assigner au MIDI** (ou à la manette) et **Effet au tempo** (**Arrêter l'effet au tempo** quand il tourne). Il s'ouvre au relâché du bouton, même si la souris a un peu bougé.
 - Devant le nom d'un réglage, un piano dit qu'un contrôle le pilote (son survol dit lequel, et la touche de la manette) ; un métronome, qu'un effet au tempo le fait bouger. Sous un effet en cours, **Arrêter l'effet** l'arrête d'un clic.
+
+### La fiche : nom, mode et adresse
+
+**Fiche**, la première section, dit ce qu'est un projecteur et où il est en DMX. Tout s'y change sur place, sans rien supprimer, et s'annule avec Ctrl+Z. Elle est repliée au départ comme les autres, sauf dans la vue Patch, où elle est ouverte.
+
+- **Nom** : il change à chaque lettre, sur le plan, dans les listes et dans le patch. 64 caractères au plus. Un champ vidé remet le nom d'avant.
+- **Mode** : les modes du projecteur, avec leur nombre de canaux. En changer **garde le projecteur** à sa place sur le plan, dans ses groupes, ses scènes, ses cues, ses timelines et ses assignations MIDI. Un réglage reste quand son canal fait la même chose dans les deux modes ; un « autre canal » est retrouvé par son nom. Ce que le nouveau mode n'a pas est oublié, et Ctrl+Z le rend.
+- **Adresse** : l'univers et l'adresse de départ, comme dans la vue Patch. **Canaux** dit ce qu'il prend et les petits interrupteurs (DIP) à lever sur l'appareil : « 52 → 99 · leviers 3, 5, 6 ». Sans adresse, **Patcher** lui donne la première place libre.
+- **Quand ça ne tient pas** (le mode prend plus de canaux, ou la place est prise), rien ne change : la fiche dit ce qui gêne (« Étendu » prend 21 canaux et chevauche « Spot 4 ») et propose la première place libre. **Le mettre en 1.052** fait les deux d'un coup, **Ne rien changer** laisse tout comme avant.
+- **Localiser** : fait clignoter la sélection sur le plan. Marche aussi en Live, où le reste de la fiche se lit mais ne se change pas.
+
+Avec plusieurs projecteurs :
+
+- Chaque type est sur sa ligne avec leur nombre (« 3 × Générique · LED RGBW ») et son mode : en choisir un le donne à tous ceux de ce type.
+- **Départ**, puis **Adresser à la suite à partir de 1.001** : l'un après l'autre, dans l'ordre de leurs numéros, et dans l'univers suivant quand un est plein. Leurs anciennes places comptent comme libres.
+
+### Ses réglages
 
 Avec un seul projecteur :
 
@@ -749,7 +766,7 @@ La règle de priorité du cahier des charges (4.9) : ce que tu règles à la mai
 
 - **Ctrl+Z** annule, **Ctrl+Y** ou **Ctrl+Maj+Z** refait (⌘ sur Mac). Aussi dans le menu ☰, qui dit ce qui sera annulé : « Annuler : Déplacer la surface », « Refaire : Intensité »… La barre d'état dit ce qui a été fait.
 - Une seule liste pour tout le show : le plan, les surfaces et leurs découpes, les médias et leurs réglages (lecture des vidéos comprise), les effets, les scènes, les cues, les timelines, les groupes, les sorties et leur calage, l'écran de chaque sortie, le patch, les assignations MIDI faites ou retirées dans la liste de contrôle, les notes, la taille du plateau, et les réglages de l'inspecteur. La vue Patch n'a plus de boutons à elle.
-- Un geste est une seule étape : un glisser de coin, un glisser de curseur, un nom tapé (validé quand tu quittes le champ), un ajout de projecteurs, un appui long sur une flèche. Garder Ctrl+Z enfoncé n'annule qu'une étape.
+- Un geste est une seule étape : un glisser de coin, un glisser de curseur, un nom tapé (validé quand tu quittes le champ, ou dès que tu appuies ailleurs), un ajout de projecteurs, un appui long sur une flèche. Garder Ctrl+Z enfoncé n'annule qu'une étape.
 - Ne sont pas des étapes : ce que fait un contrôleur (un Flash relâché, un Toggle, un fader, un temps de fondu), une assignation MIDI apprise en bougeant un contrôle, une copie « Convertir en HAP » qui arrive dans la bibliothèque. Ils ne vident pas non plus ce qui peut être refait.
 - 200 étapes au plus. La liste repart à zéro quand tu ouvres un autre show (ouvrir n'est pas une étape).
 - **Ce qui se joue ne s'annule pas** et ne bouge pas quand tu annules : lancer une scène, une cue, Go, le master, le noir, le tempo, les fondus en cours, ce que tient un contrôleur, l'instant où en est chaque vidéo. Si tu lances une scène, ce que tu avais changé dans les réglages avant ne revient plus par Ctrl+Z (ce serait un saut de lumière) ; le reste (une surface déplacée, une scène enregistrée…) s'annule toujours. Un réglage qu'un contrôleur a bougé depuis reste où le contrôleur l'a mis.

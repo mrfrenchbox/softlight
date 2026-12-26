@@ -13,8 +13,10 @@ use crate::model::{Anchor, Focus, Kind, Mode, Stage};
 use crate::patch_bridge::{GroupChoice, add};
 use crate::state::{Setting, Value};
 
+mod modes;
 mod random;
 mod review;
+mod typing;
 
 /// A show, its patch and its history, as the window holds them.
 pub struct Bench {
@@ -149,6 +151,16 @@ fn gestures() -> Vec<(&'static str, Gesture)> {
         }),
         ("adresse", |_, p| p.apply(sl_show::Command::SetAddress(FixtureId(1), Some(Address { universe: 3, channel: 100 }))).unwrap()),
         ("dépatcher", |_, p| p.apply(sl_show::Command::RemoveFixture(FixtureId(2))).unwrap()),
+        ("nom", |s, p| {
+            let bar = s.elements.iter().position(|e| e.fixture == Some(3)).unwrap();
+            crate::fixture_change::rename(s, p, bar, "Cour haut");
+        }),
+        ("mode et adresse", |s, p| {
+            let two = [FixtureId(1), FixtureId(2)];
+            add(s, p, two.map(|id| Fixture { id: FixtureId(id.0 + 70), name: "Barre".to_owned(), fixture_type: builtin::LED_BAR_RGB_16, mode: 2, address: None, position: Position::default() }).into(), Kind::LedBar, &GroupChoice::Without).unwrap();
+            let wanted = crate::fixture_change::Wanted { fixtures: two.map(|id| FixtureId(id.0 + 70)).into(), mode: Some(0), start: Some(Address { universe: 2, channel: 9 }) };
+            crate::fixture_change::change(s, p, &wanted).unwrap();
+        }),
         ("plateau", |s, _| {
             s.resize_stage(Stage::new(30.0, 20.0), Anchor::default()).unwrap();
         }),

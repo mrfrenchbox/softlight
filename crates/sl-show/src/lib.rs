@@ -27,6 +27,6 @@ pub use command::Command;
 pub use fixture_type::{Attribute, CMY_FLAGS, FixtureType, Mode, Resolution};
 pub use lasers::Lasers;
 pub use outputs::OutputSettings;
-pub use patch::{Address, Fixture, FixtureId, Patch, PatchError, Position};
+pub use patch::{Address, Fixture, FixtureId, Patch, PatchError, Position, in_a_row};
 pub use render::Values;
 pub use show::{Show, ShowData};

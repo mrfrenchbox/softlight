@@ -142,7 +142,7 @@ Préparé le 26 décembre 2026, à la demande de l'utilisateur. **Rien n'est cod
 | 1 | **A1. Ajouter des médias par un bouton** (fichiers, dossier entier) | Sur son PC Linux, aucun moyen d'ajouter une vidéo soi-même ; 471 boucles à y mettre | petit | codé, à essayer avec lui |
 | 2 | **A2. Tourner une surface à la main** ; A3, la liste des surfaces lisible | Demandé le 25 décembre pour le masque du vidéoprojecteur | petit à moyen | codés, à essayer avec lui |
 | 3 | **Essai pas à pas** avec lui, puis corrections | Rien de ce qui a été écrit le 25 décembre n'a de compte rendu | selon ce qu'on trouve | un moment ensemble |
-| 4 | **B. Lumières et patch** : une seule sélection, nom et mode changés sans supprimer, carte de l'univers | Dernier écran de l'ergonomie (2.3) | moyen | rien : validé le 26, la fiche d'abord |
+| 4 | **B. Lumières et patch** : une seule sélection, nom et mode changés sans supprimer, carte de l'univers | Dernier écran de l'ergonomie (2.3) | moyen | validé le 26 ; la fiche est codée, à essayer avec lui |
 | 5 | **C1. Appli Android** pour ses téléphones | Choisie le 25 décembre | moyen | sa clé de signature |
 | 6 | **C2. Voir le show en 3D** avec BlenderDMX | Choisi le 25 décembre | gros | à quoi il servira d'abord |
 | 7 | **C3, C4. NDI et autres sources, laser de dessin** | Il a un laser ILDA en USB, une caméra réseau ou NDI, Spout | moyen à gros | lesquels exactement, puis un croquis |

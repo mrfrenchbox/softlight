@@ -226,7 +226,7 @@ mod tests {
         for (name, prepare) in [("mur", (|s: &mut Show| s.turn_surface(1, 30.0)) as fn(&mut Show)), ("masque", |s| s.surfaces[1].mask = true), ("verrou", |s| (s.surfaces[1].mask, s.surfaces[1].locked) = (true, true))] {
             let (mut show, layers, mut pins) = (wall(), Layers::default(), crate::inspector_fixtures::pins::Pins::default());
             prepare(&mut show);
-            crate::off_screen::picture(&format!("inspecteur-{name}"), COLUMN, &[], |ui| crate::inspector::inspector(ui, &mut show, &mut pins, &layers, &[]));
+            crate::off_screen::picture(&format!("inspecteur-{name}"), COLUMN, &[], |ui| crate::inspector::inspector(ui, &mut show, &mut sl_show::Show::new(), &mut pins, &layers, &[]));
         }
     }
 }

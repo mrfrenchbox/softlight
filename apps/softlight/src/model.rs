@@ -57,13 +57,13 @@ mod banks;
 mod bar;
 mod by_hand;
 mod fixture_ops;
-mod forget;
 mod groups;
 mod noted;
 mod hand_state;
 mod happened;
 mod library;
 mod playback;
+mod rebind;
 mod recording;
 mod renumber;
 mod settings;
@@ -697,6 +697,17 @@ pub const fn attr_setting(fixture: usize, attribute: crate::fixtures::Attribute)
     match attribute {
         crate::fixtures::Attribute::Dimmer => Setting::FixtureIntensity(fixture),
         other => Setting::Attr(fixture, other),
+    }
+}
+
+/// The fixture and the attribute a setting is the value of, if it is one:
+/// the way back of `attr_setting`.
+#[must_use]
+pub const fn attribute_of(setting: Setting) -> Option<(usize, crate::fixtures::Attribute)> {
+    match setting {
+        Setting::FixtureIntensity(i) => Some((i, crate::fixtures::Attribute::Dimmer)),
+        Setting::Attr(i, a) => Some((i, a)),
+        _ => None,
     }
 }
 

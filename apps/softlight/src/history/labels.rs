@@ -7,6 +7,8 @@
 //! Called once per step, when it is made (`step::diff`), on the window's
 //! thread.
 
+use sl_show::Fixture;
+
 use super::edit::{ClipEdit, ListEdit, Pair};
 use super::step::Step;
 use crate::model::{Element, Group};
@@ -62,7 +64,7 @@ fn patch(before: &sl_show::Show, after: &sl_show::Show) -> &'static str {
     } else if a.types.len() != b.types.len() {
         "Importer un type de projecteur"
     } else if a.fixtures != b.fixtures {
-        "Adresse DMX"
+        fixtures(&b.fixtures, &a.fixtures)
     } else if before.outputs() != after.outputs() {
         "Destinations DMX"
     } else {
@@ -70,10 +72,22 @@ fn patch(before: &sl_show::Show, after: &sl_show::Show) -> &'static str {
     }
 }
 
-/// What changed of one item: the first of `parts` that differs.
+/// What changed of the patch's fixtures, the same ones before and after:
+/// a mode that does not fit where the fixture is moves it too.
+fn fixtures(before: &[Fixture], after: &[Fixture]) -> &'static str {
+    let count = |differs: fn(&Fixture, &Fixture) -> bool| before.iter().zip(after).filter(|(b, a)| differs(b, a)).count();
+    let kinds = [
+        (count(|b, a| b.mode != a.mode), "Mode du projecteur", "Mode des projecteurs"),
+        (count(|b, a| b.address != a.address), "Adresse DMX", "Adresses DMX"),
+        (count(|b, a| b.name != a.name), "Nom du projecteur", "Noms des projecteurs"),
+    ];
+    kinds.into_iter().find(|(n, ..)| *n > 0).map_or("Patch", |(n, one, several)| if n == 1 { one } else { several })
+}
+
 /// A part of an item, by its name, and whether it differs in two of them.
 type Part<T> = (&'static str, fn(&T, &T) -> bool);
 
+/// What changed of one item: the first of `parts` that differs.
 fn first_of<T>(pair: &Pair<T>, parts: &[Part<T>]) -> Option<&'static str> {
     parts.iter().find(|(_, differs)| differs(&pair.before, &pair.after)).map(|(name, _)| *name)
 }

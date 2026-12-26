@@ -41,7 +41,7 @@ fn full_spot() -> FixtureType {
 
 /// A patch with `extra` types added after the built-in ones, and a show
 /// with one fixture of each type of `kinds`, linked and synced.
-fn rig_of(extra: Vec<FixtureType>, kinds: &[usize]) -> (Show, sl_show::Show) {
+pub fn rig_of(extra: Vec<FixtureType>, kinds: &[usize]) -> (Show, sl_show::Show) {
     let mut show = Show::empty(Path::new("pas-de-materiaux"));
     let mut patch = sl_show::Show::new();
     for ty in extra {

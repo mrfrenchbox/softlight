@@ -78,6 +78,7 @@ mod files;
 mod edit_rules;
 mod error_report;
 mod fine_mesh;
+mod fixture_change;
 mod fixture_delete;
 mod fixture_menu;
 mod fixture_models;

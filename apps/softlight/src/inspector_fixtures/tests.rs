@@ -62,9 +62,10 @@ fn images_of_the_fixture_inspector() {
             prepare(&mut show);
             show
         };
-        let events = click.and_then(|text| crate::off_screen::place_of(size, text, |ui| fixtures_panel(ui, &mut fresh(), &mut pins.clone()))).map(right_click).unwrap_or_default();
+        let mut patch = sl_show::Show::new();
+        let events = click.and_then(|text| crate::off_screen::place_of(size, text, |ui| fixtures_panel(ui, &mut fresh(), &mut patch, &mut pins.clone()))).map(right_click).unwrap_or_default();
         let (mut show, mut pins) = (fresh(), pins.clone());
-        crate::off_screen::picture(name, size, &events, |ui| fixtures_panel(ui, &mut show, &mut pins));
+        crate::off_screen::picture(name, size, &events, |ui| fixtures_panel(ui, &mut show, &mut patch, &mut pins));
     };
     let as_it_is = |_: &mut Show| {};
     picture("inspecteur-lyres", &Pins::default(), None, &as_it_is);
@@ -108,7 +109,7 @@ impl Panel {
         let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, Vec2::new(340.0, 1600.0));
         let input = egui::RawInput { time: Some(self.time), events, screen_rect: Some(screen), ..Default::default() };
         let (show, pins) = (&mut self.show, &mut self.pins);
-        let mut output = self.ctx.run_ui(input, |ui| fixtures_panel(ui, show, pins));
+        let mut output = self.ctx.run_ui(input, |ui| fixtures_panel(ui, show, &mut sl_show::Show::new(), pins));
         output.textures_delta.clear();
         output
     }
@@ -204,14 +205,27 @@ fn a_section_is_pinned_open_from_its_title_and_unpinned_the_same_way() {
 }
 
 #[test]
+fn the_card_is_folded_with_the_others_but_open_in_the_patch_view() {
+    let mut panel = Panel::new(Pins::default());
+    assert!(!panel.places_of("FICHE").is_empty() && panel.places_of("Localiser").is_empty(), "folded at first");
+    panel.show.view = View::Patch;
+    assert!(!panel.places_of("Localiser").is_empty(), "the table's fixtures are edited there");
+    panel.show.view = View::Canvas;
+    assert!(panel.places_of("Localiser").is_empty(), "still folded on the plan");
+    panel.choose("FICHE", "Épingler en haut");
+    assert_eq!(panel.pins.sections(), [pins::Section::Card]);
+    assert!(!panel.places_of("Localiser").is_empty(), "pinned: open everywhere");
+}
+
+#[test]
 fn the_sections_shown_follow_what_is_pinned() {
     let show = spots();
     let selected = show.selection_in_order();
     let rows = rules::rows(&show, &selected);
     let titles = |pins: &Pins| sections_of(&rows, pins, false).iter().map(|s| s.title()).collect::<Vec<_>>();
-    assert_eq!(titles(&Pins::default()), ["Dimmer", "Position", "Couleur", "Gobo", "Faisceau"], "the shutter keeps Dimmer");
+    assert_eq!(titles(&Pins::default()), ["Fiche", "Dimmer", "Position", "Couleur", "Gobo", "Faisceau"], "the shutter keeps Dimmer");
     let both = Pins::default().with_row_toggled(Attribute::Strobe);
-    assert_eq!(titles(&both), ["Position", "Couleur", "Gobo", "Faisceau"], "both its rows pinned: no Dimmer below");
+    assert_eq!(titles(&both), ["Fiche", "Position", "Couleur", "Gobo", "Faisceau"], "both its rows pinned: no Dimmer below");
     let laser = sections_of(&rows, &Pins::default(), true);
     assert_eq!(laser.last(), Some(&pins::Section::Laser), "lasers: their rows in « Laser », after the families");
     assert!(!laser.contains(&pins::Section::Family(Family::Gobo)));

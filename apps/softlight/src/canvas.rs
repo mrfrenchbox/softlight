@@ -26,6 +26,8 @@
 //! grows with the show. Surface pictures arrive ready from the graphics
 //! card (`layers`); nothing here waits.
 
+use std::collections::BTreeSet;
+
 use egui::{Align2, CornerRadius, Pos2, Rect, RichText, Sense, Ui, Vec2};
 use egui_phosphor::regular as icon;
 
@@ -142,9 +144,9 @@ pub struct CanvasState {
     nav: view::Navigation,
     /// The primary-button drag in progress, from its start to its release.
     drag: Option<Drag>,
-    /// The fixture « Localiser » flashes (index in `show.elements`) and
+    /// The fixtures « Localiser » flashes (index in `show.elements`) and
     /// until when (egui's clock, in seconds).
-    locate: Option<(usize, f64)>,
+    locate: Option<(BTreeSet<usize>, f64)>,
     /// What was under the pointer at the last right press that opened a
     /// menu: the menu stays open over several frames and stays about it.
     context_target: Option<Hit>,
@@ -168,7 +170,7 @@ pub struct CanvasState {
 
 impl CanvasState {
     /// Fixtures or surfaces changed numbers (a deletion, an undo, a
-    /// redo): forgets what it kept by number (the fixture « Localiser »
+    /// redo): forgets what it kept by number (the fixtures « Localiser »
     /// flashes, the menu's target, a right press going on), so nothing
     /// lands on the one that took the number.
     pub fn forget_numbers(&mut self) {
@@ -278,9 +280,9 @@ fn respond(ui: &Ui, response: &egui::Response, show: &mut Show, state: &mut Canv
     interact(ui, response, show, state, (hit, t));
     drop_media(response, show, t);
     menus::context_menu(ui, response, show, state, hit, layers);
-    // « Localiser » from a menu, the plan's or a list's.
-    if let Some(index) = crate::fixture_menu::take_locate(ui.ctx()) {
-        state.locate = Some((index, time + LOCATE_SECONDS));
+    // « Localiser » from a menu, the plan's or a list's, or from the card.
+    if let Some(fixtures) = crate::fixture_menu::take_locate(ui.ctx()) {
+        state.locate = Some((fixtures, time + LOCATE_SECONDS));
     }
     let focused = match show.focus {
         Focus::Surface(i) => Some(i),
@@ -336,9 +338,7 @@ fn draw_plan(painter: &egui::Painter, rect: Rect, (show, map): (&Show, &PixelMap
         let hl = Highlight {
             selected: show.focus == Focus::Fixtures && show.selection.contains(&index),
             hovered: hit == Hit::Fixture(index),
-            locating: state
-                .locate
-                .is_some_and(|(i, until)| i == index && time < until),
+            locating: state.locate.as_ref().is_some_and(|(fixtures, until)| time < *until && fixtures.contains(&index)),
         };
         canvas_draw::draw_element(painter, &scene, map, index, hl);
     }
@@ -752,7 +752,7 @@ mod tests {
 
     #[test]
     fn numbers_kept_for_fixtures_are_forgotten_after_a_deletion() {
-        let mut state = CanvasState { locate: Some((4, 12.0)), context_target: Some(Hit::Fixture(4)), ..CanvasState::default() };
+        let mut state = CanvasState { locate: Some((BTreeSet::from([4]), 12.0)), context_target: Some(Hit::Fixture(4)), ..CanvasState::default() };
         let press = crate::right_click::Button { pressed: true, down: true, released: false };
         state.right.follow(press, || Some(Hit::Fixture(4)));
         state.forget_numbers();
