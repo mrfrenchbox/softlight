@@ -2,10 +2,10 @@
 //! channels on 8 rows, a block for each fixture with its name (its number
 //! where the name is too long), the free channels between them, and in red
 //! those several fixtures take (a show written elsewhere: softlight
-//! refuses such an address). To look at and to
-//! choose, not to change: a click on a block selects its fixture
-//! everywhere, like its row in the table. It shows the universe of what
-//! was selected last, or the one picked with its button.
+//! refuses such an address). To look at and to choose, not to change: a
+//! click on a block selects its fixture everywhere, like its row in the
+//! table. It shows the universe of what was selected last, or the one
+//! picked with its button.
 //!
 //! Drawn by `patch_view::patch_view` every frame the Patch view is shown,
 //! on the window's thread, and worked out each time from the patch: a few
@@ -90,7 +90,10 @@ fn runs(patch: &Patch, universe: u16) -> Vec<Run> {
     let blocks: Vec<(usize, u16, u16)> = patch.fixtures.iter().enumerate().filter_map(taken).collect();
     // A run starts where a fixture does, and just after its last channel.
     let starts: BTreeSet<u16> = blocks.iter().flat_map(|(_, first, last)| [*first, last + 1]).chain([1, DMX_SLOT_COUNT + 1]).collect();
-    let run = |(first, next): (&u16, &u16)| Run { first: *first, last: next - 1, holders: blocks.iter().filter(|(_, from, to)| (from..=to).contains(&first)).map(|(index, ..)| *index).collect() };
+    let run = |(first, next): (&u16, &u16)| {
+        let here = blocks.iter().filter(|(_, from, to)| (from..=to).contains(&first));
+        Run { first: *first, last: next - 1, holders: here.map(|(index, ..)| *index).collect() }
+    };
     starts.iter().zip(starts.iter().skip(1)).map(run).collect()
 }
 
