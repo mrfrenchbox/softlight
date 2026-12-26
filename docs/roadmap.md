@@ -148,7 +148,7 @@ Préparé le 26 décembre 2026, à la demande de l'utilisateur. **Rien n'est cod
 | 7 | **C3, C4. NDI et autres sources, laser de dessin** | Proposés, sans réponse | moyen à gros | son matériel |
 | 8 | **D. Petites idées** | Section 7 des propositions | petit | son choix |
 
-À part, dès qu'il est d'accord : **E. publier la bêta** Windows et Mac. Et plus tard, ce que le cahier des charges prévoit encore (lot F).
+À part : **E. la bêta** Windows et Mac, [publiée le 26 décembre](https://github.com/mrfrenchbox/softlight/releases/tag/beta-2026-12-26). Et plus tard, ce que le cahier des charges prévoit encore (lot F).
 
 ## 6. Sources
 

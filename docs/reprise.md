@@ -9,14 +9,15 @@
 - **Vérifié surtout par les tests** : l'utilisateur a lancé cette version trois fois le 25 décembre (une fois avec le show du 20 décembre et un vidéoprojecteur), sans compte rendu point par point. L'essai pas à pas reste à faire : `docs/vagues/essai-nuit-2026-12-25.md`.
 - **Ce qui a été fait** : `docs/vagues/nuit-2026-12-25.md` et `docs/vagues/suite-2026-12-25.md` (décisions, choix faits sans l'utilisateur à relire avec lui).
 - **Canevas au format 7** : un show enregistré par cette version ne s'ouvre pas dans une plus ancienne, dont les versions d'essai en ligne (Windows du 20 décembre, Mac du 25). Mettre tous les ordinateurs à jour ensemble. Les sept shows de l'utilisateur (12-13 et 20 décembre) s'ouvrent avec tout, vérifié sur des copies.
+- **Bêta en ligne depuis le 26 décembre**, avec son accord : [beta-2026-12-26](https://github.com/mrfrenchbox/softlight/releases/tag/beta-2026-12-26), Windows et Mac, fabriquée par GitHub depuis `main` (`ef0b059`). Pas encore lancée sur un vrai PC ni un vrai Mac. Pour la prochaine : `docs/vagues/suite-2026-12-26.md`, lot E.
 - **Programme** : `cd ~/softlight && cargo build --release -p softlight -p sl-mcp -p sl-test`, puis `target/release/softlight` lancé depuis `~/softlight`. Il y trouve tout seul les matériaux de l'utilisateur (`~/softlight/materiaux`), sans le lien posé dans la copie `nuit`.
 
 **Prochain travail** : `docs/roadmap.md`, section 5 « Ce qui manque » ; croquis, pièges et questions dans `docs/vagues/suite-2026-12-26.md`. Rien de nouveau ne se code sans l'accord de l'utilisateur (`CLAUDE.md`).
 
 **Attend l'utilisateur** :
 
-1. Ses réponses aux quatre questions de `suite-2026-12-26.md` (ajouter des médias par un bouton, tourner une surface, lumières et patch, son matériel), et l'essai pas à pas.
-2. Son accord pour publier une bêta Windows et Mac dans les Releases GitHub (celles en ligne sont des essais, la version Windows date du 20 décembre). Les deux zips sont prêts : fabriqués par GitHub depuis `main` (`0ac9f49`) le 26 décembre, ouverts et complets, gardés 30 jours dans l'onglet Actions. Jamais lancés sur un vrai PC ni un vrai Mac.
+1. Ses réponses aux questions de `suite-2026-12-26.md` (ajouter des médias par un bouton, tourner une surface, lumières et patch, son matériel), et l'essai pas à pas.
+2. Dire si on retire de la page des versions les deux essais de décembre (Windows du 20, Mac du 25) : ils n'ouvrent pas les shows au format 7.
 3. Des photos et vidéos de soirée pour la page d'accueil ; l'image actuelle montre la colonne de droite d'avant le 25 décembre.
 4. Faire essayer softlight et recueillir les retours dans les Issues.
 
