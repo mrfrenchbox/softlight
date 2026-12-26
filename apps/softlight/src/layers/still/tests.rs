@@ -346,58 +346,40 @@ fn work_counts_drawn_and_kept_surfaces() {
     assert_eq!(work, Work { drawn: 1, kept: 2 });
 }
 
-/// The fingerprint of a library entry's thumbnail, every image decoded.
+/// The fingerprint of a library entry's thumbnail.
 fn thumb(media: &Media) -> Option<Fingerprint> {
-    thumbnail_fingerprint(media, &media.defaults, (96, 54), &Internal::new(), &mut |_| Some(DECODED))
+    thumbnail_fingerprint(media, &media.defaults, (96, 54), &Internal::new(), None)
 }
 
 #[test]
-fn a_video_s_thumbnail_is_one_picture_of_its_file() {
-    let clip = crate::media::from_file(Path::new("clip.mp4")).unwrap();
-    let base = thumb(&clip);
-    assert!(base.is_some(), "a still picture: not asked for again once drawn");
-    assert_eq!(thumb(&clip), base, "the same for as long as the show is open, whatever happens to the file");
-    let other = crate::media::from_file(Path::new("autre.mp4")).unwrap();
-    assert_ne!(thumb(&other), base, "another file");
-    // The large preview plays it: its own picture each time.
-    assert_ne!(whole(&clip, &clip.defaults, &Internal::new()), base);
-}
-
-#[test]
-fn a_video_s_thumbnail_is_asked_for_until_a_first_picture_came() {
-    let clip = crate::media::from_file(Path::new("clip.mp4")).unwrap();
-    let wanted = thumb(&clip);
-    // Nothing decoded yet: not kept, so the next pass asks again.
-    let waiting = kept_after_draw(wanted, false, true);
-    assert_eq!(waiting, None);
-    assert!(!keeps(wanted, waiting));
-    // One picture drawn: kept, the video is not asked for any more.
-    assert!(keeps(wanted, kept_after_draw(wanted, true, true)));
-}
-
-#[test]
-fn a_video_that_cannot_be_read_is_tried_again_every_ten_seconds_only() {
-    assert!(asks_video(None, 12.0), "never seen failing: asked for");
-    // Seen failing at 12 s: left alone, so its player is retired...
-    assert!(!asks_video(Some(12.0), 12.4));
-    assert!(!asks_video(Some(12.0), 12.0 + VIDEO_RETRY_EVERY - 0.1));
-    // ... then tried once more (the file may have finished copying).
-    assert!(asks_video(Some(12.0), 12.0 + VIDEO_RETRY_EVERY));
-    assert!(asks_video(Some(12.0), 3.0), "the clock went back: tried again");
-    assert!((VIDEO_RETRY_EVERY - 10.0).abs() < f64::EPSILON);
-}
-
-#[test]
-fn other_thumbnails_are_as_their_preview() {
-    let show = Show::empty(Path::new("pas-de-materiaux"));
-    let solid = &show.library[show.find_media("Couleur unie").unwrap()];
-    let image = crate::media::from_file(Path::new("logo.png")).unwrap();
-    let internal = Internal::new();
-    for media in [solid, &image] {
-        let whole = whole(media, &media.defaults, &internal);
-        assert!(whole.is_some());
-        assert_eq!(thumb(media), whole);
+fn a_file_s_thumbnail_is_one_picture_of_it_whatever_happens_to_the_file() {
+    for (name, other) in [("clip.mp4", "autre.mp4"), ("logo.png", "autre.png")] {
+        let [file, other] = [name, other].map(|name| crate::media::from_file(Path::new(name)).unwrap());
+        let base = thumb(&file);
+        assert!(base.is_some(), "still: its file is not read again once it is drawn");
+        assert_ne!(thumb(&other), base, "another file");
+        // The large preview shows the file itself.
+        assert_ne!(whole(&file, &file.defaults, &Internal::new()), base);
     }
+}
+
+#[test]
+fn an_entry_is_known_by_its_file_or_its_shader_not_by_its_settings() {
+    let mut show = Show::empty(Path::new("pas-de-materiaux"));
+    let solid = solid(&show);
+    let base = subject(&show.library[solid]);
+    show.library[solid].defaults.values[1][0] = 0.25;
+    show.library[solid].name = "Autre nom".to_owned();
+    assert_eq!(subject(&show.library[solid]), base);
+    assert_ne!(subject(&show.library[show.find_media("Plasma").unwrap()]), base);
+}
+
+#[test]
+fn a_material_s_thumbnail_is_as_its_preview() {
+    let show = Show::empty(Path::new("pas-de-materiaux"));
+    let solid = &show.library[solid(&show)];
+    assert!(thumb(solid).is_some());
+    assert_eq!(thumb(solid), whole(solid, &solid.defaults, &Internal::new()));
     let plasma = &show.library[show.find_media("Plasma").unwrap()];
     assert_eq!(thumb(plasma), None, "a moving material's thumbnail still moves");
 }

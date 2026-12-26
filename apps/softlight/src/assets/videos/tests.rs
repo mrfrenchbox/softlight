@@ -137,14 +137,6 @@ fn a_video_that_cannot_play_says_why_unless_ffmpeg_is_missing() {
 }
 
 #[test]
-fn a_thumbnail_takes_a_picture_a_player_already_gave() {
-    let mut videos = with(HEAD, "clip.mov", Status::Playing, 0.0);
-    assert!(videos.request(HEAD, Path::new("clip.mov"), &want()).is_some());
-    assert!(videos.thumbnail(Path::new("clip.mov")).is_some());
-    assert_eq!(videos.playing.len(), 1, "no player of its own");
-}
-
-#[test]
 fn only_the_picture_under_the_pointer_moves_and_on_one_core() {
     fn opens(_: PathBuf, options: Options) -> Box<dyn Decoder> {
         assert!(options.one_core && !options.card);
@@ -170,8 +162,8 @@ fn the_graphics_card_only_decodes_what_the_show_plays_and_can_be_turned_off() {
     let status = |videos: &Videos, stream: &Stream| videos.playing.get(stream).map(|p| p.player.status());
     assert!(videos.request(HEAD, Path::new("clip.mp4"), &want()).is_some());
     assert_eq!(status(&videos, &HEAD), Some(Status::Playing), "on the card unless told otherwise");
-    let _ = videos.thumbnail(Path::new("autre.mp4"));
-    assert_eq!(status(&videos, &Stream::Thumbnail("autre.mp4".into())), Some(Status::Starting));
+    let _ = videos.hovered(Path::new("autre.mp4"), 0.0);
+    assert_eq!(status(&videos, &Stream::Hovered("autre.mp4".into())), Some(Status::Starting));
     videos.set_card(false);
     assert_eq!(status(&videos, &HEAD), Some(Status::Starting), "opened again without the card");
     assert!(videos.request(HEAD, Path::new("clip.mp4"), &want()).is_some(), "its last picture stays meanwhile");
@@ -313,8 +305,8 @@ fn a_player_made_ready_for_another_in_point_is_left_to_it() {
     assert!(videos.request(HEAD, Path::new("clip.mov"), &want()).is_none(), "a player of its own, starting");
     assert_eq!(videos.players(), 2);
     assert!(videos.playing.contains_key(&ready));
-    // A thumbnail never takes it either.
-    assert!(videos.request(Stream::Thumbnail("clip.mov".into()), Path::new("clip.mov"), &at_two_seconds).is_none());
+    // The one under the grid's pointer never takes it either.
+    assert!(videos.request(Stream::Hovered("clip.mov".into()), Path::new("clip.mov"), &at_two_seconds).is_none());
     assert!(videos.playing.contains_key(&ready));
 }
 

@@ -68,7 +68,8 @@ pub(super) struct Sources {
 
 /// Draws a media (shader, image or video) into `target`. Returns the
 /// picture's own width per height when something was drawn. A video or a
-/// camera is drawn from `shot`, what it gives this frame.
+/// camera is drawn from `shot`, what it gives this frame, and so is an
+/// image for its thumbnail: a small picture instead of the whole file.
 #[allow(clippy::too_many_arguments)] // the pieces of one frame, passed apart to satisfy the borrow checker
 pub(super) fn draw_media(
     programs: &mut Programs,
@@ -94,7 +95,7 @@ pub(super) fn draw_media(
             let pass = Pass { source, params, images: &[], target, mix: 1.0 };
             drawn(programs.record(frame.device, encoder, &pass, &frame.clock), target_aspect)
         }
-        Source::File(path) if media.category != Category::Video => {
+        Source::File(path) if media.category != Category::Video && shot.is_none() => {
             let Some(picture) = assets.image(path) else {
                 crate::gpu_programs::clear(encoder, &target.view);
                 return None;

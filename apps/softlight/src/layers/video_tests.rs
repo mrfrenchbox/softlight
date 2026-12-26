@@ -36,7 +36,7 @@ impl Bench {
     fn draw(&mut self, picture: Picture, size: (u32, u32)) -> Vec<[u8; 4]> {
         let target = Target::new(&self.card.device, "test", size);
         let clock = Clock { time: 0.0, delta: 0.0, frame: 1, beat: 0.0, bpm: 120.0 };
-        let frame = Frame { device: &self.card.device, queue: &self.card.queue, clock, now: 0.0, serial: 1, lead: 0.0 };
+        let frame = Frame { device: &self.card.device, queue: &self.card.queue, clock, serial: 1, lead: 0.0 };
         let mut encoder = self.card.device.create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
         self.programs.begin_frame();
         let path = Path::new("essai.mov");
@@ -150,7 +150,7 @@ fn a_picture_is_sent_to_the_card_once_whoever_shows_it() {
     let path = Path::new("essai.mov");
     let shot = Shot::Picture { stream: Stream::Thumbnail(PathBuf::from("essai.mov")), path, picture };
     let clock = Clock { time: 0.0, delta: 0.0, frame: 1, beat: 0.0, bpm: 120.0 };
-    let frame = Frame { device: &bench.card.device, queue: &bench.card.queue, clock, now: 0.0, serial: 1, lead: 0.0 };
+    let frame = Frame { device: &bench.card.device, queue: &bench.card.queue, clock, serial: 1, lead: 0.0 };
     let target = Target::new(&bench.card.device, "test", (4, 4));
     for _ in 0..3 {
         let mut encoder = bench.card.device.create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
@@ -177,7 +177,7 @@ fn a_picture_the_card_cannot_take_leaves_the_last_one_s_textures() {
     // Fewer bytes than its size says.
     let broken = Picture::new((4, 4), Pixels::Yuv420 { data: vec![0; 20], colors: YuvColors::default() }, &pool);
     let clock = Clock { time: 0.0, delta: 0.0, frame: 2, beat: 0.0, bpm: 120.0 };
-    let frame = Frame { device: &bench.card.device, queue: &bench.card.queue, clock, now: 0.0, serial: 2, lead: 0.0 };
+    let frame = Frame { device: &bench.card.device, queue: &bench.card.queue, clock, serial: 2, lead: 0.0 };
     assert!(bench.textures.upload(&frame, &stream, &broken).is_none());
     assert_eq!(bench.textures.uploaded.get(&stream).map(|u| u.serial), before, "the last picture's textures stay");
 }
@@ -194,7 +194,7 @@ fn cost_of_a_4k_picture_sent_to_the_card() {
     for round in 0..60u8 {
         let picture = Arc::new(flat_yuv(size, [round, 128, 128], YuvColors::default()));
         let shot = Shot::Picture { stream: Stream::Thumbnail(PathBuf::from("essai.mov")), path, picture };
-        let frame = Frame { device: &bench.card.device, queue: &bench.card.queue, clock, now: 0.0, serial: 1, lead: 0.0 };
+        let frame = Frame { device: &bench.card.device, queue: &bench.card.queue, clock, serial: 1, lead: 0.0 };
         let started = std::time::Instant::now();
         let mut encoder = bench.card.device.create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
         bench.programs.begin_frame();

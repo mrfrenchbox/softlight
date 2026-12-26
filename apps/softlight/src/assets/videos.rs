@@ -1,8 +1,9 @@
 //! The video players of the show: one per playhead (`video_play::HeadId`),
 //! so surfaces that play a video alike share a player and those that play
-//! it otherwise have their own, plus one per library thumbnail still
-//! waiting for its picture. A player plays only while something asks for
-//! its pictures; one nobody asked for lately is stopped (`retire_idle`).
+//! it otherwise have their own. A player plays only while something asks
+//! for its pictures; one nobody asked for lately is stopped
+//! (`retire_idle`). The library's thumbnails do not come from here
+//! (`thumbnails.rs`).
 //!
 //! The videos about to start (the next scene's, and those a scene fading
 //! in brings half-way) get their players ahead, waiting at their in point
@@ -11,11 +12,9 @@
 //! at once instead of a moment later (an `ffmpeg` takes about a tenth of a
 //! second to give its first).
 //! A video that cannot be read gives a short reason (`error`), shown by the
-//! media inspector; its thumbnail then leaves it alone (`failed`), so its
-//! player is forgotten like any other, and tries it again now and then. A
-//! playhead that still asks for it opens it again every `RETRY_EVERY`
-//! seconds (a file on a drive plugged in late starts by itself), never
-//! more often, and keeps saying why it failed meanwhile.
+//! media inspector. A playhead that still asks for it opens it again every
+//! `RETRY_EVERY` seconds (a file on a drive plugged in late starts by
+//! itself), never more often, and keeps saying why it failed meanwhile.
 //!
 //! What each file is (`ClipInfo`) is learnt in the background, for every
 //! video of the library (`learn_library`, the `sl_video::Prober`), and
@@ -31,6 +30,7 @@ use std::sync::Arc;
 
 use sl_video::{ClipInfo, Decoder, Failure, Mode, Options, Picture, Player, Playhead, Prober, Span, Status, WantedDevice, Want};
 
+use super::thumbnails;
 use crate::media::{Category, Media, Source};
 use crate::video_play::HeadId;
 
@@ -41,8 +41,6 @@ const IDLE_AFTER: f64 = 2.0;
 const IDLE_FRAMES: f64 = 3.0;
 /// Seconds between two looks at what the players learnt of their files.
 const LEARN_EVERY: f64 = 0.5;
-/// Largest picture a thumbnail's player gives (the preview's size).
-const THUMBNAIL_LIMIT: (u32, u32) = (480, 270);
 /// Seconds between two openings of a video that cannot play and is still
 /// asked for: soon enough for a drive plugged in late, rare enough for a
 /// broken file to cost nothing (one opening, one `ffmpeg` at most).
@@ -67,7 +65,7 @@ pub enum Stream {
     /// A video about to start, waiting at its in point (seconds, as
     /// `f64::to_bits`): the playhead that starts it there takes the player.
     Ready(PathBuf, u64),
-    /// A library thumbnail: the first picture of the file.
+    /// A library thumbnail (`thumbnails.rs`): never a player of this module.
     Thumbnail(PathBuf),
     /// The media grid's picture under the pointer, which moves.
     Hovered(PathBuf),
@@ -246,17 +244,6 @@ impl Videos {
         self.request(ready_at(path, want), path, want);
     }
 
-    /// A picture of `path` for its thumbnail: one a player already gave,
-    /// else the file's first, from a player of its own.
-    pub fn thumbnail(&mut self, path: &Path) -> Option<Arc<Picture>> {
-        let given = self.playing.values().filter(|p| p.path == path).find_map(|p| p.last.clone());
-        if given.is_some() {
-            return given;
-        }
-        let first = Want { head: Playhead::default(), span: Span::OPEN, mode: Mode::Loop, rate: 0.0, limit: THUMBNAIL_LIMIT };
-        self.request(Stream::Thumbnail(path.to_path_buf()), path, &first)
-    }
-
     /// A picture of `path` played in a loop since `seconds`, small and on
     /// its own player, whatever the show does with the same video: the
     /// media grid's, under the pointer. The one before is stopped at once.
@@ -266,18 +253,12 @@ impl Videos {
         let length = self.playing.get(&stream).and_then(|p| p.player.clip()).and_then(|clip| clip.duration);
         let span = Span::of(length, 0.0, 1.0);
         let head = Playhead::start(span).advance(seconds, span, Mode::Loop);
-        self.request(stream, path, &Want { head, span, mode: Mode::Loop, rate: 1.0, limit: THUMBNAIL_LIMIT })
+        self.request(stream, path, &Want { head, span, mode: Mode::Loop, rate: 1.0, limit: thumbnails::LARGEST })
     }
 
     /// Stops the players of pictures under the pointer, but that of `path`.
     pub fn only_hovered(&mut self, path: Option<&Path>) {
         self.playing.retain(|stream, _| !matches!(stream, Stream::Hovered(p) if Some(p.as_path()) != path));
-    }
-
-    /// The thumbnail of `path` has its picture: the player started for it
-    /// alone, if any, is stopped at once, to leave room for the next ones.
-    pub fn thumbnail_taken(&mut self, path: &Path) {
-        self.playing.remove(&Stream::Thumbnail(path.to_path_buf()));
     }
 
     /// Notes this frame's time and stops the players nobody asked for

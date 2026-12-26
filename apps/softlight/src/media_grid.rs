@@ -592,6 +592,23 @@ mod tests {
     }
 
     #[test]
+    fn only_the_pictures_on_screen_are_asked_for() {
+        let mut show = show();
+        show.library = (0..500).map(|n| file(&format!("/v/{n:03}.mp4"))).collect();
+        show.choose_media(&[0]);
+        let ctx = egui::Context::default();
+        let screen = Rect::from_min_size(Pos2::ZERO, Vec2::new(1200.0, 800.0));
+        let mut layers = Layers::default();
+        for time in 0..3 {
+            layers = Layers::default();
+            let input = egui::RawInput { time: Some(f64::from(time)), screen_rect: Some(screen), ..Default::default() };
+            ctx.run_ui(input, |ui| media_grid(ui.ctx(), &mut show, &layers)).textures_delta.clear();
+        }
+        let asked = layers.asked();
+        assert!(asked.contains(&0) && (5..80).contains(&asked.len()), "{asked:?}");
+    }
+
+    #[test]
     fn a_picture_moves_once_the_pointer_has_stayed_on_it() {
         let mut grid = MediaGrid::default();
         grid.hover(Some(2), 10.0);

@@ -241,11 +241,13 @@ fn media_row(ui: &mut Ui, show: &mut Show, index: usize, layers: &Layers) -> egu
         .horizontal(|ui| {
             let (rect, _) = ui.allocate_exact_size(THUMB, Sense::hover());
             ui.painter().rect_filled(rect, CornerRadius::same(3), Color32::BLACK);
-            if let Some(texture) = layers.thumbnail(index) {
+            // Asked for by the rows on screen only: that is what gets it made.
+            let picture = ui.is_rect_visible(rect).then(|| layers.thumbnail(index)).flatten();
+            if let Some(texture) = picture {
                 let uv = egui::Rect::from_min_max(egui::Pos2::ZERO, egui::pos2(1.0, 1.0));
                 ui.painter().image(texture, rect, uv, Color32::WHITE);
             } else {
-                // Not drawn yet, or a camera that is off.
+                // Not drawn yet, a file that cannot be read, or a camera that is off.
                 ui.painter().text(rect.center(), egui::Align2::CENTER_CENTER, category_icon(media.category), egui::FontId::proportional(14.0), theme::TEXT_FAINT);
             }
             let color = if selected { theme::ACCENT } else { theme::TEXT_MUTED };
@@ -312,6 +314,22 @@ mod tests {
 
     fn button(at: egui::Pos2, pressed: bool) -> egui::Event {
         egui::Event::PointerButton { pos: at, button: egui::PointerButton::Primary, pressed, modifiers: egui::Modifiers::NONE }
+    }
+
+    #[test]
+    fn only_the_thumbnails_on_screen_are_asked_for() {
+        let mut show = Show::empty(Path::new("pas-de-materiaux"));
+        show.library = (0..500).map(|n| crate::media::from_file(Path::new(&format!("/v/{n:03}.mp4"))).unwrap()).collect();
+        show.tab = Tab::Media;
+        let (ctx, mut state, mut layers) = (egui::Context::default(), SidebarState::default(), Layers::default());
+        let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, Vec2::new(320.0, 600.0));
+        for time in 0..3 {
+            layers = Layers::default();
+            let input = egui::RawInput { time: Some(f64::from(time)), screen_rect: Some(screen), ..Default::default() };
+            ctx.run_ui(input, |ui| side_bar(ui, &mut show, &mut state, &layers)).textures_delta.clear();
+        }
+        let asked = layers.asked();
+        assert!(asked.contains(&0) && (5..40).contains(&asked.len()), "{asked:?}");
     }
 
     #[test]
