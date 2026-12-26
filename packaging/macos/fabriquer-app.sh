@@ -85,6 +85,9 @@ mkdir -p "$STAGE"
 ditto "$APP" "$STAGE/softlight.app"
 cp "$ROOT/docs/softlight.md" "$STAGE/mode-d-emploi.md"
 cp "$ROOT/docs/verification-mac.md" "$STAGE/verification-mac.md"
+# La GPL demande son texte à côté du programme.
+cp "$ROOT/LICENSE" "$STAGE/LICENSE.txt"
+cp "$ROOT/THIRD_PARTY.md" "$STAGE/THIRD_PARTY.md"
 sed -e "s/{{DATE}}/$(date +%Y-%m-%d)/" -e "s/{{COMMIT}}/$COMMIT/" "$ROOT/packaging/macos/LISEZ-MOI-app.txt" > "$STAGE/LISEZ-MOI.txt"
 (cd "$OUT" && rm -f softlight-mac.zip && ditto -c -k --keepParent softlight-mac softlight-mac.zip)
 echo "Prêt : $OUT/softlight-mac.zip"

@@ -5,7 +5,7 @@ Builds a softlight release zip from the current commit.
 .DESCRIPTION
 Kind Windows: release\softlight-portable-windows-<date>.zip, the portable
 folder (softlight.exe, sl-test.exe, sl-mcp.exe, demo, materiaux, gdtf, mode-d-emploi.md,
-LISEZ-MOI.txt) and beside it the installer that copies it on a PC
+LISEZ-MOI.txt, LICENSE.txt, THIRD_PARTY.md) and beside it the installer that copies it on a PC
 (packaging\windows\installer-softlight.cmd).
 
 Kind UsbKey: release\softlight-cle-usb-<date>.zip, a top folder holding the
@@ -153,6 +153,9 @@ function Copy-WindowsFolder([string]$Into, [string]$Commit) {
     }
     Write-FilledTemplate (Join-Path $Packaging 'windows\LISEZ-MOI.txt') (Join-Path $Into 'LISEZ-MOI.txt') $Commit
     Copy-Item (Join-Path $Project 'docs\softlight.md') (Join-Path $Into 'mode-d-emploi.md')
+    # The GPL asks for its text beside the program; .txt so a double-click opens it.
+    Copy-Item (Join-Path $Project 'LICENSE') (Join-Path $Into 'LICENSE.txt')
+    Copy-Item (Join-Path $Project 'THIRD_PARTY.md') $Into
     Copy-GdtfFiles (Join-Path $Into 'gdtf')
     Copy-Item -Recurse (Join-Path $Project 'apps\softlight\demo') (Join-Path $Into 'demo')
     Copy-Item (Join-Path $Packaging 'windows\installer-softlight.cmd') (Join-Path (Split-Path $Into) 'Installer softlight.cmd')

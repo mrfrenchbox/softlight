@@ -85,3 +85,10 @@ MATERIEL
 - DMX par le reseau (Art-Net, sACN) : a la premiere sortie, Windows peut
   demander d'autoriser softlight sur le reseau ; accepte pour le reseau
   prive.
+
+LICENCE
+- softlight est un logiciel libre et gratuit, meme pour les prestations
+  payees : GNU GPL, version 3 ou plus recente (LICENSE.txt). Credits :
+  THIRD_PARTY.md.
+- Code source, nouvelles versions, et ou signaler un probleme :
+  https://github.com/mrfrenchbox/softlight

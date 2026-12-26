@@ -40,3 +40,10 @@ PILOTER SOFTLIGHT AVEC CLAUDE (pont sl-mcp, deja dans l'app)
 
 METTRE A JOUR
 - Remplace softlight.app par la nouvelle. Tes materiaux restent.
+
+LICENCE
+- softlight est un logiciel libre et gratuit, meme pour les prestations
+  payees : GNU GPL, version 3 ou plus recente (LICENSE.txt). Credits :
+  THIRD_PARTY.md.
+- Code source, nouvelles versions, et ou signaler un probleme :
+  https://github.com/mrfrenchbox/softlight

@@ -35,6 +35,13 @@ Among the USB boxes, only the Sunlite SIUDI-DMX OUT has been tried on real
 hardware. MIDI controllers, lasers, timecode and the OSC link have not been
 tried on real hardware yet. Reports are very welcome.
 
+## Download
+
+Betas for Windows 10 and 11 (64-bit) and for Macs with an Apple chip are on the
+[Releases page](https://github.com/mrfrenchbox/softlight/releases). They are not
+signed, so Windows and macOS warn you the first time: the read-me file in the
+zip says what to click. On Linux, build it as shown below.
+
 ## Build it
 
 You need [Rust](https://rustup.rs); the right version is chosen by
@@ -71,5 +78,11 @@ et se commande en MIDI, à la manette, au téléphone ou par OSC.
 arrivent de semaine en semaine, au fil des essais en conditions réelles. Il a
 déjà tourné en vraie soirée, mais teste tout ton show et garde une solution de
 secours. Tes retours d'essai aident à le faire avancer.
+
+**Télécharger** : les bêtas pour Windows 10 et 11 (64 bits) et pour les Mac à
+puce Apple sont sur la
+[page des versions](https://github.com/mrfrenchbox/softlight/releases). Elles ne
+sont pas signées : Windows et macOS préviennent au premier lancement, et le
+LISEZ-MOI du zip dit où cliquer. Sous Linux, il faut compiler (« Build it »).
 
 Mode d'emploi : [`docs/softlight.md`](docs/softlight.md).
