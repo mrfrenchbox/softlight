@@ -29,7 +29,7 @@ pub use led_wall::{CABINET_PIXELS, LedWall, MAX_CABINETS, MAX_SIDE, PITCHES, inp
 use crate::canvas_draw::Transform;
 use crate::model::{Focus, Show};
 use crate::theme;
-use crate::widgets::{icon_button, section_header};
+use crate::widgets::{icon_button, list_line, section_header};
 
 /// Colour of output frames on the plan, distinct from surfaces and selection.
 pub const FRAME: Color32 = Color32::from_rgb(0x4C, 0xB4, 0xE6);
@@ -572,21 +572,15 @@ pub fn output_list(ui: &mut Ui, show: &mut Show) {
 /// answer is returned), its screen (highlighted while shown there), its
 /// switch and padlock.
 fn output_row(ui: &mut Ui, o: &mut Output, selected: bool, video_on: bool) -> egui::Response {
-    ui.horizontal(|ui| {
-        let text = RichText::new(format!("{}  {}", o.kind.icon(), o.name)).color(if selected { theme::ACCENT } else { theme::TEXT });
-        let name = ui.add(egui::Button::selectable(selected, text)).on_hover_text("Clic droit : dupliquer, supprimer, changer de type");
-        let sending = video_on && o.enabled && o.destination != Destination::Preview;
-        ui.label(RichText::new(o.destination.label()).small().color(if sending { FRAME } else { theme::TEXT_FAINT }));
-        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            let glyph = if o.enabled { icon::TOGGLE_RIGHT } else { icon::TOGGLE_LEFT };
-            if icon_button(ui, glyph, "Activer / couper la sortie", o.enabled).clicked() {
-                o.enabled = !o.enabled;
-            }
-            crate::widgets::lock_button(ui, &mut o.locked);
-        });
-        name
+    let sending = video_on && o.enabled && o.destination != Destination::Preview;
+    let (screen, color) = (o.destination.label(), if sending { FRAME } else { theme::TEXT_FAINT });
+    list_line(ui, selected, (o.kind.icon(), &o.name), (&screen, color), "Clic droit : dupliquer, supprimer, changer de type", |ui| {
+        let glyph = if o.enabled { icon::TOGGLE_RIGHT } else { icon::TOGGLE_LEFT };
+        if icon_button(ui, glyph, "Activer / couper la sortie", o.enabled).clicked() {
+            o.enabled = !o.enabled;
+        }
+        crate::widgets::lock_button(ui, &mut o.locked);
     })
-    .inner
 }
 
 /// A new output of `kind`, its zone in the middle of the plan's view

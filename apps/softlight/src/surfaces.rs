@@ -13,7 +13,7 @@
 //! steps, `warp::solve`) and cost more; hit tests and pixel mapping use
 //! them.
 
-use egui::{Pos2, RichText, Ui, Vec2};
+use egui::{Pos2, Vec2};
 use egui_phosphor::regular as icon;
 
 use crate::model::{Focus, Show};
@@ -28,9 +28,6 @@ const SOLVE_TOLERANCE: f32 = 1e-3;
 fn reach(grid: &WarpGrid) -> f32 {
     grid.offsets.iter().fold(0.0, |most: f32, offset| most.max(offset.x.abs()).max(offset.y.abs()))
 }
-use crate::state::{Setting, Value};
-use crate::theme;
-use crate::widgets::{icon_button, section_header};
 
 /// Geometry of a surface, in stage metres.
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -538,101 +535,6 @@ pub fn demo() -> Vec<Surface> {
         ),
         mask,
     ]
-}
-
-/// Surfaces tab: layers from top to bottom, with order controls.
-pub fn surface_list(ui: &mut Ui, show: &mut Show) {
-    section_header(
-        ui,
-        "Surfaces · calques (le haut passe devant)",
-        Some(show.surfaces.len()),
-    );
-    let mut action: Option<(usize, i32)> = None;
-    for index in (0..show.surfaces.len()).rev() {
-        let selected = show.focus == Focus::Surface(index);
-        let visible = show.live.get(Setting::SurfaceVisible(index)) != Some(&Value::Flag(false));
-        let media = show
-            .live
-            .media(Setting::SurfaceMedia(index))
-            .and_then(|m| show.library.get(m))
-            .map(|m| m.name.clone());
-        ui.horizontal(|ui| {
-            let Some(s) = show.surfaces.get(index) else { return };
-            let detail = if s.mask {
-                "masque".to_owned()
-            } else {
-                media.unwrap_or_else(|| "vide".to_owned())
-            };
-            let text = RichText::new(format!("{}  {}", s.shape.icon(), s.name))
-                .color(if selected { theme::ACCENT } else { theme::TEXT });
-            let clicked = ui
-                .add(egui::Button::selectable(selected, text))
-                .on_hover_text("Clic : sélectionner et régler")
-                .clicked();
-            ui.label(RichText::new(detail).small().color(theme::TEXT_FAINT));
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                let eye = if visible { icon::EYE } else { icon::EYE_SLASH };
-                if icon_button(
-                    ui,
-                    eye,
-                    "Afficher / masquer (mémorisé dans la scène)",
-                    false,
-                )
-                .clicked()
-                {
-                    show.set_by_hand(Setting::SurfaceVisible(index), Value::Flag(!visible));
-                }
-                if let Some(surface) = show.surfaces.get_mut(index) {
-                    crate::widgets::lock_button(ui, &mut surface.locked);
-                }
-                if icon_button(ui, icon::ARROW_DOWN, "Descendre d'un calque", false).clicked() {
-                    action = Some((index, -1));
-                }
-                if icon_button(ui, icon::ARROW_UP, "Monter d'un calque", false).clicked() {
-                    action = Some((index, 1));
-                }
-            });
-            if clicked {
-                show.focus = Focus::Surface(index);
-            }
-        });
-    }
-    let editable = show.layout_editable();
-    if let Some((index, direction)) = action.filter(|_| editable) {
-        move_layer(show, index, direction);
-    }
-    ui.add_space(theme::UNIT * 0.5);
-    ui.add_enabled_ui(editable, |ui| ui.horizontal(|ui| {
-        for (kind, glyph, tip) in [
-            ("quad", icon::SQUARE, "Ajouter un quad (Q)"),
-            ("triangle", icon::TRIANGLE, "Ajouter un triangle"),
-            ("cercle", icon::CIRCLE, "Ajouter un cercle"),
-        ] {
-            if icon_button(ui, glyph, tip, false).clicked() {
-                add_surface(show, kind);
-            }
-        }
-        if icon_button(ui, icon::FILE_ARROW_DOWN, "Importer des formes SVG", false).clicked() {
-            crate::svg::import_with_dialog(ui.ctx());
-        }
-        if icon_button(
-            ui,
-            icon::FILE_ARROW_UP,
-            "Exporter les surfaces en SVG",
-            false,
-        )
-        .clicked()
-        {
-            crate::svg::export_with_dialog(ui.ctx());
-        }
-    }));
-    ui.label(
-        RichText::new(
-            "Glisse un média de l'onglet Médias sur une surface du plan pour le jouer dessus.",
-        )
-        .small()
-        .color(theme::TEXT_FAINT),
-    );
 }
 
 /// Adds a new surface on top, in the middle of the plan's view

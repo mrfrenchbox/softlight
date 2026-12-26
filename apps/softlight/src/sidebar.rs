@@ -113,7 +113,7 @@ pub fn side_bar(ui: &mut Ui, show: &mut Show, state: &mut SidebarState, layers: 
     egui::ScrollArea::vertical()
         .auto_shrink(false)
         .show(ui, |ui| match show.tab {
-            Tab::Surfaces => crate::surfaces::surface_list(ui, show),
+            Tab::Surfaces => crate::surface_list::surface_list(ui, show),
             Tab::MovingHeads => fixture_list::fixture_list(ui, show, Kind::MovingHead, state),
             Tab::Fixed => fixture_list::fixture_list(ui, show, Kind::LedBar, state),
             Tab::Groups => crate::inspector_groups::group_list(ui, show),
@@ -330,6 +330,61 @@ mod tests {
         }
         let asked = layers.asked();
         assert!(asked.contains(&0) && (5..40).contains(&asked.len()), "{asked:?}");
+    }
+
+    /// The room inside the column's margins when it opens: its tabs make it
+    /// a little wider than `main_panels.rs` asks.
+    const COLUMN: Vec2 = Vec2::new(274.0, 600.0);
+
+    /// The demonstration show, with a long name in each list.
+    fn long_names() -> Show {
+        let mut show = Show::demo(Path::new("pas-de-medias"), Path::new("pas-de-materiaux"));
+        show.surfaces[1].name = "Mur gauche derrière le bar, côté jardin".to_owned();
+        show.groups[0].name = "Toutes les lyres de la scène, face et contre".to_owned();
+        show.outputs[0].name = "Vidéoprojecteur du plafond, côté jardin".to_owned();
+        show
+    }
+
+    /// The texts drawn in the column with `tab` open, and their room.
+    fn column(show: &mut Show, tab: Tab) -> Vec<(String, egui::Rect)> {
+        let (ctx, mut state, layers) = (egui::Context::default(), SidebarState::default(), Layers::default());
+        theme::apply(&ctx);
+        show.tab = tab;
+        let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, COLUMN);
+        let mut output = egui::FullOutput::default();
+        for time in 0..3 {
+            let input = egui::RawInput { time: Some(f64::from(time)), screen_rect: Some(screen), ..Default::default() };
+            output = ctx.run_ui(input, |ui| side_bar(ui, show, &mut state, &layers));
+            output.textures_delta.clear();
+        }
+        crate::off_screen::texts_in(&output)
+    }
+
+    #[test]
+    fn no_text_of_a_list_runs_over_another() {
+        let mut show = long_names();
+        for (tab, name) in [(Tab::Surfaces, "Mur gauche derrière"), (Tab::Groups, "Toutes les lyres"), (Tab::Outputs, "Vidéoprojecteur du plafond")] {
+            let texts = column(&mut show, tab);
+            assert!(texts.iter().any(|(text, _)| text.contains(name)), "{tab:?} lists it");
+            for (i, (a, room)) in texts.iter().enumerate() {
+                assert!(room.right() <= COLUMN.x, "{tab:?}: {a} goes out of the column");
+                for (b, other) in &texts[i + 1..] {
+                    let over = room.intersect(*other);
+                    assert!(over.width() < 1.0 || over.height() < 1.0, "{tab:?}: {a} over {b}");
+                }
+            }
+        }
+    }
+
+    /// `SOFTLIGHT_IMAGES=<folder> cargo test -p softlight images_of`.
+    #[test]
+    fn images_of_the_lists() {
+        let (mut show, mut state, layers) = (long_names(), SidebarState::default(), Layers::default());
+        for (tab, name) in [(Tab::Surfaces, "surfaces"), (Tab::Groups, "groupes"), (Tab::Outputs, "sorties")] {
+            show.tab = tab;
+            let size = COLUMN + Vec2::splat(20.0); // the picture has margins of 10
+            crate::off_screen::picture(&format!("liste-{name}"), size, &[], |ui| side_bar(ui, &mut show, &mut state, &layers));
+        }
     }
 
     #[test]

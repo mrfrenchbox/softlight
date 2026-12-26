@@ -92,17 +92,25 @@ pub fn place_of(size: Vec2, text: &str, mut draw: impl FnMut(&mut egui::Ui)) -> 
 /// Where the texts holding `text` are drawn in `output`, top to bottom
 /// (menus included): for a test to click on them, or to count them.
 pub fn places_in(output: &egui::FullOutput, text: &str) -> Vec<Pos2> {
-    fn find(shape: &egui::Shape, text: &str, places: &mut Vec<Pos2>) {
+    let mut places: Vec<Pos2> = texts_in(output).into_iter().filter(|(whole, _)| whole.contains(text)).map(|(_, area)| area.center()).collect();
+    places.sort_by(|a, b| a.y.total_cmp(&b.y));
+    places
+}
+
+/// Every text drawn in `output` (an empty field has none) and the room it
+/// takes there. A text cut with « … » is given whole.
+pub fn texts_in(output: &egui::FullOutput) -> Vec<(String, Rect)> {
+    fn find(shape: &egui::Shape, texts: &mut Vec<(String, Rect)>) {
         match shape {
-            egui::Shape::Text(t) if t.galley.text().contains(text) => places.push(t.visual_bounding_rect().center()),
-            egui::Shape::Vec(list) => list.iter().for_each(|s| find(s, text, places)),
+            egui::Shape::Text(t) if t.galley.text().is_empty() => {}
+            egui::Shape::Text(t) => texts.push((t.galley.text().to_owned(), t.visual_bounding_rect())),
+            egui::Shape::Vec(list) => list.iter().for_each(|s| find(s, texts)),
             _ => {}
         }
     }
-    let mut places = Vec::new();
-    output.shapes.iter().for_each(|s| find(&s.shape, text, &mut places));
-    places.sort_by(|a, b| a.y.total_cmp(&b.y));
-    places
+    let mut texts = Vec::new();
+    output.shapes.iter().for_each(|s| find(&s.shape, &mut texts));
+    texts
 }
 
 /// The events of a click at `at`, one frame after the other: the pointer

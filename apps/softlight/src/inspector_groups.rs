@@ -17,7 +17,7 @@ use crate::model::{Focus, Group, Kind, Member, Show};
 use crate::sidebar::kind_icon;
 use crate::state::{Setting, Value};
 use crate::theme;
-use crate::widgets::{choice_button, icon_button, section_header};
+use crate::widgets::{choice_button, icon_button, list_line, section_header};
 
 /// Groupes tab: every group with what it holds.
 pub fn group_list(ui: &mut Ui, show: &mut Show) {
@@ -25,19 +25,15 @@ pub fn group_list(ui: &mut Ui, show: &mut Show) {
     ui.label(RichText::new("Un groupe peut mélanger surfaces et projecteurs. L'ordre des membres est celui que suivent les effets.").small().color(theme::TEXT_FAINT));
     for index in 0..show.groups.len() {
         let selected = show.focus == Focus::Group(index);
-        let group = &show.groups[index];
+        let group = &mut show.groups[index];
         let (surfaces, fixtures) = counts(group);
         let glyph = group.kind.map_or(icon::STACK, kind_icon);
-        let text = RichText::new(format!("{glyph}  {}", group.name)).color(if selected { theme::ACCENT } else { theme::TEXT });
-        ui.horizontal(|ui| {
-            if ui.add(egui::Button::selectable(selected, text)).clicked() {
-                show.focus = Focus::Group(index);
-            }
-            ui.label(RichText::new(summary(surfaces, fixtures)).small().color(theme::TEXT_FAINT));
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                crate::widgets::lock_button(ui, &mut show.groups[index].locked);
-            });
+        let line = list_line(ui, selected, (glyph, &group.name), (&summary(surfaces, fixtures), theme::TEXT_FAINT), "Clic : choisir et régler", |ui| {
+            crate::widgets::lock_button(ui, &mut group.locked);
         });
+        if line.clicked() {
+            show.focus = Focus::Group(index);
+        }
     }
     ui.add_space(theme::UNIT * 0.5);
     if ui

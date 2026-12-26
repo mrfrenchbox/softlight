@@ -165,6 +165,7 @@ mod surface_draw;
 mod tempo_menu;
 mod surface_fit_ui;
 mod surface_id;
+mod surface_list;
 mod surface_points;
 mod surfaces;
 mod svg;
