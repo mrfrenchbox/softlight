@@ -1,5 +1,7 @@
 # Propositions de la nuit du 25 décembre 2026
 
+**Suite et ordre proposé, depuis le 26 décembre** : `suite-2026-12-26.md`, avec ce qui a été vérifié depuis (licences, pièges dans le code).
+
 Rien de ce qui suit n'est codé, sauf la colonne de droite (section 4), choisie et codée le 25 décembre, et la coupure des lasers d'une touche ou du téléphone (section 7). Pour chaque sujet : ce que ça apporterait, comment je m'y prendrais, ce que ça coûte, puis les questions pour l'utilisateur. Ses réponses se notent ici ; le plan (`plan-vague3.md`) et la feuille de route (`roadmap.md`) suivent ensuite.
 
 ## 1. Appli Android de la télécommande (étape 4.8)
@@ -26,7 +28,7 @@ Rien de ce qui suit n'est codé, sauf la colonne de droite (section 4), choisie 
 
 **Ce que c'est** : un laser piloté point par point par un boîtier (une « interface ILDA ») : il dessine des formes, des textes, des logos, calés sur la déco. Le laser DMX de l'étape 4.7 choisit seulement parmi ses motifs intégrés.
 
-**Les boîtiers** : Ether Dream (réseau, protocole ouvert), IDN (la norme réseau de l'ILDA), LaserCube (Wi-Fi ou USB), Helios (USB, logiciel libre). Une bibliothèque Rust récente, `laser-dac`, parle à tous ceux-là et a un faux boîtier IDN pour essayer sans laser (sa licence est à vérifier avant de s'en servir).
+**Les boîtiers** : Ether Dream (réseau, protocole ouvert), IDN (la norme réseau de l'ILDA), LaserCube (Wi-Fi ou USB), Helios (USB, logiciel libre). Une bibliothèque Rust récente, `laser-dac`, parle à tous ceux-là et a un faux boîtier IDN pour essayer sans laser (licence MIT, vérifiée le 26 décembre : d'accord avec la GPL de softlight).
 
 **Proposition en quatre étapes** :
 1. **Sortie et sécurité d'abord** : trouver le boîtier, envoyer une mire, un interrupteur séparé comme pour le laser DMX (coupé au lancement, allumé après une question), coupure immédiate au noir, à la moindre erreur et si softlight cesse d'envoyer. Jamais de point immobile ni de forme minuscule à pleine puissance : softlight limiterait la vitesse et la taille. Zones interdites (au-dessus du public) dessinées sur le plan.
@@ -48,7 +50,7 @@ Comme pour le laser DMX : softlight n'est pas un dispositif de sécurité, l'arr
 
 **Deux chemins** :
 
-- **A. Un visualiseur qui existe déjà (ma recommandation pour commencer).** softlight enverrait son plan au format MVR, la norme ouverte qui va avec les fichiers GDTF, et il envoie déjà l'Art-Net. BlenderDMX, une extension gratuite et libre (GPL, comme softlight) du logiciel 3D Blender, lit MVR, GDTF, Art-Net et sACN. Travail : l'export MVR, et dans softlight la hauteur et l'orientation de chaque projecteur (le plan est vu de dessus, sans hauteur). Moyen.
+- **A. Un visualiseur qui existe déjà (ma recommandation pour commencer).** softlight enverrait son plan au format MVR, la norme ouverte qui va avec les fichiers GDTF, et il envoie déjà l'Art-Net. BlenderDMX, une extension gratuite et libre (GPL, comme softlight) du logiciel 3D Blender, lit MVR, GDTF, Art-Net et sACN. Travail : l'export MVR, et dans softlight la hauteur et l'orientation de chaque projecteur (le plan est vu de dessus, sans hauteur). Moyen ; plutôt gros, vu le 26 décembre : softlight ne garde pas les fichiers GDTF que le MVR doit contenir (`suite-2026-12-26.md`, C2).
 - **B. Notre propre visualiseur**, un programme à part comme le prévoit le cahier des charges : il recevrait l'état du show par le réseau, dessinerait faisceaux, fumée et surfaces vidéo en 3D. Très gros : plusieurs semaines.
 
 **Questions** :
@@ -102,7 +104,7 @@ Possible avec l'un ou l'autre : une colonne qu'on élargit à la souris ; MIDI e
 2. Croquis A, B, ou autre chose ?
 3. Les petites icônes MIDI et tempo de chaque ligne : à garder en vue, ou dans le clic droit ?
 
-**Réponse du 25 décembre** : croquis B, MIDI et tempo dans le clic droit. Codé depuis sur la branche `suite/finitions` (étape 9 de `suite-2026-12-25.md`), à essayer ; la « Fiche » attend l'écran « Lumières et patch » (section 6).
+**Réponse du 25 décembre** : croquis B, MIDI et tempo dans le clic droit. Dans `main` depuis le 26 décembre (étape 9 de `suite-2026-12-25.md`), à essayer ; la « Fiche » attend l'écran « Lumières et patch » (section 6).
 
 ## 5. Suite des entrées vidéo : NDI, Spout, Syphon, caméras réseau, son des cartes de capture (étape 4.6)
 
@@ -186,4 +188,4 @@ Faite sans attendre, parce qu'elle ne fait que renforcer une sécurité : couper
 - Vérification des développeurs Android : [page de Google](https://developer.android.com/developer-verification), [annonce de mars 2026](https://android-developers.googleblog.com/2026/03/android-developer-verification-rolling-out-to-all-developers.html).
 - NDI, livraison avec un logiciel et chargement à la demande : [distribution](https://docs.ndi.video/docs/sdk/software-distribution), [chargement dynamique](https://docs.ndi.video/docs/sdk/dynamic-loading-of-ndi-libraries).
 - BlenderDMX : [page de l'extension](https://extensions.blender.org/add-ons/open-stage-blender-dmx), [dépôt](https://github.com/open-stage/blender-dmx).
-- Boîtiers laser : [bibliothèque `laser-dac`](https://github.com/Volst/laser-dac/), [Helios](https://github.com/Grix/helios_dac).
+- Boîtiers laser : [bibliothèque `laser-dac`](https://github.com/ModulaserApp/laser-dac-rs), [Helios](https://github.com/Grix/helios_dac).

@@ -6,8 +6,8 @@ Pour chaque point : **fais**, puis regarde si tu vois ce qui est écrit. Dis à 
 
 ## 0. Avant de commencer
 
-- **Lancer** (ou demander à Claude de le faire) : `cd ~/softlight && ~/softlight-wt/nuit/target/release/softlight`. Le programme prend tes matériaux dans `~/softlight/materiaux` par le lien `materiaux` posé à côté de lui (`reprise.md`).
-- **Essaie sur une copie de ton show** (Ctrl+Maj+S, un autre nom). Un softlight plus ancien (celui du Mac ou d'un autre PC) ouvre un show de cette version, mais oublie en l'enregistrant ce qu'il ne connaît pas, les grandes timelines par exemple.
+- **Lancer** (ou demander à Claude de le faire) : `cd ~/softlight && target/release/softlight` (compilé depuis `main` le 26 décembre). Il prend tes matériaux dans `~/softlight/materiaux`.
+- **Essaie sur une copie de ton show** (Ctrl+Maj+S, un autre nom). Un softlight plus ancien (celui du Mac ou d'un autre PC) refuse d'ouvrir un show enregistré par cette version : garde l'original pour lui, ou mets-le à jour.
 - Chaque changement s'annule avec Ctrl+Z. Le noir d'urgence (Ctrl+B) marche partout.
 - À avoir sous la main, selon les parties : un casque ou des enceintes et un fichier son (mp3…), un téléphone sur le même Wi-Fi, une webcam, le boîtier DMX et les lumières, la manette, un contrôleur MIDI, le laser et sa clé.
 
@@ -92,7 +92,7 @@ Pour chaque point : **fais**, puis regarde si tu vois ce qui est écrit. Dis à 
 
 ## 3 bis. Le lien OSC (MadMapper ou un autre PC)
 
-Écrit après la nuit, le 25 décembre (branche `suite/finitions`).
+Écrit après la nuit, le 25 décembre.
 
 1. MadMapper ou l'autre softlight sur un autre ordinateur : ouvre le port une fois, `sudo ufw allow 8011/udp` (Claude peut le faire si tu lui dis oui).
 2. Menu ☰ > **Lien OSC : MadMapper, autres PC…**, coche **Lien OSC allumé**. « Envoie à » : 127.0.0.1, port 8010 pour MadMapper sur ce PC ; sinon l'adresse de l'autre ordinateur.
@@ -160,7 +160,7 @@ Horloge « Timecode » d'une grande timeline, puis MIDI, réseau (Art-Net) ou en
 
 ## 8. L'IA
 
-Coche **« Autoriser l'IA »** dans le menu ☰ (personne d'autre ne peut le faire). Claude parle alors à softlight par `sl-mcp` (`~/softlight-wt/nuit/target/release/sl-mcp`), sans captures d'écran. Demande-lui, en français :
+Coche **« Autoriser l'IA »** dans le menu ☰ (personne d'autre ne peut le faire). Claude parle alors à softlight par `sl-mcp` (`~/softlight/target/release/sl-mcp`), sans captures d'écran. Demande-lui, en français :
 
 | Demande | Tu dois voir | Vu |
 |---|---|---|
@@ -178,4 +178,4 @@ Coche **« Autoriser l'IA »** dans le menu ☰ (personne d'autre ne peut le fai
 
 ## 9. À la fin
 
-Relire ensemble les choix faits sans toi (`nuit-2026-12-25.md`, section 5) et les propositions (`propositions-2026-12-25.md`). Puis décider quelles branches fusionner dans `main` (le numéro de format du canevas monte à la fusion) et quand publier une version : rien n'est envoyé en ligne sans ton accord.
+Relire ensemble les choix faits sans toi (`nuit-2026-12-25.md`, section 5) et les propositions (`propositions-2026-12-25.md`). Puis décider quand publier une version : rien n'est mis en téléchargement sans ton accord.

@@ -275,7 +275,7 @@ Avec la case **Pixel mapping** de l'inspecteur (section Couleur), un projecteur 
 
 - **Barres LED intégrées** : 8, 16 ou 32 pixels, en RGB ou RGBW. Quatre modes : « Pixels », « Gradateur + pixels » (un canal de gradateur pour toute la barre, en premier), « Une couleur », « Gradateur + une couleur ». Choisis celui qui est réglé sur ta barre.
 - **Barres en GDTF** : les modes « pixels » du fichier sont proposés, avec leur vrai nombre de canaux. Une lyre à plusieurs têtes est lue de la même façon. L'inspecteur écrit le nombre de pixels après le nombre de canaux. Un pixel qui dépasserait le canal 512 n'est pas pris, et une note le dit à l'ajout. Un mode dont un canal de tout le projecteur dépasse le canal 512, ou dont les cellules sont imbriquées avec des canaux à chaque niveau, est refusé, avec sa raison. Le pixel 1 d'une barre est celui de sa première adresse, quel que soit l'ordre du fichier.
-- Sur le plan, une barre est couchée de gauche à droite : le pixel 1 est à gauche. Elle mesure toujours 1,10 m, et ne tourne pas encore.
+- Sur le plan, une barre ajoutée est couchée de gauche à droite, longue de 1,10 m, le pixel 1 à gauche. Elle se tourne et s'étire ensuite comme dans la vraie déco (voir « Le plan », tubes et barres).
 - Sans pixel mapping, tous les pixels prennent la couleur du projecteur.
 - Quand la fenêtre de softlight est **réduite**, la carte graphique ne dessine plus : les couleurs lues dans l'image restent celles de la dernière image. La lumière continue, avec ces couleurs. Les fondus d'intensité, eux, continuent.
 - Là où des surfaces se superposent, le pixel mapping les mélange comme les sorties vidéo : opacité et fusion (Normal, Addition, Produit, Écran). Il ne tient pas encore compte des bords adoucis d'une surface.
