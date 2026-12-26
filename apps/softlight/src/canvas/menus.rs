@@ -59,7 +59,7 @@ pub(super) fn context_menu(ui: &Ui, response: &egui::Response, show: &mut Show, 
 /// selected), the surface or the output under the pointer.
 fn select_for_menu(show: &mut Show, hit: Hit) {
     match hit {
-        Hit::Fixture(index) | Hit::BarHandle(index, _) => crate::fixture_menu::select_for_menu(show, index),
+        Hit::Fixture(index) | Hit::BarHandle(index, _) => show.select_unless_selected(&[index]),
         Hit::Surface(index) | Hit::TurnHandle(index) | Hit::Handle(index, _) | Hit::CutoutHandle(index, ..) | Hit::WarpHandle(index, _) => show.focus = Focus::Surface(index),
         Hit::Output(index) | Hit::OutputCorner(index, _) => show.focus = Focus::Output(index),
         Hit::Nothing => {}

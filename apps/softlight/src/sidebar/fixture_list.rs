@@ -71,7 +71,7 @@ pub fn fixture_list(ui: &mut Ui, show: &mut Show, kind: Kind, state: &mut Sideba
         }
     }
     if let Some(index) = pressed {
-        crate::fixture_menu::select_for_menu(show, index);
+        show.select_unless_selected(&[index]);
     }
     state.menu_for = state.right.follow(button, || pressed);
     let hint = match kind {
@@ -185,7 +185,7 @@ struct RowMenu {
 /// included (`fixture_menu`). Returns whether the right button went down
 /// on it.
 fn fixture_row(ui: &mut Ui, show: &mut Show, index: usize, menu: RowMenu) -> bool {
-    let selected = show.focus == Focus::Fixtures && show.selection.contains(&index);
+    let selected = show.is_selected(index);
     let level = show.fixture_level(index);
     let color = show.fixture_color(index);
     let mapped = show.output.flag(Setting::FixturePixelMap(index));
@@ -214,14 +214,7 @@ fn fixture_row(ui: &mut Ui, show: &mut Show, index: usize, menu: RowMenu) -> boo
         e.locked = locked;
     }
     if response.clicked() {
-        let additive = ui.input(|i| i.modifiers.shift || i.modifiers.command);
-        if !additive || show.focus != Focus::Fixtures {
-            show.selection.clear();
-        }
-        if !show.selection.insert(index) {
-            show.selection.remove(&index);
-        }
-        show.focus = Focus::Fixtures;
+        show.click_fixtures(&[index], ui.input(|i| i.modifiers.shift || i.modifiers.command));
     }
     let pressed_here = menu.pressed && response.hovered();
     let command = crate::right_click::menu_command(menu.open, pressed_here, response.clicked());

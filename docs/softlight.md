@@ -33,8 +33,8 @@ Au lancement, softlight rouvre le dernier show. **Rien ne part tant que tu ne le
 
 « Supprimer » retire les projecteurs **du plan et du patch** d'un seul coup, d'où que tu le fasses : supprimer sur le plan les enlève du patch, supprimer dans la vue Patch les enlève du plan. Seul **Dépatcher** (vue Patch) garde le projecteur, sans adresse.
 
-1. Sélectionne-les (clic, Maj + clic, lasso, ou « Sélectionner les N »), sur le plan ou dans la vue Patch.
-2. Au choix : **Suppr** ou **⌫** sur le plan ; clic droit sur l'un d'eux, sur le plan ou dans la liste, **Supprimer (N)** ; le bouton **Supprimer** en haut de l'inspecteur ; « Supprimer les projecteurs sélectionnés » dans la palette (Ctrl+K, quand le plan est affiché) ; ou, dans la vue Patch, le bouton **Supprimer** ou la touche **Suppr**.
+1. Sélectionne-les (clic, Maj + clic, lasso, ou « Sélectionner les N »), sur le plan, dans les listes ou dans la vue Patch : c'est la même sélection partout.
+2. Au choix : **Suppr** ou **⌫**, sur le plan ou dans la vue Patch ; clic droit sur l'un d'eux, sur le plan ou dans la liste, **Supprimer (N)** ; le bouton **Supprimer** en haut de l'inspecteur ou de la vue Patch ; « Supprimer les projecteurs sélectionnés » dans la palette (Ctrl+K).
 3. softlight demande « Supprimer 3 projecteurs ? » : **Supprimer** (Entrée) ou **Annuler** (Échap). Tant que la question est là, rien d'autre ne réagit (ni raccourci, ni palette), et une touche Entrée ou Suppr gardée enfoncée ne supprime rien : il faut une nouvelle pression. Entrée sur la case ou sur « Annuler » (après Tab) ne supprime pas. La case **Ne plus demander** supprime ensuite sans question, sur cet ordinateur ; pour remettre la question, menu ☰, case « Demander avant de supprimer des projecteurs ». Si le show change pendant la question, rien n'est supprimé.
 4. La barre d'état dit « 3 projecteurs supprimés (Ctrl+Z pour annuler) ».
 
@@ -54,15 +54,19 @@ Au lancement, softlight rouvre le dernier show. **Rien ne part tant que tu ne le
 
 ## La vue Patch
 
-Un projecteur du patch par ligne, sous des titres de colonnes : **N°**, **Nom**, **Type**, **Mode**, **Univers**, **Adresse**, **Canaux**, puis Patcher / Dépatcher, **Canevas** (l'onglet où il est sur le plan) et, s'il y a un souci, une alerte.
+Un projecteur du patch par ligne, sous des titres de colonnes : **N°**, **Nom**, **Type**, **Mode**, **Univers**, **Adresse**, **Canaux**, puis Patcher / Dépatcher, **Canevas** (l'onglet où il est sur le plan) et, s'il y a un souci, une alerte. Sur un petit écran, le tableau se fait glisser de côté (Maj + molette, ou deux doigts).
+
+**Une seule sélection** pour le plan, les listes et le patch : clique sur le numéro ou le nom d'un projecteur, et il est sélectionné partout. La colonne de droite montre alors sa **fiche**, où se changent son nom et son mode (« La fiche : nom, mode et adresse »).
 
 - **Univers** et **Adresse** (de 1 à 512) se règlent séparément, en glissant ou en tapant le nombre. La nouvelle adresse s'applique quand tu lâches le nombre ou quitte le champ. **Canaux** dit ce que le projecteur prend à partir de là : « 17 → 64, 48 canaux ».
-- Une adresse qui chevaucherait un autre projecteur, ou qui dépasserait le canal 512, n'est pas appliquée : la ligne le dit en orange (« Chevauche le n° 12 « Spot 3 » (univers 1, 33 → 71, 39 canaux) », « Dépasse l'univers : finirait au canal 515 (512 au plus) ») et le champ revient à l'adresse d'avant. Pendant que tu glisses, Canaux passe en orange dès que l'adresse ne tient pas.
-- Clic sur le numéro ou le nom : sélectionne la ligne ; Ctrl ou Maj + clic en ajoute ou en retire.
-- **Supprimer** (ou la touche Suppr) : enlève la sélection **du patch et du plan**, avec la même question, les mêmes refus (Live, cadenas) et la même annulation (Ctrl+Z) que sur le plan. Voir « Supprimer des projecteurs ».
-- **Dépatcher** : enlève seulement l'adresse. Le projecteur reste dans le patch et sur le plan, mais ne reçoit plus de DMX. **Patcher** lui redonne la première adresse libre de l'univers 1.
+- Une adresse qui chevaucherait un autre projecteur, ou qui dépasserait le canal 512, n'est pas appliquée : la ligne le dit en orange (« Chevauche le n° 12 « Spot 3 » (univers 1, 33 → 71, 39 canaux) », « Dépasse l'univers : finirait au canal 515 (512 au plus) ») et le champ revient à l'adresse d'avant. Canaux est en orange tant que l'adresse ne tient pas, aussi pendant que tu glisses ; laisse la souris dessus pour lire pourquoi.
+- Ctrl ou Maj + clic sur un numéro ou un nom : ajoute le projecteur à la sélection, ou l'en retire.
+- La **cible**, dans la colonne Canevas : **Localiser**, le plan s'affiche et le projecteur y clignote. Marche aussi en Live.
+- **Supprimer (N)** (ou la touche Suppr) : enlève la sélection **du patch et du plan**, avec la même question, les mêmes refus (Live, cadenas) et la même annulation (Ctrl+Z) que sur le plan. Voir « Supprimer des projecteurs ».
+- **Dépatcher** : enlève seulement l'adresse. Le projecteur reste dans le patch et sur le plan, mais ne reçoit plus de DMX. **Patcher** lui redonne la première place libre, dans l'univers suivant si le premier est plein.
 - **DIP** : les interrupteurs à lever sur l'appareil pour son adresse (« Adresse 33 : lever 1, 6 »). Un clic sur un interrupteur le note en panne : softlight propose alors l'adresse libre la plus proche qui s'en passe. Cette note est oubliée à la fermeture.
-- Sous le tableau, **Sur le plan, hors patch (N)** (replié) liste les projecteurs du plan qui ne sont pas dans le patch : ceux du show de démo, ou ceux qu'une ancienne version laissait sur le plan après « Retirer ». Chacun a son bouton **Supprimer**, et « Supprimer les N » les enlève tous du plan, avec la même question.
+- Un projecteur **en gris** est dans le patch sans être sur le plan (un ancien show) : rien ne le pilote, il ne se sélectionne pas. Son bouton **Supprimer** l'enlève du patch.
+- Sous le tableau, **Sur le plan, hors patch (N)** (replié) liste les projecteurs du plan qui ne sont pas dans le patch : ceux du show de démo, ou ceux qu'une ancienne version laissait sur le plan après « Retirer ». Ils se sélectionnent et se localisent comme les autres. Chacun a son bouton **Supprimer**, et « Supprimer les N » les enlève tous du plan, avec la même question.
 - Le résumé « U1.017 » reste utilisé ailleurs (liste des projecteurs, ligne sous la fenêtre d'ajout) : univers 1, adresse 17.
 
 En Live, le patch est verrouillé comme le plan : ni ajout, ni retrait, ni changement d'adresse, ni Patcher / Dépatcher, ni annuler / refaire ce qui change le patch. La fenêtre « Ajouter des projecteurs » est grisée. Repasse en Édition (touche E) pour changer le patch. Les destinations DMX de la vue Interfaces restent réglables. En Live, softlight n'ouvre pas non plus de fenêtre de fichier (ouvrir, enregistrer sous, GDTF, SVG) : voir « Enregistrer ».
@@ -789,7 +793,7 @@ La règle de priorité du cahier des charges (4.9) : ce que tu règles à la mai
 ## Clavier
 
 - Les touches 1 à 9 lancent les scènes de la banque affichée, ligne par ligne, d'après la **place** de la touche : elles marchent aussi sur un clavier AZERTY, sans Maj.
-- Suppr (et ⌫ sur Mac) supprime la surface choisie ; quand ce sont des projecteurs qui sont sélectionnés sur le plan, il les supprime (plan et patch, après la question si elle est active : voir « Supprimer des projecteurs »). Dans la vue Patch, il supprime les lignes sélectionnées (même question), jamais une surface. Une touche gardée enfoncée ne compte qu'une fois. Jamais pendant la saisie d'un nom.
+- Suppr (et ⌫ sur Mac) supprime la surface choisie ; quand ce sont des projecteurs qui sont sélectionnés, sur le plan ou dans la vue Patch, il les supprime (plan et patch, après la question si elle est active : voir « Supprimer des projecteurs »). Dans la vue Patch, jamais une surface. Une touche gardée enfoncée ne compte qu'une fois. Jamais pendant la saisie d'un nom.
 - Origine (fn + ← sur un MacBook) : « Tout voir », aussi pendant un dessin point par point.
 - Ctrl+Z annule, Ctrl+Y (ou Ctrl+Maj+Z) refait : voir « Annuler et refaire ».
 - T : Tap tempo. La touche M de l'essai (« simuler » une assignation MIDI) a disparu.

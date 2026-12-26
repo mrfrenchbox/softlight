@@ -5,9 +5,10 @@
 //! either way.
 //!
 //! A view that offers « Supprimer » only leaves a request in egui's
-//! memory (`request`, or `request_from_patch` for the Patch view): the
-//! plan's and the lists' right-click menus, the Delete and Backspace keys
-//! (`DesignApp::run`), the inspector, the palette, the Patch view.
+//! memory (`request`, or `request_from_patch` for a fixture of the patch
+//! that is on no plan): the plan's and the lists' right-click menus, the
+//! Delete and Backspace keys (`DesignApp::run`), the inspector, the
+//! palette, the Patch view.
 //! `serve`, called once per frame by `DesignApp::serve_delete`, takes it,
 //! refuses it (Live, padlocks), deletes at once when the question is off,
 //! or shows the question until it is answered. While it is on screen
@@ -46,7 +47,7 @@ fn pending_id() -> Id {
 enum Asked {
     /// Fixtures of the plan, by canvas number.
     Plan(Vec<usize>),
-    /// Fixtures of the patch, by patch number (the Patch view).
+    /// Fixtures of the patch, by patch number (the Patch view's rows).
     Patch(Vec<FixtureId>),
 }
 
@@ -57,7 +58,7 @@ pub fn request(ctx: &egui::Context, indices: impl IntoIterator<Item = usize>) {
 }
 
 /// Asks for the patch fixtures `ids` to be deleted, from the patch and
-/// from the plan (the Patch view's « Supprimer »).
+/// from the plan (the « Supprimer » of a Patch view row on no plan).
 pub fn request_from_patch(ctx: &egui::Context, ids: impl IntoIterator<Item = FixtureId>) {
     leave(ctx, Asked::Patch(ids.into_iter().collect()));
 }

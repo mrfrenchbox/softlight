@@ -106,6 +106,35 @@ fn a_selection_in_several_groups_is_listed_once() {
 }
 
 #[test]
+fn a_click_selects_alone_and_a_held_key_adds_or_takes_out() {
+    let mut show = demo();
+    let selected = |show: &Show| (0..show.elements.len()).filter(|i| show.is_selected(*i)).collect::<Vec<_>>();
+    show.click_fixtures(&[2, 3], false);
+    show.click_fixtures(&[5], true);
+    assert_eq!(selected(&show), [2, 3, 5]);
+    show.click_fixtures(&[2, 3], true);
+    assert_eq!(selected(&show), [5], "a second click with the key takes them out");
+    // While a surface is shown, what was selected before is forgotten.
+    show.focus = Focus::Surface(0);
+    assert!(selected(&show).is_empty());
+    show.click_fixtures(&[7], true);
+    assert_eq!(selected(&show), [7]);
+}
+
+#[test]
+fn a_right_press_keeps_the_selection_it_falls_on() {
+    let mut show = demo();
+    show.click_fixtures(&[2, 3], false);
+    show.select_unless_selected(&[3]);
+    assert_eq!(show.selection, [2, 3].into());
+    show.select_unless_selected(&[4]);
+    assert_eq!(show.selection, [4].into());
+    show.focus = Focus::Surface(0);
+    show.select_unless_selected(&[4]);
+    assert!(show.is_selected(4), "the inspector comes back to it");
+}
+
+#[test]
 fn deleting_a_cue_keeps_the_other_running_cues_right() {
     let mut show = demo();
     let count = show.cues.len();

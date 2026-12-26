@@ -1,10 +1,12 @@
 //! Groups and the selection of the canvas show: a group's fixtures and
 //! surfaces in the group's order, the area its surfaces cover (for a
 //! picture spread over them), the fixtures of a kind, and the selection
-//! the inspector edits, in group order when a group was picked.
+//! the inspector edits, in group order when a group was picked: one for the
+//! plan, the lists and the Patch view.
 //!
-//! Read every frame by the drawing and the inspector; `select_group` is
-//! called on the user's actions in the panels.
+//! Read every frame by the drawing and the inspector; `select_group`,
+//! `click_fixtures` and `select_unless_selected` are called on the user's
+//! actions in the panels.
 
 use super::*;
 
@@ -64,6 +66,38 @@ impl Show {
     pub fn select_group(&mut self, group: usize) {
         self.selection = self.group_members(group).collect();
         self.focus = Focus::Fixtures;
+    }
+
+    /// Whether fixture `index` is selected, as the plan, the lists and the
+    /// Patch view show it: the inspector is about it.
+    #[must_use]
+    pub fn is_selected(&self, index: usize) -> bool {
+        self.focus == Focus::Fixtures && self.selection.contains(&index)
+    }
+
+    /// A click on fixtures that go together: one, or all those driving the
+    /// same fixture of the patch. They are selected alone; when `adding`
+    /// (Shift or Ctrl held), they join the selection, or leave it.
+    pub fn click_fixtures(&mut self, fixtures: &[usize], adding: bool) {
+        let leaving = adding && fixtures.iter().any(|i| self.is_selected(*i));
+        if !adding || self.focus != Focus::Fixtures {
+            self.selection.clear();
+        }
+        if leaving {
+            self.selection.retain(|i| !fixtures.contains(i));
+        } else {
+            self.selection.extend(fixtures);
+        }
+        self.focus = Focus::Fixtures;
+    }
+
+    /// What a right press, a drag or « Localiser » on fixtures leaves
+    /// selected: them alone, unless they already are (it is then about the
+    /// whole selection).
+    pub fn select_unless_selected(&mut self, fixtures: &[usize]) {
+        if !fixtures.iter().any(|i| self.is_selected(*i)) {
+            self.click_fixtures(fixtures, false);
+        }
     }
 
     /// The fixtures selected, in group order when a group was picked.

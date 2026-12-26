@@ -49,16 +49,7 @@ pub fn group_of(show: &Show, fixture: usize) -> Option<usize> {
 /// selection when it holds it, otherwise that fixture alone.
 #[must_use]
 pub fn deleted_by_menu(show: &Show, index: usize) -> Vec<usize> {
-    if show.focus == Focus::Fixtures && show.selection.contains(&index) { show.selection.iter().copied().collect() } else { vec![index] }
-}
-
-/// The selection a right press on fixture `index` leaves: the fixture
-/// alone, unless it is already selected (the menu then acts on all).
-pub fn select_for_menu(show: &mut Show, index: usize) {
-    if show.focus != Focus::Fixtures || !show.selection.contains(&index) {
-        show.selection = std::iter::once(index).collect();
-        show.focus = Focus::Fixtures;
-    }
+    if show.is_selected(index) { show.selection.iter().copied().collect() } else { vec![index] }
 }
 
 /// The menu's entries for fixture `index`.
@@ -155,9 +146,9 @@ mod tests {
         show.selection = [0, 2].into_iter().collect();
         assert_eq!(deleted_by_menu(&show, 2), [0, 2]);
         assert_eq!(deleted_by_menu(&show, 1), [1]);
-        select_for_menu(&mut show, 2);
+        show.select_unless_selected(&[2]);
         assert_eq!(show.selection.len(), 2, "a right press on a selected fixture keeps the selection");
-        select_for_menu(&mut show, 1);
+        show.select_unless_selected(&[1]);
         assert_eq!(show.selection.iter().copied().collect::<Vec<_>>(), [1]);
     }
 }

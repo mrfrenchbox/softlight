@@ -16,6 +16,7 @@ use crate::state::{Setting, Value};
 mod modes;
 mod random;
 mod review;
+pub mod screen;
 mod typing;
 
 /// A show, its patch and its history, as the window holds them.
@@ -61,6 +62,16 @@ impl Bench {
 
     pub fn redo(&mut self) -> Answer {
         self.history.redo(&mut self.show, &mut self.patch, &[])
+    }
+
+    /// Fixture `id` of the patch.
+    pub fn fixture(&self, id: u32) -> &Fixture {
+        self.patch.patch().fixture(FixtureId(id)).unwrap()
+    }
+
+    /// The plan's fixture driving patch fixture `id`.
+    pub fn element(&self, id: u32) -> usize {
+        self.show.elements.iter().position(|e| e.fixture == Some(id)).unwrap()
     }
 
     /// Everything saved: the canvas as text (addresses brought up to date

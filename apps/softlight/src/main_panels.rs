@@ -174,7 +174,7 @@ impl crate::DesignApp {
                     None
                 }
                 View::Patch => {
-                    patch_view::patch_view(ui, &self.show, &mut self.patch, &mut self.patch_view);
+                    patch_view::patch_view(ui, &mut self.show, &mut self.patch, &mut self.patch_view);
                     None
                 }
                 View::Outputs => {

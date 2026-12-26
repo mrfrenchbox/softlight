@@ -336,7 +336,7 @@ fn draw_plan(painter: &egui::Painter, rect: Rect, (show, map): (&Show, &PixelMap
     }
     for index in 0..show.elements.len() {
         let hl = Highlight {
-            selected: show.focus == Focus::Fixtures && show.selection.contains(&index),
+            selected: show.is_selected(index),
             hovered: hit == Hit::Fixture(index),
             locating: state.locate.as_ref().is_some_and(|(fixtures, until)| time < *until && fixtures.contains(&index)),
         };
@@ -504,15 +504,7 @@ fn drag_point(response: &egui::Response, show: &mut Show, state: &mut CanvasStat
 /// Shift or Ctrl is held.
 fn click(show: &mut Show, hit: Hit, additive: bool) {
     match hit {
-        Hit::Fixture(index) => {
-            if !additive || show.focus != Focus::Fixtures {
-                show.selection.clear();
-            }
-            if !show.selection.remove(&index) {
-                show.selection.insert(index);
-            }
-            show.focus = Focus::Fixtures;
-        }
+        Hit::Fixture(index) => show.click_fixtures(&[index], additive),
         Hit::Surface(index) | Hit::TurnHandle(index) | Hit::Handle(index, _) | Hit::CutoutHandle(index, ..) | Hit::WarpHandle(index, _) => show.focus = Focus::Surface(index),
         Hit::Output(index) | Hit::OutputCorner(index, _) => show.focus = Focus::Output(index),
         Hit::Nothing if !additive => {
@@ -542,10 +534,7 @@ fn start_drag(
         Hit::BarHandle(index, handle) => Some(Drag::Bar(index, handle)),
         Hit::TurnHandle(index) => Some(Drag::Turn(index)),
         Hit::Fixture(index) if show.can_edit_on_plan(PlanItem::Fixture(index)) => {
-            if !show.selection.contains(&index) || show.focus != Focus::Fixtures {
-                show.selection = std::iter::once(index).collect();
-            }
-            show.focus = Focus::Fixtures;
+            show.select_unless_selected(&[index]);
             Some(Drag::Fixtures)
         }
         Hit::Output(index) => {
