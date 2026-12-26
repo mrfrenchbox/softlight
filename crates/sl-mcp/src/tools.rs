@@ -82,7 +82,7 @@ fn reading_tools() -> Vec<Tool> {
         tool("list_groups", "Liste des groupes de projecteurs et de surfaces, avec leurs membres.", vec![]),
         tool("list_scenes", "Liste des scènes, la scène en cours marquée.", vec![]),
         tool("list_cues", "Liste des cues, celles qui jouent marquées.", vec![]),
-        tool("list_surfaces", "Liste des surfaces vidéo : le média, les effets, l'opacité, la fusion et le volume de chacune, sa place et sa taille sur le plan, verrouillée ou non.", vec![]),
+        tool("list_surfaces", "Liste des surfaces vidéo : le média, les effets, l'opacité, la fusion et le volume de chacune, sa place, sa taille et son angle sur le plan, verrouillée ou non.", vec![]),
         tool("list_timelines", "Liste des grandes timelines : numéro, nom, horloge (tempo, secondes, timecode), durée, ce qu'elle fait à la fin ; celle en place marquée, avec où elle en est (joue, en pause, en attente du temps, finie).", vec![]),
         tool("list_media", "Liste de la bibliothèque : images, vidéos, matières, effets.", vec![]),
         tool("list_looks", "Tout ce que ces projecteurs savent prendre dans le panneau Palettes : couleurs, gobos, faisceau (prisme, frost, zoom, strobe), positions toutes prêtes, mouvements au tempo, intensités, et les palettes enregistrées par l'utilisateur. À utiliser avant play_look.", vec![targets()]),

@@ -21,6 +21,7 @@ use egui::{Pos2, Vec2};
 
 use crate::model::{Bar, Element, Kind, Show};
 use crate::state::{Setting, State};
+use crate::surfaces::Axes;
 
 /// Smaller than this part of its size, it is not there any more.
 const VANISHED: f32 = 1e-3;
@@ -122,8 +123,8 @@ pub struct Move {
     offset: Vec2,
     size: f32,
     turn: f32,
-    /// The direction of the plan's right, once turned.
-    right: Vec2,
+    /// The plan's directions, once turned.
+    axes: Axes,
 }
 
 impl Move {
@@ -139,32 +140,26 @@ impl Move {
             if value.is_finite() { value.clamp(low, high) } else { place.rest() }
         });
         let moved = [right, up, size - 1.0, turn].iter().any(|v| v.abs() > 1e-5);
-        moved.then(|| Self { center, offset: Vec2::new(right, -up), size, turn, right: Vec2::angled((turn % TURN).to_radians()) })
+        moved.then(|| Self { center, offset: Vec2::new(right, -up), size, turn, axes: Axes::turned(turn % TURN) })
     }
 
     /// Where a point of its place on the plan is now.
     #[must_use]
     pub fn there(&self, p: Pos2) -> Pos2 {
-        let d = (p - self.center) * self.size;
-        self.center + self.offset + self.right * d.x + self.down() * d.y
+        self.center + self.offset + self.axes.on_stage((p - self.center) * self.size)
     }
 
     /// The point of its place on the plan that is now at `p`; none once it
     /// has shrunk to nothing.
     #[must_use]
     pub fn back(&self, p: Pos2) -> Option<Pos2> {
-        let d = (p - self.center - self.offset) / self.size;
-        self.seen().then(|| self.center + Vec2::new(d.dot(self.right), d.dot(self.down())))
+        self.seen().then(|| self.center + self.axes.along((p - self.center - self.offset) / self.size))
     }
 
     /// Whether it still has a size.
     #[must_use]
     pub fn seen(&self) -> bool {
         self.size > VANISHED
-    }
-
-    fn down(&self) -> Vec2 {
-        Vec2::new(-self.right.y, self.right.x)
     }
 
     /// « 1,20 m à droite · 150 % », for the inspector.
@@ -179,7 +174,7 @@ impl Show {
     /// How surface `index` is moved now, if it is.
     #[must_use]
     pub fn surface_move(&self, index: usize) -> Option<Move> {
-        let center = self.surfaces.get(index)?.shape.bounds().center();
+        let center = self.surfaces.get(index)?.around().middle();
         Move::read(&self.output, center, |place| Setting::SurfacePlace(index, place))
     }
 

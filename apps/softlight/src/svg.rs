@@ -365,14 +365,16 @@ pub fn export(surfaces: &[Surface], stage: Vec2) -> String {
         }
         // Writing into a String cannot fail.
         let _ = match &s.shape {
-            Shape::Ellipse { center, radius } => writeln!(
-                out,
-                "  <ellipse id=\"{name}\" cx=\"{}\" cy=\"{}\" rx=\"{}\" ry=\"{}\" fill=\"{fill}\" stroke=\"#f2a93b\"/>",
-                center.x * UNITS_PER_METRE,
-                center.y * UNITS_PER_METRE,
-                radius.x * UNITS_PER_METRE,
-                radius.y * UNITS_PER_METRE
-            ),
+            Shape::Ellipse { center, radius, turn } => {
+                let (x, y) = (center.x * UNITS_PER_METRE, center.y * UNITS_PER_METRE);
+                let turned = if *turn == 0.0 { String::new() } else { format!(" transform=\"rotate({turn} {x} {y})\"") };
+                writeln!(
+                    out,
+                    "  <ellipse id=\"{name}\" cx=\"{x}\" cy=\"{y}\" rx=\"{}\" ry=\"{}\"{turned} fill=\"{fill}\" stroke=\"#f2a93b\"/>",
+                    radius.x * UNITS_PER_METRE,
+                    radius.y * UNITS_PER_METRE
+                )
+            }
             shape => {
                 let points: Vec<String> = shape
                     .handles()
@@ -535,12 +537,27 @@ mod tests {
                 Shape::Ellipse {
                     center: Pos2::new(5.0, 5.0),
                     radius: Vec2::splat(1.0),
+                    turn: 0.0,
                 },
             ),
         ];
         let text = export(&surfaces, Vec2::new(20.0, 12.0));
         assert!(text.contains("A &amp; B"));
         assert_eq!(outlines(text.as_bytes()).unwrap().len(), 2);
+    }
+
+    #[test]
+    fn turned_surfaces_are_exported_as_they_lie() {
+        let quad = Shape::Quad([Pos2::new(2.0, 1.0), Pos2::new(6.0, 1.0), Pos2::new(6.0, 3.0), Pos2::new(2.0, 3.0)]);
+        let oval = Shape::Ellipse { center: Pos2::new(12.0, 6.0), radius: Vec2::new(3.0, 1.0), turn: 0.0 };
+        for shape in [quad, oval] {
+            let surface = Surface::new("Tournée", shape).turned_to(40.0);
+            let stage = Vec2::new(20.0, 12.0);
+            let mut show = show_of(stage, Pos2::new(3.0, 3.0));
+            import_data(&mut show, "Retour", export(std::slice::from_ref(&surface), stage).as_bytes()).unwrap();
+            let back = show.surfaces[0].shape.bounds();
+            assert!(back.min.distance(surface.shape.bounds().min) < 2e-2 && back.max.distance(surface.shape.bounds().max) < 2e-2, "{back:?} instead of {:?}", surface.shape.bounds());
+        }
     }
 
     #[test]

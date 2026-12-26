@@ -5,12 +5,13 @@
 //! opens a show framed that way). Click selects a fixture, a surface or an
 //! output frame; Shift (or Ctrl) adds; drag on empty space draws a lasso;
 //! double-click a fixture selects its group; right-click opens actions
-//! (`canvas/menus.rs`). In Edit mode, drag to move, drag the round handles
-//! of a surface to warp it, drag the square corners of an output to resize
-//! its zone, drag the corners of the one bar selected to stretch it or its
-//! round handle to turn it (`canvas/bar_handles.rs`), arrow keys nudge
-//! (`canvas_grab`), double-click an edge to add a point, right-click a
-//! point to take it out (`canvas/points.rs`). Only what the open tab is
+//! (`canvas/menus.rs`). In Edit mode, drag to move, drag the points of a
+//! surface to warp it or the round handle above it to turn it
+//! (`canvas/turn_handle.rs`), drag the square corners of an output to
+//! resize its zone, drag the corners of the one bar selected to stretch it
+//! or its round handle to turn it (`canvas/bar_handles.rs`), arrow keys
+//! nudge (`canvas_grab`), double-click an edge to add a point, right-click
+//! a point to take it out (`canvas/points.rs`). Only what the open tab is
 //! about moves, never what is locked (`edit_rules`).
 //! Drop a media on a surface to play it there. The stage is the show's
 //! (`Show::stage`); while its « Plateau » section is open, a size typed
@@ -44,7 +45,10 @@ use bar_handles::BarHandle;
 mod bar_handles;
 mod hover_tip;
 mod menus;
+#[cfg(test)]
+mod plan_bench;
 mod points;
+mod turn_handle;
 pub mod view;
 
 /// Hit distance around a fixture, in screen points.
@@ -75,6 +79,8 @@ enum Drag {
     Fixtures,
     /// A whole surface: index in `show.surfaces`.
     Surface(usize),
+    /// A surface turning around its middle: index in `show.surfaces`.
+    Turn(usize),
     /// A corner, cut-out point or warp point being placed.
     Point(Grab),
     /// One corner of an output's zone: output (index in `show.outputs`),
@@ -106,6 +112,9 @@ enum Hit {
     /// A handle of the one bar selected (`bar_handles`): fixture (index in
     /// `show.elements`), handle.
     BarHandle(usize, BarHandle),
+    /// The round handle that turns the selected surface (`turn_handle`):
+    /// index in `show.surfaces`.
+    TurnHandle(usize),
     /// A fixture: index in `show.elements`.
     Fixture(usize),
     /// The frame edge of an output's zone: index in `show.outputs`.
@@ -224,7 +233,7 @@ pub fn canvas(ui: &mut Ui, show: &mut Show, state: &mut CanvasState, layers: &La
     let pressed = if started { ui.input(|i| i.pointer.press_origin()) } else { None };
     let hit = pressed
         .or_else(|| response.hover_pos())
-        .map_or(Hit::Nothing, |p| hit_test(show, t, p));
+        .map_or(Hit::Nothing, |p| hit_test(show, (t, rect), p));
     respond(ui, &response, show, state, (hit, t, time), layers);
     // The outputs show the cross on the point itself: the magnet, the fine
     // mode and the arrow keys put it elsewhere than the pointer.
@@ -339,6 +348,7 @@ fn draw_plan(painter: &egui::Painter, rect: Rect, (show, map): (&Show, &PixelMap
             _ => None,
         };
         bar_handles::draw(painter, show, t, hovered);
+        turn_handle::draw(painter, show, t, rect, matches!(hit, Hit::TurnHandle(_)));
     }
     if let Some(Drag::Bar(index, handle)) = state.drag {
         bar_handles::draw_drag(painter, show, t, (index, handle));
@@ -352,13 +362,16 @@ fn draw_plan(painter: &egui::Painter, rect: Rect, (show, map): (&Show, &PixelMap
     }
 }
 
-/// What is under the pointer: the handles of the one bar selected, the
-/// selected surface's own points, then the corners of any surface that may
-/// move, the selected output's corners, fixtures, output frames, and last
-/// the surfaces themselves.
-fn hit_test(show: &Show, t: Transform, pointer: Pos2) -> Hit {
+/// What is under the pointer in `view`: the handles of the one bar
+/// selected, the selected surface's round handle and its own points, then
+/// the corners of any surface that may move, the selected output's corners,
+/// fixtures, output frames, and last the surfaces themselves.
+fn hit_test(show: &Show, (t, view): (Transform, Rect), pointer: Pos2) -> Hit {
     if let Some((index, handle)) = bar_handles::handle_at(show, t, pointer) {
         return Hit::BarHandle(index, handle);
+    }
+    if let Some(index) = turn_handle::handle_at(show, t, view, pointer) {
+        return Hit::TurnHandle(index);
     }
     if let Focus::Surface(index) = show.focus
         && show.can_edit_on_plan(PlanItem::Surface(index))
@@ -500,7 +513,7 @@ fn click(show: &mut Show, hit: Hit, additive: bool) {
             }
             show.focus = Focus::Fixtures;
         }
-        Hit::Surface(index) | Hit::Handle(index, _) | Hit::CutoutHandle(index, ..) | Hit::WarpHandle(index, _) => show.focus = Focus::Surface(index),
+        Hit::Surface(index) | Hit::TurnHandle(index) | Hit::Handle(index, _) | Hit::CutoutHandle(index, ..) | Hit::WarpHandle(index, _) => show.focus = Focus::Surface(index),
         Hit::Output(index) | Hit::OutputCorner(index, _) => show.focus = Focus::Output(index),
         Hit::Nothing if !additive => {
             show.selection.clear();
@@ -525,8 +538,9 @@ fn start_drag(
             Drag::Point(grab)
         }),
         Hit::OutputCorner(output, corner) => Some(Drag::OutputCorner(output, corner)),
-        // Only shown while the bar may be reshaped.
+        // Only shown while the bar, or the surface, may be reshaped.
         Hit::BarHandle(index, handle) => Some(Drag::Bar(index, handle)),
+        Hit::TurnHandle(index) => Some(Drag::Turn(index)),
         Hit::Fixture(index) if show.can_edit_on_plan(PlanItem::Fixture(index)) => {
             if !show.selection.contains(&index) || show.focus != Focus::Fixtures {
                 show.selection = std::iter::once(index).collect();
@@ -562,6 +576,7 @@ fn continue_drag(
 ) {
     let delta = response.drag_delta() / t.zoom;
     let pointer = response.interact_pointer_pos().map(|p| t.to_stage(p));
+    let free = response.ctx.input(|i| i.modifiers.alt);
     match state.drag {
         Some(Drag::Fixtures) => {
             // Only the selected fixtures the open tab and the locks allow.
@@ -577,9 +592,13 @@ fn continue_drag(
                 s.shape.translate(delta);
             }
         }
+        Some(Drag::Turn(index)) => {
+            if let Some(p) = response.interact_pointer_pos() {
+                turn_handle::drag(show, index, p, t, free);
+            }
+        }
         Some(Drag::Point(grab)) => drag_point(response, show, state, grab, t),
         Some(Drag::Bar(index, handle)) => {
-            let free = response.ctx.input(|i| i.modifiers.alt);
             if let Some(p) = response.interact_pointer_pos() {
                 bar_handles::drag(show, (index, handle), p, t, free);
             }
@@ -637,17 +656,18 @@ fn drop_media(response: &egui::Response, show: &mut Show, t: Transform) {
     show.focus = Focus::Surface(index);
 }
 
+/// Where the floating toolbar is in the canvas `rect`.
+fn toolbar_area(rect: Rect) -> Rect {
+    Rect::from_min_size(rect.left_top() + Vec2::splat(theme::UNIT), Vec2::new(480.0, 34.0))
+}
+
 /// The floating toolbar at the top left of the canvas (« Tout voir », zoom
 /// and grid step, what can move, surface tools in Edit mode), and the hint
 /// at the bottom right. `stage`: the stage size, in metres.
 fn toolbar(ui: &mut Ui, rect: Rect, show: &mut Show, state: &mut CanvasState, (t, stage): (Transform, Vec2)) {
-    let bar = Rect::from_min_size(
-        rect.left_top() + Vec2::splat(theme::UNIT),
-        Vec2::new(480.0, 34.0),
-    );
     let mut child = ui.new_child(
         egui::UiBuilder::new()
-            .max_rect(bar)
+            .max_rect(toolbar_area(rect))
             .layout(egui::Layout::left_to_right(egui::Align::Center)),
     );
     egui::Frame::new()

@@ -74,7 +74,7 @@ mod timelines;
 mod video;
 
 pub use banks::{BankView, COLUMNS as BANK_COLUMNS, Cell, first_bank, is_first_bank};
-pub use bar::{Bar, repair_bars, side_signs, snapped};
+pub use bar::{Bar, normalized, repair_bars, side_signs, snapped};
 pub use crate::midi::MidiTarget;
 pub use noted::Played;
 pub use renumber::{Renumber, Renumbering};

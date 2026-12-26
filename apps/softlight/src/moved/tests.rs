@@ -47,6 +47,18 @@ fn a_place_is_moved_stretched_and_turned_around_its_middle() {
 }
 
 #[test]
+fn a_surface_turned_by_hand_is_moved_around_the_same_middle() {
+    let mut show = show();
+    show.surfaces[0].shape = Shape::Triangle([(4.0, 3.0), (8.0, 5.0), (4.0, 5.0)].map(|(x, y)| Pos2::new(x, y)));
+    let middle = Pos2::new(6.0, 4.0);
+    put(&mut show, |p| Setting::SurfacePlace(0, p), &[(Place::Turn, 90.0)]);
+    for degrees in [0.0, 30.0, 135.0] {
+        show.turn_surface(0, degrees);
+        near(show.surface_move(0).unwrap().there(middle), middle);
+    }
+}
+
+#[test]
 fn it_is_picked_where_it_is_seen_and_not_at_all_once_it_has_shrunk() {
     let mut show = show();
     let (before, after) = (Pos2::new(5.0, 4.0), Pos2::new(15.0, 4.0));

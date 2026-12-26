@@ -168,6 +168,7 @@ fn surface_panel(ui: &mut Ui, show: &mut Show, index: usize, layers: &Layers) {
         hint(ui, "Forme verrouillée (surface ou groupe) : découpes, calage et coins sont figés.");
     }
     section_header(ui, "Ajuster", None);
+    crate::surface_fit_ui::turn_row(ui, show, index);
     crate::surface_fit_ui::fit_actions(ui, show, layers, index, false);
     let mut visible = show.live.get(Setting::SurfaceVisible(index)) != Some(&Value::Flag(false));
     ui.horizontal(|ui| {

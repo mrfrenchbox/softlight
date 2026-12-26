@@ -48,7 +48,7 @@ impl Show {
             let bounds = self.picture_bounds(surface);
             return (bounds.width() / bounds.height().max(1e-3)).max(1e-3);
         }
-        self.surfaces.get(surface).map_or(1.0, |s| s.shape.physical_aspect())
+        self.surfaces.get(surface).map_or(1.0, Surface::physical_aspect)
     }
 
     /// Canvas fixtures of a kind, by index into `elements`.

@@ -323,6 +323,7 @@ pub fn from_text_with(text: &str, materials: &Path, monitors: &[Monitor], copies
     warnings.extend(repair_timelines(&mut document));
     warnings.extend(repair_positions(&mut document.elements));
     warnings.extend(crate::model::repair_bars(&mut document.elements));
+    warnings.extend(document.surfaces.iter_mut().filter_map(Surface::repair_turn));
     let (stage, stage_warning) = Stage::repaired(document.stage.width, document.stage.depth);
     warnings.extend(stage_warning);
     let copies = Copies::read(copies, &mut warnings);

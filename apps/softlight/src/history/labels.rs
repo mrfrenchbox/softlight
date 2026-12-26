@@ -17,6 +17,11 @@ use crate::surfaces::Surface;
 
 /// The name when nothing better is known.
 pub const GENERIC: &str = "Modifier le show";
+/// Two steps the same, in metres: every point was moved as much.
+const SAME_STEP: f32 = 1e-4;
+/// A drag turns a surface a little at each frame: at its end, each point is
+/// where one turn would put it but for this part of the surface's size.
+const DRIFT: f32 = 1e-4;
 
 /// The step's name.
 #[must_use]
@@ -114,7 +119,13 @@ fn surfaces(step: &Step) -> Option<&'static str> {
 
 fn surface(pair: &Pair<Surface>) -> Option<&'static str> {
     if pair.before.shape != pair.after.shape {
-        return Some(if moved_whole(&pair.before, &pair.after) { "Déplacer la surface" } else { "Déformer la surface" });
+        return Some(if turned_whole(&pair.before, &pair.after) {
+            "Tourner la surface"
+        } else if moved_whole(&pair.before, &pair.after, SAME_STEP) {
+            "Déplacer la surface"
+        } else {
+            "Déformer la surface"
+        });
     }
     first_of(
         pair,
@@ -130,12 +141,19 @@ fn surface(pair: &Pair<Surface>) -> Option<&'static str> {
     )
 }
 
-/// Whether every handle moved by the same step: the shape was moved, not
-/// reshaped.
-fn moved_whole(before: &Surface, after: &Surface) -> bool {
+/// Whether the shape was turned by hand and not reshaped as well (as
+/// « Remettre droite » does): turned as much, it was already this one.
+fn turned_whole(before: &Surface, after: &Surface) -> bool {
+    let drift = SAME_STEP.max(DRIFT * after.around().size().max_elem());
+    before.turn != after.turn && moved_whole(&before.turned_to(after.turn), after, drift)
+}
+
+/// Whether every handle moved by the same step, within `tolerance` metres:
+/// the shape was moved, not reshaped.
+fn moved_whole(before: &Surface, after: &Surface, tolerance: f32) -> bool {
     let (b, a) = (before.shape.handles(), after.shape.handles());
     let Some(delta) = b.first().zip(a.first()).map(|(b, a)| *a - *b) else { return false };
-    b.len() == a.len() && b.iter().zip(&a).all(|(b, a)| ((*a - *b) - delta).length() < 1e-4)
+    b.len() == a.len() && b.iter().zip(&a).all(|(b, a)| ((*a - *b) - delta).length() < tolerance)
 }
 
 fn outputs(edit: &ListEdit<Output>) -> &'static str {

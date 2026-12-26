@@ -43,7 +43,7 @@ pub(super) fn context_menu(ui: &Ui, response: &egui::Response, show: &mut Show, 
     }
     menu(response, menu_command(opened.is_some(), pressed_here, response.clicked()), |ui| match state.context_target {
         Some(Hit::Fixture(index) | Hit::BarHandle(index, _)) => crate::fixture_menu::fixture_menu(ui, show, index),
-        Some(Hit::Surface(index) | Hit::Handle(index, _) | Hit::CutoutHandle(index, ..) | Hit::WarpHandle(index, _)) => {
+        Some(Hit::Surface(index) | Hit::TurnHandle(index) | Hit::Handle(index, _) | Hit::CutoutHandle(index, ..) | Hit::WarpHandle(index, _)) => {
             surface_menu(ui, show, state, layers, index);
         }
         Some(Hit::Output(index) | Hit::OutputCorner(index, _)) => {
@@ -60,7 +60,7 @@ pub(super) fn context_menu(ui: &Ui, response: &egui::Response, show: &mut Show, 
 fn select_for_menu(show: &mut Show, hit: Hit) {
     match hit {
         Hit::Fixture(index) | Hit::BarHandle(index, _) => crate::fixture_menu::select_for_menu(show, index),
-        Hit::Surface(index) | Hit::Handle(index, _) | Hit::CutoutHandle(index, ..) | Hit::WarpHandle(index, _) => show.focus = Focus::Surface(index),
+        Hit::Surface(index) | Hit::TurnHandle(index) | Hit::Handle(index, _) | Hit::CutoutHandle(index, ..) | Hit::WarpHandle(index, _) => show.focus = Focus::Surface(index),
         Hit::Output(index) | Hit::OutputCorner(index, _) => show.focus = Focus::Output(index),
         Hit::Nothing => {}
     }

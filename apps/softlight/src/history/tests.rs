@@ -91,6 +91,7 @@ fn gestures() -> Vec<(&'static str, Gesture)> {
     vec![
         ("coin", |s, _| s.surfaces[0].shape.set_handle(1, Pos2::new(15.0, 0.5))),
         ("surface déplacée", |s, _| s.surfaces[1].shape.translate(Vec2::new(1.0, 0.5))),
+        ("surface tournée", |s, _| s.turn_surface(1, 30.0)),
         ("découpe", |s, _| s.surfaces[0].cutouts.push(crate::surfaces::Cutout::centered())),
         ("cadenas", |s, _| s.surfaces[2].locked = true),
         ("intensité", |s, _| s.set_by_hand(Setting::FixtureIntensity(2), Value::Number(0.33))),
@@ -343,6 +344,40 @@ fn patch_and_canvas_steps_come_back_in_their_order() {
     assert!(done(&bench.redo()));
     assert_eq!(bench.saved(), added);
     assert_eq!(bench.show.elements.len(), last + 1);
+}
+
+#[test]
+fn a_surface_turned_is_a_named_step_and_made_straight_another() {
+    use crate::surfaces::{Shape, Surface};
+    let mut bench = Bench::demo();
+    // An oval and a wall of a stadium, far from the stage's corner.
+    bench.show.add_surface(Surface::new("Ovale", Shape::Ellipse { center: Pos2::new(8.0, 6.0), radius: Vec2::new(3.0, 1.0), turn: 0.0 }));
+    let far = [(700.0, 500.0), (800.0, 500.0), (800.0, 540.0), (700.0, 540.0)].map(|(x, y)| Pos2::new(x, y));
+    bench.show.add_surface(Surface::new("Stade", Shape::Quad(far)));
+    bench.look();
+    let start = bench.saved();
+    for index in (1..bench.show.surfaces.len()).rev() {
+        // A long drag: a little more at each frame, several times round.
+        for frame in 1..=3000u16 {
+            bench.show.turn_surface(index, f32::from(frame) * 0.7);
+        }
+        assert!(bench.look());
+        assert_eq!(bench.history.next_undo(), Some("Tourner la surface"), "{}", bench.show.surfaces[index].name);
+        if index > 1 {
+            assert!(done(&bench.undo()));
+        }
+    }
+    // Its corners were not those of a rectangle: more than a turn.
+    bench.show.straighten_surface(1);
+    assert!(bench.look());
+    assert_eq!(bench.history.next_undo(), Some("Déformer la surface"));
+    assert!(done(&bench.undo()) && done(&bench.undo()));
+    assert_eq!(bench.saved(), start);
+    // Turned and moved at once is not a move alone.
+    bench.show.turn_surface(1, 20.0);
+    bench.show.surfaces[1].shape.translate(Vec2::new(1.0, 0.0));
+    assert!(bench.look());
+    assert_eq!(bench.history.next_undo(), Some("Tourner la surface"));
 }
 
 /// The demo's first LED bar.

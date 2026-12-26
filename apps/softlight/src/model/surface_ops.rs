@@ -1,8 +1,8 @@
 //! Surface operations of the canvas show: adding one as the top layer,
 //! swapping two layers, deleting, duplicating, playing a media on one,
-//! and shaping one (fitting it to an output's zone, giving it a media's
-//! proportions, straightening it, finding the output that shows it; a
-//! locked shape is never changed).
+//! and shaping one (turning it, fitting it to an output's zone, giving it
+//! a media's proportions, straightening it, finding the output that shows
+//! it; a locked shape is never changed).
 //! Everything else knows a surface by its index (settings in the live
 //! state and in every scene and cue, group places, timeline lanes, the
 //! pen drawing a cut-out), so an operation that moves or removes a layer
@@ -159,39 +159,48 @@ impl Show {
         }
     }
 
-    /// Makes a surface cover an output's zone exactly. A locked shape (its
-    /// padlock or its group's) is left as it is, like a drag on the plan.
-    pub fn fit_surface_to_output(&mut self, surface: usize, output: usize) {
-        if self.is_locked(crate::edit_rules::PlanItem::Surface(surface)) {
-            return;
+    /// A surface to give another shape; `None` when its shape is locked (its
+    /// padlock or its group's): one click changes it no more than a drag on
+    /// the plan.
+    fn reshapable(&mut self, surface: usize) -> Option<&mut Surface> {
+        if self.is_locked(crate::edit_rules::PlanItem::Surface(surface)) { None } else { self.surfaces.get_mut(surface) }
+    }
+
+    /// Turns a surface to `degrees`, clockwise, around its middle
+    /// (`Surface::turned_to`). A locked shape is left as it is.
+    pub fn turn_surface(&mut self, surface: usize, degrees: f32) {
+        if let Some(s) = self.reshapable(surface) {
+            *s = s.turned_to(degrees);
         }
+    }
+
+    /// Makes a surface cover an output's zone exactly, upright. A locked
+    /// shape is left as it is.
+    pub fn fit_surface_to_output(&mut self, surface: usize, output: usize) {
         let Some(zone) = self.outputs.get(output).map(|o| o.region) else { return };
-        if let Some(s) = self.surfaces.get_mut(surface) {
+        if let Some(s) = self.reshapable(surface) {
+            *s = s.turned_to(0.0);
             s.shape.fit_into(zone);
         }
     }
 
-    /// Gives a surface the media's proportions: a straight rectangle with
-    /// the same centre and width. A locked shape is left as it is.
+    /// Gives a surface the media's proportions: a rectangle with the same
+    /// centre, width and angle. A locked shape is left as it is.
     pub fn shape_surface_like_media(&mut self, surface: usize, media_aspect: f32) {
-        if self.is_locked(crate::edit_rules::PlanItem::Surface(surface)) {
-            return;
-        }
-        let Some(s) = self.surfaces.get_mut(surface) else { return };
-        let bounds = egui::Rect::from_points(&s.shape.outline());
+        let Some(s) = self.reshapable(surface) else { return };
+        let mut upright = s.turned_to(0.0);
+        let bounds = upright.shape.bounds();
         let width = bounds.width();
-        s.shape.fit_into(egui::Rect::from_center_size(bounds.center(), Vec2::new(width, width / media_aspect.max(1e-3))));
+        upright.shape.fit_into(egui::Rect::from_center_size(bounds.center(), Vec2::new(width, width / media_aspect.max(1e-3))));
+        *s = upright.turned_to(s.turn);
     }
 
-    /// Straightens a surface into the rectangle around it. A locked shape
-    /// is left as it is.
+    /// Straightens a surface, turned back to 0°, into the rectangle around
+    /// it. A locked shape is left as it is.
     pub fn straighten_surface(&mut self, surface: usize) {
-        if self.is_locked(crate::edit_rules::PlanItem::Surface(surface)) {
-            return;
-        }
-        if let Some(s) = self.surfaces.get_mut(surface) {
-            let bounds = egui::Rect::from_points(&s.shape.outline());
-            s.shape.fit_into(bounds);
+        if let Some(s) = self.reshapable(surface) {
+            *s = s.turned_to(0.0);
+            s.shape.fit_into(s.shape.bounds());
         }
     }
 

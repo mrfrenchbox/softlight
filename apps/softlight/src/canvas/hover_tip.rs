@@ -67,7 +67,7 @@ fn lines(show: &Show, hit: Hit) -> Vec<Line> {
             ]
         }
         Hit::BarHandle(_, super::BarHandle::Corner(_)) => plain("Glisser pour étirer (le coin opposé reste en place)".to_owned()),
-        Hit::BarHandle(_, super::BarHandle::Turn) => plain("Glisser pour tourner, par pas de 15° · Alt : librement".to_owned()),
+        Hit::BarHandle(_, super::BarHandle::Turn) | Hit::TurnHandle(_) => plain("Glisser pour tourner, par pas de 15° · Alt : librement".to_owned()),
         Hit::Handle(..) => plain("Glisser pour déformer la surface".to_owned()),
         Hit::WarpHandle(..) => plain("Glisser pour courber la surface à cet endroit".to_owned()),
         Hit::CutoutHandle(..) => plain("Glisser pour ajuster la découpe (elle suit la surface)".to_owned()),

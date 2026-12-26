@@ -12,25 +12,17 @@
 
 use egui::{Align2, CornerRadius, Painter, Pos2, Rect, Stroke, Vec2};
 
+use super::turn_handle::{self, GAP as TURN_GAP, GRAB};
 use crate::canvas_draw::{self, OnScreen, Transform};
 use crate::edit_rules::PlanItem;
 use crate::model::{Focus, Kind, Show, side_signs};
 use crate::theme;
 
-/// Distance from the bar's long side to the centre of its turning handle,
-/// in screen points.
-const TURN_GAP: f32 = 24.0;
-/// Radius of the turning handle, in points.
-const TURN_RADIUS: f32 = 6.0;
 /// How far beyond its corner a corner handle sits, diagonally, in points:
 /// the bar itself stays free for moving it.
 const CORNER_OUT: f32 = 5.0;
 /// Side of a corner handle, in points.
 const CORNER_SIDE: f32 = 8.0;
-/// Distance at which a handle can be grabbed, in points.
-const GRAB: f32 = 7.0;
-/// Steps of a turn, in degrees (Alt: none).
-const TURN_STEP: f32 = 15.0;
 
 /// A handle of the selected bar.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -85,8 +77,8 @@ pub fn handle_at(show: &Show, t: Transform, pointer: Pos2) -> Option<(usize, Bar
 
 /// Moves `handle` of fixture `index` with the pointer (`pointer`, in screen
 /// points): a corner stretches the bar, its opposite corner staying; the
-/// turning handle turns it towards the pointer, by `TURN_STEP` unless
-/// `free` (Alt). Nothing if the bar may not be reshaped now.
+/// turning handle turns it towards the pointer, by steps unless `free`
+/// (Alt). Nothing if the bar may not be reshaped now.
 pub fn drag(show: &mut Show, (index, handle): (usize, BarHandle), pointer: Pos2, t: Transform, free: bool) {
     if !show.can_edit_on_plan(PlanItem::Fixture(index)) {
         return;
@@ -102,14 +94,9 @@ pub fn drag(show: &mut Show, (index, handle): (usize, BarHandle), pointer: Pos2,
             (element.pos, element.bar) = element.bar.with_corner_at(element.pos, k, corner);
         }
         BarHandle::Turn => {
-            let toward = t.to_stage(pointer) - element.pos;
-            if toward.length() < f32::EPSILON || !toward.is_finite() {
-                return;
+            if let Some(angle) = turn_handle::angle_toward(element.pos, t.to_stage(pointer), free) {
+                element.bar = element.bar.turned_to(angle);
             }
-            // The handle is a quarter turn back from the bar's length.
-            let angle = toward.angle().to_degrees() + 90.0;
-            let angle = if free { angle } else { crate::model::snapped(angle, TURN_STEP) };
-            element.bar = element.bar.turned_to(angle);
         }
     }
 }
@@ -123,11 +110,7 @@ pub fn draw(painter: &Painter, show: &Show, t: Transform, hovered: Option<BarHan
         painter.extend(egui::Shape::dashed_line(&[a, b, c, d, a], Stroke::new(1.0, theme::ACCENT), 6.0, 4.0));
     }
     let (corners, turn) = places(body);
-    let width = |h: BarHandle| if hovered == Some(h) { 2.5 } else { 1.5 };
-    let side = body.center - body.across() * body.half.y;
-    painter.line_segment([side, turn], Stroke::new(1.0, theme::ACCENT));
-    painter.circle_filled(turn, TURN_RADIUS, theme::BG_PANEL);
-    painter.circle_stroke(turn, TURN_RADIUS, Stroke::new(width(BarHandle::Turn), theme::ACCENT));
+    turn_handle::draw_round(painter, body.center - body.across() * body.half.y, turn, hovered == Some(BarHandle::Turn));
     for (k, corner) in corners.into_iter().enumerate() {
         let grow = if hovered == Some(BarHandle::Corner(k)) { 2.0 } else { 0.0 };
         painter.rect_filled(Rect::from_center_size(corner, Vec2::splat(CORNER_SIDE + grow)), CornerRadius::same(1), theme::ACCENT);

@@ -133,6 +133,15 @@ impl Bench {
     pub(super) fn read_back(&self, texture: &wgpu::Texture) -> Vec<[u8; 4]> {
         self._card.read_back(texture)
     }
+
+    /// What the plan's surfaces show, one metre drawn as `zoom` points.
+    fn surfaces_drawn(&self, size: egui::Vec2, zoom: f32) -> crate::off_screen::Drawn {
+        let t = crate::canvas_draw::Transform { origin: Pos2::ZERO, zoom };
+        crate::off_screen::drawn(&self._card, &self.rs, size, &[], |ui| {
+            let scene = crate::canvas_draw::Scene { show: &self.show, layers: &self.layers, t, time: self.now };
+            crate::surface_draw::draw_surfaces(ui.painter(), &scene, None, false);
+        })
+    }
 }
 
 pub(super) const DRAWN: Work = Work { drawn: 1, kept: 0 };
@@ -488,6 +497,42 @@ fn a_transparent_image_lets_what_is_below_show() {
         let picture = &bench.layers.gpu.as_ref().unwrap().chains[0].picture;
         let middle = bench.read_back(&picture.texture)[(picture.size.0 * (picture.size.1 / 2) + picture.size.0 / 2) as usize];
         assert!(middle.iter().zip(shown).all(|(got, want)| got.abs_diff(want) <= 1), "{pixel:?} shown as {middle:?}");
+    }
+}
+
+#[test]
+fn the_picture_played_turns_with_a_surface_of_any_shape() {
+    const COLOURS: [[u8; 3]; 4] = [[220, 30, 30], [30, 200, 60], [40, 60, 220], [230, 230, 230]];
+    // Red and green above, blue and white below.
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("quatre.png");
+    image::RgbImage::from_fn(80, 60, |x, y| image::Rgb(COLOURS[usize::from(x >= 40) + 2 * usize::from(y >= 30)])).save(&path).unwrap();
+    let pick = |show: &mut Show| {
+        show.library.push(crate::media::from_file(&path).unwrap());
+        show.library.len() - 1
+    };
+    let Some(mut bench) = Bench::playing(pick) else { return };
+    bench.read_image(&path);
+    let at = |x: f32, y: f32| MIDDLE + egui::Vec2::new(x, y);
+    let shapes = [
+        Shape::Quad([at(-1.2, -0.9), at(1.2, -0.9), at(1.2, 0.9), at(-1.2, 0.9)]),
+        Shape::Triangle([at(0.0, -1.2), at(1.4, 1.2), at(-1.4, 1.2)]),
+        Shape::Ellipse { center: MIDDLE, radius: egui::Vec2::new(1.4, 1.0), turn: 0.0 },
+        Shape::Polygon(vec![at(-1.0, -1.0), at(1.0, -1.0), at(1.3, 0.0), at(1.0, 1.0), at(-1.0, 1.0)]),
+    ];
+    let (size, zoom) = (egui::Vec2::new(400.0, 300.0), 100.0);
+    for shape in shapes {
+        for degrees in [0.0, 90.0, 180.0, -90.0, 33.0] {
+            bench.show.surfaces[0] = Surface { id: bench.show.surfaces[0].id, ..Surface::new("S", shape.clone()).turned_to(degrees) };
+            bench.frame();
+            let drawn = bench.surfaces_drawn(size, zoom);
+            let (surface, middle) = (&bench.show.surfaces[0], bench.show.surfaces[0].around().middle());
+            for (corner, wanted) in [(-0.3, -0.3), (0.3, -0.3), (-0.3, 0.3), (0.3, 0.3)].into_iter().zip(COLOURS) {
+                let place = middle + egui::Vec2::angled(degrees.to_radians()) * corner.0 + egui::Vec2::angled((degrees + 90.0).to_radians()) * corner.1;
+                let shown = drawn.at((place.to_vec2() * zoom).to_pos2());
+                assert!(shown.iter().zip(wanted).all(|(got, want)| got.abs_diff(want) <= 3), "{} at {degrees}°, {corner:?}: {shown:?} instead of {wanted:?}", surface.shape.kind_label());
+            }
+        }
     }
 }
 

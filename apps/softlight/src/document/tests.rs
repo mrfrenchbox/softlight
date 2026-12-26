@@ -340,6 +340,33 @@ fn a_fixture_at_no_position_is_put_back_at_0_with_a_warning() {
 }
 
 #[test]
+fn turned_surfaces_come_back_and_an_impossible_angle_is_put_right_with_a_warning() {
+    let mut show = Show::demo(Path::new("pas-de-medias"), Path::new("pas-de-materiaux"));
+    crate::surfaces::add_surface(&mut show, "cercle");
+    let oval = show.surfaces.len() - 1;
+    let before = to_text(&show, &[]).unwrap();
+    assert!(!before.contains(r#""turn""#), "nothing written while none is turned");
+    show.turn_surface(1, 37.5);
+    show.turn_surface(oval, -90.0);
+    let text = to_text(&show, &[]).unwrap();
+    assert!(text != before, "the unsaved-changes check compares this text: it must see the angles");
+    let (back, warnings) = from_text(&text, Path::new("pas-de-materiaux"), &[]).unwrap();
+    assert!(warnings.is_empty(), "{warnings:?}");
+    for (a, b) in back.surfaces.iter().zip(&show.surfaces) {
+        assert_eq!((&a.shape, a.turn.to_bits()), (&b.shape, b.turn.to_bits()), "{}", b.name);
+    }
+    // Edited by hand: two turns and a bit, and an angle too large for the
+    // file's numbers, read back as infinite.
+    let mut canvas: serde_json::Value = serde_json::from_str(&text).unwrap();
+    canvas["surfaces"][1]["turn"] = serde_json::json!(725.0);
+    canvas["surfaces"][oval]["turn"] = serde_json::json!(1e39);
+    let (back, warnings) = from_text(&canvas.to_string(), Path::new("pas-de-materiaux"), &[]).unwrap();
+    assert!((back.surfaces[1].turn - 5.0).abs() < 1e-3 && back.surfaces[oval].turn == 0.0, "{} {}", back.surfaces[1].turn, back.surfaces[oval].turn);
+    assert!(warnings.len() == 1 && warnings[0].contains(&show.surfaces[oval].name), "{warnings:?}");
+    assert!(to_saved_text_with(&back, &[], &mut SceneTexts::default()).is_ok(), "the show can be saved again");
+}
+
+#[test]
 fn a_user_material_missing_from_the_materials_folder_is_reported_and_waits_there() {
     let (pc, empty) = (materials_with_one_file(), tempfile::tempdir().unwrap());
     let show = Show::empty(pc.path());

@@ -114,21 +114,11 @@ pub(super) fn magnifier(painter: &Painter, rect: Rect, scene: &Scene<'_>, at: Po
 
 #[cfg(test)]
 mod tests {
+    use super::super::plan_bench::{Plan, two_quads as show};
     use super::*;
     use crate::model::Mode;
-    use crate::surfaces::{Shape, Surface};
 
     const T: Transform = Transform { origin: Pos2::ZERO, zoom: 100.0 };
-
-    fn show() -> Show {
-        let mut show = Show::empty(std::path::Path::new("pas-de-materiaux"));
-        let quad = |x: f32| Shape::Quad([Pos2::new(x, 1.0), Pos2::new(x + 2.0, 1.0), Pos2::new(x + 2.0, 3.0), Pos2::new(x, 3.0)]);
-        show.add_surface(Surface::new("A", quad(1.0)));
-        show.add_surface(Surface::new("B", quad(5.0)));
-        show.tab = crate::model::Tab::Surfaces;
-        show.focus = Focus::Fixtures;
-        show
-    }
 
     #[test]
     fn a_point_is_added_then_taken_out() {
@@ -173,89 +163,51 @@ mod tests {
         }
     }
 
-    /// The plan, frame by frame, without any window.
-    struct Plan {
-        ctx: egui::Context,
-        show: Show,
-        state: super::super::CanvasState,
-        time: f64,
-    }
-
-    impl Plan {
-        fn new() -> Self {
-            let mut plan = Self { ctx: egui::Context::default(), show: show(), state: super::super::CanvasState::default(), time: 0.0 };
-            plan.frame(Vec::new());
-            plan
-        }
-
-        fn frame(&mut self, events: Vec<egui::Event>) {
-            self.time += 0.03;
-            let screen = Rect::from_min_size(Pos2::ZERO, Vec2::new(1200.0, 800.0));
-            let input = egui::RawInput { time: Some(self.time), events, screen_rect: Some(screen), ..Default::default() };
-            let layers = crate::layers::Layers::default();
-            self.ctx.run_ui(input, |ui| super::super::canvas(ui, &mut self.show, &mut self.state, &layers)).textures_delta.clear();
-        }
-
-        fn at(&self, p: Pos2) -> Pos2 {
-            self.state.transform.unwrap().to_screen(p)
-        }
-
-        fn press(&mut self, at: Pos2, button: egui::PointerButton, pressed: bool) {
-            self.frame(vec![egui::Event::PointerMoved(at)]);
-            self.frame(vec![egui::Event::PointerButton { pos: at, button, pressed, modifiers: egui::Modifiers::NONE }]);
-        }
-
-        fn click(&mut self, at: Pos2, button: egui::PointerButton) {
-            self.press(at, button, true);
-            self.press(at, button, false);
-        }
-
-        fn points(&self) -> Vec<Pos2> {
-            self.show.surfaces[0].shape.handles()
-        }
+    fn points(plan: &Plan) -> Vec<Pos2> {
+        plan.show.surfaces[0].shape.handles()
     }
 
     #[test]
     fn a_double_click_on_the_edge_then_a_right_click_on_the_point() {
         use egui::PointerButton::{Primary, Secondary};
-        let mut plan = Plan::new();
+        let mut plan = Plan::new(show());
         let edge = plan.at(Pos2::new(1.7, 1.0));
         plan.click(edge, Primary);
-        assert_eq!(plan.points().len(), 4, "one click adds nothing");
+        assert_eq!(points(&plan).len(), 4, "one click adds nothing");
         plan.click(edge, Primary);
-        assert_eq!(plan.points().len(), 5);
-        assert!(plan.points()[1].distance(Pos2::new(1.7, 1.0)) < 0.02);
+        assert_eq!(points(&plan).len(), 5);
+        assert!(points(&plan)[1].distance(Pos2::new(1.7, 1.0)) < 0.02);
         plan.time += 1.0;
         plan.click(edge, Secondary);
-        assert_eq!(plan.points().len(), 4);
+        assert_eq!(points(&plan).len(), 4);
         // Again where nothing is left to take out: the menu, no change.
         plan.time += 1.0;
         plan.click(edge, Secondary);
-        assert_eq!(plan.points().len(), 4);
+        assert_eq!(points(&plan).len(), 4);
     }
 
     #[test]
     fn a_double_click_inside_adds_nothing() {
-        let mut plan = Plan::new();
+        let mut plan = Plan::new(show());
         let inside = plan.at(Pos2::new(2.0, 2.0));
         plan.click(inside, egui::PointerButton::Primary);
         plan.click(inside, egui::PointerButton::Primary);
-        assert_eq!(plan.points().len(), 4);
+        assert_eq!(points(&plan).len(), 4);
     }
 
     #[test]
     fn the_point_being_dragged_or_nudged_is_said_to_the_outputs() {
-        let mut plan = Plan::new();
+        let mut plan = Plan::new(show());
         let corner = plan.at(Pos2::new(1.0, 1.0));
         plan.press(corner, egui::PointerButton::Primary, true);
         plan.frame(vec![egui::Event::PointerMoved(corner - Vec2::new(30.0, 41.0))]);
-        assert_eq!(plan.show.aids.placing, Some(plan.points()[0]));
+        assert_eq!(plan.show.aids.placing, Some(points(&plan)[0]));
         plan.press(corner - Vec2::new(30.0, 41.0), egui::PointerButton::Primary, false);
         plan.frame(Vec::new());
         assert_eq!(plan.show.aids.placing, None);
         let key = |pressed| egui::Event::Key { key: egui::Key::ArrowLeft, physical_key: None, pressed, repeat: false, modifiers: egui::Modifiers::NONE };
         plan.frame(vec![key(true)]);
-        assert_eq!(plan.show.aids.placing, Some(plan.points()[0]));
+        assert_eq!(plan.show.aids.placing, Some(points(&plan)[0]));
         plan.time += 2.0;
         plan.frame(vec![key(false)]);
         assert_eq!(plan.show.aids.placing, None, "only for a moment");

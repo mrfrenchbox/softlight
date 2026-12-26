@@ -36,7 +36,7 @@ pub fn build(surface: &Surface) -> StageMesh {
     } else {
         QUAD_GRID
     };
-    let outline = surface.shape.local_outline();
+    let outline = surface.local_outline();
     let whole_square = matches!(surface.shape, Shape::Quad(_));
     let region = MultiPolygon::new(vec![polygon(&outline)]);
     let holes = MultiPolygon::new(surface.cutouts.iter().map(|c| polygon(&c.points)).collect());
