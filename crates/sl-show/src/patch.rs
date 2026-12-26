@@ -212,7 +212,8 @@ impl Patch {
     /// The channels a patched fixture takes in `universe`, first and last.
     /// A fixture whose type is broken still holds at least its first
     /// channel, so one broken fixture never blocks the rest of a universe.
-    fn taken(&self, fixture: &Fixture, universe: u16) -> Option<(u32, u32)> {
+    #[must_use]
+    pub fn taken(&self, fixture: &Fixture, universe: u16) -> Option<(u32, u32)> {
         let address = fixture.address.filter(|a| a.universe == universe)?;
         Some(span(address.channel, self.mode_of(fixture).map_or(1, Mode::footprint)))
     }

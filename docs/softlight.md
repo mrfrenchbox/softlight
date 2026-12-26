@@ -58,6 +58,17 @@ Un projecteur du patch par ligne, sous des titres de colonnes : **N°**, **Nom**
 
 **Une seule sélection** pour le plan, les listes et le patch : clique sur le numéro ou le nom d'un projecteur, et il est sélectionné partout. La colonne de droite montre alors sa **fiche**, où se changent son nom et son mode (« La fiche : nom, mode et adresse »).
 
+**La carte**, au-dessus du tableau, montre les 512 canaux d'un univers : un bloc par projecteur avec son nom (son numéro quand le nom ne tient pas), et les canaux libres autour. Un clic sur son titre, « Univers 1 : 96 canaux pris sur 512 », la replie.
+
+- Laisse la souris sur un canal : « Canal 33 : Spot 3 », ou « Canal 97 : libre (97 → 128, 32 canaux) » pour trouver de la place.
+- Un clic sur un bloc sélectionne son projecteur partout, comme un clic sur sa ligne (Ctrl ou Maj pour en ajouter ou en retirer).
+- **En rouge**, avec un triangle : plusieurs projecteurs sur les mêmes canaux (un show écrit ailleurs ; softlight refuse une telle adresse). Un clic les sélectionne tous : « Adresser à la suite », dans leur fiche, les met l'un après l'autre.
+- Les autres couleurs : vert pour l'onglet Lyres, violet pour l'onglet Fixes, ambre pour la sélection, gris pour un projecteur sur aucun plan.
+- Avec plusieurs univers, un bouton pour chacun (U1, U2…). La carte va d'elle-même à l'univers de ce que tu viens de sélectionner.
+- La carte se regarde, elle ne change rien : une adresse se règle dans le tableau ou dans la fiche.
+
+Le tableau :
+
 - **Univers** et **Adresse** (de 1 à 512) se règlent séparément, en glissant ou en tapant le nombre. La nouvelle adresse s'applique quand tu lâches le nombre ou quitte le champ. **Canaux** dit ce que le projecteur prend à partir de là : « 17 → 64, 48 canaux ».
 - Une adresse qui chevaucherait un autre projecteur, ou qui dépasserait le canal 512, n'est pas appliquée : la ligne le dit en orange (« Chevauche le n° 12 « Spot 3 » (univers 1, 33 → 71, 39 canaux) », « Dépasse l'univers : finirait au canal 515 (512 au plus) ») et le champ revient à l'adresse d'avant. Canaux est en orange tant que l'adresse ne tient pas, aussi pendant que tu glisses ; laisse la souris dessus pour lire pourquoi.
 - Ctrl ou Maj + clic sur un numéro ou un nom : ajoute le projecteur à la sélection, ou l'en retire.

@@ -73,11 +73,11 @@ impl Screen {
         self.click_at(at.unwrap_or_else(|| panic!("« {text} » not drawn: {texts:?}")), modifiers);
     }
 
-    /// A click on the text that is `text` in the row of the one that is
-    /// `row`.
+    /// A click on the text that is `text` in the row of the lowest one that
+    /// is `row`.
     pub fn click_in_row(&mut self, row: &str, text: &str) {
         let texts = self.placed();
-        let line = texts.iter().find(|(whole, _)| whole == row).map(|(_, area)| area.center().y);
+        let line = texts.iter().rfind(|(whole, _)| whole == row).map(|(_, area)| area.center().y);
         let at = texts.iter().find(|(whole, area)| whole == text && line.is_some_and(|y| area.y_range().contains(y))).map(|(_, area)| area.center());
         self.click_at(at.unwrap_or_else(|| panic!("« {text} » not drawn in the row of « {row} »: {texts:?}")), Modifiers::NONE);
     }

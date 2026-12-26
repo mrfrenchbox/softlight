@@ -12,14 +12,23 @@
 - **Bêta en ligne depuis le 26 décembre**, avec son accord : [beta-2026-12-26](https://github.com/mrfrenchbox/softlight/releases/tag/beta-2026-12-26), Windows et Mac, fabriquée par GitHub depuis `main` (`ef0b059`). Pas encore lancée sur un vrai PC ni un vrai Mac. Pour la prochaine : `docs/vagues/suite-2026-12-26.md`, lot E.
 - **Programme** : `cd ~/softlight && cargo build --release -p softlight -p sl-mcp -p sl-test`, puis `target/release/softlight` lancé depuis `~/softlight`. Il y trouve tout seul les matériaux de l'utilisateur (`~/softlight/materiaux`), sans le lien posé dans la copie `nuit`.
 
-**Prochain travail** : `docs/roadmap.md`, section 5 « Ce qui manque » ; croquis, pièges et questions dans `docs/vagues/suite-2026-12-26.md`. Rien de nouveau ne se code sans l'accord de l'utilisateur (`CLAUDE.md`).
+**Codé le 26 décembre, pas encore dans `main`** : la branche `suite/lumieres-et-patch`, partie de `main`, qui contient aussi `suite/ajouter-et-tourner`. L'utilisateur a validé les croquis le même jour. Rien n'a été vu dans la fenêtre, seulement en images dessinées hors écran.
+
+- Lot A : « Ajouter » des médias (fichiers, dossier), le rond pour tourner une surface, les listes lisibles.
+- Lot B : la fiche d'un projecteur, une seule sélection pour le plan et le patch, la carte d'un univers.
+- Corrigé en chemin : 34 de ses vidéos refusées avec ffmpeg 9 ; les images transparentes cachaient ce qui est dessous ; « Reset » et « Lampe » ne partaient jamais, et une palette ne se renommait pas (la bêta en ligne a ces défauts).
+- Contrôle complet : 2 234 tests réussis, 0 échec, `clippy` sans avertissement, la version Windows compile.
+- **À la fusion : canevas au format 8** (angle des surfaces, `suite-2026-12-26.md`, A2). La bêta en ligne ne doit pas ouvrir ces shows.
+
+**Prochain travail** : l'essai avec lui (`docs/vagues/essai-suite-2026-12-26.md`), les corrections, puis la fusion s'il est d'accord. Ensuite `docs/roadmap.md`, section 5 « Ce qui manque » ; croquis, pièges et questions dans `docs/vagues/suite-2026-12-26.md`. Rien de nouveau ne se code sans l'accord de l'utilisateur (`CLAUDE.md`).
 
 **Attend l'utilisateur** :
 
-1. Ses réponses aux questions de `suite-2026-12-26.md` (ajouter des médias par un bouton, tourner une surface, lumières et patch, son matériel), et l'essai pas à pas.
-2. Dire si on retire de la page des versions les deux essais de décembre (Windows du 20, Mac du 25) : ils n'ouvrent pas les shows au format 7.
-3. Des photos et vidéos de soirée pour la page d'accueil ; l'image actuelle montre la colonne de droite d'avant le 25 décembre.
-4. Faire essayer softlight et recueillir les retours dans les Issues.
+1. L'essai pas à pas, celui de la suite et celui de la nuit du 25 décembre.
+2. Son matériel, avant tout croquis : quel boîtier laser ILDA en USB, quel contrôleur MIDI, quelle caméra réseau ou quel programme qui envoie du NDI ou du Spout.
+3. Dire si on retire de la page des versions les deux essais de décembre (Windows du 20, Mac du 25) : ils n'ouvrent pas les shows au format 7.
+4. Des photos et vidéos de soirée pour la page d'accueil ; l'image actuelle montre la colonne de droite d'avant le 25 décembre.
+5. Faire essayer softlight et recueillir les retours dans les Issues.
 
 **Dépôts** : `github` (https://github.com/mrfrenchbox/softlight, public depuis le 25 décembre sous GPLv3, annoncé comme bêta : aucune information personnelle dans les fichiers ni dans les messages de commit) et `commun` (copie locale partagée entre Windows et Linux, sur la partition Commun).
 

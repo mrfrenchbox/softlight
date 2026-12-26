@@ -16,7 +16,7 @@ const LOCATE: &str = icon::CROSSHAIR;
 fn view_of(mut bench: Bench) -> Screen {
     bench.show.view = View::Patch;
     let mut state = PatchViewState::default();
-    Screen::new(bench, Vec2::new(1400.0, 6000.0), move |ui, bench| {
+    Screen::new(bench, Vec2::new(1400.0, 7000.0), move |ui, bench| {
         patch_view(ui, &mut bench.show, &mut bench.patch, &mut state);
         crate::fixture_delete::serve(ui.ctx(), &mut bench.show, &mut bench.patch, true);
     })
@@ -33,10 +33,11 @@ fn selected(screen: &Screen) -> Vec<usize> {
     (0..show.elements.len()).filter(|i| show.is_selected(*i)).collect()
 }
 
-/// Whether the text that is `text` is drawn as selected.
+/// Whether the text of the table that is `text` is drawn as selected.
 fn lit(screen: &mut Screen, text: &str) -> bool {
     let drawn = screen.frame(Vec::new());
-    let (_, area) = crate::off_screen::texts_in(&drawn).into_iter().find(|(whole, _)| whole == text).unwrap();
+    // The last one: the map, above, has the names too.
+    let (_, area) = crate::off_screen::texts_in(&drawn).into_iter().rfind(|(whole, _)| whole == text).unwrap();
     drawn.shapes.iter().any(|s| matches!(&s.shape, Shape::Rect(r) if r.fill == theme::ACCENT_SOFT && r.rect.contains_rect(area)))
 }
 
@@ -197,6 +198,10 @@ fn images_of_the_patch_view() {
     };
     for (name, width) in [("patch-large", 1290.0), ("patch-etroit", 770.0)] {
         let (mut bench, mut state) = (rig(), PatchViewState::default());
-        crate::off_screen::picture(name, Vec2::new(width, 460.0), &[], |ui| patch_view(ui, &mut bench.show, &mut bench.patch, &mut state));
+        let mut draw = |ui: &mut Ui| patch_view(ui, &mut bench.show, &mut bench.patch, &mut state);
+        let size = Vec2::new(width, 700.0);
+        // The pointer on a block of the map: what its tooltip says.
+        let at = crate::off_screen::place_of(size, "Lyre 23", &mut draw).unwrap();
+        crate::off_screen::picture(name, size, &[vec![egui::Event::PointerMoved(at)]], draw);
     }
 }

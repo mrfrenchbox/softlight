@@ -37,6 +37,7 @@
 
 pub mod address;
 pub mod dip;
+mod map;
 mod off_patch;
 
 use std::collections::HashMap;
@@ -62,6 +63,8 @@ const COLUMNS: [&str; 10] = ["N°", "Nom", "Type", "Mode", "Univers", "Adresse",
 pub struct PatchViewState {
     /// The add dialog, while it is open.
     pub add: Option<AddDialog>,
+    /// The map of a universe, above the table.
+    map: map::MapState,
     /// Last message: text, whether it is an error.
     pub message: Option<(String, bool)>,
     /// The last address refused, said next to its row until the next
@@ -74,9 +77,12 @@ pub struct PatchViewState {
 }
 
 /// The plan's fixtures that drive each fixture of the patch, by its
-/// number: one pass over the elements.
-fn on_plan(show: &Show) -> HashMap<u32, Vec<usize>> {
-    let mut plan: HashMap<u32, Vec<usize>> = HashMap::new();
+/// number.
+type OnPlan = HashMap<u32, Vec<usize>>;
+
+/// `OnPlan` as the plan is now: one pass over the elements.
+fn on_plan(show: &Show) -> OnPlan {
+    let mut plan = OnPlan::new();
     for (index, element) in show.elements.iter().enumerate() {
         if let Some(number) = element.fixture {
             plan.entry(number).or_default().push(index);
@@ -117,7 +123,10 @@ pub fn patch_view(ui: &mut Ui, show: &mut Show, patch: &mut sl_show::Show, state
                 if patch.patch().fixtures.is_empty() {
                     ui.label(RichText::new("Aucun projecteur dans le patch. « Ajouter » : un type intégré ou le fichier GDTF du fabricant ; ils apparaissent aussi sur le canevas, dans l'onglet choisi.").color(theme::TEXT_FAINT));
                 } else {
-                    table(ui, show, patch, state, editable);
+                    let plan = on_plan(show);
+                    map::universe_map(ui, show, patch.patch(), &plan, &mut state.map);
+                    ui.add_space(theme::UNIT);
+                    table(ui, show, patch, state, (&plan, editable));
                 }
                 off_patch::section(ui, show, patch.patch(), editable);
             });
@@ -165,8 +174,7 @@ fn toolbar(ui: &mut Ui, show: &Show, patch: &sl_show::Show, state: &mut PatchVie
 /// The table, read from the patch in place, under its column titles; the
 /// change a row asked for (an address, patch or unpatch) is applied after
 /// it.
-fn table(ui: &mut Ui, show: &mut Show, patch: &mut sl_show::Show, state: &mut PatchViewState, editable: bool) {
-    let plan = on_plan(show);
+fn table(ui: &mut Ui, show: &mut Show, patch: &mut sl_show::Show, state: &mut PatchViewState, (plan, editable): (&OnPlan, bool)) {
     // Taken out while the rows borrow the state.
     let mut cache = std::mem::take(&mut state.warnings);
     let warnings = cache.of(patch);
@@ -209,13 +217,18 @@ fn select_cells(ui: &mut Ui, show: &mut Show, fixture: &sl_show::Fixture, drivin
     }
 }
 
-/// A text that selects these fixtures of the plan: a click alone, Ctrl or
-/// Shift to add them or take them out, as on the plan.
+/// A text that selects these fixtures of the plan.
 fn selecting_text(ui: &mut Ui, show: &mut Show, fixtures: &[usize], text: &str) {
     let selected = fixtures.iter().any(|i| show.is_selected(*i));
     if ui.selectable_label(selected, text).clicked() {
-        show.click_fixtures(fixtures, ui.input(|i| i.modifiers.command || i.modifiers.shift));
+        show.click_fixtures(fixtures, adding(ui));
     }
+}
+
+/// Whether a click adds to the selection, or takes out of it: Ctrl or
+/// Shift held, as on the plan.
+fn adding(ui: &Ui) -> bool {
+    ui.input(|i| i.modifiers.command || i.modifiers.shift)
 }
 
 /// A row's « Localiser », which makes these fixtures of the plan flash.
