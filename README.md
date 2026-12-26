@@ -19,16 +19,21 @@ software, written in Rust, for Windows, macOS (Apple Silicon) and Linux.
 - **Pixel mapping**: RGB fixtures and LED bars take the colour of the picture
   under them, pixel by pixel.
 - **Video**: surfaces to warp, cut out and blend, on several full-screen
-  outputs. HAP is read directly, other formats through ffmpeg.
+  outputs. HAP is read directly, other formats through ffmpeg. Cameras and
+  capture cards play like any other media.
 - **Shader materials** (ISF), built in or your own, reloaded when you save them.
 - **Scenes, cues and tempo**: tap, MIDI clock or detected from the sound.
+- **Timelines**: one per song, following the music, the tempo or a timecode
+  (MIDI, Art-Net, LTC).
+- **Control**: MIDI controllers, game pads, a remote on your phone, OSC with
+  MadMapper or another computer, and an optional MCP server for an AI.
 - **DMX outputs**: Art-Net, sACN and several USB boxes.
 - **Safety**: emergency blackout, a Live mode that locks the plan, undo and a
-  backup copy every minute.
+  backup copy every minute. DMX lasers stay off until you switch them on.
 
 Among the USB boxes, only the Sunlite SIUDI-DMX OUT has been tried on real
-hardware. MIDI controllers have not been tried on real hardware yet. Reports
-are very welcome.
+hardware. MIDI controllers, lasers, timecode and the OSC link have not been
+tried on real hardware yet. Reports are very welcome.
 
 ## Build it
 
@@ -58,7 +63,9 @@ modified version, you must share its source under the same licence. Credits:
 ## En français
 
 softlight réunit la lumière DMX, le pixel mapping et la vidéo projetée dans un
-seul logiciel libre et gratuit, y compris pour les prestations payées.
+seul logiciel libre et gratuit, y compris pour les prestations payées. Il suit
+aussi des timelines calées sur la musique, lit une caméra, pilote des lasers DMX
+et se commande en MIDI, à la manette, au téléphone ou par OSC.
 
 **C'est une bêta, encore loin d'une version finie.** Les ajouts et corrections
 arrivent de semaine en semaine, au fil des essais en conditions réelles. Il a
