@@ -72,7 +72,14 @@ pub const PART: &str = "canevas";
 /// dropping what it does not know on its next save.
 /// 6 (27 November 2026): Palettes panel choices (`tiles`), waves `Double`
 /// and `Drift` in saved effects, which an older softlight cannot read.
-pub const FORMAT: u32 = 6;
+/// 7 (26 December 2026): what December added as optional fields, which an
+/// older softlight would drop on its next save: the shape of tubes
+/// (`bar`), the banks (`banks`, `cell`), « Enchaînement auto » (`auto`,
+/// `skip_auto`), held cues (`trigger`), game pads (`midi.pads`), lasers
+/// (`laser`), cameras (`camera`), the sound of videos (`VideoKey::Volume`)
+/// and the big timelines (`timelines`). The versions of December wrote them
+/// under format 6: their shows open with everything.
+pub const FORMAT: u32 = 7;
 
 /// The canvas as read back.
 #[derive(Debug, Deserialize)]

@@ -50,6 +50,24 @@ fn a_newer_or_broken_canvas_is_refused_with_a_reason() {
     assert!(from_text(r#"{"format":1,"groups":"oups"}"#, Path::new("x"), &[]).is_err());
 }
 
+/// The trial versions of 25 December 2026 wrote the big timelines under
+/// format 6, which the softlights without timelines read too.
+#[test]
+fn a_big_timeline_is_refused_by_older_softlights_and_kept_from_the_trial_versions() {
+    const READ_WITHOUT_TIMELINES: u32 = 6;
+    let mut show = Show::demo(Path::new("pas-de-medias"), Path::new("pas-de-materiaux"));
+    let mut timeline = crate::show_timeline::ShowTimeline::new("Morceau 1".to_owned());
+    timeline.add_block(0.0, 8.0, 0, crate::show_timeline::Plays::Scene(0));
+    show.timelines.push(timeline);
+    let mut canvas: serde_json::Value = serde_json::from_str(&to_text(&show, &[]).unwrap()).unwrap();
+    let written = canvas["format"].as_u64().unwrap();
+    assert!(written > u64::from(READ_WITHOUT_TIMELINES), "format {written}: an older softlight would open the show, then drop its timeline on the next save");
+    canvas["format"] = READ_WITHOUT_TIMELINES.into();
+    let (back, warnings) = from_text(&canvas.to_string(), Path::new("pas-de-materiaux"), &[]).unwrap();
+    assert!(warnings.is_empty(), "{warnings:?}");
+    assert_eq!(back.timelines, show.timelines);
+}
+
 /// The demo canvas as a format `format` softlight wrote it: spots and
 /// washes under their old kinds, `Spot` and `Wash`, in the elements and
 /// in their groups.
