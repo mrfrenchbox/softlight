@@ -10,8 +10,15 @@
 use super::*;
 use crate::media::Source;
 use crate::state::VideoKey;
+use sl_video::Want;
+
 use crate::video_play::{Asked, Moment, Viewer};
 use crate::video_settings::VideoSettings;
+
+/// Most videos of the next scene made ready at once (`videos_to_ready`):
+/// each keeps a player with a few pictures decoded ahead (for `ffmpeg`, a
+/// process waiting with up to 96 MB of pictures).
+const READY_AT_ONCE: usize = 4;
 
 impl Show {
     /// The file of a library entry that is a video.
@@ -44,6 +51,39 @@ impl Show {
             Viewer::Surface(surface) | Viewer::Trial(surface) => self.surface_video(surface, media, key),
             Viewer::Preview => self.media_video(media, key),
         })
+    }
+
+    /// The videos that will start on new playheads at their in point, each
+    /// with where it starts (`VideoPlay::starting`), at most
+    /// `READY_AT_ONCE`: first those of the scene just launched that are
+    /// not on their surfaces yet (they come half-way through its fade),
+    /// then those of the scene Go launches next. Their players are made
+    /// ready ahead (`layers.rs`), so the first picture is there the moment
+    /// they come. Read from the scenes as they are stored: a cue playing
+    /// over one may change what comes, and a player made ready for nothing
+    /// stops like any other nobody asks for.
+    #[must_use]
+    pub fn videos_to_ready(&self) -> Vec<(&Path, Want)> {
+        let state_of = |index: Option<usize>| index.and_then(|i| self.scenes.get(i)).map(|scene| &scene.state);
+        let mut coming: Vec<(&State, usize, usize)> = Vec::new();
+        if let Some(state) = state_of(self.current_scene) {
+            let launched = self.videos.awaited().filter(|(surface, media)| state.media(Setting::SurfaceMedia(*surface)) == Some(*media));
+            coming.extend(launched.map(|(surface, media)| (state, surface, media)));
+        }
+        if let Some(state) = state_of(self.next_scene()) {
+            coming.extend(self.videos_in(state).into_iter().map(|(surface, media)| (state, surface, media)));
+        }
+        let mut ready: Vec<(&Path, Want)> = Vec::new();
+        for (state, surface, media) in coming {
+            let Some(path) = self.video_file(media).filter(|_| self.surfaces.get(surface).is_some_and(|s| !s.mask)) else { continue };
+            let settings = VideoSettings::read(|key| state.number(Setting::SurfaceVideo(surface, key), state.number(Setting::MediaVideo(media, key), key.default_unit())));
+            let Some(want) = self.videos.starting(Viewer::Surface(surface), media, path, &settings) else { continue };
+            // Two surfaces that play it alike share a playhead, so a player.
+            if !ready.iter().any(|(p, w)| *p == path && w.span == want.span) && ready.len() < READY_AT_ONCE {
+                ready.push((path, want));
+            }
+        }
+        ready
     }
 
     /// The videos a state puts on surfaces: (surface, library entry).
@@ -156,6 +196,38 @@ mod tests {
 
     fn close(a: f64, b: f64) {
         assert!((a - b).abs() < 1e-6, "{a} instead of {b}");
+    }
+
+    #[test]
+    fn the_videos_of_the_next_scene_are_made_ready_at_their_in_point() {
+        let (mut show, one, two) = show();
+        show.set_surface_media(1, one);
+        show.store_scene();
+        show.set_surface_media(1, two);
+        show.store_scene();
+        show.launch_scene(0);
+        show.update(10.0);
+        // The next scene plays « un » on as it is, and brings « deux ».
+        let ready = show.videos_to_ready();
+        assert_eq!(ready.len(), 1, "{ready:?}");
+        assert_eq!(ready[0].0, Path::new("deux.mov"));
+        close(ready[0].1.head.time, 0.0);
+        // Its fade puts « deux » in place of « un » half-way: made ready
+        // meanwhile. Once there, the next scene brings nothing new.
+        let path_on = |show: &Show| show.videos.showing(Viewer::Surface(1)).map(|s| s.path.to_path_buf());
+        show.go();
+        show.update(10.1);
+        assert_eq!(path_on(&show).as_deref(), Some(Path::new("un.mov")), "not there yet");
+        let ready = show.videos_to_ready();
+        assert_eq!(ready.len(), 1, "{ready:?}");
+        assert_eq!(ready[0].0, Path::new("deux.mov"));
+        show.update(12.0);
+        assert_eq!(path_on(&show).as_deref(), Some(Path::new("deux.mov")));
+        assert!(show.videos_to_ready().is_empty(), "{:?}", show.videos_to_ready());
+        show.surfaces[1].mask = true;
+        show.launch_scene(0);
+        show.update(20.0);
+        assert!(show.videos_to_ready().is_empty(), "a mask plays nothing");
     }
 
     #[test]

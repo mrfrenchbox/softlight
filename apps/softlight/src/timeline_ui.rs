@@ -1,7 +1,7 @@
 //! Timeline editor for the scene or cue chosen on the left of the bottom
 //! panel (`show.clip`, set when a scene is launched or a scene or cue is
 //! opened): a ruler in bars and beats, one lane per animated setting with
-//! its keyframes, and the playhead. Drag a key to move it in time (and
+//! its keyframes (`curve_editor.rs`), and the playhead. Drag a key to move it in time (and
 //! up/down for a number); double-click a lane to add a key; right-click a
 //! key to delete it, or a lane to remove it. The header sets looping and
 //! length, and adds a lane (for fixtures, the attributes each one really
@@ -13,9 +13,10 @@
 //! is shown, on the window's thread; it edits the timeline in place
 //! (`Show::clip_timeline_mut`).
 
-use egui::{Align2, Color32, CornerRadius, Pos2, Rect, RichText, Sense, Stroke, Ui, Vec2};
+use egui::{Align2, CornerRadius, Pos2, Rect, RichText, Sense, Stroke, Ui, Vec2};
 use egui_phosphor::regular as icon;
 
+use crate::curve_editor::{Rules, Scale, curve};
 use crate::model::{ANIMATABLE_FIXTURES, Clip, Show};
 use crate::state::Value;
 use crate::theme;
@@ -28,8 +29,6 @@ const NAME_WIDTH: f32 = 170.0;
 const LANE_HEIGHT: f32 = 30.0;
 /// Height of the ruler.
 const RULER_HEIGHT: f32 = 18.0;
-/// Half-size of a keyframe diamond.
-const KEY_SIZE: f32 = 5.0;
 /// Beats per bar.
 const BEATS_PER_BAR: f32 = 4.0;
 /// Most beats the ruler marks, one line each: the longest timeline. A
@@ -151,7 +150,7 @@ fn header(ui: &mut Ui, show: &mut Show, title: &str) {
 
 /// The menu's note when more fixtures are selected than it offers
 /// (`ANIMATABLE_FIXTURES`); `None` otherwise.
-fn fixtures_left_out(show: &Show) -> Option<String> {
+pub fn fixtures_left_out(show: &Show) -> Option<String> {
     let selected = show.selection.len();
     (show.focus == crate::model::Focus::Fixtures && selected > ANIMATABLE_FIXTURES)
         .then(|| format!("Seuls les {ANIMATABLE_FIXTURES} premiers projecteurs de la sélection sont proposés ({selected} sélectionnés)."))
@@ -193,21 +192,9 @@ fn lanes(ui: &mut Ui, timeline: &mut Timeline, labels: &[String], playhead: Opti
             theme::small_font(),
             theme::TEXT_MUTED,
         );
-        draw_curve(ui, track, lane, length);
-        edit_keys(ui, (track, length, index), lane);
-        if response.double_clicked()
-            && let Some(p) = response.interact_pointer_pos()
-            && track.contains(p)
-        {
-            let beat = (p.x - track.left()) / track.width() * length;
-            let value = lane.value_at(beat).unwrap_or(Value::Number(0.5));
-            let value = match value {
-                Value::Number(_) => Value::Number(value_from_y(track, p.y)),
-                other => other,
-            };
-            lane.keys.push(crate::timeline::Key { beat, value });
-            lane.sort();
-        }
+        let scale = Scale { left: track.left(), from: 0.0, per_unit: track.width() / length };
+        let moment = |beat: f64| format!("Mesure {:.2}", beat / f64::from(BEATS_PER_BAR) + 1.0);
+        curve(ui, track, scale, lane, &response, &Rules { length: f64::from(length), snap: &|beat| beat, moment: &moment, editable: true, stage: Vec2::ZERO });
         response.context_menu(|ui| {
             if ui
                 .button(format!("{}  Supprimer ce couloir", icon::TRASH))
@@ -269,120 +256,4 @@ fn draw_ruler(ui: &Ui, rect: Rect, left: f32, length: f32, x_of: &impl Fn(f32) -
         theme::small_font(),
         theme::TEXT_FAINT,
     );
-}
-
-/// A number lane's curve, or a colour lane's band, sampled 64 times.
-fn draw_curve(ui: &Ui, track: Rect, lane: &crate::timeline::Lane, length: f32) {
-    let painter = ui.painter_at(track);
-    let steps = 64;
-    let mut points = Vec::with_capacity(steps + 1);
-    for i in 0..=steps {
-        #[allow(clippy::cast_precision_loss)] // 64 steps
-        let beat = i as f32 / steps as f32 * length;
-        let x = track.left() + beat / length * track.width();
-        match lane.value_at(beat) {
-            Some(Value::Number(v)) => points.push(Pos2::new(x, y_from_value(track, v))),
-            Some(Value::Color(c)) => {
-                #[allow(clippy::cast_precision_loss)] // 64 steps
-                let w = track.width() / steps as f32 + 1.0;
-                painter.rect_filled(
-                    Rect::from_min_size(
-                        Pos2::new(x, track.top() + 6.0),
-                        Vec2::new(w, track.height() - 12.0),
-                    ),
-                    CornerRadius::ZERO,
-                    c,
-                );
-            }
-            _ => {}
-        }
-    }
-    if points.len() > 1 {
-        painter.add(egui::Shape::line(
-            points,
-            Stroke::new(1.5, theme::dim(theme::ACCENT, 0.8)),
-        ));
-    }
-}
-
-/// Keyframe dragging and deleting for one lane.
-fn edit_keys(
-    ui: &mut Ui,
-    (track, length, lane_index): (Rect, f32, usize),
-    lane: &mut crate::timeline::Lane,
-) {
-    let mut delete = None;
-    for (index, key) in lane.keys.iter_mut().enumerate() {
-        let x = track.left() + key.beat / length * track.width();
-        let y = match key.value {
-            Value::Number(v) => y_from_value(track, v),
-            _ => track.center().y,
-        };
-        let center = Pos2::new(x, y);
-        let hit = Rect::from_center_size(center, Vec2::splat(KEY_SIZE * 3.0));
-        let response = ui.interact(
-            hit,
-            ui.id().with(("key", lane_index, index)),
-            Sense::click_and_drag(),
-        );
-        if response.dragged()
-            && let Some(p) = response.interact_pointer_pos()
-        {
-            key.beat = ((p.x - track.left()) / track.width() * length).clamp(0.0, length);
-            if let Value::Number(_) = key.value {
-                key.value = Value::Number(value_from_y(track, p.y));
-            }
-        }
-        let fill = match key.value {
-            Value::Color(c) => c,
-            _ if response.hovered() || response.dragged() => theme::ACCENT,
-            _ => Color32::WHITE,
-        };
-        ui.painter().add(egui::Shape::convex_polygon(
-            diamond(center),
-            fill,
-            Stroke::new(1.0, theme::BG_CANVAS),
-        ));
-        let tip = match key.value {
-            Value::Number(v) => format!(
-                "Mesure {:.2} · {:.0} %",
-                key.beat / BEATS_PER_BAR + 1.0,
-                v * 100.0
-            ),
-            _ => format!("Mesure {:.2}", key.beat / BEATS_PER_BAR + 1.0),
-        };
-        response.on_hover_text(tip).context_menu(|ui| {
-            if ui
-                .button(format!("{}  Supprimer la clé", icon::TRASH))
-                .clicked()
-            {
-                delete = Some(index);
-                ui.close();
-            }
-        });
-    }
-    if let Some(index) = delete {
-        lane.keys.remove(index);
-    }
-    lane.sort();
-}
-
-/// The corners of a key's diamond around `c`.
-fn diamond(c: Pos2) -> Vec<Pos2> {
-    vec![
-        c + Vec2::new(0.0, -KEY_SIZE),
-        c + Vec2::new(KEY_SIZE, 0.0),
-        c + Vec2::new(0.0, KEY_SIZE),
-        c + Vec2::new(-KEY_SIZE, 0.0),
-    ]
-}
-
-/// Height in a lane of a 0..1 value, 4 points in from top and bottom.
-fn y_from_value(track: Rect, v: f32) -> f32 {
-    track.bottom() - 4.0 - v.clamp(0.0, 1.0) * (track.height() - 8.0)
-}
-
-/// The 0..1 value at a height in a lane: `y_from_value` the other way.
-fn value_from_y(track: Rect, y: f32) -> f32 {
-    ((track.bottom() - 4.0 - y) / (track.height() - 8.0)).clamp(0.0, 1.0)
 }

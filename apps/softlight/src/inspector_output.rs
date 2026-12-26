@@ -127,6 +127,17 @@ fn quality(ui: &mut Ui, show: &mut Show) {
     hint(ui, "Taille à laquelle la carte graphique calcule l'image de chaque surface : elle va jusqu'à « 4K », pour des vidéos 4K sur des sorties 4K. Plus elle est nette, plus elle demande à la carte (mémoire et temps de calcul), surtout avec plusieurs surfaces. Les vidéos sont décodées à cette taille au plus.");
 }
 
+/// Below this many times a second, a delayed picture moves by steps: the
+/// inspector says how often it is renewed (`output_delay::rate`).
+const SMOOTH_RATE: f64 = 50.0;
+
+/// What the inspector says under « Retard » for an output of `resolution`
+/// delayed by `latency_ms`, when its picture moves by steps.
+fn delay_note(latency_ms: u32, resolution: (u32, u32)) -> Option<String> {
+    let rate = crate::output_delay::rate(latency_ms, resolution).filter(|rate| *rate < SMOOTH_RATE)?;
+    Some(format!("Image retardée renouvelée environ {rate:.0} fois par seconde : la carte graphique garde moins d'images pour une sortie de cette taille."))
+}
+
 fn hint(ui: &mut Ui, text: &str) {
     ui.label(RichText::new(text).small().color(theme::TEXT_FAINT));
 }
@@ -284,9 +295,13 @@ fn calibration(ui: &mut Ui, o: &mut Output, reshapable: bool) {
     slider(ui, "Luminosité", &mut s.brightness, 0.0..=1.0, "Pour égaliser des projecteurs de puissances différentes");
     ui.horizontal(|ui| {
         label(ui, "Retard");
-        ui.add(egui::DragValue::new(&mut s.latency_ms).range(0..=500).clamp_existing_to_range(false).suffix(" ms"))
-            .on_hover_text("Pour caler cette sortie sur une autre plus lente (processeur LED…). Pas encore appliqué.");
+        ui.add(egui::DragValue::new(&mut s.latency_ms).range(0..=crate::output_delay::MAX_LATENCY_MS).clamp_existing_to_range(false).suffix(" ms")).on_hover_text(
+            "Montre l'image de cette sortie plus tard (500 ms au plus), pour la caler sur une autre plus lente : processeur LED, projecteur… L'aperçu n'est pas retardé, le noir d'urgence jamais.",
+        );
     });
+    if let Some(note) = delay_note(s.latency_ms, o.resolution) {
+        hint(ui, &note);
+    }
     if turned {
         o.fit_region_to_aspect();
     }
@@ -308,6 +323,15 @@ mod tests {
 
     fn screen() -> Vec<Monitor> {
         vec![Monitor { name: "Processeur".to_owned(), width: 1920, height: 1080, primary: false, refresh_hz: 60.0 }]
+    }
+
+    #[test]
+    fn a_long_delay_on_a_large_output_says_how_often_its_picture_changes() {
+        let note = delay_note(500, (3840, 2160)).unwrap_or_default();
+        assert!(note.contains("environ 12 fois par seconde"), "{note}");
+        assert_eq!(delay_note(500, (1920, 1080)), None, "full HD: every frame at 60 Hz");
+        assert_eq!(delay_note(100, (3840, 2160)), None, "a short delay");
+        assert_eq!(delay_note(0, (3840, 2160)), None, "no delay");
     }
 
     #[test]

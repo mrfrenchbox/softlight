@@ -1,6 +1,7 @@
 //! What the output thread sends: the level of every channel of every
 //! universe, and which channels are intensities (so the emergency
-//! blackout can cut the light without moving the moving heads).
+//! blackout can cut the light without moving the moving heads), with what
+//! each is cut to: 0, but for a laser's shutter that closes elsewhere.
 //!
 //! Built on the window's thread on each of its frames (`sl_show::render`,
 //! plus the dark copies of removed destinations in
@@ -48,25 +49,28 @@ pub struct UniverseFrame {
     pub universe: u16,
     /// The 512 levels to send, master already applied.
     pub levels: DmxFrame,
-    /// Channels that carry an intensity: the ones the blackout sets to 0.
+    /// Channels that carry an intensity: the ones the blackout cuts.
     pub intensities: ChannelMask,
+    /// What the blackout sends on those channels: 0, unless the show says
+    /// otherwise (a laser's shutter may close at another value).
+    pub cut: DmxFrame,
 }
 
 impl UniverseFrame {
     /// A universe with every level at 0 and no intensity channel.
     #[must_use]
     pub fn new(universe: u16) -> Self {
-        Self { universe, levels: DmxFrame::default(), intensities: ChannelMask::default() }
+        Self { universe, levels: DmxFrame::default(), intensities: ChannelMask::default(), cut: DmxFrame::default() }
     }
 
-    /// The levels with every intensity channel at zero, written into `out`
-    /// (no allocation).
+    /// The levels with every intensity channel cut (`cut`: zero, for
+    /// almost all of them), written into `out` (no allocation).
     pub fn blacked_out_into(&self, out: &mut DmxFrame) {
         out.clone_from(&self.levels);
         for channel in 1..=sl_dmx::DMX_SLOT_COUNT {
             if self.intensities.contains(channel) {
-                // `channel` is within 1..=512, so this cannot fail.
-                let _ = out.set(channel, 0);
+                // `channel` is within 1..=512, so neither can fail.
+                let _ = out.set(channel, self.cut.get(channel).unwrap_or(0));
             }
         }
     }
@@ -116,6 +120,20 @@ mod tests {
         u.blacked_out_into(&mut out);
         assert_eq!(out.get(1), Ok(0));
         assert_eq!(out.get(2), Ok(128), "the moving head does not move");
+    }
+
+    #[test]
+    fn a_blackout_sends_a_channel_where_it_is_cut() {
+        let mut u = UniverseFrame::new(1);
+        u.levels.set(5, 255).unwrap(); // a shutter, open
+        u.levels.set(6, 90).unwrap(); // a pattern
+        u.intensities.insert(5);
+        u.cut.set(5, 20).unwrap(); // closed there
+        u.cut.set(6, 7).unwrap(); // not a channel the blackout cuts
+        let mut out = DmxFrame::default();
+        u.blacked_out_into(&mut out);
+        assert_eq!(out.get(5), Ok(20));
+        assert_eq!(out.get(6), Ok(90));
     }
 
     #[test]

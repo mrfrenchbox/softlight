@@ -379,3 +379,34 @@ fn time_that_goes_back_or_jumps_moves_nothing_backwards() {
     play.tick(moment(6.0), &[usual(A)]);
     close(time(&play, A), 3.0);
 }
+
+#[test]
+fn where_the_next_scene_starts_a_video_is_what_its_new_playhead_wants() {
+    let mut play = play();
+    let part = with(|s| (s.playback.from, s.playback.to) = (0.2, 0.6));
+    play.tick(moment(0.0), &[usual(A)]);
+    let coming = play.starting(B, 8, Path::new(OTHER), &part).unwrap_or_else(|| panic!("a new playhead"));
+    close(coming.head.time, 2.0);
+    play.scene_launched([(1, 8)]);
+    play.tick(moment(0.5), &[usual(A), asks(B, OTHER, part)]);
+    let showing = play.showing(B).unwrap();
+    assert_eq!(showing.want, coming, "the player made ready serves it as it is");
+    assert_ne!(showing.head, play.showing(A).unwrap().head, "a playhead of its own");
+}
+
+#[test]
+fn a_video_that_goes_on_or_back_where_it_was_needs_no_player_made_ready() {
+    let mut play = play();
+    assert!(play.starting(A, 7, Path::new(CLIP), &VideoSettings::default()).is_none(), "before the first tick");
+    play.tick(moment(0.0), &[usual(A)]);
+    play.tick(moment(3.0), &[usual(A)]);
+    // Started again on its own playhead, or on that of a surface that
+    // plays it alike: their player.
+    assert!(play.starting(A, 7, Path::new(CLIP), &VideoSettings::default()).is_none());
+    assert!(play.starting(B, 7, Path::new(CLIP), &VideoSettings::default()).is_none());
+    assert!(play.starting(B, 7, Path::new(CLIP), &at_speed(2.0)).is_some(), "played otherwise: a playhead of its own");
+    // Left at 4 s: found there again, or started from its in point.
+    play.tick(moment(4.0), &[asks(A, OTHER, VideoSettings::default())]);
+    assert!(play.starting(A, 7, Path::new(CLIP), &resuming()).is_none());
+    assert!(play.starting(A, 7, Path::new(CLIP), &VideoSettings::default()).is_some());
+}

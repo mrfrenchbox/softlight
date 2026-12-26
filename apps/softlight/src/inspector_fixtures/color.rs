@@ -2,15 +2,16 @@
 //!
 //! The colour line names the real colour system of the selection (« RGBW »,
 //! « CMY + roue », « Roue de couleurs »…; the profile's text « hors
-//! patch »). The swatches colour every selected fixture on the plan, but
-//! reach the DMX only through red, green, blue and white emitters: a note
-//! says when some fixtures cannot follow them (wheel only, CMY, no colour).
-//! With pixel mapping on, others say which fixtures do not take the picture
-//! in DMX (wheel, CMY) or only its brightness (a dimmer alone, white).
-//! Amber stays at its resting value and is listed with the other channels.
+//! patch »). The swatches colour every selected fixture on the plan, and
+//! reach the DMX through red, green, blue, white and amber emitters and
+//! CMY flags: a note says when some fixtures cannot follow them (a colour
+//! wheel alone, no colour). With pixel mapping on, others say which
+//! fixtures do not take the picture in DMX (a wheel alone) or only its
+//! brightness (a dimmer alone, white). An amber without red, green and
+//! blue stays at its resting value and is listed with the other channels.
 //!
 //! « Autres canaux », folded at first, lists by name the channels
-//! softlight cannot set yet (shutter, amber, CMY, blades…): read only.
+//! softlight cannot set yet (blades, such an amber…): read only.
 //!
 //! Drawn by `fixtures_panel` every frame while fixtures have the focus, on
 //! the window's thread.
@@ -83,7 +84,7 @@ fn picture_notes(show: &Show, selected: &[usize]) -> Vec<String> {
     let brightness = rules::brightness_only(show, selected);
     let mut notes = Vec::new();
     if beyond > 0 {
-        notes.push(format!("L'image ne part pas en DMX vers {} (roue ou CMY) : seul le plan la prend.", rules::fixtures_text(beyond, total)));
+        notes.push(format!("L'image ne part pas en DMX vers {} (roue de couleurs seule) : seul le plan la prend.", rules::fixtures_text(beyond, total)));
     }
     if brightness > 0 {
         notes.push(format!("Vers {}, seule la luminosité de l'image part en DMX (pas de couleur).", rules::fixtures_text(brightness, total)));
@@ -94,7 +95,7 @@ fn picture_notes(show: &Show, selected: &[usize]) -> Vec<String> {
 /// The note for `beyond` of the `total` selected fixtures that the
 /// swatches do not reach in DMX.
 fn swatch_note(beyond: usize, total: usize) -> String {
-    format!("Les pastilles ne partent pas en DMX vers {} (roue, CMY ou pas de couleur) : seul le plan prend la couleur.", rules::fixtures_text(beyond, total))
+    format!("Les pastilles ne partent pas en DMX vers {} (roue de couleurs seule ou pas de couleur) : seul le plan prend la couleur.", rules::fixtures_text(beyond, total))
 }
 
 /// The folded, read-only list of the channels softlight cannot set yet,
@@ -104,7 +105,7 @@ pub fn other_channels(ui: &mut Ui, show: &Show, selected: &[usize]) {
     if others.is_empty() {
         return;
     }
-    folding_section(ui, "Autres canaux", &format!("Autres canaux ({})", others.len()), false, |ui| {
+    folding_section(ui, "Autres canaux", &format!("Autres canaux ({})", others.len()), None, |ui| {
         faint(ui, "Pas encore réglables ici : ils restent à leur valeur de repos.");
         for (name, count) in &others {
             let text = if *count < selected.len() { format!("{name} · {count}/{}", selected.len()) } else { name.clone() };
@@ -147,7 +148,7 @@ mod tests {
         assert!(picture_notes(&show, &[2, 3]).is_empty(), "colours follow");
         let notes = picture_notes(&show, &[0, 1, 2, 3]);
         assert_eq!(notes.len(), 2, "{notes:?}");
-        assert!(notes[0].contains("1 des 4 projecteurs") && notes[0].contains("roue ou CMY"), "{notes:?}");
+        assert!(notes[0].contains("1 des 4 projecteurs") && notes[0].contains("roue de couleurs seule"), "{notes:?}");
         assert!(notes[1].contains("luminosité"), "{notes:?}");
         assert!(picture_notes(&show, &[1])[0].contains("ce projecteur"));
     }

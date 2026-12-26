@@ -44,7 +44,7 @@ pub fn takes_color(show: &Show, index: usize) -> bool {
     }
 }
 
-/// Whether the colour swatches reach a fixture (RGB or white emitters),
+/// Whether the colour swatches reach a fixture (emitters or CMY flags),
 /// or it is « hors patch ».
 fn mixes(show: &Show, index: usize) -> bool {
     show.real_types.of(index).is_none_or(|real| real.color.takes_swatches())

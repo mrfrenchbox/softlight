@@ -119,6 +119,25 @@ fn a_run_that_gives_nothing_far_from_the_end_is_a_failure() {
 }
 
 #[test]
+fn any_error_before_the_last_picture_may_be_the_graphics_cards() {
+    let failed = |newest, ending: &Ending| card_failed(&seen(newest), ending, Some(250), 25.0);
+    let error = Ending::Error("périphérique perdu".to_owned());
+    assert!(failed(None, &error) && failed(Some(220), &error));
+    assert!(failed(None, &Ending::Quiet), "no picture at all, without a word");
+    assert!(!failed(Some(249), &error), "it gave everything: a warning on the way");
+    assert!(!failed(Some(220), &Ending::Quiet), "the video's real end");
+}
+
+#[test]
+fn only_heavy_opaque_pictures_are_worth_the_graphics_card() {
+    let described = |size, wire| Described { clip: clip(size, 25.0, 10.0), wire, colors: crate::colors::YuvColors::default() };
+    assert!(worth_the_card(&described((3840, 2160), Wire::Yuv)));
+    assert!(worth_the_card(&described((2160, 3840), Wire::Yuv)), "filmed upright");
+    assert!(!worth_the_card(&described((1920, 1088), Wire::Yuv)));
+    assert!(!worth_the_card(&described((3840, 2160), Wire::Rgba)));
+}
+
+#[test]
 fn a_ping_pong_is_played_when_the_memory_allows() {
     let long = Span::of(Some(60.0), 0.0, 1.0);
     let hd = clip((1920, 1080), 30.0, 60.0);

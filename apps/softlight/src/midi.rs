@@ -149,6 +149,8 @@ pub struct Midi {
     states: BTreeMap<Arc<str>, DeviceState>,
     /// What waits to be read, kept between ticks for its room.
     waiting: Vec<Incoming>,
+    /// Timecodes received at this tick, until taken.
+    timecodes: Vec<(std::sync::Arc<str>, sl_timecode::Reading, std::time::Instant)>,
     /// Remembered by target key.
     memory: HashMap<String, ControlMemory>,
     /// The control being learned, and its target's key.
@@ -201,6 +203,7 @@ impl Midi {
             off: BTreeSet::new(),
             states: BTreeMap::new(),
             waiting: Vec::new(),
+            timecodes: Vec::new(),
             memory: HashMap::new(),
             learner: Learner::new(),
             learn_key: None,

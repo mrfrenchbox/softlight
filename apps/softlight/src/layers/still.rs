@@ -71,7 +71,8 @@ enum Piece {
     Material,
     /// An image file copied from its texture.
     File,
-    /// One picture of a video, by its number (`sl_video::Picture::serial`).
+    /// One picture of a video or a camera, by its number
+    /// (`sl_video::Picture::serial`).
     Video,
     /// One picture of a video file, for its thumbnail.
     VideoPicture,
@@ -136,9 +137,10 @@ impl Recipe {
 /// Notes what `passes::draw_media` draws for `media` into a target of
 /// `target` pixels, and returns the picture's own width per height (as
 /// `draw_media` does). `None` when the result may change with time alone
-/// (a live input, a shader that reads the clock, the rainbow below an
-/// effect), or when an image or a video has no picture yet (`image` gives
-/// a video's picture as the one its playhead shows). `params` gives the media's
+/// (a simulated live input, a shader that reads the clock, the rainbow
+/// below an effect), or when an image, a video or a camera has no picture
+/// yet (`image` gives a video's picture as the one its playhead shows, a
+/// camera's as its newest). `params` gives the media's
 /// settings; it is asked only for a shader that may be still, so a moving
 /// surface costs no reading of its settings here.
 fn media_piece(recipe: &mut Recipe, internal: &Internal, media: &Media, params: impl FnOnce() -> Params, target: (u32, u32), image: ImageLookup<'_>) -> Option<f32> {
@@ -149,8 +151,7 @@ fn media_piece(recipe: &mut Recipe, internal: &Internal, media: &Media, params: 
             Some(aspect_of(target))
         }
         Source::Shader(source) => {
-            // A live input stands for pictures that come from outside
-            // (simulated by a shader for now): never still.
+            // It imitates pictures that come from outside: never still.
             if media.category == Category::Live {
                 return None;
             }
@@ -167,14 +168,21 @@ fn media_piece(recipe: &mut Recipe, internal: &Internal, media: &Media, params: 
                 Category::Video => Piece::Video,
                 Category::Material | Category::Live | Category::Effect => return None,
             };
-            let state = image(path)?;
-            recipe.piece(piece);
-            path.hash(&mut recipe.0);
-            state.hash_into(recipe);
-            recipe.shader(&internal.copy)?;
-            Some(aspect_of(state.size))
+            picture_piece(recipe, internal, piece, path, image)
         }
+        // Its newest picture: still between two of them, and once it is cut.
+        Source::Camera(input) => picture_piece(recipe, internal, Piece::Video, input.as_path(), image),
     }
+}
+
+/// Notes the picture `image` gives for `path`; `None` when there is none.
+fn picture_piece(recipe: &mut Recipe, internal: &Internal, piece: Piece, path: &Path, image: ImageLookup<'_>) -> Option<f32> {
+    let state = image(path)?;
+    recipe.piece(piece);
+    path.hash(&mut recipe.0);
+    state.hash_into(recipe);
+    recipe.shader(&internal.copy)?;
+    Some(aspect_of(state.size))
 }
 
 impl ImageState {

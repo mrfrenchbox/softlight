@@ -8,6 +8,8 @@
 //! inspector shows it through the shutter's functions: closed, open,
 //! strobe in flashes per second). Left alone, a shutter whose GDTF file
 //! says where it is open is held open, whatever the file's resting value.
+//! A laser's shutter follows its intensity instead (`laser::shutter`), and
+//! the lasers are cut last while they may not light up (`laser::gather`).
 //! Control commands (reset…) are held a few seconds, never stored
 //! (`control_hold.rs`).
 //!
@@ -33,7 +35,7 @@
 use std::collections::HashMap;
 
 use sl_engine::Frames;
-use sl_show::{Address, Attribute as Real, CellLights, Command, Fixture, FixtureId, Values};
+use sl_show::{Address, Attribute as Real, CellLights, Command, Fixture, FixtureId, Lasers, Values};
 
 use crate::fixtures::{self, Attribute as Canvas};
 use crate::model::{Element, Group, Kind, Member, Show};
@@ -137,6 +139,12 @@ pub struct Emitters {
     pub white: bool,
     /// Red, green and blue emitters, all three (fewer send no colour).
     pub rgb: bool,
+    /// An amber emitter: it takes the warm part of the colour, with red,
+    /// green and blue only.
+    pub amber: bool,
+    /// Cyan, magenta and yellow flags, all three (`sl_show::CMY_FLAGS`):
+    /// they take the colour's hue, the dimmer its brightness.
+    pub cmy: bool,
 }
 
 impl Emitters {
@@ -151,28 +159,43 @@ impl Emitters {
     #[must_use]
     pub fn of_cells(mode: &sl_show::Mode, keep: impl Fn(u16) -> bool) -> Self {
         let has = |a: Real| mode.channels.iter().any(|c| keep(c.cell) && c.attribute == a);
-        Self { dimmer: has(Real::Dimmer), white: has(Real::White), rgb: has(Real::Red) && has(Real::Green) && has(Real::Blue) }
+        let flag = |name: &str| mode.channels.iter().any(|c| keep(c.cell) && matches!(&c.attribute, Real::Other(n) if n == name));
+        Self {
+            dimmer: has(Real::Dimmer),
+            white: has(Real::White),
+            rgb: has(Real::Red) && has(Real::Green) && has(Real::Blue),
+            amber: has(Real::Amber),
+            cmy: sl_show::CMY_FLAGS.iter().all(|name| flag(name)),
+        }
     }
 
     /// The emitters of each of a mode's cells, cell 1 first. One walk of
     /// the channels: the mirror of the patch asks it for every fixture.
     #[must_use]
     pub fn per_cell(mode: &sl_show::Mode) -> Vec<Self> {
-        let mut found = vec![[false; 5]; usize::from(mode.cells())];
+        let mut found = vec![[false; 9]; usize::from(mode.cells())];
         for channel in mode.channels.iter().filter(|c| c.cell > 0) {
-            let kind = match channel.attribute {
+            let kind = match &channel.attribute {
                 Real::Dimmer => 0,
                 Real::White => 1,
                 Real::Red => 2,
                 Real::Green => 3,
                 Real::Blue => 4,
+                Real::Amber => 5,
+                Real::Other(name) => match sl_show::CMY_FLAGS.iter().position(|flag| flag == name) {
+                    Some(flag) => 6 + flag,
+                    None => continue,
+                },
                 _ => continue,
             };
             if let Some(cell) = found.get_mut(usize::from(channel.cell) - 1) {
                 cell[kind] = true;
             }
         }
-        found.into_iter().map(|[dimmer, white, red, green, blue]| Self { dimmer, white, rgb: red && green && blue }).collect()
+        found
+            .into_iter()
+            .map(|[dimmer, white, red, green, blue, amber, cyan, magenta, yellow]| Self { dimmer, white, rgb: red && green && blue, amber, cmy: cyan && magenta && yellow })
+            .collect()
     }
 
     /// Whether any light can be given there.
@@ -192,6 +215,8 @@ pub struct Buffers {
     values: Values,
     /// The light given to their cells.
     cells: CellLights,
+    /// The lasers among them, and whether they may light up.
+    lasers: Lasers,
 }
 
 /// Works out the values every patched fixture is given right now, into
@@ -213,7 +238,8 @@ fn live_values(map: &PixelMap<'_>, values: &mut Values, cells: &mut CellLights) 
             // fixture's own resting value (from its GDTF file), so patching
             // a moving head never makes it move or close its iris.
             if canvas == Canvas::Strobe {
-                if let Some(shutter) = shutter_value(show, index, real) {
+                let shutter = if real.laser { crate::laser::shutter(show, index, real) } else { shutter_value(show, index, real) };
+                if let Some(shutter) = shutter {
                     values.set(id, attribute, Some(shutter));
                 }
             } else if real.attributes.has(canvas) && show.output.contains(crate::model::attr_setting(index, canvas)) {
@@ -260,9 +286,10 @@ fn shutter_value(show: &Show, index: usize, real: &crate::real_types::RealType) 
 /// mirror of the patch must be up to date (`real_types::sync`); pixel-mapped
 /// fixtures take the canvas pictures of `sampled`.
 pub fn frames(show: &Show, patch: &sl_show::Show, sampled: &Sampled, buffers: &mut Buffers) -> Frames {
-    let Buffers { placed, values, cells } = buffers;
+    let Buffers { placed, values, cells, lasers } = buffers;
     live_values(&PixelMap::new(show, sampled, placed), values, cells);
-    sl_show::render::render_cells(patch.patch(), values, cells, show.master)
+    crate::laser::gather(show, lasers);
+    sl_show::render::render_cells(patch.patch(), values, cells, lasers, show.master)
 }
 
 /// Whether softlight can set how much light a mode gives: through a
@@ -426,6 +453,7 @@ pub fn add(show: &mut Show, patch: &mut sl_show::Show, fixtures: Vec<Fixture>, k
             locked: false,
             fixture: Some(fixture.id.0),
             bar: crate::model::Bar::DEFAULT,
+            laser: None,
         });
     }
     // What their GDTF file said of the movement, now that the type is used.
@@ -641,8 +669,8 @@ mod tests {
     fn emitters_say_where_the_light_goes() {
         let types = sl_show::builtin::types();
         let emitters = |ty: usize| types.get(ty).and_then(|t| t.modes.first()).map(Emitters::of).unwrap();
-        assert_eq!(emitters(builtin::RGBW), Emitters { dimmer: false, white: true, rgb: true });
-        assert_eq!(emitters(builtin::MOVING_HEAD), Emitters { dimmer: true, white: false, rgb: false });
+        assert_eq!(emitters(builtin::RGBW), Emitters { white: true, rgb: true, ..Emitters::default() });
+        assert_eq!(emitters(builtin::MOVING_HEAD), Emitters { dimmer: true, ..Emitters::default() });
     }
 
     #[test]

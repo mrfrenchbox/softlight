@@ -44,7 +44,7 @@ mod apply;
 /// Giving a tile's changes to the show.
 mod give;
 
-pub use apply::{changes, is_active, stop_moves};
+pub use apply::{aim_at, changes, is_active, stop_moves};
 pub use catalog::tiles;
 pub use give::give;
 

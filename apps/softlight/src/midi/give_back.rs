@@ -105,7 +105,7 @@ fn before(show: &Show, drives: &Drives) -> Option<Before> {
         Drives::Blackout => Before::Blackout(show.blackout),
         Drives::Video => Before::Video(show.video_on),
         Drives::SceneFade(_) => Before::Fade(fade(show, drives)?),
-        Drives::Go | Drives::Tap | Drives::Scene(_) | Drives::Cue(_) => return None,
+        Drives::Go | Drives::Tap | Drives::Scene(_) | Drives::Cue(_) | Drives::TimelinePlay | Drives::TimelineStop | Drives::LaserCut => return None,
     })
 }
 

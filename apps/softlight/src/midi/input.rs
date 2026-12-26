@@ -70,6 +70,12 @@ impl Midi {
         self.follow_clock(show, tick);
     }
 
+    /// The timecodes received at the last `input`, each with its device
+    /// and when it came.
+    pub fn take_timecodes(&mut self) -> Vec<(Arc<str>, sl_timecode::Reading, Instant)> {
+        std::mem::take(&mut self.timecodes)
+    }
+
     /// Lets go of the buttons held on the devices `which` picks, as if
     /// released: a Flash gives back what it lent, soft takeover starts
     /// again.
@@ -117,6 +123,9 @@ impl Midi {
             // would never go out.
             Input::Clock(Clock::Pulse) => state.clock.pulse(moment.real),
             Input::Clock(_) => {}
+            // Taken by `crate::timecode` at the same tick; like the clock,
+            // it does not light the activity.
+            Input::Timecode(reading) => self.timecodes.push((device, reading, moment.real)),
             Input::SysEx(_) => state.activity = Some(moment.real),
             Input::Control { key, raw } => {
                 state.activity = Some(moment.real);

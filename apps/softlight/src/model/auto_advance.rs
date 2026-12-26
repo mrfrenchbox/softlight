@@ -11,7 +11,8 @@
 //!   a scene launched by hand (a click, Go, a key, MIDI, a pad, the AI
 //!   bridge) or a setting held by a controller or the inspector
 //!   (`by_hand.rs`), each new gesture starting the wait again. It then
-//!   goes on from the scene the hand left.
+//!   goes on from the scene the hand left. A big timeline in place
+//!   (`timelines.rs`) keeps it waiting the same way.
 //! - Always off when a show is opened (like the DMX output and the
 //!   video): a show never starts changing scenes before the user asks.
 //!   The number of beats and the pause are saved with the show (canvas
@@ -146,6 +147,13 @@ impl Show {
         if !self.auto.on {
             return;
         }
+        if self.running_timeline().is_some_and(|r| r.going != Going::Ended || r.launched_by().is_none()) {
+            // A big timeline leads: the scenes wait for its end, then for
+            // the pause. One that a scene started does not keep the stage
+            // once it is over.
+            self.auto_taken_over();
+            return;
+        }
         if let Some(until) = self.auto.paused_until {
             if self.now < until {
                 return;
@@ -157,7 +165,7 @@ impl Show {
             return;
         }
         if let Some(index) = self.next_auto_scene() {
-            self.launch(index);
+            self.launch_with_timeline(index);
         }
         // The following change, N beats on; after a long stall (a sleeping
         // computer) the first whole N beats still to come.
@@ -171,8 +179,8 @@ impl Show {
     /// none, or only the one playing.
     fn next_auto_scene(&self) -> Option<usize> {
         let scenes = self.playing_scenes();
-        let at = scenes.iter().position(|i| Some(*i) == self.current_scene).unwrap_or(scenes.len().saturating_sub(1));
-        (1..=scenes.len()).map(|step| scenes[(at + step) % scenes.len()]).find(|&index| !self.scenes[index].skip_auto && Some(index) != self.current_scene)
+        let at = scenes.iter().position(|i| Some(*i) == self.scene_in_order()).unwrap_or(scenes.len().saturating_sub(1));
+        (1..=scenes.len()).map(|step| scenes[(at + step) % scenes.len()]).find(|&index| !self.scenes[index].skip_auto && Some(index) != self.scene_in_order())
     }
 }
 

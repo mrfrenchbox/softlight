@@ -12,7 +12,10 @@
 //!
 //! The types are stored once per identical type (maker, model, mode and
 //! channels: `RealType`), so a GDTF file imported twice is one type, and
-//! each element points at its type's slot: a mode decides everything here.
+//! each element points at its type's slot: a mode decides everything here,
+//! with whether the fixture is a laser (`laser.rs`), which changes what it
+//! is offered. The lasers of the patch are listed at the same time, for
+//! the DMX (`RealTypes::lasers`).
 //!
 //! `sync` runs at the start of every frame, on the window's thread
 //! (`DesignApp::frame`), in every tick of the playback thread, and again
@@ -81,13 +84,17 @@ pub struct RealType {
     /// Its other channels with a row of their own, by GDTF name, in the
     /// order of `Attribute::EXTRAS` (`patch_bridge::extra_channels`).
     pub extras: Vec<Real>,
+    /// A laser (`laser.rs`): offered its intensity through its shutter,
+    /// and cut while the « Laser » switch is off.
+    pub laser: bool,
 }
 
 impl RealType {
-    /// The type of a patch fixture's mode.
-    fn of(fixture_type: &sl_show::FixtureType, mode: &Mode) -> Self {
+    /// The type of a patch fixture's mode, for a laser or not.
+    fn of(fixture_type: &sl_show::FixtureType, mode: &Mode, laser: bool) -> Self {
         let attributes = crate::patch_bridge::offered(mode);
         let courses = courses::Courses::of(mode, &fixture_type.wheels, attributes);
+        let attributes = if laser { crate::laser::offered(attributes, &courses) } else { attributes };
         let extras = crate::patch_bridge::extra_channels(mode);
         let mut homes = [0; 24];
         for attribute in attributes.iter() {
@@ -111,6 +118,7 @@ impl RealType {
             others: channels::other_channels(mode).into_iter().filter(|n| (n != "Control" || courses.controls.is_empty()) && !extras.iter().any(|e| matches!(e, Real::Other(x) if x == n))).collect(),
             courses,
             extras,
+            laser,
         }
     }
 
@@ -140,11 +148,13 @@ impl RealType {
     }
 
     /// « Générique · Lyre basique · Standard · 11 canaux », and its pixels
-    /// when it has some: « … · 24 canaux · 8 pixels ».
+    /// when it has some: « … · 24 canaux · 8 pixels »; « · laser » for a
+    /// laser its name does not tell.
     #[must_use]
     pub fn describe(&self) -> String {
         let pixels = if self.light.pixels() > 0 { format!(" · {} pixels", self.light.pixels()) } else { String::new() };
-        format!("{} · {} · {} · {} canaux{pixels}", self.maker, self.model, self.mode, self.channels)
+        let laser = if self.laser && !crate::laser::named(&self.maker, &self.model) { " · laser" } else { "" };
+        format!("{} · {} · {} · {} canaux{pixels}{laser}", self.maker, self.model, self.mode, self.channels)
     }
 }
 
@@ -171,6 +181,9 @@ pub struct RealTypes {
     /// The patch revision and element count the address labels were last
     /// written for (`addresses_due`); `None` before the first time.
     addresses: Option<(u64, usize)>,
+    /// The patch fixtures that are lasers, by number, with the value that
+    /// closes each one's shutter (0..1, 0 when its file does not say).
+    lasers: Vec<(u32, f32)>,
 }
 
 impl RealTypes {
@@ -184,20 +197,23 @@ impl RealTypes {
         }
         self.stamp = Some(stamp);
         let by_number: HashMap<u32, &sl_show::Fixture> = patch.patch().fixtures.iter().map(|f| (f.id.0, f)).collect();
+        let named = |f: &sl_show::Fixture| patch.patch().types.get(f.fixture_type).is_some_and(|t| crate::laser::named(&t.manufacturer, &t.name));
         let mut of_element = Vec::with_capacity(elements.len());
-        // One type per (type, mode) of the patch, worked out once.
-        let mut known: HashMap<(usize, usize), Option<usize>> = HashMap::new();
+        let mut lasers = Vec::new();
+        // One type per (type, mode, laser or not) of the patch, worked out once.
+        let mut known: HashMap<(usize, usize, bool), Option<usize>> = HashMap::new();
         for element in elements {
             let Some(f) = element.fixture.and_then(|n| by_number.get(&n).copied()) else {
                 of_element.push(None);
                 continue;
             };
-            let slot = match known.get(&(f.fixture_type, f.mode)) {
+            let laser = element.laser.unwrap_or_else(|| named(f));
+            let slot = match known.get(&(f.fixture_type, f.mode, laser)) {
                 Some(slot) => *slot,
                 None => {
-                    let found = patch.patch().types.get(f.fixture_type).zip(patch.patch().mode_of(f).ok()).map(|(t, m)| RealType::of(t, m));
+                    let found = patch.patch().types.get(f.fixture_type).zip(patch.patch().mode_of(f).ok()).map(|(t, m)| RealType::of(t, m, laser));
                     let slot = found.map(|t| self.slot_for(t));
-                    known.insert((f.fixture_type, f.mode), slot);
+                    known.insert((f.fixture_type, f.mode, laser), slot);
                     slot
                 }
             };
@@ -206,11 +222,34 @@ impl RealTypes {
                 if let Some(changed) = before.filter(|b| *b != slot).map(|b| self.changed_extras(b, slot)) {
                     self.retyped.push((of_element.len(), changed));
                 }
+                if laser {
+                    lasers.push((f.id.0, self.types.get(slot).and_then(|t| t.courses.shutter_closed).map_or(0.0, courses::unit)));
+                }
             }
             of_element.push(slot);
         }
+        // A laser of the patch no canvas fixture drives is cut too.
+        let driven: std::collections::HashSet<u32> = elements.iter().filter_map(|e| e.fixture).collect();
+        for f in patch.patch().fixtures.iter().filter(|f| !driven.contains(&f.id.0) && named(f)) {
+            let closed = patch.patch().types.get(f.fixture_type).zip(patch.patch().mode_of(f).ok()).and_then(|(t, m)| RealType::of(t, m, true).courses.shutter_closed);
+            lasers.push((f.id.0, closed.map_or(0.0, courses::unit)));
+        }
         self.of_element = of_element;
+        self.lasers = lasers;
         true
+    }
+
+    /// The patch fixtures that are lasers, by number, each with the value
+    /// that closes its shutter (0..1), as of the last rebuild.
+    #[must_use]
+    pub fn lasers(&self) -> &[(u32, f32)] {
+        &self.lasers
+    }
+
+    /// Whether patch fixture `number` is a laser.
+    #[must_use]
+    pub fn drives_laser(&self, number: u32) -> bool {
+        self.lasers.iter().any(|(n, _)| *n == number)
     }
 
     /// The other channels whose meaning differs between the types in two
@@ -238,16 +277,10 @@ impl RealTypes {
         true
     }
 
-    /// The address labels are to be written again at the next tick, patch
-    /// changed or not: the undo history put fixtures back with the labels
-    /// they had then.
-    pub fn addresses_outdated(&mut self) {
-        self.addresses = None;
-    }
-
-    /// The elements changed places (fixtures deleted): the table is built
-    /// again at the next `sync`, and the address labels written again,
-    /// whatever the patch's revision and the element count say.
+    /// The elements changed places (fixtures deleted) or a fixture was
+    /// marked a laser or not: the table is built again at the next `sync`,
+    /// and the address labels written again, whatever the patch's revision
+    /// and the element count say.
     pub fn outdated(&mut self) {
         self.stamp = None;
         self.addresses = None;
@@ -382,6 +415,11 @@ impl Show {
         let Some(real) = self.real_types.of(index) else {
             return if value < 0.05 { Flash::Steady } else { Flash::Rate(2.0 + value * 18.0) };
         };
+        // Not offered (a laser whose shutter does not strobe): nothing sets
+        // it, and its resting value says nothing of the light.
+        if !real.attributes.has(Attribute::Strobe) {
+            return Flash::Steady;
+        }
         let Some((course, shutter)) = real.courses.get(Attribute::Strobe).and_then(|c| Some((c, c.shutter.as_ref()?))) else { return Flash::Steady };
         match shutter.state(course, value) {
             courses::ShutterState::Open => Flash::Steady,

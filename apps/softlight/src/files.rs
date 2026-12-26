@@ -25,7 +25,9 @@
 //! saved one, but for the scenes that did not change (`Files::scene_texts`).
 //! A show opened with files it cannot find (materials missing from the
 //! folder and from the file's own copies, images, videos) raises an alert
-//! after any recovery question (`files/missing.rs`).
+//! after any recovery question (`files/missing.rs`). What this computer
+//! remembers between two launches is read and written by
+//! `files/remembered.rs`.
 
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
@@ -43,6 +45,7 @@ use crate::missing_files::Missing;
 use crate::{document, material_copies, theme};
 
 mod missing;
+mod remembered;
 
 /// How often the canvas is compared with the saved one (it is turned into
 /// text each time: rare enough to stay light on a big show).
@@ -57,6 +60,11 @@ pub struct Files {
     session: Session,
     folders: Folders,
     preferences: Preferences,
+    /// A review picture is being taken: the user's preferences are left
+    /// as they are.
+    review: bool,
+    /// Whether this is the only softlight open: the lock is held here.
+    only_one: crate::only_one::Standing,
     /// The question waiting for an answer, if any.
     question: Option<Question>,
     /// Files the show just opened cannot find, to be told once the question
@@ -80,7 +88,11 @@ impl Files {
     /// A new untitled session for `show`.
     #[must_use]
     pub fn new(show: &Show, patch: &sl_show::Show, monitors: &[crate::output_window::Monitor]) -> Self {
-        let folders = Folders::of_this_computer();
+        Self::in_folders(Folders::of_this_computer(), show, patch, monitors)
+    }
+
+    /// `new`, with softlight's folders somewhere else (tests).
+    fn in_folders(folders: Folders, show: &Show, patch: &sl_show::Show, monitors: &[crate::output_window::Monitor]) -> Self {
         let preferences = Preferences::load(&folders.settings);
         let mut scene_texts = document::SceneTexts::default();
         let (canvas, message) = match document::to_text_with(show, monitors, &mut scene_texts) {
@@ -88,19 +100,43 @@ impl Files {
             Err(e) => (String::new(), Some((e, true, Instant::now()))),
         };
         let session = Session::new(&folders.data, Current { canvas: &canvas, patch });
-        Self { session, folders, preferences, question: None, waiting_missing: None, closing: false, modified: false, checked: None, message, title: String::new(), scene_texts }
+        Self { session, folders, preferences, review: false, only_one: crate::only_one::Standing::default(), question: None, waiting_missing: None, closing: false, modified: false, checked: None, message, title: String::new(), scene_texts }
     }
 
-    /// The window may close without asking anything: a review picture,
-    /// which never saves, must never leave a question on screen.
-    pub const fn close_without_asking(&mut self) {
+    /// A review picture is being taken: the window may close without asking
+    /// anything (nothing is saved, no question must stay on screen), and
+    /// nothing it plays or shows changes the user's preferences.
+    pub const fn for_review(&mut self) {
         self.closing = true;
+        self.review = true;
+    }
+
+    /// Looks whether another softlight is open on this computer, and says
+    /// so in the status bar. Called once, at launch.
+    pub fn watch_for_another(&mut self) {
+        self.only_one = crate::only_one::Standing::take(&self.folders.data);
+        if self.only_one.is_second() {
+            self.error(crate::only_one::WARNING);
+        }
     }
 
     /// Whether a question is waiting for an answer.
     #[must_use]
     pub const fn asking(&self) -> bool {
         self.question.is_some()
+    }
+
+    /// The show's file, once it was saved or opened from one.
+    #[must_use]
+    pub fn show_file(&self) -> Option<&Path> {
+        self.session.path()
+    }
+
+    /// Whether the show differs from its file, as of the last check
+    /// (every `CHECK_EVERY`).
+    #[must_use]
+    pub const fn modified(&self) -> bool {
+        self.modified
     }
 
     /// The status bar's line: the last message, or the save state.
@@ -130,99 +166,6 @@ impl Files {
     /// until the next message, other lines for a few seconds.
     pub fn tell(&mut self, text: impl Into<String>, error: bool) {
         self.message = Some((text.into(), error, Instant::now()));
-    }
-
-    /// Whether to ask before deleting fixtures (a preference of this
-    /// computer, `fixture_delete`).
-    #[must_use]
-    pub const fn asks_before_deleting(&self) -> bool {
-        !self.preferences.delete_without_asking
-    }
-
-    /// Where the tempo comes from, as this computer remembers it.
-    #[must_use]
-    pub const fn tempo_source(&self) -> &sl_beat::Choice {
-        &self.preferences.tempo
-    }
-
-    /// Guest mode, as this computer remembers it.
-    #[must_use]
-    pub const fn guest_mode(&self) -> bool {
-        self.preferences.guest_mode
-    }
-
-    /// Guest auto-resume delay, as this computer remembers it, in seconds.
-    #[must_use]
-    pub const fn guest_delay(&self) -> u32 {
-        self.preferences.guest_auto_resume_seconds
-    }
-
-    /// Keeps a new « Source du tempo » in the preferences (written at once).
-    pub fn remember_tempo_source(&mut self, choice: &sl_beat::Choice) {
-        if self.preferences.tempo == *choice {
-            return;
-        }
-        self.preferences.tempo = choice.clone();
-        if let Err(e) = self.preferences.save(&self.folders.settings) {
-            self.error(format!("préférences non enregistrées : {e}"));
-        }
-    }
-
-    /// The favourite media and the last ones played, as this computer
-    /// remembers them.
-    #[must_use]
-    pub const fn media_marks(&self) -> &crate::media_marks::MediaMarks {
-        &self.preferences.media_marks
-    }
-
-    /// Keeps the favourite media and the last ones played in the
-    /// preferences (written at once when they changed).
-    pub fn remember_media_marks(&mut self, marks: &crate::media_marks::MediaMarks) {
-        if self.preferences.media_marks == *marks {
-            return;
-        }
-        self.preferences.media_marks = marks.clone();
-        if let Err(e) = self.preferences.save(&self.folders.settings) {
-            self.error(format!("préférences non enregistrées : {e}"));
-        }
-    }
-
-    /// Turns guest mode on or off, and keeps it in the preferences
-    /// (a small file, written at once).
-    pub fn set_guest_mode(&mut self, mode: bool) {
-        if self.preferences.guest_mode == mode {
-            return;
-        }
-        self.preferences.guest_mode = mode;
-        if let Err(e) = self.preferences.save(&self.folders.settings) {
-            self.error(format!("préférences non enregistrées : {e}"));
-        }
-    }
-
-    /// Keeps the guest auto-resume delay, in seconds (bounded to 5..=600),
-    /// in the preferences (a small file, written at once).
-    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
-    pub fn set_guest_delay(&mut self, delay: f64) {
-        let delay = delay.clamp(5.0, 600.0) as u32;
-        if self.preferences.guest_auto_resume_seconds == delay {
-            return;
-        }
-        self.preferences.guest_auto_resume_seconds = delay;
-        if let Err(e) = self.preferences.save(&self.folders.settings) {
-            self.error(format!("préférences non enregistrées : {e}"));
-        }
-    }
-
-    /// Turns the question before deleting fixtures on or off, and keeps it
-    /// in the preferences (a small file, written at once).
-    pub fn ask_before_deleting(&mut self, ask: bool) {
-        if self.asks_before_deleting() == ask {
-            return;
-        }
-        self.preferences.delete_without_asking = !ask;
-        if let Err(e) = self.preferences.save(&self.folders.settings) {
-            self.error(format!("préférences non enregistrées : {e}"));
-        }
     }
 }
 
@@ -420,10 +363,7 @@ impl crate::DesignApp {
 
     /// `path` becomes the show opened at the next launch.
     fn remember(&mut self, path: &Path) {
-        self.files.preferences.last_show = Some(path.to_path_buf());
-        if let Err(e) = self.files.preferences.save(&self.files.folders.settings) {
-            self.files.error(format!("préférences non enregistrées : {e}"));
-        }
+        self.files.remember(|p| p.last_show = Some(path.to_path_buf()));
     }
 
     /// Saves to the show's file (asking where for a show never saved);
@@ -434,6 +374,15 @@ impl crate::DesignApp {
     fn save(&mut self, then: Option<Intent>) {
         let path = self.files.session.path().map(Path::to_path_buf);
         self.save_to(path, then);
+    }
+
+    /// Ctrl+S asked by the AI bridge (`ai_bridge/computer.rs`): the show
+    /// written to its own file, as `save`. Never a dialog: a show never
+    /// saved is not saved here.
+    pub(crate) fn save_to_own_file(&mut self) {
+        if let Some(path) = self.files.session.path().map(Path::to_path_buf) {
+            self.save_to(Some(path), None);
+        }
     }
 
     /// Saves to a file picked in a dialog; the rest as `save`.
@@ -651,136 +600,4 @@ fn more(count: usize) -> String {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn live_only_lets_a_show_be_saved_to_its_own_file() {
-        for has_file in [false, true] {
-            for action in [FileAction::New, FileAction::OpenDemo, FileAction::Open, FileAction::SaveAs] {
-                assert!(refused_in_live(action, has_file), "{action:?}");
-            }
-        }
-        assert!(refused_in_live(FileAction::Save, false), "a show never saved asks where");
-        assert!(!refused_in_live(FileAction::Save, true), "Ctrl+S on a show that has its file");
-    }
-
-    /// Never asked: the work of these tests opens no dialog.
-    struct NoDialog;
-
-    impl crate::deferred::Chooser for NoDialog {
-        fn open(&mut self, _kind: &str, _extensions: &[&str]) -> Option<PathBuf> {
-            None
-        }
-
-        fn save(&mut self, _kind: &str, _extensions: &[&str], _name: &str) -> Option<PathBuf> {
-            None
-        }
-    }
-
-    /// A stand-in for the application's file side: the session, whether
-    /// softlight is closing, and the work recorded.
-    struct Desk {
-        session: Session,
-        closing: bool,
-        deferred: Vec<Deferred>,
-        /// Where an untitled show keeps its recovery copy.
-        data: PathBuf,
-    }
-
-    impl Desk {
-        /// As `DesignApp::apply_outcome` for a save and a recovery copy;
-        /// a show saved « before a new one » is replaced by an empty one.
-        fn apply(&mut self, outcome: crate::deferred::Outcome) {
-            use crate::deferred::Outcome;
-            match outcome {
-                Outcome::Saved { path, snapshot, written, then } => {
-                    assert_eq!(written, Ok(()));
-                    self.session.saved_to(&path, &snapshot);
-                    match then {
-                        Some(Intent::New) => self.session = Session::new(&self.data, Current { canvas: "vide", patch: &sl_show::Show::new() }),
-                        Some(Intent::Quit) => self.closing = true,
-                        _ => {}
-                    }
-                }
-                Outcome::Recovery { path, snapshot, written } => {
-                    assert_eq!(written, Ok(()));
-                    self.deferred.extend(after_recovery(&mut self.session, self.closing, path, &snapshot));
-                }
-                other => panic!("unexpected: {other:?}"),
-            }
-        }
-    }
-
-    /// A show changed a minute ago; in one frame the user asks to save it
-    /// to `file` (before `then`) and its recovery copy falls due: the desk
-    /// with both pieces of work recorded, and where the copy goes.
-    fn save_and_copy_in_one_frame(dir: &Path, file: &Path, then: Option<Intent>) -> (Desk, PathBuf) {
-        let patch = sl_show::Show::new();
-        let mut session = Session::new(dir, Current { canvas: "vide", patch: &patch });
-        let now = Current { canvas: "une surface", patch: &patch };
-        let saved = session.prepare(now);
-        let due = Instant::now() + session::RECOVERY_EVERY + Duration::from_secs(1);
-        let (copy, snapshot) = session.prepare_recovery(now, due).unwrap();
-        let save = Deferred::Save { path: Some(file.to_path_buf()), name: String::new(), snapshot: saved, then };
-        let deferred = vec![save, Deferred::Recovery { path: copy.clone(), snapshot }];
-        (Desk { session, closing: false, deferred, data: dir.to_path_buf() }, copy)
-    }
-
-    /// Serves everything the desk recorded, as the window's shell does.
-    fn serve(desk: Desk) -> Desk {
-        let state = std::sync::Mutex::new(desk);
-        crate::deferred::serve(&state, &mut NoDialog, |desk| std::mem::take(&mut desk.deferred), Desk::apply);
-        state.into_inner().unwrap()
-    }
-
-    #[test]
-    fn a_recovery_copy_written_after_its_show_was_saved_and_replaced_is_removed() {
-        let dir = tempfile::tempdir().unwrap();
-        let file = dir.path().join("concert.softlight");
-        // « Enregistrer » before a new show: the copy of the old show is
-        // written once the new, untitled one is in place, where the new
-        // one keeps its own.
-        let (desk, copy) = save_and_copy_in_one_frame(dir.path(), &file, Some(Intent::New));
-        let desk = serve(desk);
-        assert!(file.exists());
-        assert!(!copy.exists(), "the copy of the show just saved is not left behind");
-        assert_eq!(session::pending_recovery(None, dir.path()), None, "no needless question at the next launch");
-        assert!(desk.deferred.is_empty());
-        let patch = sl_show::Show::new();
-        assert!(desk.session.recovery_due(Current { canvas: "autre", patch: &patch }, Instant::now() + session::RECOVERY_EVERY), "and nothing was noted on the new show");
-    }
-
-    #[test]
-    fn a_recovery_copy_written_while_softlight_closes_after_a_save_is_removed() {
-        let dir = tempfile::tempdir().unwrap();
-        let file = dir.path().join("concert.softlight");
-        let (desk, _) = save_and_copy_in_one_frame(dir.path(), &file, Some(Intent::Quit));
-        let desk = serve(desk);
-        assert!(desk.closing);
-        assert_eq!(session::pending_recovery(Some(&file), dir.path()), None);
-        assert_eq!(session::pending_recovery(None, dir.path()), None);
-    }
-
-    #[test]
-    fn a_recovery_copy_of_a_show_still_open_and_unsaved_is_kept() {
-        let dir = tempfile::tempdir().unwrap();
-        let patch = sl_show::Show::new();
-        let mut session = Session::new(dir.path(), Current { canvas: "vide", patch: &patch });
-        let due = Instant::now() + session::RECOVERY_EVERY + Duration::from_secs(1);
-        let (copy, snapshot) = session.prepare_recovery(Current { canvas: "une surface", patch: &patch }, due).unwrap();
-        let desk = Desk { session, closing: false, deferred: vec![Deferred::Recovery { path: copy.clone(), snapshot }], data: dir.path().to_path_buf() };
-        serve(desk);
-        assert!(copy.exists());
-        assert_eq!(session::pending_recovery(None, dir.path()), Some(copy), "offered if softlight closes unexpectedly");
-    }
-
-    #[test]
-    fn a_line_left_by_a_view_reaches_the_status_bar_once() {
-        let ctx = egui::Context::default();
-        notify(&ctx, "import SVG impossible", true);
-        notify(&ctx, "Surfaces exportées", false);
-        assert_eq!(take_notice(&ctx), Some(("Surfaces exportées".to_owned(), false)), "the later line wins");
-        assert_eq!(take_notice(&ctx), None);
-    }
-}
+mod tests;

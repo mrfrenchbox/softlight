@@ -1,8 +1,9 @@
 //! What softlight remembers between launches on this computer (the last
 //! show, whether to ask before deleting fixtures, where the tempo comes
-//! from and which sound device: devices belong to a computer, not to a
-//! show), in a small JSON file in
-//! the user's settings folder. A missing or unreadable file simply means
+//! from and which sound device, the OSC link's ports: devices and
+//! networks belong to a computer, not to a show; and the operator's
+//! habits, such as what is pinned at the top of the fixtures' inspector),
+//! in a small JSON file in the user's settings folder. A missing or unreadable file simply means
 //! "nothing remembered".
 //!
 //! Read once at launch (`Files::new`) and written each time a show is
@@ -35,6 +36,35 @@ const GUEST_AUTO_RESUME: &str = "reprise_auto_invite";
 /// (`media_marks`), lists of texts.
 const FAVOURITE_MEDIA: &str = "medias_favoris";
 const RECENT_MEDIA: &str = "medias_recents";
+/// The key of « La carte graphique décode les vidéos lourdes ».
+const CARD_VIDEOS: &str = "videos_par_la_carte";
+/// The keys of « Son des vidéos », of its output (absent or null: the
+/// system's) and of the general volume, 0 to 100.
+const SOUND: &str = "son_des_videos";
+const SOUND_DEVICE: &str = "sortie_son";
+const SOUND_VOLUME: &str = "volume_du_son";
+/// The key of the sound input a timecode comes by (absent or null: the
+/// system's).
+const TIMECODE_INPUT: &str = "entree_du_timecode";
+/// The keys of « Télécommande » and of its port.
+const REMOTE: &str = "telecommande";
+const REMOTE_PORT: &str = "port_telecommande";
+/// The keys of « Lien OSC »: the switch, the port listened on, where it
+/// sends (an IPv4 address and a port), who leads and what is shared.
+const OSC: &str = "osc";
+const OSC_LISTEN: &str = "osc_port_ecoute";
+const OSC_TO_ADDRESS: &str = "osc_envoi_adresse";
+const OSC_TO_PORT: &str = "osc_envoi_port";
+const OSC_LEAD: &str = "osc_qui_mene";
+const OSC_SHARE: &str = "osc_partage";
+/// The keys of what is pinned at the top of the fixtures' inspector
+/// (`inspector_fixtures/pins.rs`): the rows' attributes, the sections.
+const PINNED_ROWS: &str = "epingles_reglages";
+const PINNED_SECTIONS: &str = "epingles_sections";
+/// Who leads, in that file.
+const LEADS: [(crate::osc::Lead, &str); 3] = [(crate::osc::Lead::Softlight, "softlight"), (crate::osc::Lead::Other, "l_autre"), (crate::osc::Lead::Both, "les_deux")];
+/// Ports below need special rights on most systems.
+pub const LOWEST_PORT: u16 = 1024;
 
 /// The folders softlight uses on this computer.
 #[derive(Debug, Clone)]
@@ -81,6 +111,20 @@ pub struct Preferences {
     pub guest_auto_resume_seconds: u32,
     /// The favourite media and the last ones played.
     pub media_marks: MediaMarks,
+    /// The graphics card may decode videos larger than Full HD. On unless
+    /// the file says otherwise: turned off for a driver that misbehaves.
+    pub card_videos: bool,
+    /// The phone remote. Off unless the file says so.
+    pub remote: crate::remote::Choice,
+    /// The OSC link. Off unless the file says so.
+    pub osc: crate::osc::Choice,
+    /// The videos' sound. Off unless the file says so.
+    pub sound: crate::sound::Choice,
+    /// The sound input a timecode comes by; `None`: the system's.
+    pub timecode_input: Option<String>,
+    /// What is pinned at the top of the fixtures' inspector: the
+    /// intensity unless the file says otherwise.
+    pub pins: crate::inspector_fixtures::pins::Pins,
 }
 
 impl Default for Preferences {
@@ -92,6 +136,12 @@ impl Default for Preferences {
             guest_mode: false,
             guest_auto_resume_seconds: 30,
             media_marks: MediaMarks::default(),
+            card_videos: true,
+            remote: crate::remote::Choice::default(),
+            osc: crate::osc::Choice::default(),
+            sound: crate::sound::Choice::default(),
+            timecode_input: None,
+            pins: crate::inspector_fixtures::pins::Pins::default(),
         }
     }
 }
@@ -114,12 +164,20 @@ impl Preferences {
                 .unwrap_or(30)
                 .clamp(5, 600),
             media_marks: MediaMarks::read(texts_of(&value, FAVOURITE_MEDIA), texts_of(&value, RECENT_MEDIA)),
+            card_videos: value.get(CARD_VIDEOS).and_then(Value::as_bool).unwrap_or(true),
+            remote: remote_of(&value),
+            osc: osc_of(&value),
+            sound: sound_of(&value),
+            timecode_input: value.get(TIMECODE_INPUT).and_then(Value::as_str).map(str::to_owned),
+            pins: crate::inspector_fixtures::pins::Pins::read(value.get(PINNED_ROWS), value.get(PINNED_SECTIONS)),
         }
     }
 
     /// Writes the file in `folder`, creating the folder if needed.
     pub fn save(&self, folder: &Path) -> std::io::Result<()> {
         std::fs::create_dir_all(folder)?;
+        let share = self.osc.share;
+        let (pinned_rows, pinned_sections) = self.pins.written();
         let value = json!({
             LAST_SHOW: self.last_show.as_ref().map(|p| p.to_string_lossy().into_owned()),
             DELETE_WITHOUT_ASKING: self.delete_without_asking,
@@ -129,6 +187,21 @@ impl Preferences {
             GUEST_AUTO_RESUME: self.guest_auto_resume_seconds,
             FAVOURITE_MEDIA: self.media_marks.favourites,
             RECENT_MEDIA: self.media_marks.recent,
+            CARD_VIDEOS: self.card_videos,
+            REMOTE: self.remote.on,
+            REMOTE_PORT: self.remote.port,
+            OSC: self.osc.on,
+            OSC_LISTEN: self.osc.listen,
+            OSC_TO_ADDRESS: self.osc.to.ip().to_string(),
+            OSC_TO_PORT: self.osc.to.port(),
+            OSC_LEAD: LEADS.iter().find(|(lead, _)| *lead == self.osc.lead).map(|(_, key)| *key),
+            OSC_SHARE: { "tempo": share.tempo, "premier_temps": share.downbeat, "scenes": share.scenes, "couleur": share.color },
+            SOUND: self.sound.on,
+            SOUND_DEVICE: self.sound.device,
+            SOUND_VOLUME: self.sound.volume,
+            TIMECODE_INPUT: self.timecode_input,
+            PINNED_ROWS: pinned_rows,
+            PINNED_SECTIONS: pinned_sections,
         });
         std::fs::write(folder.join(FILE), value.to_string())
     }
@@ -139,6 +212,42 @@ impl Preferences {
 fn texts_of(value: &Value, key: &str) -> Vec<String> {
     let list = value.get(key).and_then(Value::as_array);
     list.into_iter().flatten().filter_map(Value::as_str).map(str::to_owned).collect()
+}
+
+/// The phone remote a preferences file holds; a port that cannot be is the
+/// usual one.
+fn remote_of(value: &Value) -> crate::remote::Choice {
+    let usual = crate::remote::Choice::default();
+    let port = value.get(REMOTE_PORT).and_then(Value::as_u64).and_then(|p| u16::try_from(p).ok()).filter(|p| *p >= LOWEST_PORT);
+    crate::remote::Choice { on: value.get(REMOTE).and_then(Value::as_bool).unwrap_or(usual.on), port: port.unwrap_or(usual.port) }
+}
+
+/// The OSC link a preferences file holds; what cannot be is as usual.
+fn osc_of(value: &Value) -> crate::osc::Choice {
+    let usual = crate::osc::Choice::default();
+    let port = |key: &str, lowest: u16| value.get(key).and_then(Value::as_u64).and_then(|p| u16::try_from(p).ok()).filter(|p| *p >= lowest);
+    let address = value.get(OSC_TO_ADDRESS).and_then(Value::as_str).and_then(|text| text.parse().ok());
+    let lead = value.get(OSC_LEAD).and_then(Value::as_str).and_then(|key| LEADS.iter().find(|(_, k)| *k == key)).map(|(lead, _)| *lead);
+    let shared = |key: &str, usual: bool| value.get(OSC_SHARE).and_then(|share| share.get(key)).and_then(Value::as_bool).unwrap_or(usual);
+    let share = usual.share;
+    crate::osc::Choice {
+        on: value.get(OSC).and_then(Value::as_bool).unwrap_or(usual.on),
+        listen: port(OSC_LISTEN, LOWEST_PORT).unwrap_or(usual.listen),
+        to: std::net::SocketAddrV4::new(address.unwrap_or(*usual.to.ip()), port(OSC_TO_PORT, 1).unwrap_or(usual.to.port())),
+        lead: lead.unwrap_or(usual.lead),
+        share: crate::osc::Share { tempo: shared("tempo", share.tempo), downbeat: shared("premier_temps", share.downbeat), scenes: shared("scenes", share.scenes), color: shared("couleur", share.color) },
+    }
+}
+
+/// The videos' sound a preferences file holds.
+fn sound_of(value: &Value) -> crate::sound::Choice {
+    let usual = crate::sound::Choice::default();
+    let volume = value.get(SOUND_VOLUME).and_then(Value::as_u64).and_then(|v| u8::try_from(v.min(100)).ok());
+    crate::sound::Choice {
+        on: value.get(SOUND).and_then(Value::as_bool).unwrap_or(usual.on),
+        device: value.get(SOUND_DEVICE).and_then(Value::as_str).map(str::to_owned),
+        volume: volume.unwrap_or(usual.volume),
+    }
 }
 
 /// The « Source du tempo » a preferences file holds; an unknown source is
@@ -158,7 +267,7 @@ mod tests {
     fn preferences_read_back_and_bad_files_mean_nothing_remembered() {
         let dir = tempfile::tempdir().unwrap();
         assert_eq!(Preferences::load(dir.path()), Preferences::default());
-        let prefs = Preferences { last_show: Some(PathBuf::from("C:/shows/concert.softlight")), delete_without_asking: false, tempo: sl_beat::Choice::default(), guest_mode: false, guest_auto_resume_seconds: 30, media_marks: MediaMarks::default() };
+        let prefs = Preferences { last_show: Some(PathBuf::from("C:/shows/concert.softlight")), delete_without_asking: false, tempo: sl_beat::Choice::default(), guest_mode: false, guest_auto_resume_seconds: 30, media_marks: MediaMarks::default(), card_videos: false, remote: crate::remote::Choice { on: true, port: 9000 }, osc: crate::osc::Choice::default(), sound: crate::sound::Choice { on: true, device: Some("Table de mixage".to_owned()), volume: 70 }, timecode_input: Some("Entrée ligne".to_owned()), pins: crate::inspector_fixtures::pins::Pins::default().with_row_toggled(crate::fixtures::Attribute::Zoom) };
         prefs.save(dir.path()).unwrap();
         assert_eq!(Preferences::load(dir.path()), prefs);
         let quiet = Preferences { delete_without_asking: true, ..prefs };
@@ -166,6 +275,7 @@ mod tests {
         assert_eq!(Preferences::load(dir.path()), quiet, "« Ne plus demander » is remembered");
         std::fs::write(dir.path().join(FILE), r#"{"dernier_show": null}"#).unwrap();
         assert!(!Preferences::load(dir.path()).delete_without_asking, "a file from before asks");
+        assert!(Preferences::load(dir.path()).card_videos, "a file from before lets the card decode");
         std::fs::write(dir.path().join(FILE), "{ pas du json").unwrap();
         assert_eq!(Preferences::load(dir.path()), Preferences::default());
     }
@@ -183,6 +293,26 @@ mod tests {
         assert_eq!(Preferences::load(dir.path()).tempo.device, None, "the system's default device");
         std::fs::write(dir.path().join(FILE), r#"{"source_du_tempo": "laser"}"#).unwrap();
         assert_eq!(Preferences::load(dir.path()).tempo, sl_beat::Choice::default(), "unknown: Manuel");
+    }
+
+    #[test]
+    fn the_osc_link_is_remembered_and_a_damaged_one_is_as_usual() {
+        let dir = tempfile::tempdir().unwrap();
+        let osc = crate::osc::Choice {
+            on: true,
+            listen: 9000,
+            to: "192.168.1.255:8011".parse().unwrap(),
+            lead: crate::osc::Lead::Both,
+            share: crate::osc::Share { tempo: true, downbeat: false, scenes: false, color: true },
+        };
+        let prefs = Preferences { osc, ..Preferences::default() };
+        prefs.save(dir.path()).unwrap();
+        assert_eq!(Preferences::load(dir.path()), prefs);
+        std::fs::write(dir.path().join(FILE), r#"{"osc": "oui", "osc_port_ecoute": 80, "osc_envoi_adresse": "mon-pc", "osc_envoi_port": 70000, "osc_qui_mene": "personne", "osc_partage": {"scenes": false, "couleur": 1}}"#).unwrap();
+        let usual = crate::osc::Choice::default();
+        let damaged = Preferences::load(dir.path()).osc;
+        assert_eq!(damaged, crate::osc::Choice { share: crate::osc::Share { scenes: false, ..usual.share }, ..usual });
+        assert!(!Preferences::default().osc.on, "off until switched on");
     }
 
     #[test]

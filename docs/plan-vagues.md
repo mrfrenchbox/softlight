@@ -109,6 +109,8 @@ Partir de `commun/claude/zip-installers-windows-mac-d59532` (commit `20817e1`, 1
 
 Donner au pont IA les commandes des fonctions de la vague 1 : place et angle des tubes (c'est du plan, donc refusé en Live comme pour un humain), choix de la source du tempo, enchaînement automatique, réglages OSC. Les règles de la vague 1 restent : noir levé par un humain seulement, tout annulable, pas de patch.
 
+**Fait le 25 décembre 2026**, branche `nuit/ia-suite` : tout, sauf les réglages OSC (`sl-osc` n'est pas branché dans l'application, il n'y a rien à régler). En plus : déplacer surfaces et projecteurs, fusion et volume d'une surface, grandes timelines, son des vidéos, enregistrer dans le fichier du show (jamais de dialogue), couper les lasers (jamais les allumer). Comme dans la vague 1, ce qui se joue et les réglages de l'ordinateur ne sont pas des étapes d'annulation, comme à la main.
+
 ## 4. Fusion et vérification (à la fin de chaque vague)
 
 - **Ordre de fusion de la vague 1** : pont-ia, materiaux, tubes, bpm-auto, osc, installateurs. Les trois premières touchent le fichier de show. Vague 2 : timeline, invites, ia-suite.

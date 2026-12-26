@@ -17,7 +17,7 @@ pub mod program;
 
 mod args;
 mod decoder;
-mod pipe;
+pub(crate) mod pipe;
 mod plan;
 pub(crate) mod probe;
 mod segment;

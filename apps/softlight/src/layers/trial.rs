@@ -10,7 +10,7 @@ use eframe::wgpu;
 use egui::TextureId;
 
 use super::passes::{Painted, record_picture};
-use super::video::{Shot, shot};
+use super::video::{Shot, media_shot};
 use super::{Frame, Gpu, image_file};
 use crate::assets::Assets;
 use crate::gpu_programs::Target;
@@ -35,6 +35,11 @@ impl Gpu {
     /// The picture tried on a surface, once there is one.
     pub(super) fn trial_texture(&self, surface: SurfaceId) -> Option<TextureId> {
         self.trials.iter().find(|t| t.surface == surface && t.drawn).map(|t| t.id)
+    }
+
+    /// The picture behind a texture of `trial_texture` (`Layers::surface_view`).
+    pub(super) fn trial_view(&self, texture: TextureId) -> Option<wgpu::TextureView> {
+        self.trials.iter().find(|t| t.drawn && t.id == texture).map(|t| t.picture.view.clone())
     }
 
     /// Frees the pictures of the surfaces `keep` refuses.
@@ -62,7 +67,7 @@ impl Gpu {
                 self.trials.push(TrialPicture::new(rs, id, size));
                 self.trials.len() - 1
             });
-            let shot = show.video_file(media_index).map(|_| shot(assets, show, Viewer::Trial(index), frame.lead));
+            let shot = media_shot(show, assets, media_index, Viewer::Trial(index), frame.lead);
             if matches!(shot, Some(Shot::Waiting)) || image_file(media).is_some_and(|path| assets.image_waits(path)) {
                 continue;
             }

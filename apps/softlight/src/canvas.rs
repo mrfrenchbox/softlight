@@ -9,7 +9,8 @@
 //! of a surface to warp it, drag the square corners of an output to resize
 //! its zone, drag the corners of the one bar selected to stretch it or its
 //! round handle to turn it (`canvas/bar_handles.rs`), arrow keys nudge
-//! (`canvas_grab`). Only what the open tab is
+//! (`canvas_grab`), double-click an edge to add a point, right-click a
+//! point to take it out (`canvas/points.rs`). Only what the open tab is
 //! about moves, never what is locked (`edit_rules`).
 //! Drop a media on a surface to play it there. The stage is the show's
 //! (`Show::stage`); while its « Plateau » section is open, a size typed
@@ -43,6 +44,7 @@ use bar_handles::BarHandle;
 mod bar_handles;
 mod hover_tip;
 mod menus;
+mod points;
 pub mod view;
 
 /// Hit distance around a fixture, in screen points.
@@ -59,6 +61,9 @@ const ZOOM_HELP: &str = if cfg!(target_os = "macos") {
 } else {
     "100 % : le plateau remplit la vue · Molette : zoom · Molette enfoncée ou Espace + glisser : déplacer la vue"
 };
+
+/// How long a point moved with the arrow keys is shown large.
+const NUDGED_SECONDS: f64 = 1.5;
 
 /// What a primary-button drag is doing.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -134,6 +139,8 @@ pub struct CanvasState {
     /// What was under the pointer at the last right press that opened a
     /// menu: the menu stays open over several frames and stays about it.
     context_target: Option<Hit>,
+    /// Where on the stage the right button went down, for « Viser ici ».
+    context_point: Option<Pos2>,
     /// What a right press chose, until the button is let go
     /// (`right_click`).
     right: crate::right_click::RightPress<Hit>,
@@ -141,6 +148,9 @@ pub struct CanvasState {
     zoom_to: Option<Rect>,
     /// The point last grabbed, which the arrow keys move.
     active: Option<Grab>,
+    /// Until when (egui's clock, in seconds) the point the arrow keys
+    /// moved is shown large.
+    nudged_until: f64,
     /// Snapping guides of the point being dragged.
     guides: Vec<[Pos2; 2]>,
     /// The surfaces as pixel mapping read them last, for their memory.
@@ -155,7 +165,17 @@ impl CanvasState {
     pub fn forget_numbers(&mut self) {
         self.locate = None;
         self.context_target = None;
+        self.context_point = None;
         self.right = crate::right_click::RightPress::default();
+    }
+
+    /// The point being placed, by the pointer or the arrow keys.
+    fn placing(&self, time: f64) -> Option<Grab> {
+        match self.drag {
+            Some(Drag::Point(grab)) => Some(grab),
+            None if time < self.nudged_until => self.active,
+            _ => None,
+        }
     }
 
     /// « Tout voir »: frames the stage and everything placed on the next
@@ -198,10 +218,17 @@ pub fn canvas(ui: &mut Ui, show: &mut Show, state: &mut CanvasState, layers: &La
     let response = ui.allocate_rect(rect, Sense::click_and_drag());
     let time = ui.input(|i| i.time);
     let t = navigate(ui, &response, show, state, rect);
-    let hit = response
-        .hover_pos()
+    let started = response.drag_started_by(egui::PointerButton::Primary);
+    // A drag takes what was pressed: a quick hand has already left the
+    // handle when egui says that it is a drag.
+    let pressed = if started { ui.input(|i| i.pointer.press_origin()) } else { None };
+    let hit = pressed
+        .or_else(|| response.hover_pos())
         .map_or(Hit::Nothing, |p| hit_test(show, t, p));
     respond(ui, &response, show, state, (hit, t, time), layers);
+    // The outputs show the cross on the point itself: the magnet, the fine
+    // mode and the arrow keys put it elsewhere than the pointer.
+    show.aids.placing = state.placing(time).and_then(|grab| grab.position(show));
     // The surfaces as pixel mapping reads them, in memory kept from frame to
     // frame.
     let mut pixels = std::mem::take(&mut state.pixels);
@@ -253,7 +280,10 @@ fn respond(ui: &Ui, response: &egui::Response, show: &mut Show, state: &mut Canv
     if state.active.is_some_and(|g| Some(g.surface()) != focused) {
         state.active = None;
     }
-    canvas_grab::nudge(ui, show, state.active, focused, t);
+    if canvas_grab::nudge(ui, show, state.active, focused, t) {
+        state.nudged_until = time + NUDGED_SECONDS;
+        ui.ctx().request_repaint_after(std::time::Duration::from_secs_f64(NUDGED_SECONDS));
+    }
 }
 
 /// Draws the plan: background and stage, a typed stage size, surfaces,
@@ -279,6 +309,14 @@ fn draw_plan(painter: &egui::Painter, rect: Rect, (show, map): (&Show, &PixelMap
     if show.layout_editable() && show.aids.pen.is_none() {
         let hovered = if state.drag.is_some() { None } else { grab_of(hit) };
         canvas_grab::draw_hover(painter, show, t, hovered, selected_surface);
+        if state.drag.is_none()
+            && matches!(hit, Hit::Surface(_) | Hit::Output(_) | Hit::Nothing)
+            && let Some(pointer) = show.aids.pointer
+            && let Some((index, place)) = points::edge_at(show, t, t.to_screen(pointer))
+            && Some(index) == selected_surface
+        {
+            points::draw_edge(painter, t, place);
+        }
     }
     if let Some(Drag::Point(grab)) = state.drag
         && let Some(at) = grab.position(show)
@@ -309,6 +347,9 @@ fn draw_plan(painter: &egui::Painter, rect: Rect, (show, map): (&Show, &PixelMap
         canvas_draw::draw_lasso(painter, from, to);
     }
     crate::pen::draw(painter, show, t, rect);
+    if let Some(at) = show.aids.placing {
+        points::magnifier(painter, rect, &scene, at, selected_surface);
+    }
 }
 
 /// What is under the pointer: the handles of the one bar selected, the
@@ -389,6 +430,14 @@ fn interact(
         && let Some(group) = crate::fixture_menu::group_of(show, index)
     {
         show.select_group(group);
+        return;
+    }
+    if response.double_clicked()
+        && matches!(hit, Hit::Surface(_) | Hit::Output(_) | Hit::Nothing)
+        && let Some(pointer) = response.interact_pointer_pos()
+        && let Some(grab) = points::add_at(&response.ctx, show, t, pointer)
+    {
+        state.active = Some(grab);
         return;
     }
     if response.clicked() {
@@ -580,7 +629,7 @@ fn drop_media(response: &egui::Response, show: &mut Show, t: Transform) {
     let p = t.to_stage(pointer);
     let Some(index) = (0..show.surfaces.len())
         .rev()
-        .find(|i| crate::layers::surface_visible(show, *i) && show.surfaces.get(*i).is_some_and(|s| !s.mask && s.covers(p)))
+        .find(|i| crate::layers::surface_visible(show, *i) && show.surfaces.get(*i).is_some_and(|s| !s.mask) && surface_draw::covers(show, *i, p))
     else {
         return;
     };
@@ -625,7 +674,7 @@ fn toolbar(ui: &mut Ui, rect: Rect, show: &mut Show, state: &mut CanvasState, (t
     ui.painter().text(
         rect.right_bottom() - Vec2::splat(theme::UNIT),
         Align2::RIGHT_BOTTOM,
-        "Glisser : lasso ou déplacer · Poignées : déformer · Clic droit : actions",
+        "Glisser : lasso ou déplacer · Poignées : déformer · Double-clic sur un bord : ajouter un point · Clic droit : actions, ou enlever un point",
         theme::small_font(),
         theme::TEXT_FAINT,
     );
@@ -657,7 +706,7 @@ fn surface_tools(ui: &mut Ui, show: &mut Show) {
     }
     ui.separator();
     let aids = show.aids.on_outputs;
-    if icon_button(ui, icon::CROSSHAIR, "Curseur sur les sorties : voir sur la vraie projection le pointeur, la surface sélectionnée et le tracé en cours (C)", aids).clicked() {
+    if icon_button(ui, icon::CROSSHAIR, "Curseur sur les sorties : voir sur la vraie projection le pointeur ou le point que tu places, la surface sélectionnée et le tracé en cours (C)", aids).clicked() {
         show.aids.on_outputs = !aids;
     }
 }

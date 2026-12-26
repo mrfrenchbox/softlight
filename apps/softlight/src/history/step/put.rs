@@ -31,6 +31,7 @@ impl Step {
             && list(self.outputs.as_ref(), &show.outputs, way)
             && list(self.scenes.as_ref(), &show.scenes, way)
             && list(self.cues.as_ref(), &show.cues, way)
+            && list(self.timelines.as_ref(), &show.timelines, way)
             && self.media.iter().all(|m| m.index < show.library.len())
             && library
     }
@@ -57,8 +58,10 @@ impl Step {
         self.put_parts(show, patch, way);
         let mut notes = self.put_library(show, way);
         notes.extend(self.put_screens(show, monitors, way));
+        // Fixtures put back with the labels and laser marks they had then:
+        // the mirror of the patch is built again, whatever the patch says.
         if self.elements.is_some() || self.patch.is_some() {
-            show.real_types.addresses_outdated();
+            show.real_types.outdated();
         }
         notes
     }
@@ -75,6 +78,7 @@ impl Step {
         list(self.outputs.as_ref(), &mut show.outputs, way);
         list(self.scenes.as_ref(), &mut show.scenes, way);
         list(self.cues.as_ref(), &mut show.cues, way);
+        list(self.timelines.as_ref(), &mut show.timelines, way);
     }
 
     /// The live settings it changed, in the places they have going `way`,

@@ -1,6 +1,7 @@
 //! Messages into control inputs: notes, 7-bit controls, 14-bit controls
 //! (an MSB on CC n then an LSB on CC n + 32), NRPNs, pitch bend, program
-//! changes; and the clock, start and stop of a sender's transport.
+//! changes; the clock, start and stop of a sender's transport; and its
+//! timecode (`sl_timecode::mtc`), once whole.
 //!
 //! A pair of controls is taken as one 14-bit control only once its LSB
 //! has followed its MSB at once (`PAIR_WINDOW_US`), with nothing else on
@@ -21,6 +22,7 @@
 
 use crate::control::{ControlKey, ControlKind, MAX_7BIT, MAX_14BIT, Raw};
 use crate::message::Message;
+use sl_timecode::mtc::{QuarterFrames, full_frame};
 
 /// How close an LSB must follow its MSB to count as its pair, in
 /// microseconds (the port's own timestamps, whole milliseconds on
@@ -45,12 +47,14 @@ const DATA_DECREMENT: u8 = 97;
 const NULL_PARAMETER: u8 = 127;
 
 /// What a port's messages mean to softlight.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub enum Input {
     /// A control moved, pressed or released.
     Control { key: ControlKey, raw: Raw },
     /// The sender's clock or transport.
     Clock(Clock),
+    /// The sender's timecode, whole.
+    Timecode(sl_timecode::Reading),
     /// A system-exclusive message (at most `SYSEX_LIMIT` bytes).
     SysEx(Vec<u8>),
 }
@@ -105,6 +109,8 @@ pub struct Assembler {
     channels: [Channel; 16],
     /// Every control stays 7-bit.
     no_pairs: bool,
+    /// The pieces of a timecode.
+    quarters: QuarterFrames,
 }
 
 impl Assembler {
@@ -134,7 +140,8 @@ impl Assembler {
             Message::Start => Some(Input::Clock(Clock::Start)),
             Message::Continue => Some(Input::Clock(Clock::Continue)),
             Message::Stop => Some(Input::Clock(Clock::Stop)),
-            Message::SysEx(bytes) => Some(Input::SysEx(bytes)),
+            Message::QuarterFrame(data) => self.quarters.take(data).map(Input::Timecode),
+            Message::SysEx(bytes) => Some(full_frame(&bytes).map_or(Input::SysEx(bytes), Input::Timecode)),
         }
     }
 
@@ -351,5 +358,16 @@ mod tests {
         assert_eq!(a.take(cc(1, 6, 2), 0), None);
         assert_eq!(a.take(cc(1, 38, 0), 0), None);
         assert_eq!(a.take(cc(1, 7, 2), 0), Some(Input::Control { key: key(1, ControlKind::Cc, 7), raw: Raw::seven(2) }));
+    }
+
+    #[test]
+    fn a_timecode_comes_once_whole_or_all_at_once() {
+        let mut assembler = Assembler::new();
+        let pieces = [0x00, 0x10, 0x25, 0x30, 0x43, 0x50, 0x61, 0x72];
+        let whole: Vec<_> = pieces.into_iter().filter_map(|p| assembler.take(Message::QuarterFrame(p), 0)).collect();
+        assert!(matches!(whole.as_slice(), [Input::Timecode(reading)] if reading.timecode.to_string() == "01:03:05:00"), "{whole:?}");
+        let full = assembler.take(Message::SysEx(vec![0xF0, 0x7F, 0x7F, 1, 1, 0x21, 3, 5, 7, 0xF7]), 0);
+        assert!(matches!(full, Some(Input::Timecode(reading)) if reading.timecode.to_string() == "01:03:05:07"));
+        assert!(matches!(assembler.take(Message::SysEx(vec![0xF0, 1, 0xF7]), 0), Some(Input::SysEx(_))));
     }
 }

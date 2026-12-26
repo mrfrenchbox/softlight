@@ -26,6 +26,7 @@ impl Show {
     /// the live state, held over the cues and the timeline until it is
     /// released.
     pub fn set_by_hand(&mut self, setting: Setting, value: Value) {
+        self.note_hand_color(setting, &value);
         self.live.set(setting, value);
         self.by_hand.insert(setting);
         // A hand at work: the « Enchaînement auto » waits.

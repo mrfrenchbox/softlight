@@ -9,7 +9,12 @@
 //! button is read.
 //!
 //! Used by the plan (`canvas/menus.rs`) and the Lyres and Fixes lists
-//! (`sidebar/fixture_list.rs`), every frame, on the window's thread.
+//! (`sidebar/fixture_list.rs`), and through `widget_menu` by the rows and
+//! section titles of the inspector (`row_menu.rs`) and the « Assigner au
+//! MIDI » of the top bar and the bottom panel (`midi_list::assign_menu`):
+//! since 25 December 2026, the right-click is the only way to a row's MIDI
+//! and tempo, so it must open every time. Every frame, on the window's
+//! thread.
 
 use egui::containers::SetOpenCommand;
 use egui::{PointerButton, Response, Ui};
@@ -92,6 +97,16 @@ pub const fn menu_command(opened: bool, pressed_here: bool, clicked: bool) -> Op
 /// this module's rule instead of egui's secondary click.
 pub fn menu(response: &Response, command: Option<bool>, add_contents: impl FnOnce(&mut Ui)) {
     egui::Popup::menu(response).open_memory(command.map(SetOpenCommand::Bool)).at_pointer_fixed().show(add_contents);
+}
+
+/// `menu` for a widget that keeps no state of its own: what a right press
+/// on it chose waits in egui's memory, under its id, until the release.
+pub fn widget_menu(response: &Response, add_contents: impl FnOnce(&mut Ui)) {
+    let button = Button::read(&response.ctx);
+    let over = response.contains_pointer();
+    let id = response.id.with("right-press");
+    let opened = response.ctx.data_mut(|d| d.get_temp_mut_or_default::<RightPress<()>>(id).follow(button, || over.then_some(()))).is_some();
+    menu(response, menu_command(opened, button.pressed && over, response.clicked()), add_contents);
 }
 
 #[cfg(test)]

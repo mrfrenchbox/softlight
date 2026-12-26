@@ -1,34 +1,32 @@
 # Reprendre le projet
 
-État au 25 décembre 2026. À lire au début d'une nouvelle discussion, après `CLAUDE.md`. À mettre à jour (ou à effacer) quand ce n'est plus vrai.
+État au 26 décembre 2026. À lire au début d'une nouvelle discussion, après `CLAUDE.md`. À mettre à jour (ou à effacer) quand ce n'est plus vrai.
 
-## Où on en est (24 décembre 2026)
+## Où on en est
 
-- Vague 1 (pont IA, tubes, matériaux, BPM au son et enchaînement auto, OSC, installateurs) et mode invité de la vague 2 : dans `main`. Relus par Claude le 19 décembre, deux défauts du mode invité corrigés.
-- Vague 3 : `invite-memo` (mode invité mémorisé) et `cue-tenue` (cue tenue tant qu'on appuie) fusionnées. Les autres branches passent après l'ergonomie. Version Mac fabriquée sur GitHub (`.github/workflows/mac.yml`, `packaging/macos/fabriquer-app.sh`), utilisée à la soirée du 20 décembre sur un MacBook (macOS la bloque au premier lancement : « Ouvrir quand même »).
-- **Prochain travail : `docs/roadmap.md`**, qui fait foi pour l'ordre et les priorités : fluidité (découpes, tempo), puis choix des médias, puis les autres écrans. Codé par Claude. `docs/plan-vague3.md` garde les règles de code et le détail des nouveautés.
-- **Suite du 24 décembre** :
-  - Dans `main` : découpes gardées en mémoire, tempo stable avec ÷2 et ×2.
-  - Branche `ergonomie/medias` fusionnée dans `main` le 24 décembre : la grande grille d'images est complète (recherche, dossiers, plusieurs surfaces, favoris, récents, aperçu animé, Essayer / Envoyer). Vérifiée par les tests et par des images dessinées hors écran, à essayer par l'utilisateur avant de fusionner.
-  - Branche `ergonomie/banques` fusionnée dans `main` le 24 décembre : banques de scènes et de cues en tableau de cases (`docs/roadmap.md`, 2.2 ; mode d'emploi dans `docs/softlight.md`). Vérifiée par les tests (clics et glissers simulés) et par des images dessinées hors écran, à essayer par l'utilisateur.
-  - À essayer, grille et banques ensemble : `cd ~/softlight && ~/softlight-wt/target-banques/release/softlight`. Taille des images, étoile des favoris, vidéo qui bouge sous la souris, « Essayer » puis « Envoyer » avec une sortie vidéo ouverte, ÷2 et ×2 avec « Son du PC », la fluidité avec un masque très détaillé ; dans les banques : lancer deux cues d'une même colonne, glisser une case, changer de banque pendant que ça joue, taille des cases, couleurs.
-  - Prochain écran, choisi par l'utilisateur : **dessin et calage** (`docs/roadmap.md`, 2.3).
-  - Branche `ergonomie/calage` : dessin et calage codés, à essayer par l'utilisateur avant de fusionner. Partie avant la publication : la mettre à jour avec `main`.
-- **Publié le 25 décembre** sous GPLv3, annoncé comme bêta (`README.md`, `LICENSE`, `THIRD_PARTY.md`). Le dépôt est public : ne plus écrire d'information personnelle dans les fichiers ni dans les messages de commit.
-- **À faire ensuite, dans l'ordre** :
-  1. Corriger la capture automatique : `SOFTLIGHT_APERCU` remet la « Source du tempo » sur Manuel dans les préférences (`main.rs`, appel de `remember_tempo_source` ; `Listen::without_devices` pendant une capture). Avec un test. D'ici là, lancer les captures avec `XDG_CONFIG_HOME` et `XDG_DATA_HOME` vers un dossier temporaire.
-  2. Proposer une version bêta Windows et Mac dans les Releases GitHub (accord de l'utilisateur à demander).
-  3. Ajouter à la page d'accueil les photos et vidéos de soirée que l'utilisateur fournira.
-  4. Faire essayer softlight et recueillir les retours dans les Issues.
-- `commun` n'a pas reçu `main` depuis le 19 décembre (partition non montée le 25) : `git push commun main` quand elle l'est.
-- Dépôt en ligne public : `github` (https://github.com/mrfrenchbox/softlight). Copie Windows : `commun` (dépôt local partagé entre Windows et Linux).
-- Dernier contrôle complet (24 décembre, branche `ergonomie/banques`) : 1 755 tests réussis, 0 échec, `clippy` sans avertissement, version Windows qui compile (`cargo check --target x86_64-pc-windows-gnu -p softlight`).
-- Soirée du 20 décembre : softlight a projeté de 2 h 34 à 8 h 08 (Mac, puis PC Windows). Le suivi du tempo au son et le pont IA ont servi. Pas de retour écrit sur les tubes, le mode invité, la cue tenue et OSC.
-- Programme compilé : `cargo build --release -p softlight -p sl-test`.
+**Tout est dans `main` depuis le 26 décembre 2026**, à la demande de l'utilisateur (« mets tout à jour ») : la nuit et la suite du 25 décembre (`nuit/…`, `suite/finitions`), fusionnées en une fois pour pouvoir revenir en arrière d'un seul coup. `main` d'avant : `001a130`. Contrôle complet avant la fusion : 2 117 tests réussis, 0 échec, `clippy` sans avertissement, la version Windows compile.
+
+- **Vérifié surtout par les tests** : l'utilisateur a lancé cette version trois fois le 25 décembre (une fois avec le show du 20 décembre et un vidéoprojecteur), sans compte rendu point par point. L'essai pas à pas reste à faire : `docs/vagues/essai-nuit-2026-12-25.md`.
+- **Ce qui a été fait** : `docs/vagues/nuit-2026-12-25.md` et `docs/vagues/suite-2026-12-25.md` (décisions, choix faits sans l'utilisateur à relire avec lui).
+- **Canevas au format 7** : un show enregistré par cette version ne s'ouvre pas dans une plus ancienne, dont les versions d'essai en ligne (Windows du 20 décembre, Mac du 25). Mettre tous les ordinateurs à jour ensemble. Les sept shows de l'utilisateur (12-13 et 20 décembre) s'ouvrent avec tout, vérifié sur des copies.
+- **Programme** : `cd ~/softlight && cargo build --release -p softlight -p sl-mcp -p sl-test`, puis `target/release/softlight` lancé depuis `~/softlight`. Il y trouve tout seul les matériaux de l'utilisateur (`~/softlight/materiaux`), sans le lien posé dans la copie `nuit`.
+
+**Prochain travail** : `docs/roadmap.md`, section 5 « Ce qui manque » ; croquis, pièges et questions dans `docs/vagues/suite-2026-12-26.md`. Rien de nouveau ne se code sans l'accord de l'utilisateur (`CLAUDE.md`).
+
+**Attend l'utilisateur** :
+
+1. Ses réponses aux quatre questions de `suite-2026-12-26.md` (ajouter des médias par un bouton, tourner une surface, lumières et patch, son matériel), et l'essai pas à pas.
+2. Son accord pour publier une bêta Windows et Mac dans les Releases GitHub (celles en ligne sont des essais, la version Windows date du 20 décembre).
+3. Des photos et vidéos de soirée pour la page d'accueil ; l'image actuelle montre la colonne de droite d'avant le 25 décembre.
+4. Faire essayer softlight et recueillir les retours dans les Issues.
+
+**Dépôts** : `github` (https://github.com/mrfrenchbox/softlight, public depuis le 25 décembre sous GPLv3, annoncé comme bêta : aucune information personnelle dans les fichiers ni dans les messages de commit) et `commun` (copie locale partagée entre Windows et Linux, sur la partition Commun).
+
+**Soirée du 20 décembre** : softlight a projeté de 2 h 34 à 8 h 08 (Mac, puis PC Windows). Le suivi du tempo au son et le pont IA ont servi. Pas de retour écrit sur les tubes, le mode invité, la cue tenue et OSC.
 
 ## Demandes du 14 décembre 2026 (historique)
 
-> Remplacé par `docs/roadmap.md` pour l'ordre. Les points 1 à 6 sont codés depuis (reste au point 5 : `ia-suite`). Gardé pour le détail de ce que l'utilisateur voulait.
+> Remplacé par `docs/roadmap.md` pour l'ordre. Les points 1 à 5 et 7 sont codés depuis (le point 5 complété la nuit du 25 décembre). Point 6 : branché le 25 décembre (fenêtre « Lien OSC »), à essayer avec MadMapper. Gardé pour le détail de ce que l'utilisateur voulait.
 
 Première vraie soirée avec softlight le 12-13 décembre : 2 lyres Hero Spot 90, 3 tubes LED, 2 PAR, 9 scènes, boîtier Sunlite. Bilan de l'utilisateur : très content, les scènes automatiques et la manette surtout. Show et script : `Documents/softlight-show-2026-12-13/`. Le script `bpm-carte-son.ps1` faisait de l'extérieur ce que softlight ne sait pas faire : s'en servir comme référence de comportement.
 
@@ -81,19 +79,21 @@ Le programme a été lancé sur son écran le 12 décembre et répondait bien, p
 
 Les essais plus anciens et ce qui reste à faire sont dans `carte-du-code.md`, section 6.
 
-## Branches pas fusionnées
+## Branches
 
-À ne pas fusionner ni effacer sans demander à l'utilisateur.
+Tout ce qui est sur GitHub est contenu dans `main`, sauf `vague2/timeline` (cléframes du 19 décembre, abandonnées). Les anciennes branches peuvent être effacées sans rien perdre, avec l'accord de l'utilisateur.
+
+Dans `commun`, à ne pas fusionner ni effacer sans lui demander :
 
 - `claude/zip-installers-windows-mac-d59532` (12 décembre, autre discussion) : installateur Windows, matériaux de l'utilisateur dans le zip, installateur Mac revu. Part du `main` du 12 décembre, sans conflit connu. L'installateur Mac n'a jamais été confirmé sur un vrai Mac.
 - `chore/rustfmt` (4 décembre) : met en forme tout le code (371 fichiers). Trop vieille, en conflit avec `main` : la refaire plutôt que la fusionner, et à un moment où aucune autre branche n'est en cours.
 
 ## Bon à savoir
 
-- Format du canevas : 6. Un show enregistré par ce softlight ne s'ouvre plus dans un softlight plus ancien (format 5, jusqu'au 26 novembre).
+- Format du canevas : 7 (`document::FORMAT` dit ce que chaque numéro a changé).
 - Un ancien show peut encore avoir deux univers sur la même sortie réseau : softlight ne le corrige pas, il faut retirer celui en trop.
 - Une vidéo non HAP placée à l'arrêt puis lancée a 0,07 à 0,13 s de retard (démarrage de ffmpeg). Pour un départ sur un top : HAP.
 - Le test `a_big_ping_pong_is_played_backwards_by_runs` peut échouer si le PC est très chargé (6 séries de tests à la fois) : le relancer seul avant de chercher un défaut.
 - Pas de `python` sur ce PC : `uv run --no-project python`.
 - Les fichiers du projet sont parfois en CRLF : un script de remplacement doit garder les fins de ligne.
-- Les matériaux de l'utilisateur (`materiaux/*.fs`) ne sont pas dans Git, seulement dans le dossier principal. Lancer softlight depuis là, pas depuis un worktree.
+- Les matériaux de l'utilisateur (`materiaux/*.fs`) ne sont pas dans Git, seulement dans le dossier principal. Lancer softlight depuis là, pas depuis un worktree. Sur un worktree, un lien `materiaux` à côté du programme compilé les retrouve.

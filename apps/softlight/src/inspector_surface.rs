@@ -151,6 +151,7 @@ pub fn calibration_section(ui: &mut Ui, show: &mut Show, index: usize) {
 /// corners.
 pub fn corner_fields(ui: &mut Ui, show: &mut Show, index: usize) {
     const MAX_FIELDS: usize = 12;
+    moved_note(ui, show.surface_move(index));
     let Some(surface) = show.surfaces.get_mut(index) else { return };
     let handles = surface.shape.handles();
     if handles.len() > MAX_FIELDS {
@@ -182,11 +183,18 @@ pub fn corner_fields(ui: &mut Ui, show: &mut Show, index: usize) {
         });
 }
 
+/// Says that a big timeline has something elsewhere than on the plan.
+pub fn moved_note(ui: &mut Ui, moved: Option<crate::moved::Move>) {
+    if let Some(moved) = moved {
+        ui.label(RichText::new(format!("Déplacé par la grande timeline : {}. Sa place sur le plan ne change pas.", moved.text())).small().color(theme::ACCENT));
+    }
+}
+
 /// A labelled slider for a calibration value (shared, no MIDI or tempo).
 fn number(ui: &mut Ui, label: &str, value: &mut f32, range: std::ops::RangeInclusive<f32>, tip: &str) {
     ui.horizontal(|ui| {
         ui.add_sized([crate::widgets::LABEL_WIDTH, theme::ROW_HEIGHT], egui::Label::new(RichText::new(label).color(theme::TEXT_MUTED)));
-        ui.add(egui::Slider::new(value, range).max_decimals(2)).on_hover_text(tip);
+        ui.add(egui::Slider::new(value, range).clamping(egui::SliderClamping::Edits).max_decimals(2)).on_hover_text(tip);
     });
 }
 

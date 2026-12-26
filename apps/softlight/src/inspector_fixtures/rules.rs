@@ -169,14 +169,14 @@ pub fn color_labels(show: &Show, selected: &[usize]) -> Vec<String> {
 }
 
 /// How many selected fixtures of the patch the colour swatches do not
-/// reach in DMX (colour wheel only, CMY, or no colour at all).
+/// reach in DMX (a colour wheel alone, or no colour at all).
 #[must_use]
 pub fn beyond_swatches(show: &Show, selected: &[usize]) -> usize {
     selected.iter().filter_map(|i| show.real_types.of(*i)).filter(|real| !real.color.takes_swatches()).count()
 }
 
 /// How many selected fixtures of the patch cannot follow the picture under
-/// them in DMX yet (colour wheel, CMY): they keep their own colour.
+/// them in DMX yet (a colour wheel alone): they keep their own colour.
 #[must_use]
 pub fn beyond_picture(show: &Show, selected: &[usize]) -> usize {
     selected.iter().filter_map(|i| show.real_types.of(*i)).filter(|real| real.light.follows == Follows::Nothing).count()

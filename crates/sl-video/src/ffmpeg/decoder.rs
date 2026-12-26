@@ -12,8 +12,9 @@ use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
 use crate::clip::ClipInfo;
-use crate::decoder::{Decoder, Failure, Status, Want};
+use crate::decoder::{Decoder, Failure, Options, Status, Want};
 use crate::ffmpeg::args::{Form, fitted};
+use crate::ffmpeg::pipe::Wire;
 use crate::ffmpeg::plan::{self, Need, Plan, Run, Seen};
 use crate::ffmpeg::probe::{self, Described};
 use crate::ffmpeg::segment::{Ending, Order, Segment};
@@ -30,6 +31,10 @@ const ROUNDING: f64 = 1e-4;
 /// How near the end said by the file a run that gives nothing is taken to
 /// be past the real end, in seconds.
 const NEAR_END: f64 = 1.0;
+/// Pictures with more pixels than this are worth the graphics card (Full
+/// HD, whose height is stored as 1088 by some files). Smaller ones cost
+/// the processor little, and start faster without the card.
+const HEAVY_PIXELS: u64 = 1920 * 1088;
 
 #[derive(Debug)]
 struct State {
@@ -40,6 +45,9 @@ struct State {
     /// The picture given last, and its number.
     shown: Option<(u64, Arc<Picture>)>,
     clip: ClipInfo,
+    /// The next runs ask the graphics card to decode. Goes off for good at
+    /// the first run that fails with it.
+    on_card: bool,
     /// No process is started before this moment.
     hold_until: Option<Instant>,
     failed: Option<String>,
@@ -81,12 +89,13 @@ pub struct FfmpegDecoder {
 impl FfmpegDecoder {
     /// Asks `ffmpeg` (`program`) what `path` is, and starts the control
     /// thread. Waits for the description.
-    pub(crate) fn open(path: &Path, program: &Path, one_core: bool) -> Result<Self, Failure> {
+    pub(crate) fn open(path: &Path, program: &Path, options: &Options) -> Result<Self, Failure> {
         let described = probe::describe(path, program)?;
+        let on_card = options.card && worth_the_card(&described);
         let core = Arc::new(Core {
             path: path.to_path_buf(),
             program: program.to_path_buf(),
-            one_core,
+            one_core: options.one_core,
             pool: Arc::default(),
             state: Mutex::new(State {
                 want: None,
@@ -94,6 +103,7 @@ impl FfmpegDecoder {
                 segments: Vec::new(),
                 shown: None,
                 clip: described.clip.clone(),
+                on_card,
                 hold_until: None,
                 failed: None,
                 stop: false,
@@ -153,6 +163,13 @@ impl Decoder for FfmpegDecoder {
     }
 }
 
+/// Whether the graphics card is asked to decode a video: heavy pictures,
+/// and none that is see-through (no card decodes those).
+fn worth_the_card(described: &Described) -> bool {
+    let (w, h) = described.clip.size;
+    described.wire == Wire::Yuv && u64::from(w) * u64::from(h) > HEAVY_PIXELS
+}
+
 /// The pictures of a part: its first, and the one after its last. `total`:
 /// how many the video has, when known.
 fn range(want: &Want, rate: f64, total: Option<u64>) -> (u64, u64) {
@@ -195,15 +212,27 @@ impl State {
         }
     }
 
+    /// Every run that ended, and how.
+    fn endings(&self) -> Vec<(Seen, Ending)> {
+        self.segments.iter().filter_map(|s| s.ending().map(|ending| (s.seen(), ending))).collect()
+    }
+
+    /// Whether a run the graphics card decodes failed: from then on the
+    /// processor decodes this video. What is really wrong with the file, if
+    /// anything, is then said by a run without the card.
+    fn leaves_the_card(&mut self) -> bool {
+        let (total, rate) = (self.clip.frames, self.clip.rate.value());
+        if self.on_card && self.endings().iter().any(|(seen, ending)| card_failed(seen, ending, total, rate)) {
+            self.on_card = false;
+            return true;
+        }
+        false
+    }
+
     /// Looks at the runs that ended: what they say of the video's end, and
     /// those that failed.
     fn learn(&mut self) {
-        let ended: Vec<(Seen, Ending)> = self
-            .segments
-            .iter()
-            .filter_map(|s| s.ending().map(|ending| (s.seen(), ending)))
-            .collect();
-        for (seen, ending) in ended {
+        for (seen, ending) in self.endings() {
             match verdict(&seen, &ending, self.clip.frames, self.clip.rate.value()) {
                 Verdict::Fine => {}
                 Verdict::EndsAt(total) => self.ends_at(total),
@@ -239,6 +268,10 @@ impl State {
             // The picture shown is of the old size: the one wanted is not there
             // yet (whoever shows it keeps it meanwhile).
             self.shown = None;
+            return (Plan::default(), std::mem::take(&mut self.segments));
+        }
+        if self.leaves_the_card() {
+            // Every run starts again, at once; the last picture stays.
             return (Plan::default(), std::mem::take(&mut self.segments));
         }
         self.learn();
@@ -290,6 +323,14 @@ fn verdict(seen: &Seen, ending: &Ending, total: Option<u64>, rate: f64) -> Verdi
     }
 }
 
+/// Whether what stopped a run may be the graphics card's doing: any error
+/// before its last picture, or no picture at all.
+fn card_failed(seen: &Seen, ending: &Ending, total: Option<u64>, rate: f64) -> bool {
+    let complete = seen.newest.is_some_and(|n| n + seen.run.stride >= seen.run.end());
+    let failed = matches!(verdict(seen, ending, total, rate), Verdict::Failed(_));
+    !complete && (failed || matches!(ending, Ending::Error(_)))
+}
+
 /// The control thread: starts and ends runs as the plan says, until the
 /// decoder is dropped.
 fn control_runs(core: &Core) {
@@ -303,13 +344,13 @@ fn control_runs(core: &Core) {
             return;
         }
         let (plan, ended) = state.next(core);
-        let limit = state.limit;
+        let (limit, on_card) = (state.limit, state.on_card);
         drop(state);
         // Ending and starting processes take a moment: without the lock.
         let nothing_ended = ended.is_empty();
         drop(ended);
         if let Some(run) = plan.start {
-            let started = start(core, next_id, run, limit);
+            let started = start(core, next_id, run, limit, on_card);
             next_id += 1;
             let mut state = core.lock();
             match started {
@@ -323,7 +364,7 @@ fn control_runs(core: &Core) {
     }
 }
 
-fn start(core: &Core, id: u64, run: Run, limit: (u32, u32)) -> Result<Segment, String> {
+fn start(core: &Core, id: u64, run: Run, limit: (u32, u32), on_card: bool) -> Result<Segment, String> {
     let order = Order {
         path: &core.path,
         program: &core.program,
@@ -332,6 +373,7 @@ fn start(core: &Core, id: u64, run: Run, limit: (u32, u32)) -> Result<Segment, S
             wire: core.described.wire,
             limit,
             one_core: core.one_core,
+            on_card,
         },
         colors: core.described.colors,
         opaque: !core.described.clip.alpha,

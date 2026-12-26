@@ -62,6 +62,12 @@ pub enum Attribute {
     Other(String),
 }
 
+/// The GDTF names of the cyan, magenta and yellow flags of subtractive
+/// colour mixing, kept as `Attribute::Other`: a fixture that has all three
+/// mixes its colour with them. Not light output: the master and the
+/// blackout act on its dimmer.
+pub const CMY_FLAGS: [&str; 3] = ["ColorSub_C", "ColorSub_M", "ColorSub_Y"];
+
 impl Attribute {
     /// Whether this attribute is light output: the master scales it and
     /// the emergency blackout cuts it.

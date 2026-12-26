@@ -15,6 +15,7 @@ use super::*;
 use crate::gpu_programs::Clock;
 use crate::model::Kind;
 use crate::patch_bridge::{self, GroupChoice};
+use crate::pixel_map::{SAMPLE_H, SAMPLE_W};
 use crate::state::ParamKey;
 use crate::surfaces::{Shape, Surface};
 
@@ -89,6 +90,30 @@ fn a_32_pixel_bar_sends_the_gradient_of_the_picture_under_it() {
         // And the plan draws that very colour.
         assert_eq!(pixel_map::fixture_color(&bench.show, bench.layers.sampled(), 0, point).r(), red);
     }
+}
+
+#[test]
+fn a_surface_moved_by_a_big_timeline_is_drawn_and_sent_where_it_is() {
+    use crate::moved::Place;
+    let Some(mut bench) = gradient(Vec2::new(WIDTH, 4.0), 0.0) else { return };
+    let before = bar_over(&mut bench);
+    let mesh = |bench: &Bench| {
+        let t = crate::canvas_draw::Transform { origin: Pos2::new(100.0, 50.0), zoom: 10.0 };
+        crate::surface_draw::surface_mesh(&crate::canvas_draw::Scene { show: &bench.show, layers: &bench.layers, t, time: 0.0 }, 0)
+    };
+    let at_rest = mesh(&bench).unwrap();
+    bench.show.output.set(Setting::SurfacePlace(0, Place::Right), Value::Number(3.0));
+    let moved = mesh(&bench).unwrap();
+    assert!(at_rest.vertices.iter().zip(&moved.vertices).all(|(a, b)| (b.pos - a.pos - Vec2::new(30.0, 0.0)).length() < 1e-2 && a.uv == b.uv), "3 m to the right, the same picture");
+    // The bar moved as far: it takes the same colours.
+    bench.show.output.set(Setting::FixturePlace(0, Place::Right), Value::Number(3.0));
+    let line = bench.show.element_out(0).unwrap().pixel_line();
+    let map_at = |cell: u16| pixel_map::color_at(&bench.show, bench.layers.sampled(), pixel_map::cell_point(line, 32, cell)).map(|c| c.r());
+    for (cell, (_, red)) in (1u16..).zip(&before) {
+        assert!(map_at(cell).is_some_and(|r| r.abs_diff(*red) <= 2), "pixel {cell}");
+    }
+    bench.show.output.set(Setting::SurfacePlace(0, Place::Size), Value::Number(0.0));
+    assert!(mesh(&bench).is_none(), "shrunk to nothing");
 }
 
 #[test]

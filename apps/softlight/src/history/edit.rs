@@ -13,8 +13,9 @@ use serde::Serialize;
 use crate::model::{Cell, Cue, Element, Group, Scene};
 use crate::outputs::Output;
 use crate::state::{Setting, State, Value};
+use crate::show_timeline::ShowTimeline;
 use crate::surfaces::Surface;
-use crate::timeline::Timeline;
+use crate::timeline::{Lane, Timeline};
 
 /// Undoing or redoing.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -281,6 +282,22 @@ impl Item for Cue {
     }
 }
 
+impl Item for ShowTimeline {
+    type Edit = Pair<Self>;
+
+    fn edit(before: &Self, after: &Self) -> Option<Self::Edit> {
+        pair(before, after)
+    }
+
+    fn put(&mut self, edit: &Self::Edit, way: Way) {
+        *self = edit.to(way).clone();
+    }
+
+    fn weight(&self) -> usize {
+        lanes_weight(&self.lanes) + (self.blocks.len() + self.markers.len()) * SETTING_BYTES
+    }
+}
+
 /// Bytes one setting of a state takes, about (its key, its value, the
 /// tree's own).
 pub const SETTING_BYTES: usize = 96;
@@ -293,7 +310,11 @@ pub fn state_weight(state: &State) -> usize {
 }
 
 fn timeline_weight(timeline: &Timeline) -> usize {
-    timeline.lanes.iter().map(|lane| lane.keys.len() * KEY_BYTES + SETTING_BYTES).sum()
+    lanes_weight(&timeline.lanes)
+}
+
+fn lanes_weight(lanes: &[Lane]) -> usize {
+    lanes.iter().map(|lane| lane.keys.len() * KEY_BYTES + SETTING_BYTES).sum()
 }
 
 /// How a list changed.
@@ -661,7 +682,7 @@ mod tests {
 
     #[test]
     fn an_element_s_address_label_is_not_a_change_and_stays() {
-        let before = Element { name: "Lyre".to_owned(), kind: crate::model::Kind::MovingHead, profile: crate::fixtures::SPOT, group: None, pos: egui::Pos2::ZERO, address: "U1.001".to_owned(), locked: false, fixture: Some(1), bar: crate::model::Bar::DEFAULT };
+        let before = Element { name: "Lyre".to_owned(), kind: crate::model::Kind::MovingHead, profile: crate::fixtures::SPOT, group: None, pos: egui::Pos2::ZERO, address: "U1.001".to_owned(), locked: false, fixture: Some(1), bar: crate::model::Bar::DEFAULT, laser: None };
         let mut relabelled = before.clone();
         relabelled.address = "U2.001".to_owned();
         assert!(Element::edit(&before, &relabelled).is_none());

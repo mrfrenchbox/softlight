@@ -52,7 +52,7 @@ const CLOSE_WAIT: Duration = Duration::from_secs(1);
 const STOP_CHECK: Duration = Duration::from_millis(200);
 
 /// One input received, for the app.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct Incoming {
     /// The device that sent it.
     pub device: Arc<str>,

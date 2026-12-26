@@ -7,10 +7,12 @@
 //! (`handle_at`, `surface_at`…). `surface_mesh` is shared with the output
 //! views (`output_view`). A plain quad is laid again once per view per
 //! frame; any other surface is cut into triangles once and kept until its
-//! geometry changes (`mesh_cache`).
+//! geometry changes (`mesh_cache`). A surface in « Produit » or « Écran »
+//! is laid by its own program (`blend_draw`), the others as egui's shapes.
 
 use egui::{Color32, Mesh, Painter, Pos2, Rect, Shape as EguiShape, Stroke, TextureId};
 
+use crate::blend_draw::{Blend, Laying};
 use crate::canvas_draw::{Scene, Transform};
 use crate::layers::surface_visible;
 use crate::mesh_cache::{StageMesh, StagePoint};
@@ -18,17 +20,10 @@ use crate::state::Setting;
 use crate::surfaces::{Shape, Surface};
 use crate::theme;
 
-/// Colour of a surface with nothing to play, on the plan only: a hair above
-/// black so it stands out from the stage. Outputs draw such a surface pure
-/// black, so the projector sends no light there.
-const EMPTY: Color32 = Color32::from_rgb(0x08, 0x08, 0x0A);
 /// Colour of cut-out outlines and handles.
 pub const CUTOUT: Color32 = Color32::from_rgb(0xFF, 0x7A, 0x45);
 /// Colour of the fine warp grid.
 pub const WARP: Color32 = Color32::from_rgb(0xC0, 0x8B, 0xFF);
-/// Index of "Addition" in `state::BLEND_MODES`.
-const BLEND_ADD: usize = 1;
-
 /// Grid cells per side when warping a quad.
 pub const QUAD_GRID: usize = 12;
 /// Radius of an editing handle, in screen points.
@@ -53,17 +48,20 @@ pub fn draw_surfaces(painter: &Painter, scene: &Scene<'_>, selected: Option<usiz
 fn draw_surface(painter: &Painter, scene: &Scene<'_>, index: usize) {
     let surface = &scene.show.surfaces[index];
     let tried = scene.show.tried_on(index);
-    let mesh = match tried {
+    let (mesh, level) = match tried {
         // Until its first picture comes, what plays stays. Shown whatever
         // the master and the blackout: a trial is prepared, not played.
         Some(media) => {
             let picture = media.and_then(|_| scene.layers.trial_texture(surface.id).or_else(|| scene.layers.surface_texture(index)));
-            picture_mesh(scene, index, picture, (EMPTY, 1.0))
+            (picture_mesh(scene, index, picture, 1.0), 1.0)
         }
-        None => surface_mesh(scene, index, EMPTY),
+        None => (surface_mesh(scene, index), surface_level(scene.show)),
     };
-    painter.add(EguiShape::mesh(mesh));
-    let outline: Vec<Pos2> = surface.stage_outline().iter().map(|p| scene.t.to_screen(*p)).collect();
+    if let Some(mesh) = mesh {
+        laying(scene, index, level).lay(painter, mesh);
+    }
+    let moved = scene.show.surface_move(index);
+    let outline: Vec<Pos2> = surface.stage_outline().iter().map(|p| scene.t.to_screen(moved.map_or(*p, |m| m.there(*p)))).collect();
     if tried.is_some() {
         let mut closed = outline.clone();
         closed.extend(outline.first());
@@ -76,28 +74,46 @@ fn draw_surface(painter: &Painter, scene: &Scene<'_>, index: usize) {
 /// The textured mesh of one surface on screen: its picture (or black for a
 /// mask), with master, opacity, blend and a picture spread over a group
 /// applied. The picture frame is already in the texture (the correction
-/// pass of `layers` lays it). A surface with nothing to play is drawn
-/// `empty`.
+/// pass of `layers` lays it). `None` for a surface with nothing to play: it
+/// hides nothing of what is below it, on the plan and on the outputs (only
+/// a mask is black for want of a picture).
 #[must_use]
-pub fn surface_mesh(scene: &Scene<'_>, index: usize, empty: Color32) -> Mesh {
-    let level = if scene.show.blackout { 0.0 } else { scene.show.master };
-    picture_mesh(scene, index, scene.layers.surface_texture(index), (empty, level))
+pub fn surface_mesh(scene: &Scene<'_>, index: usize) -> Option<Mesh> {
+    picture_mesh(scene, index, scene.layers.surface_texture(index), surface_level(scene.show))
+}
+
+/// The master's level of what plays on the surfaces: 0 in a blackout.
+#[must_use]
+pub fn surface_level(show: &crate::model::Show) -> f32 {
+    if show.blackout { 0.0 } else { show.master }
+}
+
+/// How the mesh of surface `index` is laid at `level` (`blend_draw`): with
+/// its fusion; a mask hides what is below, as « Normal ».
+#[must_use]
+pub fn laying<'a>(scene: &Scene<'a>, index: usize, level: f32) -> Laying<'a> {
+    let mask = scene.show.surfaces.get(index).is_some_and(|s| s.mask);
+    Laying { blend: if mask { Blend::Normal } else { blend_of(scene.show, index) }, level, layers: scene.layers }
+}
+
+/// The fusion chosen for surface `index`.
+fn blend_of(show: &crate::model::Show, index: usize) -> Blend {
+    Blend::from_index(show.output.index(Setting::SurfaceBlend(index)))
 }
 
 /// `surface_mesh` with this picture, at this level.
-fn picture_mesh(scene: &Scene<'_>, index: usize, picture: Option<TextureId>, (empty, level): (Color32, f32)) -> Mesh {
+fn picture_mesh(scene: &Scene<'_>, index: usize, picture: Option<TextureId>, level: f32) -> Option<Mesh> {
     let surface = &scene.show.surfaces[index];
+    let blend = blend_of(scene.show, index);
     let (texture, color) = if surface.mask {
         (TextureId::default(), Color32::BLACK)
     } else {
-        match picture {
-            Some(texture) => (texture, theme::dim(Color32::WHITE, level)),
-            None => (TextureId::default(), empty),
-        }
+        // « Produit » and « Écran » take the master in their program.
+        (picture?, theme::dim(Color32::WHITE, blend.tint_level(level)))
     };
     let opacity = scene.show.output.number(Setting::SurfaceOpacity(index), 1.0);
     let mut tint = if surface.mask { color } else { color.gamma_multiply(opacity.clamp(0.0, 1.0)) };
-    if !surface.mask && scene.show.output.index(Setting::SurfaceBlend(index)) == Some(BLEND_ADD) {
+    if !surface.mask && blend == Blend::Add {
         // In egui's premultiplied colours, a zero alpha adds light.
         tint = Color32::from_rgba_premultiplied(tint.r(), tint.g(), tint.b(), 0);
     }
@@ -109,14 +125,23 @@ fn picture_mesh(scene: &Scene<'_>, index: usize, picture: Option<TextureId>, (em
     if scene.show.output.index(Setting::SurfaceSpan(index)).is_some() {
         spread_uv(&mut shape_mesh, scene.t, scene.show.picture_bounds(index));
     }
-    if texture == TextureId::default() {
-        // No picture (a mask, or nothing playing): a flat colour, so the
-        // surface really hides what is below it.
+    if surface.mask {
+        // No picture: a flat colour, so the mask really hides what is
+        // below it.
         for vertex in &mut shape_mesh.vertices {
             vertex.uv = egui::epaint::WHITE_UV;
         }
     }
-    shape_mesh
+    // Moved by a big timeline, with its picture as it is laid at its place.
+    if let Some(moved) = scene.show.surface_move(index) {
+        if !moved.seen() {
+            return None;
+        }
+        for vertex in &mut shape_mesh.vertices {
+            vertex.pos = scene.t.to_screen(moved.there(scene.t.to_stage(vertex.pos)));
+        }
+    }
+    Some(shape_mesh)
 }
 
 /// Re-maps a mesh so the picture covers `bounds` (a whole group's area)
@@ -257,12 +282,19 @@ pub fn cutout_handle_at(surface: &Surface, t: Transform, pointer: Pos2) -> Optio
             .map(|p| (c, p))
     })
 }
-/// Topmost visible surface under a stage point.
+/// Whether surface `index` covers a stage point, where it is now.
+#[must_use]
+pub fn covers(show: &crate::model::Show, index: usize, p: Pos2) -> bool {
+    let at_its_place = show.surface_move(index).map_or(Some(p), |moved| moved.back(p));
+    at_its_place.is_some_and(|p| show.surfaces.get(index).is_some_and(|s| s.covers(p)))
+}
+
+/// Topmost visible surface under a stage point, where it is now.
 #[must_use]
 pub fn surface_at(show: &crate::model::Show, p: Pos2) -> Option<usize> {
     (0..show.surfaces.len())
         .rev()
-        .find(|i| surface_visible(show, *i) && show.surfaces[*i].covers(p))
+        .find(|i| surface_visible(show, *i) && covers(show, *i, p))
 }
 
 /// Handle of a surface under a screen point, if any.

@@ -1,7 +1,7 @@
 //! What pixel mapping needs of each surface, worked out once for all the
 //! points it then looks up: the visible surfaces, topmost first, with the
 //! area each can cover, its perspective, the area its picture is spread
-//! over, its opacity and its picture. Without it, every point (each pixel of
+//! over, its opacity, its fusion and its picture. Without it, every point (each pixel of
 //! each LED bar, several thousand in a big show) would read the state again,
 //! solve the perspective of every surface again, and build the area of the
 //! group a picture is spread over again.
@@ -13,12 +13,15 @@
 use egui::{Pos2, Rect, Vec2};
 
 use super::Sampled;
+use crate::blend_draw::Blend;
 use crate::layers::surface_visible;
 use crate::model::Show;
+use crate::moved::Move;
 use crate::state::Setting;
 use crate::warp::Homography;
 
-/// The visible surfaces as pixel mapping reads them, topmost first.
+/// The surfaces seen (visible, and playing or masking) as pixel mapping
+/// reads them, topmost first.
 #[derive(Debug, Default)]
 pub struct Placements {
     surfaces: Vec<Placed>,
@@ -38,9 +41,14 @@ pub(super) struct Placed {
     inverse: Option<Homography>,
     /// The area its picture is spread over, when it is its group's.
     spread: Option<Rect>,
+    /// How a big timeline moves it: its area, its perspective and the area
+    /// of its group are those of its place on the plan.
+    moved: Option<Move>,
     /// 0 to 1.
     pub opacity: f32,
-    /// Its picture in `Sampled`; `None` without one.
+    /// How it is laid over the surfaces below it.
+    pub blend: Blend,
+    /// Its picture in `Sampled`; `None` for a mask without one.
     pub picture: Option<usize>,
 }
 
@@ -49,28 +57,49 @@ impl Placements {
     pub(super) fn read(&mut self, show: &Show, sampled: &Sampled) {
         self.surfaces.clear();
         for (index, surface) in show.surfaces.iter().enumerate().rev().filter(|(i, _)| surface_visible(show, *i)) {
+            let picture = sampled.picture_index(surface.id);
+            // Nothing to play: it hides nothing, as where it is drawn
+            // (`surface_draw::surface_mesh`).
+            if picture.is_none() && !surface.mask {
+                continue;
+            }
             self.surfaces.push(Placed {
                 index,
                 mask: surface.mask,
                 area: surface.reach_bounds(),
                 inverse: surface.flat_corners().and_then(Homography::square_to_quad).and_then(|h| h.inverse()),
+                moved: show.surface_move(index),
                 spread: show.output.index(Setting::SurfaceSpan(index)).map(|_| show.picture_bounds(index)),
                 opacity: show.output.number(Setting::SurfaceOpacity(index), 1.0).clamp(0.0, 1.0),
-                picture: sampled.picture_index(surface.id),
+                blend: Blend::from_index(show.output.index(Setting::SurfaceBlend(index))),
+                picture,
             });
         }
     }
 
-    /// The topmost surface that covers a stage point, and where that is in
-    /// its own coordinates (0..1).
-    pub(super) fn find(&self, show: &Show, pos: Pos2) -> Option<(&Placed, Pos2)> {
-        self.surfaces.iter().find_map(|placed| placed.covered_at(show, pos).map(|uv| (placed, uv)))
+    /// The surfaces that cover a stage point, topmost first, each with
+    /// where that is in its own coordinates (0..1). Lazy: the mix stops at
+    /// the first that hides what is below it.
+    pub(super) fn covering<'a>(&'a self, show: &'a Show, pos: Pos2) -> impl Iterator<Item = (&'a Placed, Pos2)> + 'a {
+        self.surfaces.iter().filter_map(move |placed| placed.covered_at(show, pos).map(|uv| (placed, uv)))
+    }
+
+    /// The topmost surface that covers a stage point.
+    #[cfg(test)]
+    fn find<'a>(&'a self, show: &'a Show, pos: Pos2) -> Option<(&'a Placed, Pos2)> {
+        self.covering(show, pos).next()
     }
 }
 
 impl Placed {
+    /// Whether nothing below it shows through: « Normal » at full opacity.
+    pub fn hides_below(&self) -> bool {
+        self.blend == Blend::Normal && self.opacity >= 1.0
+    }
+
     /// As `Surface::covered_at`, with the area and the perspective known.
     fn covered_at(&self, show: &Show, pos: Pos2) -> Option<Pos2> {
+        let pos = self.at_its_place(pos)?;
         if !self.area.contains(pos) {
             return None;
         }
@@ -86,11 +115,16 @@ impl Placed {
         (!surface.cutouts.iter().any(|c| c.contains(uv))).then_some(uv)
     }
 
+    /// The point of its place on the plan that is now at `pos`.
+    fn at_its_place(&self, pos: Pos2) -> Option<Pos2> {
+        self.moved.map_or(Some(pos), |moved| moved.back(pos))
+    }
+
     /// Where a point covered by it, at `uv` of the surface, is in its
     /// picture (0..1): in the same place unless it is spread over a group.
     pub fn in_picture(&self, pos: Pos2, uv: Pos2) -> Pos2 {
         // Same order as the drawn mesh: spread over the group, then the frame.
-        let Some(bounds) = self.spread else { return uv };
+        let Some((bounds, pos)) = self.spread.zip(self.at_its_place(pos)) else { return uv };
         let size = bounds.size().max(Vec2::splat(1e-3));
         Pos2::new((pos.x - bounds.left()) / size.x, (pos.y - bounds.top()) / size.y)
     }
@@ -135,11 +169,18 @@ mod tests {
         show
     }
 
+    /// Every surface of `show` plays something.
+    fn all_play(show: &Show) -> Sampled {
+        let mut sampled = Sampled::default();
+        sampled.publish(show.surfaces.iter().map(|s| crate::pixel_map::ReadBack::shown(s.id, 1, (1, 1), &[[9; 4]])));
+        sampled
+    }
+
     #[test]
     fn the_surface_found_is_the_one_the_plain_search_finds() {
         let show = varied();
         let mut placed_all = Placements::default();
-        placed_all.read(&show, &Sampled::default());
+        placed_all.read(&show, &all_play(&show));
         let mut found = 0;
         for (col, row) in (0..140u8).flat_map(|col| (0..100u8).map(move |row| (col, row))) {
             let pos = Pos2::new(f32::from(col) * 0.1 - 1.0, f32::from(row) * 0.1 - 1.0);
@@ -157,7 +198,7 @@ mod tests {
     fn it_is_read_again_in_the_same_memory() {
         let mut show = varied();
         let mut placed_all = Placements::default();
-        placed_all.read(&show, &Sampled::default());
+        placed_all.read(&show, &all_play(&show));
         let count = placed_all.surfaces.len();
         assert_eq!(count, show.surfaces.len() - 1, "the hidden one is left out");
         // Deleted, hidden: the next read no longer has them. (The state of
@@ -167,9 +208,42 @@ mod tests {
         for hidden in [0, show.surfaces.len() - 1] {
             show.output.set(Setting::SurfaceVisible(hidden), Value::Flag(false));
         }
-        placed_all.read(&show, &Sampled::default());
+        placed_all.read(&show, &all_play(&show));
         assert_eq!(placed_all.surfaces.len(), count - 2);
         assert!(placed_all.surfaces.iter().all(|p| p.index < show.surfaces.len()));
+    }
+
+    #[test]
+    fn overlapping_surfaces_are_mixed_as_the_outputs_lay_them() {
+        let mut show = Show::empty(Path::new("pas-de-materiaux"));
+        let square = |x: f32| quad([(x, 0.0), (x + 4.0, 0.0), (x + 4.0, 4.0), (x, 4.0)]);
+        show.add_surface(Surface::new("Dessous", square(0.0)));
+        show.add_surface(Surface::new("Dessus", square(2.0)));
+        let colours = [[255, 140, 38, 255], [128, 70, 19, 255]];
+        let mut sampled = Sampled::default();
+        sampled.publish(show.surfaces.iter().zip(&colours).map(|(s, c)| crate::pixel_map::ReadBack::shown(s.id, 1, (1, 1), std::slice::from_ref(c))));
+        let at = |show: &Show, x: f32| crate::pixel_map::color_at(show, &sampled, Pos2::new(x, 2.0)).map(|c| [c.r(), c.g(), c.b()]);
+        let (below_alone, both, above_alone) = (1.0, 3.0, 5.0);
+        assert_eq!(at(&show, below_alone), Some([255, 140, 38]));
+        // As `blend_draw` lays them on the outputs: Normal, Addition, Produit, Écran.
+        for (mode, wanted) in [(0, [128, 70, 19]), (1, [255, 210, 57]), (2, [128, 38, 3]), (3, [255, 172, 54])] {
+            show.output.set(Setting::SurfaceBlend(1), Value::Index(Some(mode)));
+            assert_eq!(at(&show, both), Some(wanted), "{}", crate::state::BLEND_MODES[mode]);
+        }
+        // Over nothing, a product is black and a screen is itself.
+        show.output.set(Setting::SurfaceBlend(1), Value::Index(Some(2)));
+        assert_eq!(at(&show, above_alone), Some([0, 0, 0]));
+        show.output.set(Setting::SurfaceBlend(1), Value::Index(Some(3)));
+        assert_eq!(at(&show, above_alone), Some([128, 70, 19]));
+        // Partly transparent in « Normal »: what is below shows through, as
+        // on the outputs (it was only dimmed before).
+        show.output.set(Setting::SurfaceBlend(1), Value::Index(Some(0)));
+        show.output.set(Setting::SurfaceOpacity(1), Value::Number(0.4));
+        assert_eq!(at(&show, both), Some([204, 112, 30]));
+        // A mask over them hides both.
+        show.add_surface(Surface::new("Masque", square(2.5)));
+        show.surfaces[2].mask = true;
+        assert_eq!(at(&show, both), Some([0, 0, 0]));
     }
 
     #[test]
@@ -180,7 +254,7 @@ mod tests {
         show.groups.push(crate::model::Group { name: "G".to_owned(), kind: None, members: vec![crate::model::Member::Surface(0), crate::model::Member::Surface(1)], locked: false });
         show.output.set(Setting::SurfaceSpan(0), Value::Index(Some(0)));
         let mut placed_all = Placements::default();
-        placed_all.read(&show, &Sampled::default());
+        placed_all.read(&show, &all_play(&show));
         let (placed, uv) = placed_all.find(&show, Pos2::new(1.0, 1.0)).unwrap();
         let in_picture = placed.in_picture(Pos2::new(1.0, 1.0), uv);
         assert!((in_picture.x - 0.125).abs() < 1e-5 && (in_picture.y - 0.5).abs() < 1e-5, "{in_picture:?}");

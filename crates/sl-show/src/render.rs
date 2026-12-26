@@ -3,7 +3,8 @@
 //! universe. A pixel (a channel's cell, 1 and up) takes its own value, or
 //! else the whole fixture's. The master scales the dimmer (or the cells'
 //! dimmers, or, without any, the colours: `Dimmers`), and every intensity
-//! channel is marked so the emergency blackout can find them.
+//! channel is marked so the emergency blackout can find them. A laser that
+//! may not light up is cut here, last, whatever its values (`Lasers`).
 //!
 //! `render` runs on the window's thread on each of its frames
 //! (`apps/softlight/src/patch_bridge.rs`, `frames`), with the values the
@@ -13,11 +14,13 @@
 
 use std::collections::BTreeMap;
 
+use sl_dmx::DmxFrame;
 use sl_engine::{Frames, UniverseFrame};
 
 use crate::cell_lights::CellLights;
 use crate::dimmers::Dimmers;
 use crate::fixture_type::{Attribute, Resolution};
+use crate::lasers::Lasers;
 use crate::patch::{FixtureId, Patch};
 
 /// Values set by the user, 0.0..=1.0, per fixture, cell and attribute.
@@ -129,13 +132,14 @@ pub fn unit(value: f32) -> f32 {
 /// channel that would fall outside its universe.
 #[must_use]
 pub fn render(patch: &Patch, values: &Values, master: f32) -> Frames {
-    render_cells(patch, values, &CellLights::default(), master)
+    render_cells(patch, values, &CellLights::default(), &Lasers::default(), master)
 }
 
 /// The DMX frames of the whole show, as `render`, with the light of the
-/// cells given flat: it comes before their value in `values`.
+/// cells given flat: it comes before their value in `values`. `lasers`:
+/// the fixtures that are lasers, and whether they may light up.
 #[must_use]
-pub fn render_cells(patch: &Patch, values: &Values, cells: &CellLights, master: f32) -> Frames {
+pub fn render_cells(patch: &Patch, values: &Values, cells: &CellLights, lasers: &Lasers, master: f32) -> Frames {
     let master = unit(master);
     let mut universes: BTreeMap<u16, UniverseFrame> = BTreeMap::new();
     for fixture in &patch.fixtures {
@@ -145,6 +149,7 @@ pub fn render_cells(patch: &Patch, values: &Values, cells: &CellLights, master: 
         // the colours behind it, both at half, give a quarter the light).
         let dimmers = Dimmers::of(mode);
         let (set, lights) = (values.entries(fixture.id), cells.of(fixture.id));
+        let laser = lasers.of(fixture.id);
         for channel in &mode.channels {
             // `patch` is public, so the checks made at patch time cannot
             // be relied on here: compute without any chance of wrapping.
@@ -158,8 +163,17 @@ pub fn render_cells(patch: &Patch, values: &Values, cells: &CellLights, master: 
             if dimmers.dims(channel) {
                 value *= master;
             }
-            write_value(universe, first, channel.resolution, value);
-            if channel.attribute.is_intensity() {
+            let cut = laser.and_then(|l| l.cut(&channel.attribute));
+            if let Some(level) = cut {
+                // The blackout cuts a laser's channels too, each where it
+                // is cut, in the output itself.
+                write_value(&mut universe.cut, first, channel.resolution, level);
+                if laser.is_some_and(|l| !l.armed) {
+                    value = level;
+                }
+            }
+            write_value(&mut universe.levels, first, channel.resolution, value);
+            if cut.is_some() || channel.attribute.is_intensity() {
                 for c in first..end {
                     universe.intensities.insert(c);
                 }
@@ -171,18 +185,18 @@ pub fn render_cells(patch: &Patch, values: &Values, cells: &CellLights, master: 
 
 /// Writes a 0..1 value at 8 bits, or at 16 bits as coarse then fine.
 /// `channel + 1` cannot wrap: the caller checked `channel + width`.
-fn write_value(universe: &mut UniverseFrame, channel: u16, resolution: Resolution, value: f32) {
+fn write_value(levels: &mut DmxFrame, channel: u16, resolution: Resolution, value: f32) {
     let value = unit(value);
     // A channel past 512 is refused by `set`: the value is dropped, never
     // written elsewhere.
     match resolution {
         Resolution::Coarse => {
-            let _ = universe.levels.set(channel, to_u8(value));
+            let _ = levels.set(channel, to_u8(value));
         }
         Resolution::Fine => {
             let [coarse, fine] = to_u16(value).to_be_bytes();
-            let _ = universe.levels.set(channel, coarse);
-            let _ = universe.levels.set(channel.saturating_add(1), fine);
+            let _ = levels.set(channel, coarse);
+            let _ = levels.set(channel.saturating_add(1), fine);
         }
     }
 }
@@ -341,9 +355,29 @@ mod tests {
         let mut flat = CellLights::default();
         let light = |red, green| CellLight { rgb: Some([red, green, 0.0]), ..CellLight::default() };
         flat.give(FixtureId(7), [light(0.1, 0.2), light(0.3, 0.4), CellLight::default()].into_iter());
-        assert_eq!(render_cells(&bar(), &values, &flat, 0.5), render(&bar(), &by_map, 0.5));
+        assert_eq!(render_cells(&bar(), &values, &flat, &Lasers::default(), 0.5), render(&bar(), &by_map, 0.5));
         // A fixture with nothing given flat is as before.
-        assert_eq!(render_cells(&bar(), &by_map, &CellLights::default(), 0.5), render(&bar(), &by_map, 0.5));
+        assert_eq!(render_cells(&bar(), &by_map, &CellLights::default(), &Lasers::default(), 0.5), render(&bar(), &by_map, 0.5));
+    }
+
+    #[test]
+    fn a_cell_s_amber_and_colour_flags_reach_their_channels() {
+        use crate::cell_lights::{CellLight, CellLights};
+        use crate::fixture_type::{CMY_FLAGS, FixtureType, Home, Resolution::Coarse, pixel_mode};
+        // Two cells of an amber and three flags, behind a dimmer of the
+        // whole fixture, at channel 1.
+        let flag = |i: usize| Attribute::Other(CMY_FLAGS[i].to_owned());
+        let cell = [(Attribute::Amber, Coarse, Home::ZERO), (flag(0), Coarse, Home::ZERO), (flag(1), Coarse, Home::ZERO), (flag(2), Coarse, Home::ZERO)];
+        let mode = pixel_mode("Cellules", &[(Attribute::Dimmer, Coarse, Home::ZERO)], &cell, 2);
+        let ty = FixtureType { manufacturer: String::new(), name: "Essai".to_owned(), modes: vec![mode], wheels: Vec::new() };
+        let p = Patch { types: vec![ty], fixtures: vec![Fixture { id: FixtureId(7), name: String::new(), fixture_type: 0, mode: 0, address: Some(Address { universe: 1, channel: 1 }), position: Position::default() }] };
+        let mut flat = CellLights::default();
+        flat.give(FixtureId(7), [CellLight { amber: Some(1.0), cmy: Some([0.0, 0.5, 1.0]), ..CellLight::default() }, CellLight::default()].into_iter());
+        let u = render_cells(&p, &Values::default(), &flat, &Lasers::default(), 0.5).universes.remove(0);
+        assert_eq!([2, 3, 4, 5].map(|c| u.levels.get(c)), [Ok(255), Ok(0), Ok(128), Ok(255)], "amber, cyan, magenta, yellow: the master is on the dimmer");
+        assert_eq!([6, 7, 8, 9].map(|c| u.levels.get(c)), [Ok(0); 4], "nothing given: at rest");
+        assert!(u.intensities.contains(2), "the blackout cuts the amber");
+        assert!(!(3..=5).any(|c| u.intensities.contains(c)), "not the flags: they give no light");
     }
 
     #[test]

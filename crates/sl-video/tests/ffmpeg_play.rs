@@ -450,3 +450,53 @@ fn cost_of_4k_at_60_pictures_per_second() {
     }
     eprintln!("4K60 H.264 : première image après {first:?}, {shown} images montrées en 16 s (960 au plus), plus long trou {longest:.3} s");
 }
+
+/// Larger than Full HD, so the graphics card is asked to decode it.
+const HEAVY: (u32, u32) = (2560, 1440);
+
+/// Opens `path` with the graphics card allowed and checks a few pictures.
+fn plays_with_the_card(path: &Path, program: PathBuf) {
+    let options = Options { ffmpeg: Some(program), blocks: true, card: true, ..Options::default() };
+    let span = Span::of(Some(30.0 / RATE), 0.0, 1.0);
+    let player = Player::open(path.to_path_buf(), options);
+    let mut bench = Bench { player, span, mode: Mode::Loop, _dir: tempfile::tempdir().unwrap() };
+    for picture in [0, 20, 7, 29] {
+        bench.until(at(picture), picture);
+    }
+    assert_eq!(bench.player.status(), Status::Playing);
+}
+
+#[test]
+fn a_heavy_video_shows_the_right_pictures_with_the_graphics_card_allowed() {
+    // With no card that decodes, `ffmpeg` does it with the processor: the
+    // same pictures either way.
+    let Some(ffmpeg) = ffmpeg() else { return };
+    let dir = tempfile::tempdir().unwrap();
+    // What cards decode (they refuse the lossless H.264 of the other clips).
+    let codec = ["-c:v", "libx264", "-crf", "1", "-preset", "ultrafast", "-pix_fmt", "yuv420p"];
+    let path = make(dir.path(), &ffmpeg, "clip.mp4", HEAVY, 30, &codec);
+    plays_with_the_card(&path, ffmpeg);
+}
+
+/// A card whose driver fails, made up by a script around `ffmpeg` that
+/// stops with an error as soon as the card is asked for.
+#[cfg(unix)]
+#[test]
+fn a_heavy_video_goes_back_to_the_processor_when_the_card_fails() {
+    use std::os::unix::fs::PermissionsExt;
+    let Some(ffmpeg) = ffmpeg() else { return };
+    let dir = tempfile::tempdir().unwrap();
+    let path = make(dir.path(), &ffmpeg, "clip.mp4", HEAVY, 30, H264);
+    let script = dir.path().join("ffmpeg");
+    let asked = dir.path().join("carte-demandee");
+    let text = format!(
+        "#!/bin/sh\nfor a in \"$@\"; do\n  if [ \"$a\" = -hwaccel ]; then echo x >> '{}'; echo 'carte en panne' >&2; exit 1; fi\ndone\nexec '{}' \"$@\"\n",
+        asked.display(),
+        ffmpeg.display()
+    );
+    std::fs::write(&script, text).unwrap();
+    std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
+    plays_with_the_card(&path, script);
+    let times = std::fs::read_to_string(&asked).unwrap().lines().count();
+    assert_eq!(times, 1, "asked once, then left alone");
+}

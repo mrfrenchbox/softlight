@@ -55,6 +55,8 @@ pub enum Ask {
     Gdtf,
     /// Pick a show file and take its MIDI assignments.
     ImportMidi,
+    /// Pick a sound file for a big timeline (`timelines_ui/songs.rs`).
+    Song,
 }
 
 /// What decides whether something asked for may open its dialog.
@@ -79,7 +81,7 @@ impl Rules {
     const fn allow(self, asked: Ask) -> bool {
         self.file_dialogs
             && match asked {
-                Ask::ImportSvg => self.layout_editable,
+                Ask::ImportSvg | Ask::Song => self.layout_editable,
                 Ask::Gdtf => self.patch_editable && self.add_dialog_open,
                 Ask::ExportSvg | Ask::ImportMidi => true,
             }
@@ -124,6 +126,8 @@ pub enum Deferred {
     ExportSvg { text: String },
     /// Ask which show file, and read its MIDI assignments.
     ImportMidi,
+    /// Ask which sound file a big timeline plays.
+    Song,
     /// The alert's folder button: ask which folder, look in it for what
     /// `missing` lists, and copy the materials found into `materials`.
     Search { missing: Missing, materials: PathBuf },
@@ -149,6 +153,8 @@ pub enum Outcome {
     SvgExported(Result<PathBuf, String>),
     /// The show file picked, and its MIDI assignments.
     MidiRead { path: PathBuf, read: Result<crate::midi::import::Imported, String> },
+    /// The sound file picked; it is read in the background afterwards.
+    SongPicked(PathBuf),
     /// The folder was searched.
     Searched(Found),
     /// No folder was picked: what was missing still is.
@@ -258,6 +264,7 @@ impl Deferred {
                 let read = crate::midi::import::read(&path);
                 Some(Outcome::MidiRead { path, read })
             }
+            Self::Song => chooser.open("Fichier son", &crate::timelines_ui::songs::EXTENSIONS).map(Outcome::SongPicked),
             Self::Search { missing, materials } => match chooser.folder("Dossier où chercher les fichiers qui manquent") {
                 Some(folder) => Some(Outcome::Searched(missing_files::search(&missing, &folder, &materials))),
                 None => Some(Outcome::SearchCancelled(missing)),
@@ -335,6 +342,7 @@ impl crate::DesignApp {
                 Ask::ImportSvg => self.defer(Deferred::ImportSvg),
                 Ask::Gdtf => self.defer(Deferred::Gdtf),
                 Ask::ImportMidi => self.defer(Deferred::ImportMidi),
+                Ask::Song => self.defer(Deferred::Song),
                 Ask::ExportSvg => {
                     // The surfaces as they are now: the show is not read
                     // again once the lock is released.
@@ -372,6 +380,7 @@ impl crate::DesignApp {
                 let (text, error) = crate::midi::import::apply(&mut self.show, &path, read);
                 self.files.tell(text, error);
             }
+            Outcome::SongPicked(path) => self.panels.timelines.songs.picked(path),
             Outcome::Searched(found) => self.search_done(found),
             Outcome::SearchCancelled(missing) => self.search_cancelled(missing),
         }

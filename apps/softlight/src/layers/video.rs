@@ -1,13 +1,14 @@
-//! Video pictures on the graphics card. What a video gives a picture this
-//! frame (`Shot`: a picture of one of its players, the black of a video
-//! that is over, or nothing yet), then that picture sent to textures of
-//! its own form and turned into the RGBA, alpha premultiplied, the rest
-//! of the passes work on:
+//! Video and camera pictures on the graphics card. What a video or a
+//! camera gives a picture this frame (`Shot`: a picture of one of its
+//! players, the camera's newest, the black of a video that is over, or
+//! nothing yet), then that picture sent to textures of its own form and
+//! turned into the RGBA, alpha premultiplied, the rest of the passes work
+//! on:
 //!
 //! - HAP: its compressed blocks, as the card takes them (BC1, BC3, BC4,
 //!   BC7), unpacked by the card itself; HAP Q's YCoCg turned to RGB by a
 //!   shader (`interne-video-hap.fs`, the formula of `sl-hap`'s doc);
-//! - most videos through `ffmpeg`: three planes, Y at full size, U and V
+//! - cameras and most videos, through `ffmpeg`: three planes, Y at full size, U and V
 //!   at half, turned to RGB by a shader (`interne-video-yuv.fs`) with the
 //!   numbers of the video's standard (`sl_video::YuvColors::to_rgb`);
 //! - transparent or RGB videos, and HAP on a card without compressed
@@ -26,9 +27,12 @@ use sl_video::{Picture, Pixels, YuvColors};
 
 use super::Frame;
 use super::still::ImageState;
+use crate::assets::cameras::Given;
 use crate::assets::{Assets, Stream};
+use crate::camera::CameraInput;
 use crate::gpu_programs::{Pass, Programs, Target};
 use crate::media::{Params, ShaderSource};
+use crate::model::Show;
 use crate::video_play::Viewer;
 
 /// Frames a texture of a player nobody shows any more is kept.
@@ -45,14 +49,14 @@ const HAP_Q: f32 = 2.0;
 const HAP_Q_ALPHA: f32 = 3.0;
 const HAP_MATTE: f32 = 4.0;
 
-/// What a video gives a picture this frame.
+/// What a video or a camera gives a picture this frame.
 #[derive(Debug, Clone)]
 pub(super) enum Shot<'a> {
-    /// A picture of the player of `stream`.
+    /// A picture of the player, or of the camera, of `stream`.
     Picture {
-        /// The player.
+        /// The player, or the camera.
         stream: Stream,
-        /// The file.
+        /// The file, or the camera's name (`CameraInput::as_path`).
         path: &'a Path,
         /// The picture.
         picture: Arc<Picture>,
@@ -61,7 +65,7 @@ pub(super) enum Shot<'a> {
     Black(&'a Path),
     /// No picture yet: what was there stays.
     Waiting,
-    /// It cannot play.
+    /// It cannot play, or has nothing to show.
     Failed,
 }
 
@@ -78,10 +82,35 @@ impl Shot<'_> {
     }
 }
 
+/// What library entry `media` gives `viewer` this frame, if it is a camera
+/// or a video; `None` for anything else, whose picture is made by a pass or
+/// read once. `lead`: as for `shot`.
+pub(super) fn media_shot<'a>(show: &'a Show, assets: &mut Assets, media: usize, viewer: Viewer, lead: f64) -> Option<Shot<'a>> {
+    if let Some(input) = show.library.get(media)?.camera() {
+        return Some(match assets.cameras.request(input) {
+            Given::Picture(picture) => camera_picture(input, picture),
+            Given::Waiting => Shot::Waiting,
+            Given::Nothing => Shot::Failed,
+        });
+    }
+    show.video_file(media)?;
+    Some(shot(assets, show, viewer, lead))
+}
+
+/// What a camera gives its thumbnail: its last picture while something else
+/// reads it. A thumbnail never turns a camera on.
+pub(super) fn seen_shot<'a>(assets: &Assets, input: &'a CameraInput) -> Option<Shot<'a>> {
+    assets.cameras.seen(&input.device).map(|picture| camera_picture(input, picture))
+}
+
+fn camera_picture(input: &CameraInput, picture: Arc<Picture>) -> Shot<'_> {
+    Shot::Picture { stream: Stream::Camera(Arc::clone(&input.device)), path: input.as_path(), picture }
+}
+
 /// What a viewer's video gives this frame. `lead`: seconds of real time
 /// the picture is taken ahead of the playhead (the even clock,
 /// `sl_video::SmoothClock`).
-pub(super) fn shot<'a>(assets: &mut Assets, show: &'a crate::model::Show, viewer: Viewer, lead: f64) -> Shot<'a> {
+fn shot<'a>(assets: &mut Assets, show: &'a Show, viewer: Viewer, lead: f64) -> Shot<'a> {
     let Some(showing) = show.videos.showing(viewer) else { return Shot::Waiting };
     if showing.black {
         return Shot::Black(showing.path);
@@ -190,7 +219,8 @@ enum Form {
     Rgba,
 }
 
-/// The video textures, by player, and the shape of each file's pictures.
+/// The video textures, by player or camera, and the shape of each file's
+/// or camera's pictures.
 #[derive(Debug, Default)]
 pub(super) struct Textures {
     uploaded: HashMap<Stream, Uploaded>,

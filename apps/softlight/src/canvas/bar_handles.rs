@@ -72,7 +72,7 @@ fn places(body: OnScreen) -> ([Pos2; 4], Pos2) {
 #[must_use]
 pub fn handle_at(show: &Show, t: Transform, pointer: Pos2) -> Option<(usize, BarHandle)> {
     let index = handled(show)?;
-    let (corners, turn) = places(canvas_draw::fixture_box(show, index, t)?);
+    let (corners, turn) = places(canvas_draw::plan_box(show, index, t)?);
     if turn.distance(pointer) <= GRAB {
         return Some((index, BarHandle::Turn));
     }
@@ -116,7 +116,12 @@ pub fn drag(show: &mut Show, (index, handle): (usize, BarHandle), pointer: Pos2,
 
 /// The handles of the selected bar, `hovered` brighter.
 pub fn draw(painter: &Painter, show: &Show, t: Transform, hovered: Option<BarHandle>) {
-    let Some(body) = handled(show).and_then(|i| canvas_draw::fixture_box(show, i, t)) else { return };
+    let Some((index, body)) = handled(show).and_then(|i| Some((i, canvas_draw::plan_box(show, i, t)?))) else { return };
+    // Moved by a big timeline: its place on the plan is what is reshaped.
+    if show.element_move(index).is_some() {
+        let [a, b, c, d] = body.corners();
+        painter.extend(egui::Shape::dashed_line(&[a, b, c, d, a], Stroke::new(1.0, theme::ACCENT), 6.0, 4.0));
+    }
     let (corners, turn) = places(body);
     let width = |h: BarHandle| if hovered == Some(h) { 2.5 } else { 1.5 };
     let side = body.center - body.across() * body.half.y;

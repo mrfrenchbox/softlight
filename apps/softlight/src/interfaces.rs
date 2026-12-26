@@ -86,6 +86,12 @@ impl Interfaces {
         self.discovery.error()
     }
 
+    /// Where the timecodes received from the network are left.
+    #[must_use]
+    pub fn timecodes(&self) -> crate::timecode::Mail {
+        self.discovery.timecodes()
+    }
+
     /// The last listing of cards and USB devices. Cheap: no copy.
     #[must_use]
     pub fn watched(&self) -> Arc<Watched> {

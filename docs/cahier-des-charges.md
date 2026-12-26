@@ -150,6 +150,7 @@ Modèle MadMapper, avec deux améliorations : la géométrie partagée et des ti
 - On règle tout en direct, puis « Enregistrer la scène » ; « Mettre à jour » réécrit la scène en cours.
 - Lancer une scène fond vers son état, avec un temps de fondu réglable.
 - **La géométrie n'est pas dans les scènes** : positions et formes des surfaces, zones de sortie, patch et presets restent communs à tout le show. Une correction faite sur site vaut pour toutes les scènes (défaut connu de MadMapper, corrigé ici).
+- **Seule exception, les grandes timelines** (décision du 19 décembre 2026) : leurs courbes peuvent déplacer, agrandir et tourner une surface ou un tube pendant qu'elles jouent. Elles disent un écart depuis la place sur le plan, qui reste la même pour tout le show ; la timeline arrêtée, tout revient à sa place.
 
 **Les cues.**
 - Une cue ne contient que quelques réglages choisis (par exemple : la couleur des wash, ou un flash sur une surface), ou une animation.
@@ -164,14 +165,15 @@ Modèle MadMapper, avec deux améliorations : la géométrie partagée et des ti
 **Le conducteur.**
 - La liste ordonnée des scènes et cues du show, déroulée au bouton Go, avec enchaînements automatiques.
 - Les lyres éteintes se prépositionnent pour l'étape suivante.
-- Plus tard, il se cale sur le timecode et la grande timeline audio (section 6).
+- Une scène du conducteur peut lancer la grande timeline d'un morceau (25 décembre 2026) : Go passe d'un morceau à l'autre, et une timeline peut lancer elle-même la scène suivante à sa fin.
 
 **La règle de priorité**, quand un réglage est piloté par plusieurs sources :
 1. Le noir d'urgence et le master général passent avant tout.
 2. Ce qui est réglé à la main dans l'inspecteur ou au contrôleur passe ensuite, jusqu'à ce qu'on le relâche.
 3. Puis les cues en cours : si deux cues touchent le même réglage, la plus récente gagne.
-4. Puis la scène en cours, avec sa timeline.
-5. Un réglage que personne ne pilote revient à sa valeur de repos (celle du projecteur, du média ou de la surface) : une scène redonne toujours ce qui a été enregistré, dans n'importe quel ordre. L'intensité retombe à zéro.
+4. Puis la grande timeline en cours, avec ses courbes et ses vidéos.
+5. Puis la scène en cours, avec sa timeline.
+6. Un réglage que personne ne pilote revient à sa valeur de repos (celle du projecteur, du média ou de la surface) : une scène redonne toujours ce qui a été enregistré, dans n'importe quel ordre. L'intensité retombe à zéro.
 
 La vidéo ne prend la couleur d'un projecteur que si son réglage « pixel mapping » est activé dans la scène ou la cue.
 
@@ -196,7 +198,7 @@ Chaque étape se termine par une soirée de test avant de passer à la suivante.
 
 Les boîtiers USB de marque (annexe A) s'ajoutent un par un à partir de l'étape 2.
 
-Jusqu'à l'arrivée de la grande timeline audio, les shows timecodés se font avec le conducteur et le bouton Go.
+La grande timeline (morceau, tempo ou timecode) est arrivée le 25 décembre 2026.
 
 ## 6. Après les bases
 
@@ -264,7 +266,7 @@ Résultats et décisions : voir [essais-techniques.md](essais-techniques.md).
 
 ## 10. Points encore ouverts
 
-- Règle de priorité de la section 4.9 : validée le 14 novembre 2026, point 5 corrigé le 15 novembre 2026 (retour à la valeur de repos), à ajuster si besoin après les soirées de test.
+- Règle de priorité de la section 4.9 : validée le 14 novembre 2026, dernier point corrigé le 15 novembre 2026 (retour à la valeur de repos), grande timeline ajoutée le 25 décembre 2026 (à confirmer), à ajuster si besoin après les soirées de test.
 - Matériel de test disponible : boîtiers DMX, nodes, contrôleurs MIDI, lasers, caméras, et un Mac Apple Silicon pour les essais.
 - Taille typique des shows (nombre d'univers, de lyres, de pixels).
 - Exemples concrets d'effets réactifs à la caméra souhaités.
@@ -277,7 +279,7 @@ Résultats et décisions : voir [essais-techniques.md](essais-techniques.md).
 - Les retours d'utilisateurs étudiés viennent surtout des forums officiels MA et garageCube ; Reddit n'a pas pu être consulté.
 - Protocoles fermés, non réalisables : MA-Net, Pangolin FB4 en natif.
 - Les bibliothèques de fixtures MA ne sont pas réutilisables.
-- Le laser impose des règles de sécurité matérielles et réglementaires qui restent à étudier avant ce bloc.
+- Le laser impose des règles de sécurité matérielles et réglementaires qui restent à étudier avant ce bloc. Le laser DMX (décembre 2026, `plan-vague3.md` 4.7) pose la règle de base : un interrupteur « Laser » coupé au lancement et à chaque show ouvert, allumé seulement par un humain après une question ; coupé, au noir ou au master à 0, tous les canaux d'un laser passent à 0 sauf sa position. softlight n'est pas un dispositif de sécurité : la clé ou l'arrêt d'urgence du laser reste la vraie coupure.
 - Les performances du futur visualiseur 3D sont une estimation, pas une mesure.
 - Reddit, les groupes Facebook privés et Discord restent inaccessibles aux outils de recherche comme au navigateur.
 

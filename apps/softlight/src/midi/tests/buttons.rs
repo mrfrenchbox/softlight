@@ -206,3 +206,22 @@ fn a_held_cue_stops_when_its_controller_goes() {
     bench.tick();
     assert!(!bench.show.cue_running(cue), "the controller went: the held cue stops");
 }
+
+#[test]
+fn buttons_play_pause_and_stop_the_big_timeline() {
+    let mut bench = Bench::new(&[NANO]);
+    bench.show.new_timeline();
+    // In seconds: on the tempo it would wait for the bar first.
+    bench.show.timelines[0].set_clock(crate::show_timeline::Clock::seconds(), 120.0);
+    bench.assign(MidiTarget::timeline_play(), NANO, cc(41), Behaviour::Trigger);
+    bench.assign(MidiTarget::timeline_stop(), NANO, cc(42), Behaviour::Trigger);
+    press_release(&mut bench, cc(41));
+    assert!(bench.show.running_at(0).is_some_and(crate::model::Running::plays), "the first of the list");
+    press_release(&mut bench, cc(41));
+    assert!(bench.show.running_at(0).is_some_and(|r| !r.plays()), "paused, not taken out");
+    press_release(&mut bench, cc(42));
+    assert!(bench.show.running_timeline().is_none());
+    // Saved and read again, they are the same buttons.
+    let saved = serde_json::to_value(MidiTarget::timeline_play()).unwrap();
+    assert_eq!(serde_json::from_value::<MidiTarget>(saved).unwrap(), MidiTarget::timeline_play());
+}

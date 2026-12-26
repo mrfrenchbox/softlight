@@ -16,8 +16,9 @@
 //! window is an immediate viewport: egui draws it and shows it inside that
 //! call. The application's lock is held to draw it (its surface meshes:
 //! well under a millisecond; about two with the strongest keystone tried,
-//! nine surfaces and four soft edges, `output_warp`), not while it is
-//! shown: showing is quick when
+//! nine surfaces and four soft edges, `output_warp`; with a delay,
+//! `output_delay` gives the card that drawing to keep, without waiting for
+//! it), not while it is shown: showing is quick when
 //! softlight is the program in front and the card keeps up (measured on an
 //! RTX 3070 at a cap of 60 frames per second: 0.4, 0.7 and 1.1 ms for 1, 2
 //! and 3 test windows; with two outputs full screen on 60 Hz screens, one
@@ -317,9 +318,14 @@ pub fn show_windows(ctx: &egui::Context, app: &Mutex<crate::DesignApp>) -> Durat
     let mut from = 0;
     loop {
         let next = {
-            let app = lock(app);
+            let mut app = lock(app);
             let since = Instant::now();
             let next = next_window(&app.show, &app.monitors, from);
+            if next.is_none() {
+                // Every output window of this frame is drawn: the pictures
+                // kept for the others are let go.
+                app.delays.sweep();
+            }
             locked += since.elapsed();
             next
         };
@@ -346,10 +352,14 @@ impl crate::DesignApp {
         let Some(output) = self.show.outputs.get(index) else { return };
         let rect = ui.max_rect();
         let scene = Scene { show: &self.show, layers: &self.layers, t: Transform { origin: rect.min, zoom: 1.0 }, time: ui.input(|i| i.time) };
-        if cleared_black(class) {
-            crate::output_view::draw_on_black(ui.painter(), &scene, output, rect);
-        } else {
-            crate::output_view::draw(ui.painter(), &scene, output, rect);
+        // With a delay, the picture drawn that long ago covers the window
+        // (never during the blackout).
+        if !self.delays.show(ui, &scene, output, rect) {
+            if cleared_black(class) {
+                crate::output_view::draw_on_black(ui.painter(), &scene, output, rect);
+            } else {
+                crate::output_view::draw(ui.painter(), &scene, output, rect);
+            }
         }
         if ui.input_mut(|i| i.consume_shortcut(&crate::keys::BLACKOUT_KEY)) {
             self.show.blackout = !self.show.blackout;

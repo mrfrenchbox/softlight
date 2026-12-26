@@ -118,10 +118,10 @@ fn missing_alert(ui: &mut egui::Ui, missing: &Missing, show_title: &str, may_sea
     egui::ScrollArea::vertical().max_height(220.0).show(ui, |ui| {
         listing(ui, "Matériaux", &missing.materials);
         let media: Vec<String> = missing.media.iter().map(|p| p.display().to_string()).collect();
-        listing(ui, "Images et vidéos", &media);
+        listing(ui, "Images, vidéos et morceaux", &media);
     });
     ui.add_space(theme::UNIT);
-    ui.label(RichText::new("Les matériaux retrouvés sont copiés dans ton dossier de matériaux, sans écraser un fichier qui y est. Les images et vidéos retrouvées restent où elles sont.").color(theme::TEXT_MUTED));
+    ui.label(RichText::new("Les matériaux retrouvés sont copiés dans ton dossier de matériaux, sans écraser un fichier qui y est. Les images, vidéos et morceaux retrouvés restent où ils sont.").color(theme::TEXT_MUTED));
     ui.add_space(theme::UNIT);
     ui.horizontal(|ui| {
         let search = ui.add_enabled(may_search, egui::Button::new("Choisir le dossier où les chercher…"));

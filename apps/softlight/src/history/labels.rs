@@ -12,6 +12,7 @@ use super::step::Step;
 use crate::model::{Element, Group};
 use crate::outputs::Output;
 use crate::state::Setting;
+use crate::show_timeline::ShowTimeline;
 use crate::surfaces::Surface;
 
 /// The name when nothing better is known.
@@ -34,6 +35,7 @@ pub fn label(step: &Step) -> String {
         step.banks.as_ref().map(|b| banks(&b.before, &b.after)),
         step.scenes.as_ref().map(|e| clips(e, &SCENE)),
         step.cues.as_ref().map(|e| clips(e, &CUE)),
+        step.timelines.as_ref().map(timelines),
         step.groups.as_ref().map(groups),
         step.library.as_ref().map(|_| "Ajouter un média"),
         (!step.media.is_empty()).then_some("Réglages du média"),
@@ -190,6 +192,29 @@ fn clips<T: super::edit::Item<Edit = ClipEdit>>(edit: &ListEdit<T>, words: &Clip
     }
 }
 
+fn timelines(edit: &ListEdit<ShowTimeline>) -> &'static str {
+    match edit {
+        ListEdit::Splice { before, after, .. } if after.len() > before.len() => "Nouvelle grande timeline",
+        ListEdit::Scattered { removed: false, .. } => "Nouvelle grande timeline",
+        ListEdit::Splice { .. } | ListEdit::Scattered { .. } => "Supprimer la grande timeline",
+        ListEdit::InPlace(changes) => changes
+            .first()
+            .and_then(|(_, p)| {
+                first_of(
+                    p,
+                    &[
+                        ("Horloge de la grande timeline", |a, b| a.clock != b.clock),
+                        ("Blocs de la grande timeline", |a, b| a.blocks != b.blocks),
+                        ("Courbes de la grande timeline", |a, b| a.lanes != b.lanes),
+                        ("Marqueurs de la grande timeline", |a, b| a.markers != b.markers),
+                        ("Scène qui lance la grande timeline", |a, b| a.launched_by != b.launched_by),
+                    ],
+                )
+            })
+            .unwrap_or("Grande timeline"),
+    }
+}
+
 fn banks(before: &[String], after: &[String]) -> &'static str {
     match after.len().cmp(&before.len()) {
         std::cmp::Ordering::Greater => "Nouvelle banque",
@@ -235,5 +260,6 @@ fn kind(setting: Setting) -> &'static str {
         Setting::SurfaceSpan(_) => "Image étalée",
         Setting::SurfaceAdjust(_, adjust) => adjust.label(),
         Setting::SurfaceBlend(_) => "Fusion",
+        Setting::SurfacePlace(_, place) | Setting::FixturePlace(_, place) => place.label(),
     }
 }

@@ -2,6 +2,9 @@
 //! stage. `layers.rs` reads each surface's picture back small from the
 //! graphics card; the latest of each is kept here (`Sampled`), and
 //! `PixelMap::color_at` is the one function that looks a point up in them.
+//! Where surfaces overlap, it mixes their colours as the outputs lay them
+//! (opacity and fusion, `blend_draw::Blend::over`), from the topmost down
+//! to the first that hides what is below.
 //! The plan (`canvas_draw`) draws with it and the DMX
 //! (`patch_bridge/light.rs`) sends with it, at the same points
 //! (`cell_point`): what is drawn is what is sent.
@@ -58,14 +61,27 @@ impl<'a> PixelMap<'a> {
     /// pixel-mapped fixture (each pixel of an LED bar), every frame and tick.
     #[must_use]
     pub fn color_at(&self, pos: Pos2) -> Option<Color32> {
-        let (surface, uv) = self.placed.find(self.show, pos)?;
+        let [r, g, b] = self.mixed(&mut self.placed.covering(self.show, pos), pos)?;
+        Some(Color32::from_rgb(render::byte(r), render::byte(g), render::byte(b)))
+    }
+
+    /// The colours of the surfaces `covering` gives (topmost first) at
+    /// `pos`, mixed down to the first that hides what is below it; black
+    /// under the lowest. `None` where no surface plays.
+    fn mixed<'p, I: Iterator<Item = (&'p placed::Placed, Pos2)>>(&self, covering: &mut I, pos: Pos2) -> Option<[f32; 3]> {
+        let (surface, uv) = covering.next()?;
         if surface.mask {
-            return Some(Color32::BLACK);
+            return Some([0.0; 3]);
         }
-        let picture = self.sampled.picture(surface.picture?)?;
-        let [r, g, b, _] = picture.sample(surface.in_picture(pos, uv))?;
-        let dim = |c: u8| render::byte(f32::from(c) / 255.0 * surface.opacity);
-        Some(Color32::from_rgb(dim(r), dim(g), dim(b)))
+        let own = surface.picture.and_then(|i| self.sampled.picture(i)).and_then(|picture| picture.sample(surface.in_picture(pos, uv)));
+        // A picture not read back yet hides nothing.
+        let Some([r, g, b, _]) = own else { return self.mixed(covering, pos) };
+        let own = [r, g, b].map(|c| f32::from(c) / 255.0);
+        if surface.hides_below() {
+            return Some(own);
+        }
+        let below = self.mixed(covering, pos).unwrap_or([0.0; 3]);
+        Some(surface.blend.over(own, below, surface.opacity))
     }
 
     /// Colour of fixture `index` at a stage point: the canvas picture there
@@ -170,7 +186,7 @@ mod tests {
     fn only_a_picture_shown_now_colours_a_fixture() {
         let (mut show, mut sampled) = show_and_picture((1, 1), &[red(200)]);
         let pos = Pos2::new(2.0, 1.0);
-        show.elements.push(crate::model::Element { name: "Barre".to_owned(), kind: crate::model::Kind::LedBar, profile: crate::fixtures::BAR, group: None, pos, address: "—".to_owned(), locked: false, fixture: None, bar: crate::model::Bar::DEFAULT });
+        show.elements.push(crate::model::Element { name: "Barre".to_owned(), kind: crate::model::Kind::LedBar, profile: crate::fixtures::BAR, group: None, pos, address: "—".to_owned(), locked: false, fixture: None, bar: crate::model::Bar::DEFAULT, laser: None });
         show.output.set(Setting::FixtureColor(0), Value::Color(Color32::from_rgb(10, 20, 30)));
         assert_eq!(fixture_color(&show, &sampled, 0, pos), Color32::from_rgb(10, 20, 30), "pixel mapping off: its own colour");
         show.output.set(Setting::FixturePixelMap(0), Value::Flag(true));
@@ -183,6 +199,26 @@ mod tests {
         assert_eq!(fixture_color(&show, &sampled, 0, pos), Color32::from_rgb(90, 0, 0), "a new picture came");
         sampled.clear();
         assert_eq!(fixture_color(&show, &sampled, 0, pos), Color32::BLACK, "another show");
+    }
+
+    #[test]
+    fn a_surface_that_plays_nothing_hides_nothing() {
+        let (mut show, mut sampled) = show_and_picture((1, 1), &[red(200)]);
+        let below = show.surfaces[0].id;
+        show.add_surface(Surface::new("Vide", show.surfaces[0].shape.clone()));
+        let above = show.surfaces[1].id;
+        let pos = Pos2::new(2.0, 1.0);
+        let publish = |sampled: &mut Sampled, serial, above_plays: bool| {
+            let over = if above_plays { ReadBack::shown(above, serial, (1, 1), &[[0, 0, 90, 255]]) } else { ReadBack { surface: above, shown: false, copy: None } };
+            sampled.publish([ReadBack::shown(below, serial, (1, 1), &[red(200)]), over].into_iter());
+        };
+        publish(&mut sampled, 1, false);
+        assert_eq!(color_at(&show, &sampled, pos), Some(Color32::from_rgb(200, 0, 0)), "what is below shows");
+        publish(&mut sampled, 2, true);
+        assert_eq!(color_at(&show, &sampled, pos), Some(Color32::from_rgb(0, 0, 90)), "it plays: it is on top");
+        publish(&mut sampled, 3, false);
+        show.surfaces[1].mask = true;
+        assert_eq!(color_at(&show, &sampled, pos), Some(Color32::BLACK), "a mask still hides");
     }
 
     #[test]

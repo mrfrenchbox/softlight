@@ -6,7 +6,7 @@
 //! scene.
 //! Shapes, cut-outs and calibration are shared by every scene instead.
 //!
-//! `inspector` is drawn by `DesignApp::side_panels` (`main.rs`) every
+//! `inspector` is drawn by `DesignApp::side_panels` (`main_panels.rs`) every
 //! frame, on the window's thread; `show.focus` picks the panel. Fixtures,
 //! groups, outputs and parts of the surface panel live in the
 //! `inspector_*` modules. Costly views: a media's preview is computed on
@@ -26,8 +26,10 @@ use crate::theme;
 use crate::widgets::{chip, origin_chip, section_header, setting_row};
 
 /// The inspector: the panel for `show.focus`, in a scroll area.
+/// `pins`: what is pinned at the top of the fixtures' panel, a preference
+/// of this computer that its right-clicks change (`inspector_fixtures/pins.rs`).
 /// `monitors`: the displays, offered as an output's destination.
-pub fn inspector(ui: &mut Ui, show: &mut Show, layers: &Layers, monitors: &[Monitor]) {
+pub fn inspector(ui: &mut Ui, show: &mut Show, pins: &mut crate::inspector_fixtures::pins::Pins, layers: &Layers, monitors: &[Monitor]) {
     egui::ScrollArea::vertical()
         .auto_shrink(false)
         .show(ui, |ui| match show.focus {
@@ -37,7 +39,7 @@ pub fn inspector(ui: &mut Ui, show: &mut Show, layers: &Layers, monitors: &[Moni
             Focus::Group(index) => crate::inspector_groups::group_panel(ui, show, index),
             Focus::Scene(index) => scene_panel(ui, show, index),
             Focus::Cue(index) => cue_panel(ui, show, index),
-            Focus::Fixtures => crate::inspector_fixtures::fixtures_panel(ui, show),
+            Focus::Fixtures => crate::inspector_fixtures::fixtures_panel(ui, show, pins),
         });
 }
 
@@ -64,8 +66,9 @@ fn media_panel(ui: &mut Ui, show: &mut Show, index: usize, layers: &Layers) {
     }
     ui.label(RichText::new(media.explanation()).color(theme::TEXT_MUTED));
     crate::inspector_library::user_file_actions(ui, &media);
-    if matches!(media.source, crate::media::Source::File(_)) {
-        hint(ui, "Une image ou une vidéo se règle sur la surface qui la joue : cadrage, couleur, fusion, effets.");
+    crate::camera_ui::camera_section(ui, show, index, layers);
+    if !matches!(media.source, crate::media::Source::Shader(_)) {
+        hint(ui, "Une image, une vidéo ou une caméra se règle sur la surface qui la joue : cadrage, couleur, fusion, effets.");
     }
     let hap = show.video_file(index).and_then(|path| show.videos.clip(path)).is_some_and(|clip| clip.reader == sl_video::Reader::Hap);
     if media.category == Category::Video && !hap && crate::assets::ffmpeg_missing() {
@@ -316,6 +319,29 @@ pub fn surface_actions(ui: &mut Ui, show: &mut Show, index: usize) {
 
 // ---------------------------------------------------------------- scene and cue
 
+/// The big timeline that starts with scene `index`.
+fn big_timeline_of(ui: &mut Ui, show: &mut Show, index: usize) {
+    if show.timelines.is_empty() {
+        return;
+    }
+    let current = show.timeline_of_scene(index);
+    let mut wanted = current;
+    ui.horizontal(|ui| {
+        ui.label("Grande timeline :");
+        let name = |i: Option<usize>| i.and_then(|i| show.timelines.get(i)).map_or("Aucune", |t| t.name.as_str());
+        egui::ComboBox::from_id_salt("timeline of the scene").selected_text(name(current)).show_ui(ui, |ui| {
+            for choice in std::iter::once(None).chain((0..show.timelines.len()).map(Some)) {
+                ui.selectable_value(&mut wanted, choice, name(choice));
+            }
+        });
+    })
+    .response
+    .on_hover_text("Elle part quand la scène est lancée");
+    if wanted != current {
+        show.set_timeline_of_scene(index, wanted);
+    }
+}
+
 /// A scene (`index` in `show.scenes`): name, fade, launch, update (when it
 /// is the current one), delete.
 fn scene_panel(ui: &mut Ui, show: &mut Show, index: usize) {
@@ -347,6 +373,7 @@ fn scene_panel(ui: &mut Ui, show: &mut Show, index: usize) {
         ),
     );
     crate::midi_list::assign_menu(&fade, show, || crate::model::MidiTarget::scene_fade(index));
+    big_timeline_of(ui, show, index);
     crate::bank_cells::settings(ui, show, Clip::Scene(index));
     crate::midi_list::entries(ui, show, &crate::model::MidiTarget::scene(index));
     ui.horizontal(|ui| {

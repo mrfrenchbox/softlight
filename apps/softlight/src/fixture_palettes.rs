@@ -159,7 +159,7 @@ fn course(show: &Show, index: usize, attribute: Attribute) -> Option<&Course> {
     show.real_types.of(index)?.courses.get(attribute)
 }
 
-/// Whether the colour swatches reach a fixture (RGB or white emitters),
+/// Whether the colour swatches reach a fixture (emitters or CMY flags),
 /// or it is « hors patch » (they colour the plan).
 fn takes_swatches(show: &Show, index: usize) -> bool {
     show.real_types.of(index).is_none_or(|real| real.color.takes_swatches())

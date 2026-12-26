@@ -81,6 +81,8 @@ pub struct Renumbering {
     pub scenes: Renumber,
     /// `Show::cues`.
     pub cues: Renumber,
+    /// `Show::timelines`.
+    pub timelines: Renumber,
     /// `Show::groups`.
     pub groups: Renumber,
     /// `Show::outputs`.
@@ -135,6 +137,8 @@ impl Show {
         if places.is_same() {
             return;
         }
+        // Undone or redone: the places it noted are the old ones.
+        self.recording = None;
         let setting = |s: Setting| places.setting(s);
         for state in [&mut self.live, &mut self.output, &mut self.base_output] {
             *state = state.rebound(setting);
@@ -149,6 +153,9 @@ impl Show {
         }
         self.current_scene = self.current_scene.and_then(|i| places.scenes.place(i));
         self.active_cues = self.active_cues.iter().filter_map(|(i, started)| places.cues.place(*i).map(|i| (i, *started))).collect();
+        self.move_running(|i| places.timelines.place(i));
+        self.move_timeline_cues(|i| places.cues.place(i));
+        self.move_timeline_scene(|i| places.scenes.place(i));
         self.renumber_shown(places);
     }
 

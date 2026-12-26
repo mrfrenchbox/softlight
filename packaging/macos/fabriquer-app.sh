@@ -16,7 +16,9 @@ BUILT="${1:?dossier de la compilation release}"
 OUT="${2:?dossier de sortie}"
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 APP="$OUT/softlight.app"
-VERSION="$(sed -n 's/^version *= *"\(.*\)"/\1/p' "$ROOT/apps/softlight/Cargo.toml" | head -1)"
+# Le numéro est celui de l'espace de travail : les programmes le reprennent.
+VERSION="$(sed -n 's/^version *= *"\(.*\)"/\1/p' "$ROOT/Cargo.toml" | head -1)"
+[ -n "$VERSION" ] || { echo "Numéro de version introuvable dans $ROOT/Cargo.toml" >&2; exit 1; }
 COMMIT="$(git -C "$ROOT" rev-parse --short HEAD 2>/dev/null || echo inconnu)"
 
 for program in softlight sl-test sl-mcp; do
@@ -60,9 +62,11 @@ cat > "$APP/Contents/Info.plist" <<PLIST
     <key>NSInputMonitoringUsageDescription</key>
     <string>softlight lit les manettes et les boîtiers DMX USB.</string>
     <key>NSMicrophoneUsageDescription</key>
-    <string>softlight écoute le son pour trouver le tempo.</string>
+    <string>softlight écoute le son pour trouver le tempo ou suivre un timecode.</string>
     <key>NSAudioCaptureUsageDescription</key>
     <string>softlight écoute le son du Mac pour trouver le tempo.</string>
+    <key>NSCameraUsageDescription</key>
+    <string>softlight montre une caméra ou une carte de capture sur les surfaces choisies.</string>
 </dict>
 </plist>
 PLIST

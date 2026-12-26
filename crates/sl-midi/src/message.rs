@@ -39,6 +39,8 @@ pub enum Message {
     Continue,
     /// The sender's transport stopped (its clock may keep running).
     Stop,
+    /// A piece of a timecode: the data byte of a quarter frame.
+    QuarterFrame(u8),
     /// A system-exclusive message, `F0` to `F7` included.
     SysEx(Vec<u8>),
 }
@@ -52,6 +54,7 @@ const CHANNEL_PRESSURE: u8 = 0xD0;
 const PITCH_BEND: u8 = 0xE0;
 const SYSEX_START: u8 = 0xF0;
 const SYSEX_END: u8 = 0xF7;
+const QUARTER_FRAME: u8 = 0xF1;
 const CLOCK: u8 = 0xF8;
 const START: u8 = 0xFA;
 const CONTINUE: u8 = 0xFB;
@@ -86,6 +89,8 @@ enum Inside {
     Nothing,
     /// A channel message: its status, the data bytes so far, how many.
     Channel { status: u8, data: [u8; 2], len: usize },
+    /// A quarter frame, waiting for its data byte.
+    QuarterFrame,
     /// A system common message's data bytes, read and dropped.
     Skipping { left: usize },
     /// A system-exclusive message; `None` once it grew too long.
@@ -138,9 +143,10 @@ impl Parser {
         }
         self.inside = match byte {
             SYSEX_START => Inside::SysEx(Some(vec![SYSEX_START])),
-            // Time code quarter frame and song select: one data byte;
-            // song position: two; tune request and undefined: none.
-            0xF1 | 0xF3 => Inside::Skipping { left: 1 },
+            QUARTER_FRAME => Inside::QuarterFrame,
+            // Song select: one data byte; song position: two; tune request
+            // and undefined: none.
+            0xF3 => Inside::Skipping { left: 1 },
             0xF2 => Inside::Skipping { left: 2 },
             0xF4..=0xF6 => Inside::Nothing,
             status => Inside::Channel { status, data: [0; 2], len: 0 },
@@ -151,6 +157,10 @@ impl Parser {
     fn data(&mut self, byte: u8, out: &mut impl FnMut(Message)) {
         match &mut self.inside {
             Inside::Nothing => {}
+            Inside::QuarterFrame => {
+                self.inside = Inside::Nothing;
+                out(Message::QuarterFrame(byte));
+            }
             Inside::Skipping { left } => {
                 *left = left.saturating_sub(1);
                 if *left == 0 {
@@ -297,5 +307,11 @@ mod tests {
         assert_eq!(parse(&[&long]), [Message::NoteOn { channel: 1, note: 1, velocity: 2 }], "the long dump is dropped, what follows is read");
         // A clock pulse in the middle of a dump does not cut it.
         assert_eq!(parse(&[&[0xF0, 1, 0xF8, 2, 0xF7]]), [Message::Clock, Message::SysEx(vec![0xF0, 1, 2, 0xF7])]);
+    }
+
+    #[test]
+    fn a_quarter_frame_comes_between_two_channel_messages() {
+        let found = parse(&[&[0xF1, 0x23, 0x90, 60, 100], &[0xF1], &[0x45]]);
+        assert_eq!(found, [Message::QuarterFrame(0x23), Message::NoteOn { channel: 1, note: 60, velocity: 100 }, Message::QuarterFrame(0x45)]);
     }
 }

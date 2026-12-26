@@ -161,7 +161,7 @@ impl Show {
 fn folder_of(media: &Media) -> Option<&Path> {
     match &media.source {
         Source::File(path) => path.parent(),
-        Source::Shader(_) => None,
+        Source::Shader(_) | Source::Camera(_) => None,
     }
 }
 
@@ -188,6 +188,19 @@ fn play(show: &mut Show, surfaces: &[usize], media: Option<usize>) {
     }
 }
 
+/// `media` was chosen in the grid: played, or tried on the plan. Whether to
+/// close, to see the plan: its line has the rest.
+fn pick(show: &mut Show, grid: &MediaGrid, media: Option<usize>) -> bool {
+    let targets = show.media_targets();
+    let tried = grid.trying && !targets.is_empty();
+    if tried {
+        show.try_media(&targets, media);
+    } else {
+        play(show, &targets, media);
+    }
+    tried
+}
+
 /// Draws the grid if it is open.
 pub fn media_grid(ctx: &egui::Context, show: &mut Show, layers: &Layers) {
     // Taken out while it is drawn, so the show can be changed meanwhile.
@@ -198,7 +211,7 @@ pub fn media_grid(ctx: &egui::Context, show: &mut Show, layers: &Layers) {
         ui.set_width(size.x);
         ui.set_height(size.y);
         close |= header(ui, show, &mut grid);
-        filters(ui, show, &mut grid);
+        close |= filters(ui, show, &mut grid);
         ui.add_space(theme::UNIT);
         ui.horizontal_top(|ui| {
             folder_column(ui, show, &mut grid);
@@ -248,8 +261,10 @@ fn surface_list(ui: &mut Ui, show: &Show, grid: &mut MediaGrid) {
 }
 
 /// Everything, the favourites, the last ones played, then the categories,
-/// as buttons.
-fn filters(ui: &mut Ui, show: &Show, grid: &mut MediaGrid) {
+/// as buttons; with the live ones, the menu that adds a camera. Whether to
+/// close.
+fn filters(ui: &mut Ui, show: &mut Show, grid: &mut MediaGrid) -> bool {
+    let mut close = false;
     ui.horizontal(|ui| {
         let marked = [(Shelf::All, "Tout".to_owned()), (Shelf::Favourites, format!("{}  Favoris", icon::STAR)), (Shelf::Recent, format!("{}  Récents", icon::CLOCK_COUNTER_CLOCKWISE))];
         let categories = PLAYED.map(|c| (Shelf::Of(c), format!("{}  {}", category_icon(c), c.label())));
@@ -257,6 +272,11 @@ fn filters(ui: &mut Ui, show: &Show, grid: &mut MediaGrid) {
             if ui.add(choice_button(grid.shelf == shelf, &label)).clicked() {
                 grid.choose(shelf, show);
             }
+        }
+        if grid.shelf == Shelf::Of(Category::Live)
+            && let Some(camera) = crate::camera_ui::add_menu(ui, show)
+        {
+            close = pick(show, grid, Some(camera));
         }
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
             let button = ui.add(choice_button(grid.trying, &format!("{}  Essayer", icon::EYE)));
@@ -268,6 +288,7 @@ fn filters(ui: &mut Ui, show: &Show, grid: &mut MediaGrid) {
             }
         });
     });
+    close
 }
 
 /// The folders of the disk the files are in.
@@ -327,12 +348,8 @@ fn tiles(ui: &mut Ui, show: &mut Show, grid: &mut MediaGrid, layers: &Layers) ->
                         if let Some(media) = media {
                             show.media_marks.toggle_favourite(media);
                         }
-                    } else if response.clicked() && grid.trying && !targets.is_empty() {
-                        // Closed, to see the plan: its line has the rest.
-                        show.try_media(&targets, *entry);
-                        close = true;
                     } else if response.clicked() {
-                        play(show, &targets, *entry);
+                        close |= pick(show, grid, *entry);
                     }
                     close |= response.double_clicked() && !starred;
                 }

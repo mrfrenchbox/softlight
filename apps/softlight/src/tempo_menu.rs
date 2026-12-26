@@ -20,6 +20,13 @@ use crate::theme;
 
 /// Beats offered as buttons.
 const QUICK_BEATS: [u32; 4] = [8, 16, 32, 64];
+/// The sources, with their names and what each listens to: the menu's
+/// choices, and the names the AI bridge takes (`ai_bridge/computer.rs`).
+pub const SOURCES: [(Source, &str, &str); 3] = [
+    (Source::Manual, "Manuel", "Tap (touche T), BPM saisi, ou horloge MIDI"),
+    (Source::Computer, "Son du PC", "Le son que joue cet ordinateur (lecteur, logiciel de mix)"),
+    (Source::Input, "Entrée son", "Une entrée ligne ou un micro"),
+];
 /// Width of the menu.
 const MENU_WIDTH: f32 = 340.0;
 
@@ -67,11 +74,7 @@ pub fn menu_button(ui: &mut Ui, show: &mut Show, listen: &mut Listen) {
 fn source_section(ui: &mut Ui, listen: &mut Listen) {
     ui.label(RichText::new("SOURCE DU TEMPO").small().strong().color(theme::TEXT_MUTED));
     let current = listen.choice.source;
-    for (source, label, hint) in [
-        (Source::Manual, "Manuel", "Tap (touche T), BPM saisi, ou horloge MIDI"),
-        (Source::Computer, "Son du PC", "Le son que joue cet ordinateur (lecteur, logiciel de mix)"),
-        (Source::Input, "Entrée son", "Une entrée ligne ou un micro"),
-    ] {
+    for (source, label, hint) in SOURCES {
         if ui.radio(current == source, label).on_hover_text(hint).clicked() && current != source {
             listen.choose(Choice { source, device: None });
         }

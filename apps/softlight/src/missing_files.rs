@@ -1,6 +1,6 @@
 //! What a show file refers to and cannot find when it opens: materials
 //! (neither the file in the materials folder nor the show's own copy,
-//! `material_copies.rs`) and images or videos. `document.rs` lists them
+//! `material_copies.rs`), images, videos and the big timelines' songs. `document.rs` lists them
 //! while it rebuilds the show; the window then shows them in an alert
 //! (`dialogs.rs`) that offers to look for them in a folder the user picks.
 //!
@@ -17,6 +17,7 @@ use std::path::{Path, PathBuf};
 
 use crate::media::Source;
 use crate::model::Show;
+use crate::show_timeline::Clock;
 
 /// How deep a picked folder is searched: a stick holding a project folder
 /// holding the materials folder.
@@ -30,7 +31,7 @@ const MAX_ENTRIES: usize = 50_000;
 pub struct Missing {
     /// Material files, by file name.
     pub materials: Vec<String>,
-    /// Image and video files, by the path the show kept.
+    /// Image, video and song files, by the path the show kept.
     pub media: Vec<PathBuf>,
 }
 
@@ -101,10 +102,17 @@ pub fn search(missing: &Missing, folder: &Path, materials: &Path) -> Found {
 
 /// Puts what a search found in `show`: the materials are read again from
 /// their folder (every library entry of a file gets its text, variants
-/// included), the images and videos point to where they were found.
+/// included), the images, the videos and the songs point to where they
+/// were found.
 pub fn apply(show: &mut Show, found: &Found) {
     if !found.materials.is_empty() {
         show.reload_user_materials();
+    }
+    for timeline in &mut show.timelines {
+        let Clock::Seconds { song: Some(song), .. } = &mut timeline.clock else { continue };
+        if let Some((_, there)) = found.media.iter().find(|(old, _)| *old == song.path) {
+            song.path.clone_from(there);
+        }
     }
     for entry in &mut show.library {
         let Source::File(path) = &entry.source else { continue };

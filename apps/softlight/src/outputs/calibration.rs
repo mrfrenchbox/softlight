@@ -280,8 +280,9 @@ pub struct OutputSettings {
     pub black_level: f32,
     /// Corners moved to straighten a projector at an angle.
     pub keystone: Keystone,
-    /// Delay meant to line this output up with slower ones, in ms. Not
-    /// applied yet: only kept and shown in the inspector.
+    /// Delay of this output's window, in ms, to line it up with slower
+    /// outputs: applied by `output_delay` (500 ms at most), never to the
+    /// blackout.
     pub latency_ms: u32,
 }
 

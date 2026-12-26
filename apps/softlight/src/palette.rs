@@ -28,6 +28,11 @@ pub enum Action {
     ToggleBlackout,
     /// The "Vidéo" button: outputs on their screens, or not.
     ToggleVideo,
+    /// The "DMX" button: light sent to the fixtures, or not.
+    ToggleDmx,
+    /// The « Laser » switch off: every laser cut. Offered only while it is
+    /// on; nothing here turns it on (`laser_ui.rs`).
+    CutLasers,
     /// Edit (E) or Live (L) mode.
     SetMode(Mode),
     /// Selects a group's fixtures: index in `show.groups`.
@@ -70,6 +75,13 @@ pub enum Action {
     UpdateScene,
     /// Starts or stops a cue: index in `show.cues`.
     ToggleCue(usize),
+    /// Starts a big timeline: index in `show.timelines`.
+    StartTimeline(usize),
+    /// Pauses the big timeline in place, or goes on
+    /// (`Show::play_or_pause`).
+    PlayTimeline,
+    /// Takes it out.
+    StopTimeline,
     /// Duplicates, deletes or changes an output (`outputs::ops`); offered
     /// for the output open in the inspector.
     Output(crate::outputs::ops::OutputAction),
@@ -101,7 +113,7 @@ pub struct PaletteState {
 }
 
 /// The actions every show has: action, label, shortcut.
-const GENERAL: [(Action, &str, &str); 22] = [
+const GENERAL: [(Action, &str, &str); 23] = [
     (Action::NextScene, "Go : scène suivante", "G"),
     (Action::Tap, "Tap tempo", "T"),
     (Action::Undo, "Annuler", "Ctrl+Z"),
@@ -110,6 +122,7 @@ const GENERAL: [(Action, &str, &str); 22] = [
     (Action::UpdateScene, "Mettre à jour la scène en cours", "Ctrl+U"),
     (Action::ToggleBlackout, "Noir général", "Ctrl+B"),
     (Action::ToggleVideo, "Envoyer ou arrêter la vidéo sur les écrans", ""),
+    (Action::ToggleDmx, "Envoyer ou arrêter le DMX (lumières)", ""),
     (Action::SetMode(Mode::Live), "Passer en mode Live", "L"),
     (Action::SetMode(Mode::Edit), "Passer en mode Édition", "E"),
     (Action::SelectAll, "Tout sélectionner", "Ctrl+A"),
@@ -152,6 +165,13 @@ fn show_actions(show: &Show, list: &mut Vec<(Action, String, &'static str)>) {
             "",
         ));
     }
+    for (index, timeline) in show.timelines.iter().enumerate() {
+        list.push((Action::StartTimeline(index), format!("Lancer la grande timeline {}", timeline.name), ""));
+    }
+    if show.running_timeline().is_some() {
+        list.push((Action::PlayTimeline, "Grande timeline : pause / reprendre".to_owned(), ""));
+        list.push((Action::StopTimeline, "Grande timeline : arrêter".to_owned(), ""));
+    }
     for (index, group) in show.groups.iter().enumerate() {
         list.push((
             Action::SelectGroup(index),
@@ -167,6 +187,9 @@ fn show_actions(show: &Show, list: &mut Vec<(Action, String, &'static str)>) {
         }
     }
     list.extend(crate::outputs::ops::palette_entries(show).into_iter().map(|(action, label)| (Action::Output(action), label, "")));
+    if show.laser_on {
+        list.push((Action::CutLasers, "Couper les lasers".to_owned(), ""));
+    }
     // Like the Delete key: the plan's selection, shown on the plan.
     if crate::keys::deletes_fixtures(show) {
         list.push((Action::DeleteFixtures, format!("Supprimer les projecteurs sélectionnés ({})", show.selection.len()), "Suppr"));
@@ -344,7 +367,7 @@ const IDEAS: [(&str, &str, &str); 5] = [
     (
         icon::PIANO_KEYS,
         "Tout est assignable.",
-        "Clique le piano à droite d'un réglage, puis bouge un bouton du contrôleur ; le métronome le fait bouger au tempo.",
+        "Clic droit sur un réglage : « Assigner au MIDI », puis bouge un bouton du contrôleur ; « Effet au tempo » le fait bouger au tempo ; « Épingler en haut » le garde en tête de l'inspecteur.",
     ),
     (
         icon::FILM_SLATE,

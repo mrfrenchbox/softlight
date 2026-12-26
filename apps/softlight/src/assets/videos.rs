@@ -3,6 +3,13 @@
 //! it otherwise have their own, plus one per library thumbnail still
 //! waiting for its picture. A player plays only while something asks for
 //! its pictures; one nobody asked for lately is stopped (`retire_idle`).
+//!
+//! The videos about to start (the next scene's, and those a scene fading
+//! in brings half-way) get their players ahead, waiting at their in point
+//! with their first pictures decoded (`make_ready`): the new playhead that
+//! starts one takes that player (`request`), so its first picture is there
+//! at once instead of a moment later (an `ffmpeg` takes about a tenth of a
+//! second to give its first).
 //! A video that cannot be read gives a short reason (`error`), shown by the
 //! media inspector; its thumbnail then leaves it alone (`failed`), so its
 //! player is forgotten like any other, and tries it again now and then. A
@@ -22,7 +29,7 @@ use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use sl_video::{ClipInfo, Decoder, Failure, Mode, Options, Picture, Player, Playhead, Prober, Span, Status, Want};
+use sl_video::{ClipInfo, Decoder, Failure, Mode, Options, Picture, Player, Playhead, Prober, Span, Status, WantedDevice, Want};
 
 use crate::media::{Category, Media, Source};
 use crate::video_play::HeadId;
@@ -51,15 +58,21 @@ impl Default for Opener {
     }
 }
 
-/// What a player plays for.
+/// What a player plays for, or the camera a picture comes from: whose
+/// textures a picture is sent to (`layers/video.rs`).
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub enum Stream {
     /// A playhead, shared by every surface that plays alike.
     Head(HeadId),
+    /// A video about to start, waiting at its in point (seconds, as
+    /// `f64::to_bits`): the playhead that starts it there takes the player.
+    Ready(PathBuf, u64),
     /// A library thumbnail: the first picture of the file.
     Thumbnail(PathBuf),
     /// The media grid's picture under the pointer, which moves.
     Hovered(PathBuf),
+    /// A camera (`cameras.rs`): never a player of this module.
+    Camera(Arc<WantedDevice>),
 }
 
 /// A player and what it gave.
@@ -118,8 +131,8 @@ pub struct Videos {
     playing: HashMap<Stream, Playing>,
     /// This frame's time, in seconds, stamped on the players asked for.
     now: f64,
-    /// The graphics card takes HAP's compressed textures.
-    blocks: bool,
+    /// What the graphics card does.
+    able: Able,
     /// Looks at the library's files in the background, once started.
     prober: Option<Prober>,
     /// Files asked of the prober.
@@ -147,33 +160,72 @@ fn idle_limit(interval: f64) -> f64 {
 
 /// How players open their files: with the `ffmpeg` found at start, and
 /// HAP's compressed textures handed over as they are when `blocks`.
-/// A picture that moves under the pointer keeps to one core: it must never
-/// take the processor from what is being shown.
-fn options(blocks: bool, stream: &Stream) -> Options {
-    Options { ffmpeg: crate::assets::ffmpeg().map(Path::to_path_buf), blocks, one_core: matches!(stream, Stream::Hovered(_)) }
+/// A picture that moves under the pointer keeps to one core, and only the
+/// show's own playheads may use the graphics card's decoder: a preview must
+/// never take either from what is being shown.
+fn options(able: Able, stream: &Stream) -> Options {
+    Options {
+        ffmpeg: crate::assets::ffmpeg().map(Path::to_path_buf),
+        blocks: able.blocks,
+        one_core: matches!(stream, Stream::Hovered(_)),
+        card: !able.processor_only && matches!(stream, Stream::Head(_) | Stream::Ready(..)),
+    }
+}
+
+/// The player made ready for a playhead of `path` that starts at the in
+/// point of `want`.
+fn ready_at(path: &Path, want: &Want) -> Stream {
+    Stream::Ready(path.to_path_buf(), Playhead::start(want.span).time.to_bits())
+}
+
+/// What the graphics card does for videos.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+struct Able {
+    /// It takes HAP's compressed textures.
+    blocks: bool,
+    /// The user keeps it from decoding heavy videos (Performances window).
+    processor_only: bool,
 }
 
 impl Videos {
     /// Says whether the graphics card takes HAP's compressed textures: the
     /// players started from now on hand them over as they are.
     pub const fn set_blocks(&mut self, blocks: bool) {
-        self.blocks = blocks;
+        self.able.blocks = blocks;
+    }
+
+    /// Says whether the graphics card may decode heavy videos. A change
+    /// opens the show's videos again, each keeping its last picture until
+    /// the next one comes.
+    pub fn set_card(&mut self, card: bool) {
+        if self.able.processor_only != card {
+            return;
+        }
+        self.able.processor_only = !card;
+        for (stream, playing) in &mut self.playing {
+            if matches!(stream, Stream::Head(_) | Stream::Ready(..)) {
+                playing.player = (self.opener.0)(playing.path.clone(), options(self.able, stream));
+                playing.opened = self.now;
+            }
+        }
     }
 
     /// The best picture of `stream`, a playhead of `path` where `want`
-    /// says: started the first time (its picture comes a moment later),
+    /// says: started the first time (its picture comes a moment later,
+    /// unless a player was made ready at its in point: it takes that one),
     /// and opened again now and then while it cannot play (`try_again`).
     pub fn request(&mut self, stream: Stream, path: &Path, want: &Want) -> Option<Arc<Picture>> {
-        let (now, blocks) = (self.now, self.blocks);
+        let (now, able) = (self.now, self.able);
         match self.playing.get_mut(&stream) {
             None => {
-                let player = (self.opener.0)(path.to_path_buf(), options(blocks, &stream));
-                self.playing.insert(stream.clone(), Playing::new(player, path.to_path_buf(), now));
+                let ready = matches!(stream, Stream::Head(_)).then(|| self.playing.remove(&ready_at(path, want))).flatten();
+                let playing = ready.unwrap_or_else(|| Playing::new((self.opener.0)(path.to_path_buf(), options(able, &stream)), path.to_path_buf(), now));
+                self.playing.insert(stream.clone(), playing);
             }
             Some(playing) => {
                 if playing.try_again(now) {
                     // The new player says nothing yet: the old reason stays.
-                    playing.player = (self.opener.0)(playing.path.clone(), options(blocks, &stream));
+                    playing.player = (self.opener.0)(playing.path.clone(), options(able, &stream));
                     playing.opened = now;
                 }
             }
@@ -184,6 +236,14 @@ impl Videos {
             playing.last = Some(picture);
         }
         playing.last.clone()
+    }
+
+    /// Makes a player of `path` ready where `want` starts, its in point, for
+    /// a playhead that starts there soon (`Show::videos_to_ready`): opened
+    /// the first time, then kept, its first pictures decoded, as long as it
+    /// is asked for at every frame.
+    pub fn make_ready(&mut self, path: &Path, want: &Want) {
+        self.request(ready_at(path, want), path, want);
     }
 
     /// A picture of `path` for its thumbnail: one a player already gave,

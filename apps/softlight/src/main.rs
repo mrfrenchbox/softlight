@@ -34,7 +34,8 @@
 //! (`real_types::sync`, only when the patch changed); what the MIDI
 //! controllers sent (`midi.rs`); the canvas' output
 //! (`Show::update`); the pictures, on the graphics card
-//! (`Layers::update`); the shortcuts (`keys.rs`) and the panels; the
+//! (`Layers::update`); the shortcuts (`keys.rs`) and the panels
+//! (`main_panels.rs`); the
 //! actions asked; files (the question, the unsaved mark, the recovery
 //! copy); then DMX (`send_dmx`). After it, the output windows: each drawn
 //! under the lock and shown without it (`output_window::show_windows`),
@@ -51,14 +52,20 @@ mod ai_bridge;
 mod add_fixtures;
 mod assets;
 mod bank_cells;
+mod bar_fit;
 mod bars;
 mod between_frames;
+mod blend_draw;
 mod builtin_shaders;
+mod camera;
+mod camera_ui;
 mod canvas;
 mod canvas_bar;
 mod canvas_draw;
 mod canvas_grab;
+mod canvas_laser;
 mod capture;
+mod curve_editor;
 mod data_paths;
 mod deferred;
 mod demo;
@@ -98,8 +105,11 @@ mod interfaces_view;
 mod isf;
 mod joystick;
 mod keys;
+mod laser;
+mod laser_ui;
 mod layers;
 mod listen;
+mod main_panels;
 mod main_window;
 mod material_copies;
 mod media;
@@ -112,6 +122,11 @@ mod midi_list;
 mod missing_files;
 mod model;
 mod motion;
+mod moved;
+#[cfg(test)]
+mod off_screen;
+mod only_one;
+mod output_delay;
 mod output_view;
 mod output_warp;
 mod output_window;
@@ -130,16 +145,25 @@ mod playback_thread;
 mod preferences;
 mod real_types;
 mod render;
+mod osc;
+mod osc_window;
+mod remote;
+mod remote_window;
 mod right_click;
+mod row_menu;
 mod scenes_ui;
 mod session;
 mod shell;
+mod show_timeline;
 mod sidebar;
+mod sound;
+mod sound_menu;
 mod state;
 mod surface_draw;
 mod tempo_menu;
 mod surface_fit_ui;
 mod surface_id;
+mod surface_points;
 mod surfaces;
 mod svg;
 mod theme;
@@ -149,6 +173,8 @@ mod tiles;
 mod tiles_ui;
 mod timeline;
 mod timeline_ui;
+mod timecode;
+mod timelines_ui;
 mod video_convert;
 mod video_play;
 mod video_settings;
@@ -160,37 +186,11 @@ use std::path::PathBuf;
 use crate::assets::Assets;
 use crate::canvas::CanvasState;
 use crate::layers::Layers;
-use crate::model::{Focus, Show, Tab, View};
+use crate::model::{Focus, Show, Tab};
 use crate::palette::{Action, PaletteState};
 use crate::panels::PanelState;
 use crate::sidebar::SidebarState;
 
-/// The frame of the main window's panels. No fill: the window is cleared
-/// with the panels' colour (`clear_color`), so they are not painted twice
-/// (a whole layer of pixels each frame, which a weak graphics card feels).
-fn panel_frame() -> egui::Frame {
-    egui::Frame::new().inner_margin(egui::Margin::symmetric(12, 8))
-}
-
-/// What was found around the computer, read once per frame for the status
-/// bar and the Interfaces view.
-struct Around<'a> {
-    /// The last listing of network cards and USB devices.
-    watched: &'a interfaces::Watched,
-    /// Art-Net nodes heard from recently.
-    nodes: &'a [discovery::Node],
-    /// Why nodes cannot be searched for right now, if they cannot.
-    discovery_error: Option<&'a str>,
-    /// The DMX output's network part.
-    dmx_status: &'a dmx_output::Status,
-}
-
-/// The sidebar's first width, in points (it can be resized).
-const SIDEBAR_WIDTH: f32 = 290.0;
-/// The inspector's width, in points: at least this, at most 1.6 times it.
-const INSPECTOR_WIDTH: f32 = 340.0;
-/// The bottom panel's first height, in points (it can be resized).
-const BOTTOM_HEIGHT: f32 = 300.0;
 /// Default cap on frames per second: smooth for a projector, light on the machine.
 const DEFAULT_FPS: u32 = 60;
 
@@ -229,9 +229,22 @@ struct DesignApp {
     midi: midi::Midi,
     /// The gamepads, read in the background.
     pads: pads::Pads,
+    /// The phone remote, its web server in the background.
+    remote: remote::Remote,
+    /// The « Télécommande » window.
+    remote_view: remote_window::RemoteView,
+    /// The OSC link with MadMapper or other computers, listened to in the
+    /// background.
+    osc: osc::Osc,
+    /// The « Lien OSC » window.
+    osc_view: osc_window::OscView,
     /// « Source du tempo »: the tempo heard in the sound, listened to in
     /// the background.
     listen: listen::Listen,
+    /// The videos' sound, played in the background.
+    sound: sound::Sound,
+    /// The timecodes received, that a big timeline may follow.
+    timecode: timecode::Timecodes,
     /// The real patch: fixture types, fixtures, addresses, destinations.
     patch: sl_show::Show,
     /// The DMX output: off at launch and whenever another show is put in
@@ -288,6 +301,8 @@ struct DesignApp {
     /// The AI bridge (« Autoriser l'IA » in the ☰ menu, off at launch):
     /// its orders are carried out by `serve_ai` (`ai_bridge.rs`).
     ai: ai_bridge::Bridge,
+    /// The pictures kept for the outputs shown with a delay (« Retard »).
+    delays: output_delay::Delays,
 }
 
 /// Pace of the work done while nothing is drawn (the window minimized or
@@ -324,10 +339,16 @@ impl DesignApp {
         // The processor drawing alone (no driver for the real card):
         // lighter pictures and a lower cap to start with.
         let card = cc.wgpu_render_state.as_ref().map_or(eframe::wgpu::DeviceType::Other, |state| state.adapter.get_info().device_type);
+        // The programs of « Produit » and « Écran », for every window.
+        if let Some(state) = cc.wgpu_render_state.as_ref() {
+            blend_draw::install(&cc.egui_ctx, state);
+        }
         let start = gpu_choice::start_settings(card);
         let show = first_show(&capture, start.quality);
         let review = capture.active();
         let mut app = Self::around(show, capture, start);
+        // Its copy program, on the card of every window.
+        app.delays = output_delay::Delays::new(cc.wgpu_render_state.clone());
         // Before the first frame: `draw_panels` saves the show's guest
         // settings as the preferences, so the show of the launch must hold
         // them already, even when no last show opens (none, unreadable, or
@@ -337,9 +358,11 @@ impl DesignApp {
         // A review picture never touches the user's shows, and closes by
         // itself without the unsaved-changes question.
         if review {
-            app.files.close_without_asking();
+            app.files.for_review();
         } else {
             app.open_at_launch();
+            // Last, so that its line is the one that stays.
+            app.files.watch_for_another();
         }
         app
     }
@@ -356,7 +379,12 @@ impl DesignApp {
         // A review picture never takes the controllers from other programs.
         let midi = if capture.active() { midi::Midi::without_devices() } else { midi::Midi::start() };
         let pads = if capture.active() { pads::Pads::without_devices() } else { pads::Pads::start() };
+        let remote = if capture.active() { remote::Remote::default() } else { remote::Remote::start(files.remote(), files.phones()) };
+        let osc = if capture.active() { osc::Osc::default() } else { osc::Osc::start(files.osc(), &show) };
         let listen = if capture.active() { listen::Listen::without_devices() } else { listen::Listen::start(files.tempo_source().clone()) };
+        let sound = sound::Sound::start(if capture.active() { sound::Choice::default() } else { files.sound().clone() });
+        let interfaces = interfaces::Interfaces::start();
+        let timecode = timecode::Timecodes::new(files.timecode_input().clone(), interfaces.timecodes());
         Self {
             show,
             canvas: CanvasState::default(),
@@ -370,10 +398,16 @@ impl DesignApp {
             monitors,
             monitors_checked: std::time::Instant::now(),
             files,
-            interfaces: interfaces::Interfaces::start(),
+            interfaces,
             midi,
             pads,
+            remote,
+            remote_view: remote_window::RemoteView::default(),
+            osc,
+            osc_view: osc_window::OscView::default(),
             listen,
+            sound,
+            timecode,
             patch,
             dmx: dmx_output::DmxOutput::default(),
             frames: sl_engine::Frames::default(),
@@ -395,6 +429,7 @@ impl DesignApp {
             start,
             standing: frame_pace::Standing::default(),
             ai: ai_bridge::Bridge::default(),
+            delays: output_delay::Delays::default(),
         }
     }
 
@@ -422,8 +457,11 @@ impl DesignApp {
         self.panels = PanelState::default();
         self.assets = Assets::default();
         self.layers.forget_show();
+        self.delays.forget();
         self.midi.show_replaced();
         self.pads.show_replaced();
+        self.remote.show_replaced();
+        self.osc.show_replaced(&self.show);
         self.conversions.forget_show();
         // Opening a show is not a step: its history starts here.
         self.new_history();
@@ -438,6 +476,7 @@ impl DesignApp {
         match action {
             Action::Undo => return self.undo_or_redo(ctx, history::Way::Undo),
             Action::Redo => return self.undo_or_redo(ctx, history::Way::Redo),
+            Action::ToggleDmx => return self.toggle_dmx(),
             _ => {}
         }
         let show = &mut self.show;
@@ -452,9 +491,13 @@ impl DesignApp {
             Action::StoreScene => show.store_scene(),
             Action::UpdateScene => show.update_scene(),
             Action::ToggleCue(cue) => show.toggle_cue(cue),
+            Action::StartTimeline(index) => show.start_timeline(index, 0.0),
+            Action::PlayTimeline => show.play_or_pause(),
+            Action::StopTimeline => show.stop_timeline(),
             Action::Tap => show.tap(show.now),
             Action::ToggleBlackout => show.blackout = !show.blackout,
             Action::ToggleVideo => show.video_on = !show.video_on,
+            Action::CutLasers => show.cut_lasers(),
             Action::SetMode(mode) => show.mode = mode,
             Action::SelectGroup(group) => show.select_group(group),
             Action::SelectModel(fixture) => {
@@ -490,13 +533,14 @@ impl DesignApp {
             Action::Output(action) => outputs::ops::run(ctx, show, action),
             Action::DeleteFixtures => fixture_delete::request(ctx, show.selection.iter().copied()),
             // Answered above.
-            Action::Undo | Action::Redo => {}
+            Action::Undo | Action::Redo | Action::ToggleDmx => {}
         }
     }
 
     /// Files dropped on the window: a show file opens (asking first about
     /// unsaved changes; the rest of the drop is ignored), images and videos
-    /// join the library, SVG files become surfaces (in Edit mode).
+    /// join the library; in Edit mode, SVG files become surfaces and sound
+    /// files big timelines, one each.
     fn import_dropped(&mut self, ctx: &egui::Context) {
         let paths: Vec<PathBuf> = ctx.input(|i| {
             i.raw
@@ -524,163 +568,19 @@ impl DesignApp {
                 self.show.library.push(media);
                 self.show.focus = Focus::Media(self.show.library.len() - 1);
                 self.show.tab = Tab::Media;
+            } else if timelines_ui::songs::is_sound(&path) && self.show.layout_editable() {
+                self.panels.timelines.songs.dropped(path);
+                self.panels.current = panels::BottomPanel::Timelines;
             }
-        }
-    }
-
-    /// Every panel of the main window, then what their buttons asked.
-    fn draw_panels(&mut self, ui: &mut egui::Ui) {
-        let file_action = self.top_panel(ui);
-        let (watched, nodes, discovery_error) = (self.interfaces.watched(), self.interfaces.nodes(), self.interfaces.discovery_error());
-        let dmx_status = self.dmx.status();
-        let links = self.links(&watched, nodes.len(), discovery_error.is_some(), &dmx_status);
-        self.side_panels(ui, &links);
-        let around = Around { watched: &watched, nodes: &nodes, discovery_error: discovery_error.as_deref(), dmx_status: &dmx_status };
-        let dmx_action = self.central_view(ui, &around);
-        // Live locks the patch: a request then opens nothing.
-        if let Some(kind) = add_fixtures::take_request(ui.ctx()).filter(|_| self.show.patch_editable()) {
-            self.patch_view.add = Some(add_fixtures::AddDialog::new(&self.patch, kind));
-        }
-        self.follow_conversions(ui.ctx());
-        if let Some(message) = add_fixtures::add_dialog(ui.ctx(), &mut self.patch_view.add, &mut self.show, &mut self.patch) {
-            self.patch_view.message = Some(message);
-        }
-        match file_action {
-            Some(bars::BarAction::File(action)) => {
-                let ctx = ui.ctx().clone();
-                self.file_action(&ctx, action);
-            }
-            Some(bars::BarAction::ToggleDmx) => self.toggle_dmx(),
-            Some(bars::BarAction::Undo) => self.undo_or_redo(ui.ctx(), history::Way::Undo),
-            Some(bars::BarAction::Redo) => self.undo_or_redo(ui.ctx(), history::Way::Redo),
-            Some(bars::BarAction::AskBeforeDeleting(ask)) => self.files.ask_before_deleting(ask),
-            Some(bars::BarAction::AllowAi(allowed)) => {
-                if let Err(why) = self.ai.allow(allowed) {
-                    self.files.tell(why, true);
-                }
-            }
-            None => {}
-        }
-        match dmx_action {
-            Some(dmx_routes::DmxAction::Toggle) => self.toggle_dmx(),
-            Some(dmx_routes::DmxAction::RestartNetwork) => self.dmx.restart_network(self.patch.outputs()),
-            None => {}
-        }
-    }
-
-    /// « Supprimer » for fixtures, asked by any view (`fixture_delete`):
-    /// the question, the deletion, the status bar's line.
-    fn serve_delete(&mut self, ctx: &egui::Context) {
-        let served = fixture_delete::serve(ctx, &mut self.show, &mut self.patch, self.files.asks_before_deleting());
-        if served.stop_asking {
-            self.files.ask_before_deleting(false);
-        }
-        if served.deleted {
-            // A controller's Flash, the menus remember fixtures by number.
-            self.midi.show_replaced();
-            self.pads.show_replaced();
-            self.forget_numbers();
-        }
-        if let Some((text, error)) = served.message {
-            self.files.tell(text, error);
-        }
-        // Les réglages invité sont des préférences de cet ordinateur :
-        // les sauver dès qu'ils changent dans le menu du tempo.
-        self.files.set_guest_mode(self.show.guest_mode);
-        self.files.set_guest_delay(self.show.guest_auto_resume_seconds);
-        // So are the favourite media and the last ones played.
-        self.files.remember_media_marks(&self.show.media_marks);
-    }
-
-    /// The top bar: file menu, tabs, Vidéo, DMX, blackout. Returns what it
-    /// asked for.
-    fn top_panel(&mut self, ui: &mut egui::Ui) -> Option<bars::BarAction> {
-        let dmx = match (self.dmx.is_on(), self.dmx.is_healthy()) {
-            (false, _) => bars::DmxState::Off,
-            (true, true) => bars::DmxState::Sending,
-            (true, false) => bars::DmxState::Failed,
-        };
-        let steps = bars::Steps { undo: self.history.next_undo(), redo: self.history.next_redo(), ask_before_deleting: self.files.asks_before_deleting(), ai_allowed: self.ai.allowed() };
-        egui::Panel::top("top")
-            .exact_size(48.0)
-            .frame(panel_frame())
-            .show(ui, |ui| bars::top_bar(ui, &mut self.show, &mut self.listen, &mut self.palette.open, dmx, steps))
-            .inner
-    }
-
-    /// The status bar, the sidebar, the inspector and the bottom panel.
-    fn side_panels(&mut self, ui: &mut egui::Ui, links: &bars::Links) {
-        for (text, error) in self.midi.take_messages().into_iter().chain(self.pads.take_messages()) {
-            self.files.tell(text, error);
-        }
-        egui::Panel::bottom("status").exact_size(28.0).frame(panel_frame().inner_margin(egui::Margin::symmetric(12, 4))).show(ui, |ui| {
-            let (text, color) = self.files.status();
-            self.perf_view.open |= bars::status_bar(ui, &self.show, self.fps(), &mut self.fps_limit, (&text, color), links);
-        });
-        egui::Panel::left("sidebar").resizable(true).default_size(SIDEBAR_WIDTH).frame(panel_frame()).show(ui, |ui| {
-            sidebar::side_bar(ui, &mut self.show, &mut self.sidebar, &self.layers);
-        });
-        egui::Panel::right("inspector")
-            .resizable(true)
-            .default_size(INSPECTOR_WIDTH)
-            .size_range(INSPECTOR_WIDTH..=INSPECTOR_WIDTH * 1.6)
-            .frame(panel_frame())
-            .show(ui, |ui| {
-                inspector::inspector(ui, &mut self.show, &self.layers, &self.monitors);
-            });
-        egui::Panel::bottom("bottom").resizable(true).default_size(BOTTOM_HEIGHT).frame(panel_frame()).show(ui, |ui| {
-            panels::bottom_panel(ui, &mut self.show, &mut self.panels, &self.frames);
-        });
-    }
-
-    /// The canvas, the patch or the Interfaces view. Returns what the DMX
-    /// output's buttons of the Interfaces view asked, if anything.
-    fn central_view(&mut self, ui: &mut egui::Ui, around: &Around<'_>) -> Option<dmx_routes::DmxAction> {
-        egui::CentralPanel::default()
-            .frame(egui::Frame::new().fill(theme::BG_CANVAS))
-            .show(ui, |ui| match self.show.view {
-                View::Canvas => {
-                    canvas::canvas(ui, &mut self.show, &mut self.canvas, &self.layers);
-                    None
-                }
-                View::Patch => {
-                    patch_view::patch_view(ui, &self.show, &mut self.patch, &mut self.patch_view);
-                    None
-                }
-                View::Outputs => {
-                    // Built only here: one line per box, while the view is open.
-                    let usb_lines = self.dmx.usb_lines();
-                    let seen = interfaces_view::Seen { monitors: &self.monitors, watched: around.watched, nodes: around.nodes, discovery_error: around.discovery_error, usb_lines: &usb_lines, midi: &self.midi, pads: &self.pads };
-                    let dmx = interfaces_view::DmxSeen { status: around.dmx_status, on: self.dmx.is_on(), network_down: self.dmx.network_down(), usb_error: self.dmx.usb_error() };
-                    interfaces_view::interfaces(ui, &mut self.show, &seen, &mut self.patch, dmx)
-                }
-            })
-            .inner
-    }
-
-    /// What the status bar shows of the output and the equipment around.
-    /// Cheap: called every frame.
-    fn links(&self, watched: &interfaces::Watched, nodes: usize, discovery_error: bool, dmx_status: &dmx_output::Status) -> bars::Links {
-        let boxes = watched.usb.as_ref().map(|l| l.boxes.as_slice()).unwrap_or_default();
-        bars::Links {
-            dmx: bars::DmxLink::of(self.dmx.is_on(), self.dmx.is_healthy(), dmx_status),
-            nodes,
-            discovery_error,
-            usb_boxes: boxes.iter().filter(|b| b.recognised.alternatives.is_empty()).count(),
-            maybe_boxes: boxes.iter().filter(|b| !b.recognised.alternatives.is_empty()).count(),
-            usb_waiting: self.dmx.usb_waiting(),
-            card_warning: self.start.warning,
-            slowed_behind: self.standing.slowed,
-            ai: self.ai.status(),
         }
     }
 
     /// The frame's work before anything is drawn: the blackout key, the
     /// window's fit, the review scenario, file shortcuts and drops, the
-    /// patch's mirror, the show's output, then the pictures on the
-    /// graphics card. (The screens and the user's materials were looked up
+    /// patch's mirror, the show's output (`now`, on its clock, is the
+    /// instant `at`) and its sound, then the pictures on the graphics card. (The screens and the user's materials were looked up
     /// just before the frame, without the lock: `between_frames.rs`.)
-    fn prepare_frame(&mut self, ctx: &egui::Context, frame: &eframe::Frame, now: f64) {
+    fn prepare_frame(&mut self, ctx: &egui::Context, frame: &eframe::Frame, (now, at): (f64, std::time::Instant)) {
         // Safety first: before any field or question can take the keys,
         // and to the output at once, before the frame's long work.
         keys::safety_shortcuts(ctx, &mut self.show);
@@ -702,11 +602,19 @@ impl DesignApp {
         real_types::sync(&mut self.show, &self.patch);
         self.midi.input(&mut self.show, now);
         self.pads.input(&mut self.show, now);
+        self.remote.input(&mut self.show, now);
         self.listen.input(&mut self.show, now, std::time::Instant::now());
+        self.osc.exchange(&mut self.show, now);
+        self.timecode.input(&mut self.show, self.midi.take_timecodes(), at);
         self.show.update(now);
+        self.sound.follow(&self.show, at);
         self.timings.lap(perf::Part::Prepare);
         if let Some(render_state) = frame.wgpu_render_state() {
+            self.assets.videos.set_card(self.files.card_videos());
             self.layers.update(render_state, &self.show, &mut self.assets, now);
+        }
+        for (text, bad) in self.assets.cameras.news() {
+            files::notify(ctx, text, bad);
         }
         // What is known of the videos, for their playheads.
         self.assets.videos.learn_library(&self.show.library);
@@ -725,12 +633,13 @@ impl DesignApp {
     /// calls without the lock), then `end_frame`.
     fn frame(&mut self, ui: &mut egui::Ui, frame: &eframe::Frame, waited: std::time::Duration) {
         let ctx = ui.ctx().clone();
-        let now = self.clock(std::time::Instant::now());
+        let at = std::time::Instant::now();
+        let now = self.clock(at);
         self.timings.begin(waited, now);
-        self.prepare_frame(&ctx, frame, now);
+        self.prepare_frame(&ctx, frame, (now, at));
 
         // While a question is on screen, only its answer acts.
-        let asking = self.files.asking() || fixture_delete::asking(&ctx) || tiles_ui::asking(&ctx);
+        let asking = self.files.asking() || fixture_delete::asking(&ctx) || tiles_ui::asking(&ctx) || laser_ui::asking(&ctx);
         let mut actions: Vec<Action> = if asking { Vec::new() } else { self.shortcuts(&ctx).into_iter().collect() };
         actions.extend(palette::palette(&ctx, &self.show, &mut self.palette));
         palette::help(&ctx, &self.show, &mut self.palette);
@@ -742,6 +651,8 @@ impl DesignApp {
             self.show.release_mouse_cues();
         }
         self.performances(&ctx, frame);
+        self.remote_window(&ctx);
+        self.osc_window(&ctx);
         self.timings.lap(perf::Part::Panels);
         if !asking {
             for action in actions {
@@ -756,6 +667,10 @@ impl DesignApp {
         self.follow_files(&ctx);
         // A new « Source du tempo » is a preference of this computer.
         self.files.remember_tempo_source(&self.listen.choice);
+        // So is the sound's; its volume once the slider is let go.
+        if !ctx.input(|i| i.pointer.any_down()) {
+            self.files.remember_sound(self.sound.choice());
+        }
         self.collect_asked(&ctx);
         self.send_dmx();
         self.timings.lap(perf::Part::FilesDmx);

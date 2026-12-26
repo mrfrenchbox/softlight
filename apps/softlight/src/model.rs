@@ -39,30 +39,38 @@ use crate::timeline::Timeline;
 // `Show`'s methods are split by job into the files of `model/`:
 // `playback.rs` (scenes, cues, the beat clock and `update`), `settings.rs`
 // (what the panels show of a setting, MIDI assignments) and
-// `surface_ops.rs` (adding, swapping, deleting and duplicating surfaces),
+// `surface_ops.rs` (adding, swapping, deleting, duplicating and shaping
+// surfaces),
 // `fixture_ops.rs` (deleting fixtures, everything renumbered),
 // `stage.rs` (the stage size and resizing it around a fixed point),
 // `by_hand.rs` (what a controller holds over the cues), `tempo.rs` (tap
 // tempo, typed BPM, downbeat), `noted.rs` and `renumber.rs` (what the
 // undo history needs: what playing wrote, what plays following the
 // lists), `bar.rs` (how a fixed fixture lies on the plan: angle, size,
-// pixel order).
-// This file keeps the types, building a show, groups and the selection,
-// surface geometry, and the helpers that read a `Setting`.
+// pixel order), `library.rs` (the user's materials, finding and
+// duplicating a library entry), `groups.rs` (a group's members and area,
+// the selection in group order).
+// This file keeps the types, building a show, and the helpers that read
+// a `Setting`.
 mod auto_advance;
 mod banks;
 mod bar;
 mod by_hand;
 mod fixture_ops;
 mod forget;
+mod groups;
 mod noted;
 mod hand_state;
+mod happened;
+mod library;
 mod playback;
+mod recording;
 mod renumber;
 mod settings;
 mod stage;
 mod surface_ops;
 mod tempo;
+mod timelines;
 mod video;
 
 pub use banks::{BankView, COLUMNS as BANK_COLUMNS, Cell, first_bank, is_first_bank};
@@ -73,8 +81,10 @@ pub use renumber::{Renumber, Renumbering};
 pub use settings::ANIMATABLE_FIXTURES;
 pub use stage::{Anchor, Stage, StageEdit};
 pub use hand_state::HandState;
+pub use happened::Happened;
 pub use auto_advance::{AutoAdvance, AutoSettings, BEATS_RANGE as AUTO_BEATS_RANGE, PAUSE_RANGE as AUTO_PAUSE_RANGE};
 pub use tempo::{BPM_RANGE, Tempo};
+pub use timelines::{Going, MAX_TIMELINES, Running};
 
 /// Default fade time when a scene is launched, in seconds.
 pub const DEFAULT_FADE: f32 = 1.5;
@@ -178,6 +188,8 @@ pub enum Origin {
     Modified,
     /// Animated by the running scene's timeline.
     Timeline,
+    /// A big timeline's curve or video, over the scene.
+    BigTimeline,
     /// Moved by a tempo effect.
     Effect,
     /// Set by a running cue, by its name.
@@ -241,6 +253,11 @@ pub struct Element {
     /// A moving head keeps the default.
     #[serde(default, skip_serializing_if = "Bar::is_default")]
     pub bar: Bar,
+    /// Whether it is a laser, as the user said (the add dialog, the
+    /// right-click menu); `None`, never said: guessed from its type's name
+    /// (`laser.rs`). Absent from older shows, and not written while `None`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub laser: Option<bool>,
 }
 
 /// A stored look: every setting, an animation played while it runs, and
@@ -307,6 +324,9 @@ pub struct Cue {
 pub struct EditAids {
     /// Pointer position on the plan, in stage metres, when over the canvas.
     pub pointer: Option<Pos2>,
+    /// The point being placed (dragged, or moved with the arrow keys), in
+    /// stage metres, written by the canvas each frame.
+    pub placing: Option<Pos2>,
     /// Points placed so far with the drawing tool.
     pub draft: Vec<Pos2>,
     /// Whether the outputs show the cursor, the selection and the draft.
@@ -386,6 +406,16 @@ pub struct Show {
     pub scenes: Vec<Scene>,
     /// Cues, started and stopped by hand: `active_cues` lists those running.
     pub cues: Vec<Cue>,
+    /// The big timelines, one per song (`crate::show_timeline`).
+    pub timelines: Vec<crate::show_timeline::ShowTimeline>,
+    /// The one in place, playing or not (`model/timelines.rs`, never
+    /// saved).
+    timeline_running: Option<Running>,
+    /// What is being recorded into it (`model/recording.rs`, never saved).
+    recording: Option<recording::Recording>,
+    /// Where the timecodes received are, told at each tick
+    /// (`crate::timecode`).
+    pub timecode: crate::timecode::Current,
     /// The banks' names, at least one: scenes and cues say which is theirs
     /// (`Cell::bank`).
     pub banks: Vec<String>,
@@ -441,6 +471,10 @@ pub struct Show {
     /// Off at launch and for every show opened, like the DMX output, so a
     /// show never takes over the projectors before the user asks.
     pub video_on: bool,
+    /// The « Laser » switch: whether the lasers may light up (`laser.rs`).
+    /// Off at launch, for every show opened and once the show has no laser
+    /// left; only the top bar turns it on, after a question. Never saved.
+    pub laser_on: bool,
     /// Mode invité activé (préférences, onglet Manettes/Interfaces) : en
     /// mode invité, la manette ne peut pas lever le noir, changer de show,
     /// toucher au patch ni quitter. Quand l'invité lâche, le show reprend
@@ -460,6 +494,8 @@ pub struct Show {
     pub midi_map: crate::midi::MidiMap,
     /// The settings a controller holds over the cues (`by_hand.rs`).
     by_hand: BTreeSet<Setting>,
+    /// What happened that another program may follow (`happened.rs`).
+    happened: Happened,
     /// What the undo history last noted of the live state, and what
     /// playing wrote since (`noted.rs`).
     noted: noted::Noted,
@@ -536,6 +572,10 @@ impl Show {
             base_output: State::default(),
             scenes: Vec::new(),
             cues: Vec::new(),
+            timelines: Vec::new(),
+            timeline_running: None,
+            recording: None,
+            timecode: crate::timecode::Current::default(),
             banks: banks::first_bank(),
             bank_view: BankView::default(),
             mouse_pressed_cues: HashSet::new(),
@@ -556,6 +596,7 @@ impl Show {
             master: 1.0,
             blackout: false,
             video_on: false,
+            laser_on: false,
             guest_mode: false,
             guest_auto_resume_seconds: 30.0,
             mode: Mode::Edit,
@@ -563,6 +604,7 @@ impl Show {
             midi_learn: None,
             midi_map: crate::midi::MidiMap::default(),
             by_hand: BTreeSet::new(),
+            happened: Happened::default(),
             noted: noted::Noted::default(),
             tempo: Tempo::default(),
             auto: AutoAdvance::default(),
@@ -580,150 +622,12 @@ impl Show {
         }
     }
 
-    /// Reloads the user's shaders whose file changed (every library entry
-    /// of the file, variants included), adds new ones and marks deleted
-    /// ones, keeping every library index in place. It lists the folder and
-    /// reads files: for a show being opened or a material just made. Every
-    /// second the window does the same in three steps, the disk part
-    /// without the application's lock (`user_materials_loaded`,
-    /// `media::scan_user_shaders`, `apply_user_materials`).
-    pub fn reload_user_materials(&mut self) {
-        media::reload_user_shaders(&mut self.library, &self.materials_dir);
-    }
-
-    /// What the library holds of the user's materials: all that reading
-    /// their folder again needs (`media::scan_user_shaders`). Cheap.
-    #[must_use]
-    pub fn user_materials_loaded(&self) -> media::LoadedShaders {
-        media::loaded_user_shaders(&self.library, &self.materials_dir)
-    }
-
-    /// Puts in the library what reading the materials folder found.
-    pub fn apply_user_materials(&mut self, scan: media::ShaderScan) {
-        media::apply_user_shaders(&mut self.library, &self.materials_dir, scan);
-    }
-
-    /// Writes a new material from the template in the user's folder and
-    /// selects it. Returns its path.
-    pub fn new_user_material(&mut self) -> std::io::Result<std::path::PathBuf> {
-        std::fs::create_dir_all(&self.materials_dir)?;
-        let path = (1..)
-            .map(|n| self.materials_dir.join(format!("mon-materiau-{n}.fs")))
-            .find(|p| !p.exists())
-            .unwrap_or_else(|| self.materials_dir.join("mon-materiau.fs"));
-        std::fs::write(&path, crate::builtin_shaders::TEMPLATE)?;
-        self.reload_user_materials();
-        if let Some(index) = self.library.iter().position(|m| m.user_file() == Some(path.as_path())) {
-            self.focus = Focus::Media(index);
-        }
-        Ok(path)
-    }
-
-    /// Index of a library entry by name.
-    #[must_use]
-    pub fn find_media(&self, name: &str) -> Option<usize> {
-        self.library.iter().position(|m| m.name == name)
-    }
-
-    /// Fixtures of a group, in the group's order.
-    pub fn group_members(&self, group: usize) -> impl Iterator<Item = usize> + '_ {
-        self.groups.get(group).into_iter().flat_map(|g| g.members.iter()).filter_map(|m| match m {
-            Member::Fixture(i) => Some(*i),
-            Member::Surface(_) => None,
-        })
-    }
-
-    /// Surfaces of a group, in the group's order.
-    pub fn group_surfaces(&self, group: usize) -> impl Iterator<Item = usize> + '_ {
-        self.groups.get(group).into_iter().flat_map(|g| g.members.iter()).filter_map(|m| match m {
-            Member::Surface(i) => Some(*i),
-            Member::Fixture(_) => None,
-        })
-    }
-
-    /// Area covered by a group's surfaces, for a picture spread over them.
-    #[must_use]
-    pub fn group_bounds(&self, group: usize) -> Option<egui::Rect> {
-        let points: Vec<Pos2> = self.group_surfaces(group).filter_map(|s| self.surfaces.get(s)).flat_map(|s| s.shape.outline()).collect();
-        (!points.is_empty()).then(|| egui::Rect::from_points(&points))
-    }
-
-    /// Area a surface's picture is stretched over: the group's when the
-    /// picture is spread, otherwise the surface's own bounds.
-    #[must_use]
-    pub fn picture_bounds(&self, surface: usize) -> egui::Rect {
-        let own = || self.surfaces.get(surface).map_or(egui::Rect::NOTHING, |s| egui::Rect::from_points(&s.shape.outline()));
-        self.output.index(Setting::SurfaceSpan(surface)).and_then(|g| self.group_bounds(g)).unwrap_or_else(own)
-    }
-
-    /// Real width per height of what a surface's picture covers: the group's
-    /// area when the picture is spread, otherwise the surface itself.
-    #[must_use]
-    pub fn surface_aspect(&self, surface: usize) -> f32 {
-        if self.output.index(Setting::SurfaceSpan(surface)).is_some() {
-            let bounds = self.picture_bounds(surface);
-            return (bounds.width() / bounds.height().max(1e-3)).max(1e-3);
-        }
-        self.surfaces.get(surface).map_or(1.0, |s| s.shape.physical_aspect())
-    }
-
-    /// Makes a surface cover an output's zone exactly. A locked shape (its
-    /// padlock or its group's) is left as it is, like a drag on the plan.
-    pub fn fit_surface_to_output(&mut self, surface: usize, output: usize) {
-        if self.is_locked(crate::edit_rules::PlanItem::Surface(surface)) {
-            return;
-        }
-        let Some(zone) = self.outputs.get(output).map(|o| o.region) else { return };
-        if let Some(s) = self.surfaces.get_mut(surface) {
-            s.shape.fit_into(zone);
-        }
-    }
-
-    /// Gives a surface the media's proportions: a straight rectangle with
-    /// the same centre and width. A locked shape is left as it is.
-    pub fn shape_surface_like_media(&mut self, surface: usize, media_aspect: f32) {
-        if self.is_locked(crate::edit_rules::PlanItem::Surface(surface)) {
-            return;
-        }
-        let Some(s) = self.surfaces.get_mut(surface) else { return };
-        let bounds = egui::Rect::from_points(&s.shape.outline());
-        let width = bounds.width();
-        s.shape.fit_into(egui::Rect::from_center_size(bounds.center(), Vec2::new(width, width / media_aspect.max(1e-3))));
-    }
-
-    /// Straightens a surface into the rectangle around it. A locked shape
-    /// is left as it is.
-    pub fn straighten_surface(&mut self, surface: usize) {
-        if self.is_locked(crate::edit_rules::PlanItem::Surface(surface)) {
-            return;
-        }
-        if let Some(s) = self.surfaces.get_mut(surface) {
-            let bounds = egui::Rect::from_points(&s.shape.outline());
-            s.shape.fit_into(bounds);
-        }
-    }
-
-    /// The output whose zone holds most of a surface, if any.
-    #[must_use]
-    pub fn output_of_surface(&self, surface: usize) -> Option<usize> {
-        let center = self.surfaces.get(surface).map(|s| egui::Rect::from_points(&s.shape.outline()).center())?;
-        self.outputs.iter().position(|o| o.region.contains(center))
-    }
-
     /// Value of a fixture attribute as sent out (before master and
     /// blackout); when nothing sets it, its resting value (`attr_default`:
     /// the real channel's home for a patched fixture).
     #[must_use]
     pub fn attr(&self, fixture: usize, attribute: crate::fixtures::Attribute) -> f32 {
         self.output.number(attr_setting(fixture, attribute), self.attr_default(fixture, attribute))
-    }
-
-    /// A copy of a library entry, to use the same media with other settings.
-    pub fn duplicate_media(&mut self, media: usize) {
-        let Some(mut copy) = self.library.get(media).cloned() else { return };
-        copy.name = format!("{} (variante)", copy.name);
-        self.library.push(copy);
-        self.focus = Focus::Media(self.library.len() - 1);
     }
 
     /// Writes an effect on one attribute of every given fixture, offset
@@ -742,34 +646,6 @@ impl Show {
                 None => self.live.remove(setting),
             }
         }
-    }
-
-    /// Canvas fixtures of a kind, by index into `elements`.
-    pub fn kind_members(&self, kind: Kind) -> impl Iterator<Item = usize> + '_ {
-        self.elements
-            .iter()
-            .enumerate()
-            .filter(move |(_, e)| e.kind == kind)
-            .map(|(i, _)| i)
-    }
-
-    /// Selects a group's fixtures (its surfaces aside) for the inspector.
-    pub fn select_group(&mut self, group: usize) {
-        self.selection = self.group_members(group).collect();
-        self.focus = Focus::Fixtures;
-    }
-
-    /// The fixtures selected, in group order when a group was picked.
-    #[must_use]
-    pub fn selection_in_order(&self) -> Vec<usize> {
-        let mut order: Vec<usize> = Vec::with_capacity(self.selection.len());
-        let in_groups = (0..self.groups.len()).flat_map(|g| self.group_members(g).collect::<Vec<_>>());
-        for i in in_groups.chain(self.selection.iter().copied()) {
-            if self.selection.contains(&i) && !order.contains(&i) {
-                order.push(i);
-            }
-        }
-        order
     }
 
     /// Whether shapes, cut-outs, outputs and the patch may be changed
@@ -796,7 +672,8 @@ pub const fn surface_of(setting: Setting) -> Option<usize> {
         | Setting::SurfaceOpacityFx(i)
         | Setting::SurfaceAdjustFx(i, _)
         | Setting::SurfaceVideo(i, _)
-        | Setting::SurfaceVideoFx(i, _) => Some(i),
+        | Setting::SurfaceVideoFx(i, _)
+        | Setting::SurfacePlace(i, _) => Some(i),
         _ => None,
     }
 }
@@ -805,7 +682,7 @@ pub const fn surface_of(setting: Setting) -> Option<usize> {
 #[must_use]
 pub const fn fixture_of(setting: Setting) -> Option<usize> {
     match setting {
-        Setting::FixtureIntensity(i) | Setting::FixtureColor(i) | Setting::FixturePixelMap(i) | Setting::Attr(i, _) | Setting::AttrFx(i, _) => Some(i),
+        Setting::FixtureIntensity(i) | Setting::FixtureColor(i) | Setting::FixturePixelMap(i) | Setting::Attr(i, _) | Setting::AttrFx(i, _) | Setting::FixturePlace(i, _) => Some(i),
         _ => None,
     }
 }
@@ -861,6 +738,7 @@ fn row(
                 locked: false,
                 fixture: None,
                 bar: Bar::DEFAULT,
+                laser: None,
             }
         })
         .collect()

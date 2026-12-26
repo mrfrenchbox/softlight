@@ -207,6 +207,11 @@ fn library(ui: &mut Ui, show: &mut Show, state: &mut SidebarState, layers: &Laye
             &format!("{}  {}", category_icon(category), category.label()),
             Some(items.len()),
         );
+        if category == Category::Live
+            && let Some(camera) = crate::camera_ui::add_menu(ui, show)
+        {
+            show.focus = Focus::Media(camera);
+        }
         for index in items {
             media_row(ui, show, index, layers);
         }
@@ -230,6 +235,9 @@ fn media_row(ui: &mut Ui, show: &mut Show, index: usize, layers: &Layers) -> egu
             if let Some(texture) = layers.thumbnail(index) {
                 let uv = egui::Rect::from_min_max(egui::Pos2::ZERO, egui::pos2(1.0, 1.0));
                 ui.painter().image(texture, rect, uv, Color32::WHITE);
+            } else {
+                // Not drawn yet, or a camera that is off.
+                ui.painter().text(rect.center(), egui::Align2::CENTER_CENTER, category_icon(media.category), egui::FontId::proportional(14.0), theme::TEXT_FAINT);
             }
             let color = if selected { theme::ACCENT } else { theme::TEXT_MUTED };
             ui.label(RichText::new(&media.name).color(color));
@@ -237,6 +245,8 @@ fn media_row(ui: &mut Ui, show: &mut Show, index: usize, layers: &Layers) -> egu
                 ui.label(RichText::new(icon::WARNING).color(theme::DANGER)).on_hover_text(error);
             } else if media.user_file().is_some() {
                 ui.label(RichText::new(icon::PENCIL_SIMPLE).small().color(theme::TEXT_FAINT)).on_hover_text("Ton matériau (fichier modifiable)");
+            } else if media.imitates_live() {
+                ui.label(RichText::new("simulée").small().color(theme::TEXT_FAINT)).on_hover_text("Un dessin qui imite une caméra, pour préparer un show sans elle");
             }
         })
         .response;

@@ -14,9 +14,14 @@
 //! of `model/video.rs`), on the window's thread or the playback thread, so
 //! videos go on while the window is hidden. The window's thread then reads
 //! what to show (`showing`), and brings what is learnt of the files
-//! (`note_clip`).
+//! (`note_clip`). It also says what a launched scene still brings
+//! (`awaited`) and where a scene would start a video (`starting`): the
+//! players of the videos about to start are made ready ahead
+//! (`assets/videos.rs`).
+//! A new playhead takes the one made ready for its in point; nothing here
+//! changes for it.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
 
 use sl_video::{ClipInfo, Mode, Playhead, Span, Want, can_ping_pong};
@@ -38,6 +43,14 @@ pub enum Viewer {
 /// by.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct HeadId(u64);
+
+impl HeadId {
+    /// The number itself: whose sound it is, for the speaker.
+    #[must_use]
+    pub const fn number(self) -> u64 {
+        self.0
+    }
+}
 
 #[cfg(test)]
 impl HeadId {
@@ -69,6 +82,8 @@ pub struct Showing<'a> {
     pub want: Want,
     /// The video is over and leaves black.
     pub black: bool,
+    /// It stands still (`VideoPlay::hold`).
+    pub still: bool,
 }
 
 /// The show's time at a tick.
@@ -128,6 +143,15 @@ struct Group<'a> {
     viewers: Vec<Asked<'a>>,
 }
 
+/// A video a launched scene, a cue or a big timeline brings to a surface.
+#[derive(Debug, Clone, Copy)]
+struct Brought {
+    media: usize,
+    /// A big timeline says how long ago it began, in seconds and in beats:
+    /// it is put there, whatever the media's own choice.
+    since: Option<(f64, f64)>,
+}
+
 /// Every playhead of the show. Owned by `Show` (`videos`), never saved.
 #[derive(Debug, Default)]
 pub struct VideoPlay {
@@ -137,7 +161,9 @@ pub struct VideoPlay {
     /// What is known of the files.
     clips: HashMap<PathBuf, ClipInfo>,
     /// Videos a launched scene or cue brings, not seen yet, by viewer.
-    brought: BTreeMap<Viewer, usize>,
+    brought: BTreeMap<Viewer, Brought>,
+    /// The viewers whose video stands still.
+    held: BTreeSet<Viewer>,
     /// A cue ended since the last tick: what it covered comes back.
     returned: bool,
     /// Where a viewer left a video.
@@ -158,7 +184,19 @@ impl VideoPlay {
 
     /// A cue was started that plays these videos (surface, library entry).
     pub fn cue_started(&mut self, videos: impl IntoIterator<Item = (usize, usize)>) {
-        self.brought.extend(videos.into_iter().map(|(surface, media)| (Viewer::Surface(surface), media)));
+        self.brought.extend(videos.into_iter().map(|(surface, media)| (Viewer::Surface(surface), Brought { media, since: None })));
+    }
+
+    /// A big timeline brings `media` to a viewer, as if it had begun
+    /// `since` ago (seconds, beats).
+    pub fn place(&mut self, viewer: Viewer, media: usize, since: (f64, f64)) {
+        self.brought.insert(viewer, Brought { media, since: Some(since) });
+    }
+
+    /// The videos of `viewers` stand still, and only those (a big timeline
+    /// is paused).
+    pub fn hold(&mut self, viewers: BTreeSet<Viewer>) {
+        self.held = viewers;
     }
 
     /// A cue ended: the videos it covered come back where they were.
@@ -244,7 +282,44 @@ impl VideoPlay {
             path: &head.path,
             want: Want { head: head.at, span, mode, rate: head.playback.pace.rate(span, mode, moment.bpm), limit: moment.limit },
             black: seat.black_end && head.at.ended(span, mode),
+            still: self.held.contains(&viewer),
         })
+    }
+
+    /// The videos a launched scene or cue brings to surfaces that are not
+    /// there yet (a fade puts them on half-way), but for those a big
+    /// timeline places: (surface, library entry).
+    pub fn awaited(&self) -> impl Iterator<Item = (usize, usize)> + '_ {
+        self.brought.iter().filter_map(|(viewer, brought)| match viewer {
+            Viewer::Surface(surface) if brought.since.is_none() => Some((*surface, brought.media)),
+            _ => None,
+        })
+    }
+
+    /// Where a scene that brings `media` (its file `path`, played with
+    /// `settings`) to `viewer` now would start it, when that is on a new
+    /// playhead at its in point: what a player made ready for it ahead
+    /// wants (`assets::Videos::make_ready`). `None` when it would go on, or
+    /// start again, on a playhead there already (the viewer's own, or that
+    /// of another viewer playing it alike), or go back to where it was left
+    /// (« Reprendre où elle en était »).
+    #[must_use]
+    pub fn starting(&self, viewer: Viewer, media: usize, path: &Path, settings: &VideoSettings) -> Option<Want> {
+        let moment = self.last?;
+        let head_of = |seat: &Seat| self.heads.iter().find(|h| h.id == seat.head);
+        let own = self.seats.iter().any(|s| s.viewer == viewer && s.media == media && head_of(s).is_some_and(|h| h.path == path));
+        let alike = self.heads.iter().any(|h| h.path == path && h.playback == settings.playback);
+        if own || alike {
+            return None;
+        }
+        let clip = self.clips.get(path);
+        let span = span_of(clip, &settings.playback);
+        let mode = mode_of(clip, &settings.playback, span, moment.limit);
+        let left = self.left.get(&(viewer, path.to_path_buf())).or_else(|| self.left_last.get(path));
+        if settings.resume && left.is_some_and(|at| !at.ended(span, settings.playback.mode)) {
+            return None;
+        }
+        Some(Want { head: Playhead::start(span), span, mode, rate: settings.playback.pace.rate(span, mode, moment.bpm), limit: moment.limit })
     }
 
     /// Whether a ping-pong asked of `path` cannot be played (the way back
@@ -261,7 +336,8 @@ impl VideoPlay {
     pub fn tick(&mut self, moment: Moment, asked: &[Asked<'_>]) {
         let (seconds, beats) = self.last.map_or((0.0, 0.0), |last| ((moment.now - last.now).max(0.0), (moment.beat - last.beat).max(0.0)));
         self.last = Some(moment);
-        for head in &mut self.heads {
+        let still: BTreeSet<HeadId> = self.seats.iter().filter(|s| self.held.contains(&s.viewer)).map(|s| s.head).collect();
+        for head in self.heads.iter_mut().filter(|h| !still.contains(&h.id)) {
             let clip = self.clips.get(&head.path);
             let span = span_of(clip, &head.playback);
             let mode = mode_of(clip, &head.playback, span, moment.limit);
@@ -272,7 +348,7 @@ impl VideoPlay {
         self.seat(groups);
         self.returned = false;
         for a in asked {
-            if self.brought.get(&a.viewer) == Some(&a.media) {
+            if self.brought.get(&a.viewer).is_some_and(|b| b.media == a.media) {
                 self.brought.remove(&a.viewer);
             }
         }
@@ -319,10 +395,16 @@ impl VideoPlay {
         let clip = self.clips.get(a.path);
         let span = span_of(clip, &a.settings.playback);
         let start = Playhead::start(span);
-        let brought = self.brought.get(&a.viewer) == Some(&a.media);
+        let bringing = self.brought.get(&a.viewer).filter(|b| b.media == a.media);
+        let brought = bringing.is_some();
         let unfinished = |at: &Playhead| !at.ended(span, a.settings.playback.mode);
         let here = self.seats.iter().find(|s| s.viewer == a.viewer && s.media == a.media);
         let here = here.and_then(|seat| self.heads.iter().find(|h| h.id == seat.head && h.path == a.path));
+        if let Some((seconds, beats)) = bringing.and_then(|b| b.since) {
+            let playback = &a.settings.playback;
+            let mode = mode_of(clip, playback, span, self.last.map_or((0, 0), |m| m.limit));
+            return (Rank::Fresh, start.advance(playback.pace.step(span, mode, seconds, beats), span, mode), here.map(|h| h.id));
+        }
         if let Some(head) = here {
             // A video that finished has nowhere to go on from.
             let goes_on = !brought || (a.settings.resume && unfinished(&head.at));

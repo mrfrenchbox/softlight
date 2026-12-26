@@ -1,6 +1,6 @@
 //! The media library, sorted like MadMapper: images, videos, materials,
-//! live streams and effects. Materials, live inputs and effects are ISF
-//! shaders (see `isf`): the built-in ones come with the program, and any
+//! live streams and effects. Cameras are in `camera`. Materials and effects
+//! are ISF shaders (see `isf`): the built-in ones come with the program, and any
 //! `.fs` file a user drops in the materials folder joins the library,
 //! reloaded as soon as it is saved. Each shader's settings come from its
 //! own header, so every material shows exactly its own values.
@@ -32,7 +32,8 @@ pub enum Category {
     Video,
     /// An ISF shader that draws a picture.
     Material,
-    /// An ISF shader whose header says "live" (camera, NDI, Spout, Syphon).
+    /// Pictures that come from outside: a camera or a capture card. Also
+    /// an ISF shader whose header says "live", which imitates one.
     Live,
     /// An ISF filter laid over a surface's media.
     Effect,
@@ -65,7 +66,7 @@ impl Category {
                 "Un petit programme (format ISF, comme MadMapper) qui dessine l'image en direct sur la carte graphique. Chaque réglage change le résultat immédiatement et tout peut suivre le tempo. Tu peux écrire les tiens."
             }
             Self::Live => {
-                "Une image qui arrive en direct : caméra USB, caméra réseau NDI, ou un autre logiciel par Spout (Windows) ou Syphon (Mac)."
+                "Une image qui arrive en direct : webcam, carte de capture (HDMI, SDI), caméra virtuelle d'un autre logiciel ou d'un téléphone. « Ajouter une caméra » la met dans la médiathèque ; elle se joue ensuite comme une vidéo."
             }
             Self::Effect => {
                 "Un traitement posé par-dessus un média (format ISF) : couleur, miroir, kaléidoscope, stroboscope… On les empile sur une surface, dans l'ordre."
@@ -152,6 +153,8 @@ pub enum Source {
     Shader(Arc<ShaderSource>),
     /// An image or video file, read by `assets.rs`.
     File(PathBuf),
+    /// A camera or a capture card, read by `assets/cameras.rs`.
+    Camera(crate::camera::CameraInput),
 }
 
 /// The values of a media's settings, one per input of its shader, in the
@@ -223,7 +226,7 @@ impl Media {
     pub fn inputs(&self) -> &[Input] {
         match &self.source {
             Source::Shader(s) => s.parsed.as_ref().map_or(&[][..], |p| p.inputs.as_slice()),
-            Source::File(_) => &[],
+            Source::File(_) | Source::Camera(_) => &[],
         }
     }
 
@@ -235,7 +238,7 @@ impl Media {
                 Ok(p) if !p.description.is_empty() => &p.description,
                 _ => self.category.explanation(),
             },
-            Source::File(_) => self.category.explanation(),
+            Source::File(_) | Source::Camera(_) => self.category.explanation(),
         }
     }
 
@@ -244,7 +247,7 @@ impl Media {
     pub fn warning(&self) -> Option<&str> {
         match &self.source {
             Source::Shader(s) => s.parsed.as_ref().ok().and_then(|p| p.warning.as_deref()),
-            Source::File(_) => None,
+            Source::File(_) | Source::Camera(_) => None,
         }
     }
 
@@ -253,8 +256,14 @@ impl Media {
     pub fn error(&self) -> Option<&str> {
         match &self.source {
             Source::Shader(s) => s.parsed.as_ref().err().map(String::as_str),
-            Source::File(_) => None,
+            Source::File(_) | Source::Camera(_) => None,
         }
+    }
+
+    /// Whether it only imitates pictures that come from outside.
+    #[must_use]
+    pub const fn imitates_live(&self) -> bool {
+        matches!((self.category, &self.source), (Category::Live, Source::Shader(_)))
     }
 
     /// The user's file behind this media, if it is one they can edit.
@@ -265,7 +274,7 @@ impl Media {
                 Origin::File(path) => Some(path),
                 Origin::BuiltIn(_) => None,
             },
-            Source::File(_) => None,
+            Source::File(_) | Source::Camera(_) => None,
         }
     }
 
@@ -388,7 +397,7 @@ pub fn loaded_user_shaders(library: &[Media], dir: &Path) -> LoadedShaders {
         .iter()
         .filter_map(|media| match &media.source {
             Source::Shader(source) => media.user_file().map(|path| (path.to_path_buf(), source.modified, source.version)),
-            Source::File(_) => None,
+            Source::File(_) | Source::Camera(_) => None,
         })
         .collect();
     LoadedShaders { dir: dir.to_path_buf(), entries }
@@ -589,7 +598,7 @@ mod tests {
     fn shader_of(show: &crate::model::Show, index: usize) -> Arc<ShaderSource> {
         match &show.library[index].source {
             Source::Shader(s) => Arc::clone(s),
-            Source::File(_) => panic!("entry {index} is not a shader"),
+            Source::File(_) | Source::Camera(_) => panic!("entry {index} is not a shader"),
         }
     }
 

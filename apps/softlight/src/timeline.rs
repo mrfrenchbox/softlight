@@ -41,6 +41,10 @@ pub struct Lane {
     pub setting: Setting,
     /// Kept sorted by beat.
     pub keys: Vec<Key>,
+    /// Gives nothing before its first key nor after its last one: the
+    /// scene shows there (a big timeline's curve).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub only_between: bool,
 }
 
 /// The animation of a scene or a cue.
@@ -93,21 +97,7 @@ impl Timeline {
     /// Adds or replaces a key; creates the lane if needed. `beat` is kept
     /// within the timeline, and a key less than 0.05 beat away is replaced.
     pub fn set_key(&mut self, setting: Setting, beat: f32, value: Value) {
-        let beat = beat.clamp(0.0, self.length_beats);
-        let lane = match self.lanes.iter().position(|l| l.setting == setting) {
-            Some(index) => &mut self.lanes[index],
-            None => {
-                self.lanes.push(Lane {
-                    setting,
-                    keys: Vec::new(),
-                });
-                let last = self.lanes.len() - 1;
-                &mut self.lanes[last]
-            }
-        };
-        lane.keys.retain(|k| (k.beat - beat).abs() > 0.05);
-        lane.keys.push(Key { beat, value });
-        lane.keys.sort_by(|a, b| a.beat.total_cmp(&b.beat));
+        set_key(&mut self.lanes, setting, beat.clamp(0.0, self.length_beats), value, 0.05);
     }
 
     /// Whether a setting is animated by this timeline.
@@ -119,26 +109,37 @@ impl Timeline {
     }
 }
 
+/// Adds a key to the lane of `setting`, made if needed; a key less than
+/// `gap` away is replaced.
+pub fn set_key(lanes: &mut Vec<Lane>, setting: Setting, beat: f32, value: Value, gap: f32) {
+    let index = lanes.iter().position(|l| l.setting == setting).unwrap_or_else(|| {
+        lanes.push(Lane { setting, keys: Vec::new(), only_between: false });
+        lanes.len() - 1
+    });
+    let lane = &mut lanes[index];
+    lane.keys.retain(|k| (k.beat - beat).abs() > gap);
+    lane.keys.push(Key { beat, value });
+    lane.sort();
+}
+
 impl Lane {
-    /// Value at a position: held before the first and after the last key,
-    /// gliding in between.
+    /// Value at a position: held before the first and after the last key
+    /// (nothing there with `only_between`), gliding in between.
     #[must_use]
     pub fn value_at(&self, beat: f32) -> Option<Value> {
-        let first = self.keys.first()?;
-        if beat <= first.beat {
-            return Some(first.value.clone());
+        let (first, last) = (self.keys.first()?, self.keys.last()?);
+        if self.only_between && !(first.beat..=last.beat).contains(&beat) {
+            return None;
         }
-        for pair in self.keys.windows(2) {
-            let (a, b) = (&pair[0], &pair[1]);
-            if beat <= b.beat {
-                let span = (b.beat - a.beat).max(1e-3);
-                let t = (beat - a.beat) / span;
-                // A choice (a video's mode…) changes at its key.
-                let steps = self.setting.video_key().is_some_and(VideoKey::steps);
-                return Some(a.value.blend(&b.value, if steps { t.floor() } else { t }));
-            }
-        }
-        self.keys.last().map(|k| k.value.clone())
+        // The first key at `beat` or after.
+        let next = self.keys.partition_point(|k| k.beat < beat);
+        let (Some(a), Some(b)) = (next.checked_sub(1).and_then(|i| self.keys.get(i)), self.keys.get(next)) else {
+            return Some(if next == 0 { first } else { last }.value.clone());
+        };
+        let t = (beat - a.beat) / (b.beat - a.beat).max(1e-3);
+        // A choice (a video's mode…) changes at its key.
+        let steps = self.setting.video_key().is_some_and(VideoKey::steps);
+        Some(a.value.blend(&b.value, if steps { t.floor() } else { t }))
     }
 
     /// Keeps keys in time order after one was dragged.

@@ -5,17 +5,22 @@
 //! `tiles::give`: set by hand, over the cues); a surface's media and
 //! effects as the inspector sets them (in the live state, not held, so a
 //! cue bringing another video still shows: `model/by_hand.rs`); its
-//! opacity by hand, as the group panel's slider; scenes and cues by
-//! `store_scene`, `update_scene`, `new_cue_from_selection`,
-//! `launch_scene`, `go` and `toggle_cue`. Never the patch nor the plan.
+//! opacity, blend mode and volume by hand, as the inspector's rows; scenes
+//! and cues by `store_scene`, `update_scene`, `new_cue_from_selection`,
+//! `launch_scene`, `go` and `toggle_cue`; the big timelines as the
+//! command palette (`start_timeline`, `toggle_timeline`, `stop_timeline`);
+//! « Enchaînement auto » as the top bar's button. The plan is `plan.rs`'s,
+//! this computer and the show's file `computer.rs`'s. Never the patch.
 //!
 //! Every value is checked before anything changes: a level outside 0..1,
 //! a tempo outside 20..300, a name that matches nothing is refused, and
-//! the show is left as it was. The blackout can only be put on.
+//! the show is left as it was. The blackout can only be put on, the
+//! lasers only cut.
 //!
 //! The kind of a request (`kind`) tells the bridge what to do around it:
 //! a setting becomes one step of the undo history; playing is never one
-//! (as by hand); undo and redo go to the history itself.
+//! (as by hand); undo and redo go to the history itself; what this
+//! computer keeps, to the window.
 //!
 //! Called by `ai_bridge.rs` on the window's thread, under the
 //! application's lock.
@@ -23,16 +28,22 @@
 use sl_mcp::protocol::{EffectChoice, Outcome, Request};
 
 use super::names::{self, fold};
-use super::reading;
+use super::{plan, reading};
 use crate::fixtures::Attribute;
 use crate::history::{History, Way};
 use crate::media::Category;
-use crate::model::{Focus, Show, attr_setting};
-use crate::state::{EffectSlot, Setting, Value};
+use crate::model::{Focus, Going, Show, attr_setting};
+use crate::state::{EffectSlot, Setting, Value, VideoKey};
 use crate::tiles::{self, Action, Family};
 
 /// The lowest and highest tempo, as the top bar allows.
 const BPM_RANGE: std::ops::RangeInclusive<f32> = 20.0..=300.0;
+/// The blend modes by their place in `state::BLEND_MODES`
+/// (`blend_draw::Blend::from_index`).
+const NORMAL: usize = 0;
+const ADDITION: usize = 1;
+const PRODUCT: usize = 2;
+const SCREEN: usize = 3;
 
 /// What the bridge does around a request.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -45,6 +56,10 @@ pub enum Kind {
     Playing,
     /// Ctrl+Z or Ctrl+Y.
     History(Way),
+    /// A preference of this computer (the tempo's source, the sound) or
+    /// the show's file: never a step, carried out by the window
+    /// (`computer.rs`).
+    Computer,
 }
 
 /// The kind of `request`.
@@ -59,7 +74,8 @@ pub const fn kind(request: &Request) -> Kind {
         | Request::ListSurfaces
         | Request::ListMedia
         | Request::ListLooks { .. }
-        | Request::GetHistory => Kind::Read,
+        | Request::GetHistory
+        | Request::ListTimelines => Kind::Read,
         Request::SetColor { .. }
         | Request::SetIntensity { .. }
         | Request::SetAttribute { .. }
@@ -71,15 +87,34 @@ pub const fn kind(request: &Request) -> Kind {
         | Request::SetSurfaceOpacity { .. }
         | Request::StoreScene { .. }
         | Request::UpdateScene
-        | Request::CreateCue { .. } => Kind::Setting,
-        Request::LaunchScene { .. } | Request::Go | Request::ToggleCue { .. } | Request::StopAllCues | Request::SetMaster { .. } | Request::SetTempo { .. } | Request::Blackout | Request::SetVideo { .. } => Kind::Playing,
+        | Request::CreateCue { .. }
+        | Request::SetSurfaceBlend { .. }
+        | Request::SetSurfaceVolume { .. }
+        | Request::MoveSurface { .. }
+        | Request::MoveFixture { .. }
+        | Request::TurnFixtures { .. } => Kind::Setting,
+        Request::LaunchScene { .. }
+        | Request::Go
+        | Request::ToggleCue { .. }
+        | Request::StopAllCues
+        | Request::SetMaster { .. }
+        | Request::SetTempo { .. }
+        | Request::Blackout
+        | Request::SetVideo { .. }
+        | Request::StartTimeline { .. }
+        | Request::PauseTimeline
+        | Request::StopTimeline
+        | Request::SetAuto { .. }
+        | Request::CutLasers => Kind::Playing,
         Request::Undo => Kind::History(Way::Undo),
         Request::Redo => Kind::History(Way::Redo),
+        Request::SetTempoSource { .. } | Request::SetVideoSound { .. } | Request::SetSoundVolume { .. } | Request::SetOscLink { .. } | Request::SaveShow => Kind::Computer,
     }
 }
 
 /// Carries out a request that reads, sets or plays (undo and redo are the
-/// bridge's: `ai_bridge.rs`). `history` is only read.
+/// bridge's: `ai_bridge.rs`; this computer's, the window's:
+/// `computer.rs`). `history` is only read.
 pub fn carry_out(show: &mut Show, history: &History, request: Request) -> Outcome {
     match answer(show, history, request) {
         Ok(text) => Outcome::Done(text),
@@ -98,6 +133,7 @@ fn answer(show: &mut Show, history: &History, request: Request) -> Result<String
         Request::ListMedia => Ok(reading::media(show)),
         Request::ListLooks { targets } => Ok(reading::looks(show, &names::fixtures(show, &targets)?.0)),
         Request::GetHistory => Ok(reading::history(history)),
+        Request::ListTimelines => Ok(reading::timelines(show)),
         Request::SetColor { targets, color } => set_color(show, &targets, &color),
         Request::SetIntensity { targets, level } => {
             let level = unit(level, "level")?;
@@ -135,6 +171,11 @@ fn answer(show: &mut Show, history: &History, request: Request) -> Result<String
             Ok(format!("scène « {scene} » mise à jour avec ce qui joue"))
         }
         Request::CreateCue { name, targets } => create_cue(show, &name, &targets),
+        Request::SetSurfaceBlend { surface, mode } => set_surface_blend(show, &surface, &mode),
+        Request::SetSurfaceVolume { surface, level } => set_surface_volume(show, &surface, level),
+        Request::MoveSurface { surface, x, y } => plan::move_surface(show, &surface, x, y),
+        Request::MoveFixture { fixture, x, y } => plan::move_fixture(show, &fixture, x, y),
+        Request::TurnFixtures { targets, angle } => plan::turn_fixtures(show, &targets, angle),
         Request::LaunchScene { scene } => {
             let i = names::find(show.scenes.iter().map(|s| s.name.as_str()), &scene, "La scène", "list_scenes")?;
             show.launch_scene(i);
@@ -173,18 +214,25 @@ fn answer(show: &mut Show, history: &History, request: Request) -> Result<String
         }
         Request::Blackout => {
             show.blackout = true;
-            Ok("NOIR D'URGENCE déclenché : toute la lumière est coupée. Seul un humain peut le lever.".to_owned())
+            let lasers = if show.has_laser() { " Les lasers sont coupés aussi : après le noir, seul un humain peut les rallumer." } else { "" };
+            Ok(format!("NOIR D'URGENCE déclenché : toute la lumière est coupée. Seul un humain peut le lever.{lasers}"))
         }
         Request::SetVideo { on } => {
             show.video_on = on;
             Ok(if on { "sorties vidéo envoyées sur leurs écrans" } else { "sorties vidéo retirées des écrans" }.to_owned())
         }
+        Request::StartTimeline { timeline } => start_timeline(show, &timeline),
+        Request::PauseTimeline => pause_timeline(show),
+        Request::StopTimeline => Ok(stop_timeline(show)),
+        Request::SetAuto { on } => Ok(set_auto(show, on)),
+        Request::CutLasers => Ok(cut_lasers(show)),
         Request::Undo | Request::Redo => Err("annuler et refaire passent par l'historique de la fenêtre".to_owned()),
+        Request::SetTempoSource { .. } | Request::SetVideoSound { .. } | Request::SetSoundVolume { .. } | Request::SetOscLink { .. } | Request::SaveShow => Err("ce réglage de l'ordinateur passe par la fenêtre".to_owned()),
     }
 }
 
 /// A level checked: 0 to 1, a number.
-fn unit(value: f32, field: &str) -> Result<f32, String> {
+pub(super) fn unit(value: f32, field: &str) -> Result<f32, String> {
     if value.is_finite() && (0.0..=1.0).contains(&value) {
         Ok(value)
     } else {
@@ -301,6 +349,49 @@ fn surface_index(show: &Show, surface: &str) -> Result<usize, String> {
     names::find(show.surfaces.iter().map(|s| s.name.as_str()), surface, "La surface", "list_surfaces")
 }
 
+/// A surface that plays something: a mask only hides, and the inspector
+/// offers it nothing to play.
+fn playing_surface(show: &Show, surface: &str) -> Result<usize, String> {
+    let i = surface_index(show, surface)?;
+    if show.surfaces[i].mask {
+        return Err(format!("« {} » est un masque : il cache ce qui est dessous et ne joue rien. Rien n'a été fait.", show.surfaces[i].name));
+    }
+    Ok(i)
+}
+
+/// The blend mode the AI names, in French or in English.
+fn blend_named(mode: &str) -> Result<usize, String> {
+    let folded = fold(mode);
+    match folded.as_str() {
+        "normal" => Ok(NORMAL),
+        "addition" | "add" | "additif" => Ok(ADDITION),
+        "screen" => Ok(SCREEN),
+        _ if folded.starts_with("produit") || folded.starts_with("multipl") => Ok(PRODUCT),
+        _ if folded.starts_with("ecran") => Ok(SCREEN),
+        _ => Err(format!("fusion « {mode} » inconnue : Normal, Addition, Produit ou Écran. Rien n'a été fait.")),
+    }
+}
+
+fn set_surface_blend(show: &mut Show, surface: &str, mode: &str) -> Result<String, String> {
+    let chosen = blend_named(mode)?;
+    let i = playing_surface(show, surface)?;
+    // As the inspector's « Fusion »: by hand.
+    show.set_by_hand(Setting::SurfaceBlend(i), Value::Index(Some(chosen)));
+    Ok(format!("fusion {} sur « {} »", crate::state::BLEND_MODES[chosen], show.surfaces[i].name))
+}
+
+/// The volume of the video a surface plays, as its « Lecture ici » row
+/// (shown only while it plays a video).
+fn set_surface_volume(show: &mut Show, surface: &str, level: f32) -> Result<String, String> {
+    let level = unit(level, "level")?;
+    let i = playing_surface(show, surface)?;
+    if show.live.media(Setting::SurfaceMedia(i)).and_then(|m| show.video_file(m)).is_none() {
+        return Err(format!("la surface « {} » ne joue pas de vidéo : son volume ne servirait à rien. Rien n'a été fait.", show.surfaces[i].name));
+    }
+    show.set_by_hand(Setting::SurfaceVideo(i, VideoKey::Volume), Value::Number(level));
+    Ok(format!("volume {:.0} % sur « {} » (sous le volume général)", level * 100.0, show.surfaces[i].name))
+}
+
 fn set_surface_media(show: &mut Show, surface: &str, media: Option<&str>) -> Result<String, String> {
     let i = surface_index(show, surface)?;
     let chosen = match media {
@@ -374,4 +465,72 @@ fn create_cue(show: &mut Show, name: &str, targets: &[String]) -> Result<String,
         cue.name.clone_from(&name);
     }
     Ok(format!("cue « {name} » créée (n° {}) avec les réglages de {}", show.cues.len(), names::said(targets)))
+}
+
+// ------------------------------------------------------- big timelines
+
+fn timeline_index(show: &Show, timeline: &str) -> Result<usize, String> {
+    names::find(show.timelines.iter().map(|t| t.name.as_str()), timeline, "La grande timeline", "list_timelines")
+}
+
+/// The name of the big timeline in place, if one is.
+fn in_place(show: &Show) -> Option<(usize, String)> {
+    let index = show.running_timeline()?.index;
+    Some((index, show.timelines.get(index)?.name.clone()))
+}
+
+/// As the palette's « Lancer la timeline »: from its start, in place of
+/// the one there.
+fn start_timeline(show: &mut Show, timeline: &str) -> Result<String, String> {
+    let i = timeline_index(show, timeline)?;
+    show.start_timeline(i, 0.0);
+    let waits = matches!(show.running_timeline().map(|r| r.going), Some(Going::Waiting { .. }));
+    Ok(format!("grande timeline « {} » lancée{}", show.timelines[i].name, if waits { " : elle part au début de la mesure suivante" } else { "" }))
+}
+
+/// The transport's play and pause, for the timeline in place only (the
+/// AI starts another with `start_timeline`).
+fn pause_timeline(show: &mut Show) -> Result<String, String> {
+    let Some((index, name)) = in_place(show) else {
+        return Err("aucune grande timeline en place : lances-en une avec start_timeline. Rien n'a été fait.".to_owned());
+    };
+    let ended = show.running_timeline().is_some_and(|r| r.going == Going::Ended);
+    show.toggle_timeline(index);
+    Ok(match show.running_timeline().map(|r| r.going) {
+        Some(Going::Paused) => format!("grande timeline « {name} » en pause"),
+        Some(_) if ended => format!("grande timeline « {name} » relancée depuis son début"),
+        Some(_) => format!("grande timeline « {name} » relancée là où elle était"),
+        None => format!("grande timeline « {name} » retirée : elle attendait encore sa mesure"),
+    })
+}
+
+fn stop_timeline(show: &mut Show) -> String {
+    let Some((_, name)) = in_place(show) else { return "aucune grande timeline en place : rien à retirer".to_owned() };
+    show.stop_timeline();
+    format!("grande timeline « {name} » retirée : la scène continue")
+}
+
+// ------------------------------------------------ auto and the lasers
+
+/// As the top bar's « Auto » button (the AI asked: no question on screen).
+fn set_auto(show: &mut Show, on: bool) -> String {
+    if show.auto.on == on {
+        return format!("l'enchaînement auto était déjà {}", if on { "lancé" } else { "arrêté" });
+    }
+    show.set_auto(on);
+    if !on {
+        return "enchaînement auto arrêté : la scène en cours reste".to_owned();
+    }
+    let waits = if show.running_timeline().is_some() { " Il attend que la grande timeline en place soit retirée." } else { "" };
+    format!("enchaînement auto lancé : une nouvelle scène tous les {} temps, dans l'ordre de la liste.{waits}", show.auto.settings.beats)
+}
+
+/// The lasers' switch off; nothing here lights it.
+fn cut_lasers(show: &mut Show) -> String {
+    if !show.has_laser() {
+        return "ce show n'a pas de laser : rien à couper".to_owned();
+    }
+    let was_on = show.laser_on;
+    show.cut_lasers();
+    if was_on { "lasers coupés. Seul un humain peut les rallumer, depuis l'écran." } else { "les lasers étaient déjà coupés" }.to_owned()
 }

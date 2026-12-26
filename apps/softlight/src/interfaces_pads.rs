@@ -40,7 +40,7 @@ pub fn pads_section(ui: &mut Ui, show: &mut Show, pads: &Pads) {
         hint(ui, "Aucune manette. Branche-la en USB ou associe-la en Bluetooth (PS5 : maintenir Create et PS) : elle apparaît ici en une seconde. Avec DS4Windows ou DSX, softlight voit la manette Xbox virtuelle qu'ils créent.");
     }
     mapping(ui, show);
-    hint(ui, "Assigner un réglage à la manette : le piano à droite d'un réglage de l'inspecteur, puis un bouton ou une gâchette (comme pour le MIDI). Les sticks tournent les lyres sélectionnées : plus on pousse, plus elles vont vite.");
+    hint(ui, "Assigner un réglage à la manette : clic droit sur un réglage de l'inspecteur, « Assigner au MIDI », puis un bouton ou une gâchette (comme pour le MIDI). Les sticks tournent les lyres sélectionnées : plus on pousse, plus elles vont vite.");
 }
 
 /// One pad: its light, name, how it is read, its switch, its live view.

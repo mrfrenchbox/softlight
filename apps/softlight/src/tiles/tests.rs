@@ -147,6 +147,21 @@ fn a_standard_colour_is_mixed_or_taken_from_the_nearest_slot() {
 }
 
 #[test]
+fn a_cmy_lyre_mixes_a_standard_colour_and_leaves_its_wheel() {
+    use sl_show::Attribute as Real;
+    use sl_show::fixture_type::{Home, Resolution::Coarse, mode};
+    let [c, m, y] = sl_show::CMY_FLAGS.map(|name| Real::Other(name.to_owned()));
+    let layout = [Real::Dimmer, c, m, y, Real::ColorWheel].map(|a| (a, Coarse, Home::ZERO));
+    let cmy = sl_show::FixtureType { manufacturer: "Test".to_owned(), name: "Lyre CMY".to_owned(), modes: vec![mode("Standard", &layout)], wheels: Vec::new() };
+    let (mut show, _) = rig_with(vec![cmy]);
+    let lyre = show.elements.len() - 1;
+    let red = find(&show, Family::Color, "Rouge");
+    click(&mut show, &[lyre], &red);
+    assert_eq!(show.live.color(Setting::FixtureColor(lyre), Color32::WHITE), Color32::from_rgb(255, 0, 0), "mixed with its flags");
+    assert!(!show.live.contains(Setting::Attr(lyre, Attribute::ColorWheel)), "its wheel stays where it is");
+}
+
+#[test]
 fn a_wheel_slot_gives_led_fixtures_its_colour() {
     let (mut show, _) = rig();
     let violet = tiles(&show).into_iter().find(|t| t.label == "Violet" && t.row.contains("Hero")).unwrap();
@@ -209,6 +224,22 @@ fn a_ready_position_aims_each_head_and_is_held_by_hand() {
     assert!(active(&mut show, &HEROES, &center));
     assert!(!active_named(&mut show, &HEROES, Family::Position, "Public"));
     assert!(!show.live.contains(Setting::Attr(RGB, Attribute::Pan)), "a LED does not move");
+}
+
+#[test]
+fn viser_ici_turns_each_head_towards_the_point_and_leaves_its_movement() {
+    let (mut show, _) = rig();
+    play(&mut show, &HEROES, Family::Movement, "Cercle");
+    let moving = show.live.effect(Setting::AttrFx(0, Attribute::Pan));
+    assert!(moving.is_some());
+    // Between the two Heroes, at x = 2 and 5: they turn towards each other.
+    let changes = aim_at(&show, &HEROES, egui::Pos2::new(3.5, show.elements[0].pos.y + 2.0), show.tile_choices);
+    give(&mut show, changes);
+    let pan = |i: usize| show.live.number(Setting::Attr(i, Attribute::Pan), 0.5);
+    assert!(pan(0) > 0.5 && pan(1) < 0.5, "{} {}", pan(0), pan(1));
+    assert!((pan(0) + pan(1) - 1.0).abs() < 1e-3, "the point is halfway");
+    assert_eq!(show.live.effect(Setting::AttrFx(0, Attribute::Pan)), moving);
+    assert!(show.held_by_hand(Setting::Attr(1, Attribute::Tilt)));
 }
 
 #[test]

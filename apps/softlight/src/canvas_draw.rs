@@ -1,6 +1,7 @@
 //! Drawing of the canvas: the stage and its grid (its step follows the
 //! zoom, `canvas/view.rs`), LED bars, moving heads with their beams (the
 //! spot or the wash look, from the real type: `Show::fixture_look`),
+//! lasers with their fan of rays (`canvas_laser.rs`),
 //! selection and hover outlines, the lasso. Surfaces and output
 //! frames are drawn by their own modules, bars too (`canvas_bar`, turned
 //! as they lie: `model::Bar`). The canvas doubles as a live view: every
@@ -47,7 +48,7 @@ const LABEL_ZOOM: f32 = 38.0;
 /// Room between a fixture and its outline, in screen points.
 const OUTLINE_GAP: f32 = 3.0;
 /// Body colour of fixtures.
-const BODY: Color32 = Color32::from_rgb(0x2A, 0x2C, 0x31);
+pub const BODY: Color32 = Color32::from_rgb(0x2A, 0x2C, 0x31);
 
 /// Maps stage metres to screen points.
 #[derive(Debug, Clone, Copy)]
@@ -267,9 +268,16 @@ pub fn element_rect(element: &Element, look: Look, t: Transform) -> Rect {
     element_box(element, look, t).bounds()
 }
 
-/// `element_box` of the show's fixture `index` (nothing if there is none).
+/// `element_box` of the show's fixture `index` where it is now (nothing if
+/// there is none).
 #[must_use]
 pub fn fixture_box(show: &Show, index: usize, t: Transform) -> Option<OnScreen> {
+    show.element_out(index).map(|e| element_box(&e, show.fixture_look(index), t))
+}
+
+/// The same at its place on the plan, where a hand reshapes it.
+#[must_use]
+pub fn plan_box(show: &Show, index: usize, t: Transform) -> Option<OnScreen> {
     show.elements.get(index).map(|e| element_box(e, show.fixture_look(index), t))
 }
 
@@ -289,15 +297,19 @@ fn in_view(view: Rect, rect: Rect, kind: Kind, zoom: f32) -> bool {
 /// asks (`PixelMap::fixture_color`), the very function its DMX is made with
 /// (`patch_bridge/light.rs`): what is drawn is what is sent.
 pub fn draw_element(painter: &Painter, scene: &Scene<'_>, pixels: &PixelMap<'_>, index: usize, hl: Highlight) {
-    let Some(element) = scene.show.elements.get(index) else { return };
+    let Some(element) = scene.show.element_out(index) else { return };
+    let element = element.as_ref();
     let look = scene.show.fixture_look(index);
     let rect = element_rect(element, look, scene.t);
-    if !in_view(painter.clip_rect(), rect, element.kind, scene.t.zoom) {
+    // A laser's rays reach as far as a moving head's beams.
+    let laser = scene.show.is_laser(index);
+    if !in_view(painter.clip_rect(), rect, if laser { Kind::MovingHead } else { element.kind }, scene.t.zoom) {
         return;
     }
     let level = scene.show.fixture_level(index);
     let body = element_box(element, look, scene.t);
     match (element.kind, look) {
+        _ if laser => crate::canvas_laser::draw_laser(painter, scene, pixels, (index, element), body, level * strobe_gate(scene, index)),
         (Kind::LedBar, _) => canvas_bar::draw_bar(painter, scene, pixels, (index, element), body, level * strobe_gate(scene, index)),
         (Kind::MovingHead, Look::Spot) => draw_spot(painter, scene, pixels, (index, element), rect, level),
         (Kind::MovingHead, Look::Wash) => draw_wash(painter, scene, pixels, (index, element), rect, level),
@@ -483,7 +495,7 @@ mod tests {
     use crate::fixtures::{BAR, SPOT, WASH};
 
     fn fixture(kind: Kind, profile: crate::fixtures::Profile) -> Element {
-        Element { name: "Projecteur".to_owned(), kind, profile, group: None, pos: Pos2::new(10.0, 6.0), address: "—".to_owned(), locked: false, fixture: None, bar: crate::model::Bar::DEFAULT }
+        Element { name: "Projecteur".to_owned(), kind, profile, group: None, pos: Pos2::new(10.0, 6.0), address: "—".to_owned(), locked: false, fixture: None, bar: crate::model::Bar::DEFAULT, laser: None }
     }
 
     #[test]

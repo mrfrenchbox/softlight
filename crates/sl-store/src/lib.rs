@@ -225,7 +225,8 @@ mod tests {
             "UPDATE fixtures SET channel = NULL WHERE id = 101",
             "UPDATE meta SET value = 'NaN' WHERE key = 'master'",
             "DELETE FROM meta",
-            "UPDATE fixture_types SET id = 10 WHERE id = 1",
+            // A gap in the numbering, whatever the number of built-in types.
+            "UPDATE fixture_types SET id = (SELECT MAX(id) + 1 FROM fixture_types) WHERE id = 1",
             "DELETE FROM channels WHERE type_id = 3 AND position = 0",
             "UPDATE channels SET offset = 0 WHERE type_id = 3 AND position = 1",
             "UPDATE fixtures SET universe = 'beaucoup' WHERE id = 101",

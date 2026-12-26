@@ -10,7 +10,7 @@ Au lancement, softlight rouvre le dernier show. **Rien ne part tant que tu ne le
 
 ## L'écran
 
-- **Barre du haut** : menu ☰ (annuler, refaire, nouveau, ouvrir, enregistrer, show de démo), Édition / Live, les vues (Canevas, Patch, Interfaces), le tempo, puis à droite **Vidéo**, **DMX**, le master (il n'agit que sur les intensités) et le **Noir** d'urgence.
+- **Barre du haut** : menu ☰ (annuler, refaire, nouveau, ouvrir, enregistrer, show de démo), Édition / Live, les vues (Canevas, Patch, Interfaces), le tempo, puis à droite **Vidéo**, **Laser** (seulement si le show a un laser), **DMX**, le master (il n'agit que sur les intensités) et le **Noir** d'urgence. Quand la fenêtre est trop étroite pour tout écrire, les boutons se raccourcissent (« Vidéo », « Laser », « DMX », sans le mot « Master » ni le nom du logiciel) : l'icône et la couleur disent toujours l'état, le texte complet reste au survol. Quand même les boutons raccourcis ne tiennent pas (la fenêtre d'un portable, surtout avec un laser), la barre passe sur deux lignes : en haut le menu, les vues et tout ce qui sort, le **Noir** toujours en haut à droite ; en dessous le tempo, « Auto » et la recherche. Elle revient sur une ligne dès que la fenêtre s'élargit.
 - **À gauche**, un onglet par sorte de chose : Surfaces, Lyres, Fixes, Groupes, Sorties, Médias. Lyres réunit toutes les lyres (spot, beam, wash, hybride). Fixes réunit les projecteurs fixes : barres LED, PAR, gradateurs, blinders, strobes.
 - **Au centre**, le canevas : le plateau vu de dessus (public en bas), les surfaces de projection, les cadres bleus des sorties vidéo, les projecteurs. On peut aussi poser des choses à côté du plateau (un pont de face, un écran latéral).
 - **À droite**, l'inspecteur de ce qui est sélectionné.
@@ -46,7 +46,7 @@ Au lancement, softlight rouvre le dernier show. **Rien ne part tant que tu ne le
 ## Ajouter des projecteurs
 
 1. Dans l'onglet Lyres ou Fixes : **Ajouter des projecteurs** (ou vue Patch → Ajouter).
-2. Le type : intégré (gradateur, LED RGB, RGBW, lyre basique, barres LED de 8, 16 ou 32 pixels) ou **Fichier GDTF…** (le fichier du fabricant, sur gdtf-share.com). Dans un show enregistré avant les barres LED, elles sont à la fin de la liste : en choisir une l'ajoute au patch.
+2. Le type : intégré (gradateur, LED RGB, RGBW, lyre basique, barres LED de 8, 16 ou 32 pixels, laser DMX générique : voir « Lasers ») ou **Fichier GDTF…** (le fichier du fabricant, sur gdtf-share.com). Dans un show enregistré avant les barres LED ou le laser, ces types sont à la fin de la liste : en choisir un l'ajoute au patch.
 3. Mode, onglet du canevas, nombre, premier numéro, nom, puis l'adresse : **Patcher** (décoché, ils arrivent sans adresse), **Univers** et **Adresse de départ** (de 1 à 512), avec à côté les canaux pris (« 1 → 11, 11 canaux chacun ») ; « Première libre » trouve la place. Ils sont adressés à la suite et passent à l'univers suivant quand l'un est plein.
 4. **Onglet du canevas** (« Lyres » ou « Fixes ») suit le type choisi : un type avec pan ou tilt va dans Lyres ; sans pan ni tilt (PAR LED, gradateur, blinder, strobe), dans Fixes. Un clic sur l'autre bouton le fixe. Depuis la vue Patch aussi.
 5. **Groupe** : par défaut un nouveau groupe portant le nom des projecteurs. Si l'onglet a déjà un groupe de ce nom, ils le rejoignent. Tu peux aussi choisir un autre groupe de l'onglet, ou « Aucun groupe ». La ligne sous le formulaire dit où ils iront avant que tu cliques.
@@ -61,6 +61,7 @@ Un projecteur du patch par ligne, sous des titres de colonnes : **N°**, **Nom**
 - Clic sur le numéro ou le nom : sélectionne la ligne ; Ctrl ou Maj + clic en ajoute ou en retire.
 - **Supprimer** (ou la touche Suppr) : enlève la sélection **du patch et du plan**, avec la même question, les mêmes refus (Live, cadenas) et la même annulation (Ctrl+Z) que sur le plan. Voir « Supprimer des projecteurs ».
 - **Dépatcher** : enlève seulement l'adresse. Le projecteur reste dans le patch et sur le plan, mais ne reçoit plus de DMX. **Patcher** lui redonne la première adresse libre de l'univers 1.
+- **DIP** : les interrupteurs à lever sur l'appareil pour son adresse (« Adresse 33 : lever 1, 6 »). Un clic sur un interrupteur le note en panne : softlight propose alors l'adresse libre la plus proche qui s'en passe. Cette note est oubliée à la fermeture.
 - Sous le tableau, **Sur le plan, hors patch (N)** (replié) liste les projecteurs du plan qui ne sont pas dans le patch : ceux du show de démo, ou ceux qu'une ancienne version laissait sur le plan après « Retirer ». Chacun a son bouton **Supprimer**, et « Supprimer les N » les enlève tous du plan, avec la même question.
 - Le résumé « U1.017 » reste utilisé ailleurs (liste des projecteurs, ligne sous la fenêtre d'ajout) : univers 1, adresse 17.
 
@@ -84,6 +85,11 @@ En Live, le patch est verrouillé comme le plan : ni ajout, ni retrait, ni chang
   - Un show enregistré avant s'ouvre avec ses barres comme avant : horizontales, 1,10 m, pixel 1 à gauche. Un angle ou une taille impossibles dans un fichier abîmé sont remis d'aplomb à l'ouverture, avec un message.
 - Laisse le pointeur immobile une demi-seconde sur un projecteur : une petite étiquette dit son nom, son groupe, son adresse et sa sortie. Elle se pose à côté du pointeur, jamais dessous, disparaît dès qu'un bouton est enfoncé ou qu'un menu est ouvert, et ne prend jamais le clic : tu peux toujours cliquer ou faire un clic droit sur le projecteur.
 - **Clic droit** sur le plan : sur un projecteur (voir « Lyres et Fixes »), sur une surface (ajustements, zoom, actions de la surface), sur le cadre d'une sortie (dupliquer, changer de type, supprimer), sur le vide (ajouter une surface, Tout voir, taille du plateau, tout sélectionner). Ce qui est sous le pointeur quand le bouton descend décide du menu ; il s'ouvre au relâcher. La molette enfoncée et Espace + glisser déplacent toujours la vue.
+- **Retoucher une forme** (onglet Surfaces, en Édition, surface sélectionnée et sans cadenas) :
+  - **Double-clic sur un bord** : un point s'ajoute à cet endroit. Un petit rond montre d'avance où il va se poser. **Clic droit sur un point** : il s'enlève, tant qu'il en reste assez pour faire une forme. Pareil pour les bords et les points d'une découpe. Chaque geste s'annule avec Ctrl+Z.
+  - Un quad qui a un point de plus ou de moins devient une forme libre. S'il était en perspective, son image ne suit plus cette perspective : la barre d'état le dit, et Ctrl+Z la rend.
+  - **Loupe** : pendant qu'un point bouge, un carré à côté montre l'endroit agrandi 5 fois. Avec les flèches du clavier, elle reste 1,5 seconde après le dernier appui.
+  - **Au mur** : avec **Curseur sur les sorties** (touche C), la vraie projection montre le contour de la surface sélectionnée et une grande croix sur le point que tu places, même quand l'aimant ou le mode fin l'écarte de la souris. Le reste du temps, la croix suit la souris. Jamais en Live.
 - **Sur Windows** : la molette zoome (souris comme pavé tactile) ; Espace + glisser ou la molette enfoncée déplacent la vue.
 - **Sur Mac** : deux doigts sur le trackpad déplacent le plan, pincer zoome. Une molette de souris zoome, Espace + glisser déplace. Une Magic Mouse, et certains pilotes de souris à défilement doux, déplacent le plan au lieu de zoomer. Ctrl (ou ⌘) + molette zoome toujours.
 
@@ -101,9 +107,19 @@ Ctrl+Z remet l'ancienne taille et tout ce qui avait bougé (voir « Annuler et r
 ### Les nouveaux éléments
 
 - Une nouvelle surface, une nouvelle sortie ou un SVG importé arrive au milieu de ce que tu regardes.
-- Un SVG importé est ramené à 8 m de large au plus, et à 80 % du plateau au plus. Un import crée au plus 64 surfaces, et chaque contour est simplifié à 2000 points au plus ; la barre d'état dit ce qui a été ignoré ou simplifié. L'export SVG prend le plateau comme page : ce qui dépasse du plateau sort de la page. La réussite ou l'échec d'un import, d'un export, ou d'un changement de taille du plateau refusé, s'affiche dans la barre d'état.
+- **Import SVG** : c'est la **page** du fichier qui est posée sur le plan, pas seulement le dessin. Des fichiers dessinés sur la même page arrivent donc à la même échelle et bien placés entre eux (importe-les sans déplacer la vue). Une page qui a les proportions du plateau **est** le plateau : chaque forme arrive à sa vraie place ; c'est le cas de ce que softlight exporte. Toute autre page est ramenée à 8 m de large au plus, et à 80 % du plateau au plus, au milieu de la vue.
+- Un trou dans un tracé (un cadre, la lettre O, un mur et sa porte) devient une **découpe** de la surface, pas une surface de plus. Un import crée au plus 64 surfaces de 64 découpes, et chaque contour est simplifié à 2000 points au plus ; la barre d'état dit ce qui a été ignoré ou simplifié. L'export SVG prend le plateau comme page : ce qui dépasse du plateau sort de la page. La réussite ou l'échec d'un import, d'un export, ou d'un changement de taille du plateau refusé, s'affiche dans la barre d'état.
 
 ## L'inspecteur des projecteurs
+
+### Épinglés en haut, le reste replié
+
+- En haut, **Épinglés** : les réglages que tu touches le plus. Au départ, l'intensité.
+- Clic droit sur un réglage (son nom ou son curseur), **Épingler en haut** : il passe dans les épinglés, dans l'ordre où tu les épingles. Clic droit sur le titre d'une section (Dimmer, Position, Couleur, Gobo, Faisceau, Laser), **Épingler en haut** : la section entière reste ouverte en haut, par exemple les pastilles de couleur ou le joystick. **Ne plus épingler** au même endroit.
+- Ce sont des réglages de cet ordinateur, gardés d'un lancement à l'autre et pour tous les shows ; un épinglé que la sélection n'a pas ne s'affiche pas. Les autres canaux d'un fichier GDTF (shows automatiques, programmes…) ne s'épinglent pas : ils changent d'un modèle à l'autre.
+- Les autres sections sont repliées au départ. Un clic sur leur titre les ouvre ou les replie ; softlight s'en souvient jusqu'à ce que tu le fermes.
+- Le clic droit d'un réglage propose aussi **Assigner au MIDI** (ou à la manette) et **Effet au tempo** (**Arrêter l'effet au tempo** quand il tourne). Il s'ouvre au relâché du bouton, même si la souris a un peu bougé.
+- Devant le nom d'un réglage, un piano dit qu'un contrôle le pilote (son survol dit lequel, et la touche de la manette) ; un métronome, qu'un effet au tempo le fait bouger. Sous un effet en cours, **Arrêter l'effet** l'arrête d'un clic.
 
 Avec un seul projecteur :
 
@@ -121,10 +137,10 @@ Avec des projecteurs de modèles différents :
 
 Pour tous :
 
-- Les familles (Dimmer, Position, Couleur, Gobo, Faisceau) se replient, et gardent leur état. Elles gardent l'intensité, le shutter, les couleurs, les presets de position et la ligne Palettes.
-- **Valeurs manuelles**, replié au départ : tous les autres canaux, valeur par valeur, rangés par famille (Position, Couleur, Gobo, Faisceau, Focus, Autres), avec leurs boutons nommés, leur MIDI et leur effet au tempo. C'est pour tester un canal ; pour jouer, le panneau **Palettes** en bas.
-- La ligne **Couleur** nomme le vrai système : RGB, RGBW, RGBA, RGBWA, CMY, CMY + roue, Roue de couleurs, Blanc, Pas de couleur. Les pastilles de couleur ne partent en DMX que vers le rouge, le vert, le bleu et le blanc. Une note le dit quand un projecteur ne peut pas les suivre (roue seule, CMY, pas de couleur) et quand l'ambre reste à sa valeur de repos.
-- **Autres canaux**, replié au départ, liste par leur nom GDTF les canaux que softlight ne sait pas encore régler (ambre, le rouge sans vert ni bleu, un neuvième canal « autre » et les suivants…).
+- Les familles (Dimmer, Position, Couleur, Gobo, Faisceau) sont repliées au départ, sauf celles que tu épingles. Elles gardent l'intensité (quand elle n'est pas épinglée), le shutter, les couleurs, les presets de position et la ligne Palettes.
+- **Valeurs manuelles**, replié au départ : tous les autres canaux qui ne sont pas épinglés, valeur par valeur, rangés par famille (Position, Couleur, Gobo, Faisceau, Focus, Autres), avec leurs boutons nommés, et leur MIDI et leur effet au tempo par le clic droit. C'est pour tester un canal ; pour jouer, le panneau **Palettes** en bas.
+- La ligne **Couleur** nomme le vrai système : RGB, RGBW, RGBA, RGBWA, CMY, CMY + roue, Roue de couleurs, Blanc, Pas de couleur. Les pastilles de couleur partent en DMX vers le rouge, le vert, le bleu, le blanc, l'ambre et les drapeaux CMY. Le blanc que les trois couleurs partagent va à la LED blanche ; avec un ambre, le blanc reste sinon sur le rouge, le vert et le bleu, et l'ambre prend la part chaude de la couleur (un orange l'allume seul, un jaune avec la moitié du vert). Sur une lyre CMY, la couleur règle les drapeaux (le blanc les ouvre tous) et sa luminosité passe par le gradateur, avec l'intensité ; une lyre « CMY + roue » laisse sa roue ouverte. Un drapeau réglé à la main dans « Valeurs manuelles » passe devant la couleur. Une note le dit quand un projecteur ne peut pas suivre les pastilles (roue seule, pas de couleur) et quand un ambre reste à sa valeur de repos (sans rouge, vert et bleu à côté).
+- **Autres canaux**, replié au départ, liste par leur nom GDTF les canaux que softlight ne sait pas encore régler (un ambre sans rouge, vert et bleu, un rouge sans vert ni bleu, un neuvième canal « autre » et les suivants…).
 - Un réglage jamais touché part de la valeur de repos du projecteur : le zoom d'une « Lyre basique » affiche 50 %, sa vitesse P/T 0 %. L'intensité repose toujours à 0. Un réglage que plus aucune scène ni cue ne pilote revient à sa valeur de repos.
 - Sur le plan, un projecteur du patch clignote à la vraie vitesse de son strobe quand son fichier la donne, s'éteint quand son shutter est fermé, et ne montre ni prisme, ni frost, ni iris, ni gobo qu'il n'a pas. Les valeurs réglées avant restent dans le fichier. Un iris que rien ne règle est dessiné ouvert.
 - Dans une timeline, **Animer un réglage** propose les vrais réglages de chaque projecteur, pour les 8 premiers de la sélection seulement : le menu le dit. Une nouvelle cue ne garde aucun réglage qu'un projecteur ne peut pas utiliser.
@@ -217,6 +233,7 @@ Dans le panneau du bas, menu en haut à gauche, choisis **Palettes**. Tout ce qu
 
 - **Public** : chaque faisceau droit vers le public devant lui, à hauteur des yeux.
 - **Centre scène** : tous les faisceaux se croisent au milieu du plateau, au sol.
+- **Un point de ton choix** : clic droit sur le plan (dans le vide ou sur une surface), **Viser ici**. Les lyres sélectionnées, ou toutes si aucune ne l'est, pointent cet endroit du sol, chacune depuis sa place. Un mouvement en cours continue autour de ce point : « Vague pan » avec « Ensemble » puis « Viser ici » donne des faisceaux qui se croisent toujours.
 - **Plafond** : le plus haut que la lyre peut, en penchant vers le lointain (jamais vers le public).
 - **Sol devant** : le sol au nez de scène, devant chaque lyre.
 - **Croisé** : les deux moitiés du groupe en miroir : la première lyre vise devant la dernière, et ainsi de suite.
@@ -251,16 +268,35 @@ Avec la case **Pixel mapping** de l'inspecteur (section Couleur), un projecteur 
 
 | Projecteur | En pixel mapping |
 |---|---|
-| RGB, RGBW (une lyre RGB comprise) | La couleur de l'image |
+| RGB, RGBW, RGBA, RGBWA (une lyre RGB comprise) | La couleur de l'image |
+| Lyre CMY, ou CMY + roue | La couleur de l'image sur ses drapeaux, sa luminosité sur le gradateur ; la roue reste ouverte |
 | Gradateur seul, blanc seul | La luminosité de l'image |
-| Lyre à roue de couleurs, ou CMY | Rien pour l'instant : elle garde sa couleur. Seul le plan montre l'image, et l'inspecteur le dit |
+| Lyre à roue de couleurs seule | Rien pour l'instant : elle garde sa couleur. Seul le plan montre l'image, et l'inspecteur le dit |
 
 - **Barres LED intégrées** : 8, 16 ou 32 pixels, en RGB ou RGBW. Quatre modes : « Pixels », « Gradateur + pixels » (un canal de gradateur pour toute la barre, en premier), « Une couleur », « Gradateur + une couleur ». Choisis celui qui est réglé sur ta barre.
 - **Barres en GDTF** : les modes « pixels » du fichier sont proposés, avec leur vrai nombre de canaux. Une lyre à plusieurs têtes est lue de la même façon. L'inspecteur écrit le nombre de pixels après le nombre de canaux. Un pixel qui dépasserait le canal 512 n'est pas pris, et une note le dit à l'ajout. Un mode dont un canal de tout le projecteur dépasse le canal 512, ou dont les cellules sont imbriquées avec des canaux à chaque niveau, est refusé, avec sa raison. Le pixel 1 d'une barre est celui de sa première adresse, quel que soit l'ordre du fichier.
-- Sur le plan, une barre est couchée de gauche à droite : le pixel 1 est à gauche. Elle mesure toujours 1,10 m, et ne tourne pas encore.
+- Sur le plan, une barre ajoutée est couchée de gauche à droite, longue de 1,10 m, le pixel 1 à gauche. Elle se tourne et s'étire ensuite comme dans la vraie déco (voir « Le plan », tubes et barres).
 - Sans pixel mapping, tous les pixels prennent la couleur du projecteur.
 - Quand la fenêtre de softlight est **réduite**, la carte graphique ne dessine plus : les couleurs lues dans l'image restent celles de la dernière image. La lumière continue, avec ces couleurs. Les fondus d'intensité, eux, continuent.
-- Le pixel mapping lit la surface du dessus seulement, sans tenir compte des bords adoucis, de la fusion Addition ni du mélange avec la surface du dessous.
+- Là où des surfaces se superposent, le pixel mapping les mélange comme les sorties vidéo : opacité et fusion (Normal, Addition, Produit, Écran). Il ne tient pas encore compte des bords adoucis d'une surface.
+
+## Lasers
+
+Un laser de soirée piloté en DMX (motifs, couleurs, taille, rotation, position) s'ajoute comme un projecteur et se règle dans les scènes, les cues et les timelines comme les autres. **softlight n'est pas un dispositif de sécurité** : garde la clé ou l'arrêt d'urgence du laser à portée de main, suis sa notice et les règles du lieu, et ne vise jamais le public ni les yeux.
+
+- **L'ajouter** : Ajouter des projecteurs, puis le type intégré « Laser DMX générique » ou **Fichier GDTF…**. Le type intégré a 4 modes : compare le tableau des canaux affiché sous le formulaire avec la notice du laser (même ordre, mêmes valeurs) ; sinon, choisis un autre mode. « C'est un laser » se coche tout seul quand le nom du type contient « laser » ou que le fichier GDTF décrit un laser ; sinon, coche-le toi-même. Un laser arrive dans Fixes, dans une petite boîte sur le plan.
+- **Le marquer après coup** : clic droit sur le projecteur, « C'est un laser » (en Édition). Ctrl+Z l'enlève. La marque est enregistrée avec le show.
+- **L'interrupteur « Laser »**, en haut à côté de « DMX », n'apparaît que si le show a un laser. Il est **coupé au lancement, à l'ouverture de chaque show**, et dès que le dernier laser est enlevé ; il n'est jamais enregistré. Coupé, rien ne sort des lasers, quoi que demandent les scènes : leur obturateur reste fermé et leurs autres canaux à 0, sauf la position (pan, tilt et leur vitesse), qui ne fait pas de lumière. Pour l'allumer : un clic, puis « Allumer les lasers » dans la question (la touche Entrée n'y répond pas). Allumé, le bouton est orange ; un clic le coupe aussitôt. « Couper les lasers » est aussi dans la recherche d'actions (Ctrl+K).
+- **Couper les lasers d'une touche** : clic droit sur le bouton « Laser », **Assigner au MIDI**, puis appuie sur une touche d'un contrôleur MIDI ou un bouton de la manette. Cette touche coupe les lasers à chaque appui, sans toucher au reste de la lumière, et ne les rallume jamais : seule la question à l'écran le fait. Sa lumière, sur le contrôleur, est allumée tant que les lasers peuvent sortir.
+- **Depuis le téléphone** : tant que les lasers sont allumés, un bandeau orange « Lasers allumés » propose **Couper les lasers**. Le téléphone ne peut pas les rallumer ; un téléphone invité n'a pas ce bandeau.
+- **Le noir d'urgence coupe les lasers pour de bon** : il coupe aussi l'interrupteur. Une fois le noir levé, les lasers restent éteints tant que tu ne les rallumes pas (un clic, puis la question) ; pendant le noir, la question ne permet pas de les allumer. Quel que soit celui qui déclenche le noir : clavier, bouton, manette, MIDI, téléphone ou IA.
+- **Le master à 0 les retient** comme le reste de la lumière : l'interrupteur reste allumé, ils reviennent quand tu remontes le master.
+- **L'inspecteur** d'un laser dit s'il est coupé ou allumé. L'intensité ouvre ou ferme son obturateur (à 0 : fermé). La partie « Laser » réunit motif, rotation, taille, couleur et position ; repliée au départ comme les autres, elle reste ouverte une fois épinglée (clic droit sur son titre). Pas de stroboscope.
+- **Sur le plan**, un laser qui sort dessine ses faisceaux ; une scène qui le demande alors qu'il est coupé le montre en pointillés gris.
+- Dans la vue Patch, son mode se lit « … · laser ». Un laser du patch qui n'est sur aucun plan est coupé lui aussi, si le nom de son type contient « laser ».
+- L'IA voit si les lasers sont allumés et règle un laser comme les autres projecteurs, mais elle ne peut jamais allumer l'interrupteur.
+
+**Le premier essai** : laser posé, faisceau vers un mur ou le plafond, personne devant, clé à portée de main. Vérifie que rien ne sort tant que l'interrupteur est coupé, puis que le laser s'éteint au noir et au master à 0, et qu'il reste éteint une fois le noir levé. Après un plantage de softlight ou de l'ordinateur, un boîtier réseau peut garder la dernière trame : c'est la clé du laser qui l'éteint à coup sûr.
 
 ## Envoyer le DMX
 
@@ -300,7 +336,7 @@ Ces pilotes sont écrits d'après le code libre d'OLA et de QLC+ et les document
 2. Barre du haut : **Vidéo arrêtée** → **Vidéo envoyée** : chaque sortie s'affiche en plein écran sur son écran. Le bouton passe à l'orange si aucune sortie n'a d'écran.
 3. En mode Édition, Échap sur une sortie la retire de son écran. **En Live, Échap ne fait rien sur une sortie**, pour qu'une touche ratée ne coupe pas une projection pendant le show : on l'arrête depuis son inspecteur ou avec le bouton Vidéo, qui les retire toutes.
 4. Une sortie qui s'ouvre ne prend pas le clavier : les raccourcis de la fenêtre principale continuent de marcher.
-5. Une surface qui ne joue rien est noire sur les sorties : le projecteur n'envoie pas de lumière à cet endroit.
+5. Une surface qui ne joue rien (pas de média, ou un fichier introuvable) est transparente : ce qui est dessous se voit, sur le plan, sur les sorties et pour les projecteurs en pixel mapping. Pour cacher ce qui est dessous, coche « Masque » sur la surface.
 6. Dans le calage d'une sortie, « Miroir vertical » retourne l'image de haut en bas. Un vidéoprojecteur accroché à l'envers demande « Rotation » 180°, pas un miroir ; 90° et 270° servent pour un vidéoprojecteur posé sur le côté. Les infobulles le rappellent.
 7. Une sortie est un **« Vidéoprojecteur »** ou un **« Écran LED »**. Le type se change en haut de son inspecteur, sans perdre ni la zone ni les réglages. Supprimer ou ajouter une sortie ne ferme pas les fenêtres des autres.
 8. **Dupliquer**, **supprimer** et changer de type : clic droit sur la sortie dans la liste ou sur son cadre, en bas de son inspecteur, ou dans la palette (Ctrl+K) quand elle est ouverte dans l'inspecteur. La copie reste en aperçu : un écran ne montre qu'une sortie. Une sortie verrouillée ne se supprime pas, et rien ne change en Live.
@@ -321,13 +357,30 @@ Ces pilotes sont écrits d'après le code libre d'OLA et de QLC+ et les document
 - Mire **« Dalles »** : chaque dalle numérotée, rangée par rangée depuis le haut à gauche, pour vérifier le câblage.
 - Un mur qui était un vidéoprojecteur garde son trapèze, son fondu et son niveau de noir : ils restent appliqués, et un bouton « Les retirer » les enlève.
 
-Pas encore : gamma, contraste et température de couleur par sortie, et le retard (réglable mais pas appliqué).
+### Retard d'une sortie
+
+- **Retard** (section Calage, pour les deux types) : la sortie montre son image plus tard, jusqu'à 500 ms, pour la caler sur une sortie plus lente (un processeur LED, un vidéoprojecteur qui met plus de temps à afficher). Règle-le à l'œil, avec la même vidéo sur les deux sorties. L'image retardée est exactement celle de la sortie sans retard. L'aperçu de l'inspecteur et le plan ne sont pas retardés.
+- Le **noir d'urgence n'est jamais retardé** : il coupe la sortie retardée en même temps que les autres. Quand il est levé, l'image revient avec le retard, comme sur la sortie lente.
+- Juste après avoir réglé le retard, ou quand la fenêtre change de taille, la sortie garde sa première image le temps du retard, puis repart.
+- Les images gardées sont sur la carte graphique, 256 Mo au plus par sortie, et seulement ce que le retard demande. Une très grande sortie avec un long retard (par exemple 3840 × 2160 à 500 ms) en garde moins : son image retardée change moins souvent, et l'inspecteur dit combien de fois par seconde.
+- Le son n'est pas retardé.
+
+Pas encore : gamma, contraste et température de couleur par sortie.
 
 Sur Mac, un écran « inaccessible » (en recopie, ou derrière certains docks) reste dans la liste mais ne reçoit jamais de sortie : passe-le en écran étendu.
 
 ## Médias
 
 Onglet **Médias** : un clic sur un média l'ouvre dans l'inspecteur (réglages par défaut des matériaux, variante, surfaces qui le jouent). Glisser un média sur une surface du canevas le joue dessus. Pour choisir ce que joue une surface, le plus simple est la **grille des médias** (ci-dessous). Une image ou une vidéo se règle sur la surface qui la joue (cadrage, couleur, fusion, effets).
+
+**Fusion** (inspecteur de la surface) : comment une surface se mélange à celles qui sont dessous.
+
+- **Normal** la pose par-dessus ; son opacité laisse voir ce qui est dessous.
+- **Addition** ajoute ses couleurs : son noir laisse voir dessous.
+- **Produit** multiplie : son blanc laisse voir dessous, son noir le cache. Pour assombrir, ou découper une forme dans une vidéo avec une image noir et blanc.
+- **Écran** fait l'inverse : son noir laisse voir dessous, son blanc éclaircit. Pour ajouter de la lumière sans tout brûler.
+
+Les sorties vidéo, le plan et le pixel mapping mélangent de la même façon, et le master comme le noir d'urgence ne comptent qu'une fois. Une surface en Produit au-dessus du vide est noire sur les sorties (rien à multiplier) ; sur le plan, elle se mélange au fond gris du plan.
 
 Tes propres matériaux et effets (fichiers `.fs` du dossier `materiaux`) sont retrouvés par leur nom de fichier. Un show passe ainsi du PC au Mac, ou survit au déplacement du dossier du projet, tant que ce dossier contient les mêmes fichiers. Quand tu enregistres un fichier `.fs`, softlight le recharge, variantes comprises (« Dupliquer (variante) »). Si le dossier ne répond plus (clé USB débranchée, réseau coupé), les matériaux déjà chargés continuent de jouer.
 
@@ -351,7 +404,9 @@ Tes propres matériaux et effets (fichiers `.fs` du dossier `materiaux`) sont re
 
 **Quel format ?** Le **HAP** (HAP, HAP Alpha, HAP Q), celui de MadMapper et Resolume : softlight le lit lui-même, sans ffmpeg, et la carte graphique décompresse les images. Chaque image coûte pareil où qu'elle soit dans le fichier : vitesse, sauts, boucles courtes et aller-retour sont fluides, même en 4K. HAP Q pour les dégradés et le texte fin, HAP Alpha pour une vidéo avec transparence. Les fichiers HAP sont gros (un disque SSD est conseillé en 4K).
 
-Tous les autres formats (H.264, H.265, ProRes, VP9…) passent par le programme **ffmpeg**, avec les mêmes réglages. Ils jouent bien en boucle et à vitesse normale ; un saut (point d'entrée qui bouge, scène qui relance) prend un ou deux dixièmes de seconde, pendant lesquels l'image précédente reste. Une boucle courte ou un aller-retour court sont gardés en mémoire et deviennent fluides ; un aller-retour long en 4K demande trop de mémoire pour le retour : la vidéo tourne alors en boucle, et l'inspecteur le dit. Mesuré sur ce PC (Ryzen 7 9800X3D) : une vidéo H.264 4K à 60 images/s passe sans à-coup (945 images sur 960 en 16 s, les 15 manquantes pendant le premier quart de seconde ; jamais plus de deux rafraîchissements sans nouvelle image), et la carte GTX 1060 reçoit et convertit une image 4K en 2 ms.
+Tous les autres formats (H.264, H.265, ProRes, VP9…) passent par le programme **ffmpeg**, avec les mêmes réglages. Ils jouent bien en boucle et à vitesse normale ; un saut (point d'entrée qui bouge, scène qui relance) prend un ou deux dixièmes de seconde, pendant lesquels l'image précédente reste. Les vidéos de la scène suivante (celle que lance Go) sont préparées d'avance, quatre au plus : leur première image arrive tout de suite. Une scène lancée avec un fondu prépare aussi, pendant la première moitié du fondu, les vidéos qui n'apparaissent qu'à mi-chemin. Le petit délai reste pour ce qu'une autre scène, lancée d'un clic, montre dès son départ, pour une cue, et pour une vidéo qui repart du début là où elle joue déjà. Une boucle courte ou un aller-retour court sont gardés en mémoire et deviennent fluides ; un aller-retour long en 4K demande trop de mémoire pour le retour : la vidéo tourne alors en boucle, et l'inspecteur le dit. Mesuré sur ce PC (Ryzen 7 9800X3D) : une vidéo H.264 4K à 60 images/s passe sans à-coup (945 images sur 960 en 16 s, les 15 manquantes pendant le premier quart de seconde ; jamais plus de deux rafraîchissements sans nouvelle image), et la carte GTX 1060 reçoit et convertit une image 4K en 2 ms.
+
+**Vidéos plus grandes que le Full HD** (4K, 1440p, verticales comprises) : ffmpeg demande à la carte graphique de les décoder. Mesuré avec une RTX 3090 sur 10 s de 4K à 60 images/s : 3,9 s de travail du processeur au lieu de 11,8 en H.264, 3,8 au lieu de 11 en H.265. Si la carte ne connaît pas le format ou si son pilote échoue, softlight repasse tout seul par le processeur, pour cette vidéo, sans message. Une vidéo transparente et les aperçus de la grille des médias restent au processeur. La case **« La carte graphique décode les vidéos 4K »** de la fenêtre Performances coupe tout cela, à décocher si une vidéo 4K s'affiche mal ; l'ordinateur s'en souvient.
 
 **Couleurs et mémoire.** Les couleurs suivent ce que le fichier dit (BT.601, BT.709 ou BT.2020, plage TV ou PC, place des échantillons de couleur). Une vidéo qui ne dit rien de ses couleurs est lue en BT.709 à partir de 1280 pixels de large ou de 720 lignes (la HD), en BT.601 en dessous. Une vidéo **HDR** (PQ ou HLG) n'est pas ramenée à l'écran (pas de « tone mapping ») : elle paraît terne et délavée ; convertis-la d'abord en SDR. Côté mémoire, une vidéo HAP ne garde que quelques images. Une vidéo lue par ffmpeg garde au pire, par tête de lecture : 192 Mo pour une partie courte gardée entière, deux morceaux de 128 Mo pour le retour d'un aller-retour long, 96 Mo d'images prêtes d'avance par processus ffmpeg et 96 Mo d'images à resservir, soit environ **450 Mo** pour un aller-retour 4K, et autour de 300 Mo pour une boucle 4K ; bien moins en HD (une image 4K pèse 12 Mo, une image HD 3 Mo).
 
@@ -359,7 +414,7 @@ Tous les autres formats (H.264, H.265, ProRes, VP9…) passent par le programme 
 
 ffmpeg, version 4.3 ou plus récente (celui de Homebrew sur Mac convient), est cherché une fois : d'abord celui qu'impose la variable `SOFTLIGHT_FFMPEG`, puis un `ffmpeg.exe` (`ffmpeg` sur Mac) posé à côté du programme softlight (pratique pour une copie portable), puis le PATH, puis sur Mac les dossiers de Homebrew (`/opt/homebrew/bin`, `/usr/local/bin`) et de MacPorts (`/opt/local/bin`). S'il manque, l'inspecteur d'une vidéo non HAP le dit ; les vidéos HAP jouent quand même.
 
-**Les réglages de lecture**, dans l'inspecteur de la vidéo (pour toutes les surfaces qui la jouent) et dans celui d'une surface (« Lecture ici », pour elle seule), comme les réglages des matériaux : chacun a sa pastille d'origine et son bouton MIDI, la vitesse et les points ont aussi leur métronome. Ils sont mémorisés dans la scène (« Mettre à jour ») et s'animent dans les timelines (« Animer un réglage »).
+**Les réglages de lecture**, dans l'inspecteur de la vidéo (pour toutes les surfaces qui la jouent) et dans celui d'une surface (« Lecture ici », pour elle seule), comme les réglages des matériaux : chacun a sa pastille d'origine et s'assigne au MIDI par son clic droit ; celui de la vitesse et des points propose aussi « Effet au tempo ». Ils sont mémorisés dans la scène (« Mettre à jour ») et s'animent dans les timelines (« Animer un réglage »).
 
 - **Lecture** : Boucle, Une fois, ou Aller-retour.
 - **Vitesse** : de 0 à 400 %, avec des boutons 0, 50, 100 et 200 %. Changer la vitesse ne fait jamais sauter l'image : la vidéo repart de là où elle est.
@@ -388,7 +443,34 @@ ffmpeg, version 4.3 ou plus récente (celui de Homebrew sur Mac convient), est c
 - Une vidéo que softlight ne peut pas lire : l'inspecteur affiche « Vidéo illisible » et la raison (fichier introuvable, fichier incomplet ou abîmé, fichier abîmé ou format inconnu, pas d'image dans ce fichier, accès refusé, ou le message de ffmpeg). Sa vignette reste noire et softlight la réessaie toutes les 10 secondes ; une surface ou l'aperçu qui la joue la réessaie toutes les 5 secondes, sans rien lancer de plus entre deux essais : une vidéo sur une clé USB branchée en retard démarre toute seule. Seuls les fichiers de l'ordinateur sont lus : une adresse (http://…) donne « pas un fichier de cet ordinateur ».
 - Une vidéo que personne ne montre depuis 2 secondes (ni surface visible dans la fenêtre, ni aperçu) arrête de décoder ; sa lecture, elle, continue avec le show : quand elle réapparaît, elle reprend à l'instant où elle en est.
 
+### Le son des vidéos
+
+Le bouton haut-parleur, à côté de « Vidéo », ouvre le menu du son : l'interrupteur **Son des vidéos**, le **volume général** et la **sortie** (celle du système, ou une autre). Ces trois choix restent sur cet ordinateur, ils ne sont pas dans le show. Le son est **éteint tant que tu ne l'as pas allumé une fois** : un show d'avant joue comme avant.
+
+- Le son s'entend quand « Vidéo » est envoyée, et suit l'image : boucle, point d'entrée, pause, vidéo relancée par une scène.
+- **Volume du son**, dans la « Lecture » d'une vidéo (pour toutes ses surfaces) ou d'une surface (pour elle seule). Il glisse avec le fondu d'une scène et se prête aux effets au tempo et à la timeline, comme l'opacité.
+- Une surface cachée ou transparente ne s'entend pas : son opacité baisse aussi son son. Une même vidéo sur plusieurs surfaces ne s'entend qu'une fois, là où elle est la plus forte.
+- **Muet** : une vidéo en accéléré, au ralenti ou calée sur le tempo, un aller-retour, l'aperçu de l'inspecteur. 16 sons à la fois au plus.
+- **Le noir coupe la lumière et l'image, pas le son.**
+- Le menu dit sur quelle sortie ça joue, quelles vidéos s'entendent, et lesquelles n'ont pas de son. Une sortie débranchée est réessayée toutes les 5 secondes.
+- Il faut `ffmpeg`, même pour les vidéos HAP.
+- Avec « Suivre le son » sur « Son du PC », softlight entend aussi le son de ses propres vidéos.
+
 Les couleurs des images, vidéos et matériaux sont maintenant affichées telles que les shaders les calculent : elles étaient trop sombres jusqu'ici.
+
+### Caméras et cartes de capture
+
+Une webcam, une carte de capture (HDMI, SDI), ou la caméra virtuelle d'un téléphone ou d'un autre logiciel (OBS…) se joue comme une vidéo : sur une surface, dans une scène ou une cue, avec les effets, le cadrage et le pixel mapping.
+
+- **L'ajouter** : onglet Médias, partie « Flux live », bouton « Ajouter une caméra ». Le même bouton est dans la grille des médias quand « Flux live » est choisi ; la caméra se joue alors tout de suite sur la surface choisie. La liste est refaite chaque fois que tu l'ouvres.
+- **Ses réglages** (clique sur la caméra dans l'onglet Médias) : l'appareil, la taille (« Automatique » demande 1280 × 720 ; au plus 1920 × 1080), et ce qui se voit **si elle se coupe** : sa dernière image, ou rien (ce qui est dessous). La première ligne dit si elle est en direct, avec sa taille et ses images par seconde, ou pourquoi elle n'a pas d'image.
+- **Une caméra débranchée revient toute seule** : softlight la cherche toutes les 2 secondes. La ligne du bas annonce la coupure et le retour.
+- La même caméra sur plusieurs surfaces n'est lue qu'une fois. Pour deux réglages différents, « Dupliquer (variante) ».
+- **Quand s'allume-t-elle ?** Dès qu'elle se voit (sur une surface, ou dans l'inspecteur), et tant que « Vidéo » est envoyée pour les 4 premières caméras du show, pour qu'une scène l'affiche sans attendre. Elle s'éteint 10 secondes après. Ouvrir l'onglet Médias n'allume rien : sa vignette est sa dernière image, ou une icône.
+- Le show garde le **nom** de la caméra : sur un autre ordinateur, choisis « Appareil » si le nom n'est pas le même. Un softlight d'avant cette version ouvre quand même le show et dit que ce média manque.
+- Il faut `ffmpeg`. Le son de la caméra n'est pas repris. Une caméra déjà prise par un autre logiciel est refusée, avec le message.
+- Sur Mac, le système demande une fois l'autorisation d'utiliser la caméra.
+- « Caméra USB », « NDI · Caméra scène », « Spout · TouchDesigner » et « Silhouette caméra », marqués « simulée », sont des dessins qui imitent une caméra, pour préparer un show sans elle. NDI, Spout, Syphon et les caméras réseau par adresse ne sont pas encore lus ; en attendant, un logiciel qui en fait une caméra virtuelle (OBS par exemple) les met dans la liste.
 
 ## Contrôleurs MIDI
 
@@ -403,7 +485,7 @@ Rien n'a encore été essayé sur un vrai contrôleur : les messages viennent de
 
 ### Assigner
 
-- Le piano à droite d'un réglage, puis bouge un fader, tourne un encodeur ou appuie sur un pad. Échap annule. Pour ce qui n'a pas de piano : clic droit, **Assigner au MIDI** : le master, le noir, Go, le Tap, la vidéo, chaque scène, chaque cue, le temps de fondu d'une scène (dans son inspecteur).
+- Clic droit sur un réglage de l'inspecteur (son nom ou son curseur), **Assigner au MIDI**, puis bouge un fader, tourne un encodeur ou appuie sur un pad. Échap annule. Pareil, clic droit, pour le master, le noir, Go, le Tap, la vidéo, le bouton Laser (une touche qui ne fait que couper les lasers), chaque scène, chaque cue, le temps de fondu d'une scène (dans son inspecteur). Le menu s'ouvre au relâché du bouton, même si la souris a un peu bougé. Devant le nom d'un réglage assigné, un piano : son survol dit sur quel contrôle il est.
 - Un fader qui tremble sur place n'est pas pris pour un geste. Un bouton qui envoie un « control change » s'apprend quand tu le relâches.
 - Un même contrôle peut piloter plusieurs réglages ; un réglage n'a qu'un contrôle. Réassigner un réglage le déplace, et la barre d'état dit d'où vers où, et ce que le contrôle pilote aussi.
 - **Liste de contrôle** (panneau du bas) : chaque assignation, son contrôleur, son message, son effet (modifiable) et une corbeille. « Importer les assignations d'un autre show… » reprend celles d'un fichier de show (pas en Live) ; ce que ce show n'a pas est laissé de côté et compté. Une scène ou une cue est retrouvée par son nom, jamais par son numéro : s'il n'y en a aucune de ce nom ici (ou plusieurs), son assignation n'est pas reprise et la barre d'état dit laquelle.
@@ -425,7 +507,7 @@ Rien n'a encore été essayé sur un vrai contrôleur : les messages viennent de
 - **Flash** : relâché, tout redevient exactement comme avant l'appui : la valeur de la cue ou de la scène revient, ou celle que tenait un fader ; jamais un 0 posé par-dessus. Un noir en flash rend le noir tel qu'il était.
 - **Bascule** : le deuxième appui rend ce qu'il y avait avant le premier quand c'est du côté demandé (80 % éteint puis rallumé : 80 %, pas 100 %). Sinon il tient le côté demandé : « éteint » reste éteint même si une cue allumée a démarré dessous entre-temps.
 - Rien n'est rendu si autre chose a changé le réglage entre-temps (une scène lancée, un autre contrôle, la souris) : le plus récent gagne.
-- Un bouton tenu est relâché tout seul si son contrôleur est débranché, décoché, change de profil ou tombe en panne, si tu cliques sur un piano pour assigner, ou si son assignation est supprimée : un flash ne reste jamais allumé.
+- Un bouton tenu est relâché tout seul si son contrôleur est débranché, décoché, change de profil ou tombe en panne, si tu choisis « Assigner au MIDI » pour assigner, ou si son assignation est supprimée : un flash ne reste jamais allumé.
 - Le MIDI agit aussi quand la fenêtre est cachée ou derrière un autre programme.
 
 ### Le retour
@@ -478,8 +560,80 @@ Une manette de jeu pilote les lyres : PlayStation 5 (DualSense) et PlayStation 4
 ### Changer les assignations
 
 - Vue Interfaces > Manettes > **Assignations des manettes** : chaque bouton, stick et gâchette, avec un menu de ce qu'il peut faire. Le titre dit « Lyres (modifié) » dès que tu changes quelque chose ; **Revenir au préréglage « Lyres »** remet tout comme à l'origine. Les assignations sont les mêmes pour toutes les manettes, et sont enregistrées dans le show (seulement si elles diffèrent du préréglage). Ctrl+Z défait un changement.
-- **Assigner un réglage** : le piano à droite d'un réglage de l'inspecteur (comme pour le MIDI), puis appuie sur un bouton ou enfonce une gâchette : le premier contrôle touché, MIDI ou manette, prend le réglage, et la barre d'état dit ce qu'il remplace. Un bouton sur un réglage bascule (comme un bouton MIDI), sur une scène, une cue, Go ou le Tap il déclenche ; une gâchette sur un réglage le suit (à moitié enfoncée : 50 %). Les sticks ne s'assignent pas : ils tournent les lyres. Le survol du piano dit sur quel bouton de la manette est le réglage.
+- **Assigner un réglage** : clic droit sur un réglage de l'inspecteur, **Assigner au MIDI** (comme pour le MIDI), puis appuie sur un bouton ou enfonce une gâchette : le premier contrôle touché, MIDI ou manette, prend le réglage, et la barre d'état dit ce qu'il remplace. Un bouton sur un réglage bascule (comme un bouton MIDI), sur une scène, une cue, Go ou le Tap il déclenche ; une gâchette sur un réglage le suit (à moitié enfoncée : 50 %). Les sticks ne s'assignent pas : ils tournent les lyres. Le survol du nom du réglage, ou son clic droit, dit sur quel bouton de la manette il est.
 - Pas de vibration ni de couleur de la barre lumineuse pour l'instant.
+
+## Télécommande sur téléphone
+
+Un téléphone ou une tablette du même Wi-Fi joue le show depuis son navigateur (Android, iPhone, iPad). Rien à installer, pas besoin d'Internet : la page est dans softlight.
+
+### Brancher un téléphone
+
+1. Menu ☰ > **Télécommande sur téléphone…**, coche **Télécommande allumée**. Elle est éteinte tant que tu ne l'as pas cochée ; ton choix est gardé d'un lancement à l'autre.
+2. Sur le téléphone, vise le carré (QR code) avec l'appareil photo, ou tape l'adresse affichée. S'il y a plusieurs réseaux sur l'ordinateur et que la page ne s'ouvre pas, choisis-en un autre dans la liste.
+3. Tape le code à 6 chiffres. Il ne sert qu'une fois : le suivant est différent. Après 5 codes faux, il faut attendre 30 secondes.
+4. C'est fini : ce téléphone est reconnu les fois suivantes, sans code. **Retirer** dans la même fenêtre l'oublie.
+
+Si la page ne s'ouvre pas du tout, le pare-feu de l'ordinateur bloque sans doute le port (8765). Sous CachyOS : `sudo ufw allow 8765/tcp`. Sous Windows, réponds « Autoriser » à la question du pare-feu, pour les réseaux privés.
+
+### Ce que fait la page
+
+- **Toujours visibles** : le tempo (toucher = Tap), l'enchaînement auto (avec la même question qu'à l'écran avant de le lancer), le **Noir**, le master, la scène précédente et **GO** (avec le nom de la scène qui vient). Tant que les lasers sont allumés, un bandeau orange propose **Couper les lasers** (jamais de les rallumer).
+- **Jouer** : les scènes et les cues de chaque banque, avec leurs couleurs. Ce qui joue est allumé. Une cue tenue (bord en pointillés) joue tant que le doigt est dessus.
+- **Lumières** : choisis « Tout » ou un groupe, puis l'intensité, une couleur, une palette du show. Le grand carré tourne les lyres comme un pavé tactile : elles suivent le doigt et s'arrêtent avec lui (« Mouvement fin » : dix fois plus doux). **Revenir à la scène** rend la main. Ce choix de projecteurs est celui du téléphone : la sélection à l'écran de l'ordinateur ne bouge pas.
+- Comme la manette : tout ce que règle le téléphone compte comme réglé à la main (devant les cues, derrière le noir et le master), et ce n'est pas une étape de Ctrl+Z.
+- Un téléphone qui part (écran éteint, Wi-Fi perdu) lâche ses cues tenues en 4 secondes au plus. Il se reconnecte tout seul.
+- **Invité** : coche-la pour un téléphone prêté. Il joue les scènes, les cues et les lumières, mais n'a ni le noir, ni le master, ni l'enchaînement auto, ni la coupure des lasers ; l'auto reprend après le délai du mode invité.
+
+La liaison n'est pas chiffrée et softlight ne répond qu'aux adresses d'un réseau local. Sur un Wi-Fi ouvert au public, éteins la télécommande ou utilise un réseau à toi (le partage de connexion d'un téléphone suffit).
+
+## Lien OSC : MadMapper et autres ordinateurs
+
+softlight partage par le réseau (OSC) le tempo, le premier temps de la mesure, les scènes lancées et la couleur donnée à la main, avec MadMapper ou un autre ordinateur qui a softlight, dans les deux sens.
+
+### Brancher
+
+1. Menu ☰ > **Lien OSC : MadMapper, autres PC…**, coche **Lien OSC allumé**. Il est éteint tant que tu ne l'as pas coché ; tes choix sont gardés d'un lancement à l'autre. Ce sont des réglages de cet ordinateur, pas du show.
+2. **Écoute sur le port** : 8011 au départ, là où MadMapper renvoie ce qui change. Pour le changer, éteins d'abord le lien. S'il est déjà pris (un autre programme, ou un second softlight), la fenêtre le dit en rouge.
+3. **Envoie à** : l'adresse de l'autre ordinateur, puis son port.
+   - MadMapper sur le même ordinateur : 127.0.0.1, port 8010.
+   - Un autre softlight : son adresse (192.168.1.20 par exemple) et le port qu'il écoute (8011).
+   - Une adresse qui finit par .255 (192.168.1.255) envoie à tous les ordinateurs du réseau.
+4. **Qui mène** :
+   - **softlight** (au départ) : il envoie ce qui se passe ici ; ce qui arrive ne change rien.
+   - **l'autre** : softlight suit ce qui arrive et n'envoie rien.
+   - **les deux** : chacun envoie et suit l'autre. Rien de ce qui arrive n'est renvoyé. Ce qui revient moins d'une seconde après avoir été envoyé (l'écho de MadMapper) est laissé de côté : les deux ne se relancent pas en boucle.
+5. **Partagés** : coche ce qui passe (Tempo, Premier temps, Scènes, Couleur).
+
+La fenêtre compte ce qui arrive et ce qui part, montre le dernier message suivi, et dit pourquoi un message a été laissé de côté (« Scène 12 reçue : le show en a 9 »).
+
+L'IA peut aussi régler le lien, si tu l'as autorisée (section « Contrôle par IA ») : elle n'envoie qu'à une adresse du réseau local et ne change jamais le port écouté.
+
+Si rien n'arrive, le pare-feu bloque sans doute le port (UDP) :
+- Sous CachyOS : `sudo ufw allow 8011/udp`.
+- Sous Windows : réponds « Autoriser » à la question du pare-feu, pour les réseaux privés.
+
+### Ce qui passe
+
+| Message | Envoyé quand | Reçu, ce que fait softlight |
+|---|---|---|
+| `/softlight/tempo` 120.0 | le tempo change (Tap, BPM tapé, son, horloge MIDI), 10 fois par seconde au plus. Quand softlight mène seul, il le redit toutes les 2 secondes, pour un programme lancé après lui | le tempo est réglé. Il est laissé de côté tant que le tempo suit le son de cet ordinateur ou une horloge MIDI |
+| `/softlight/downbeat` | un Tap place le premier temps de la mesure | le premier temps est placé au moment où le message arrive ; le tempo ne bouge pas |
+| `/softlight/scene` 3 | une scène est lancée, quelle que soit la façon (clic, Go, enchaînement auto, timeline, MIDI, téléphone, manette, IA) | la scène 3 est lancée (la troisième de la liste des scènes). `/softlight/scene/3` marche aussi |
+| `/softlight/color` 1.0 0.5 0.0 | une couleur est donnée à la main (palettes, inspecteur, téléphone, manette, MIDI) | tous les projecteurs qui prennent une couleur la prennent, réglée à la main jusqu'à la scène suivante, comme « Tout » sur le téléphone |
+
+- Le tempo va de 20 à 300, les scènes se comptent à partir de 1, la couleur est faite de trois nombres de 0 à 1 (ou de 0 à 255).
+- Tout autre message, ou une valeur hors de ces bornes, est ignoré : un paquet égaré ne change jamais le show.
+- Rien de ce qui arrive n'est une étape de Ctrl+Z, et le noir d'urgence reste tel qu'il est.
+- La liaison n'est pas protégée : n'importe quel ordinateur du réseau peut envoyer. Sur un réseau ouvert au public, éteins le lien.
+
+### Avec MadMapper
+
+D'après sa documentation, MadMapper écoute sur le port 8010 et renvoie sur le port 8011, réglages qu'il garde tant qu'on ne les change pas. Pas encore essayé avec un vrai MadMapper.
+
+- **MadMapper suit softlight** : dans MadMapper, crée un contrôle OSC pour chaque message de softlight et relie-le au réglage voulu. Par exemple `/softlight/tempo` au BPM, `/softlight/color` à la couleur d'un matériau, `/softlight/scene` au choix de la scène. Le plus simple est l'apprentissage de MadMapper, pendant que softlight envoie (lance une scène, tape le tempo).
+- **softlight suit MadMapper** : coche le renvoi (« Handle Feedback ») sur ces contrôles. MadMapper envoie alors leurs changements à son port de renvoi (8011), là où softlight écoute. Seuls les contrôles créés à la main renvoient.
+- **Plages** : softlight envoie le tempo en BPM (20 à 300) et chaque couleur de 0 à 1 ; règle les plages des contrôles de MadMapper pareil.
 
 ## Banques de scènes et de cues
 
@@ -506,6 +660,62 @@ Le panneau du bas : un seul tableau, 10 colonnes et autant de lignes que tu veux
 - En mode invité, les cues tenues sont permises comme n'importe quel autre lancement de cue.
 - Une cue tenue reste une cue au niveau de priorité 3 : elle passe après ce que tu règles à la main et après le noir d'urgence.
 
+## Grandes timelines
+
+Une grande timeline par morceau : la ligne de temps de toute la chanson, sur laquelle tu poses des scènes, des cues et des vidéos, et où tu dessines des courbes. À ne pas confondre avec la petite timeline **dans** une scène ou une cue. Onglet **Grandes timelines** du panneau du bas.
+
+**Créer et régler**
+
+- **+** ajoute une timeline ; le menu à son nom sert à choisir, renommer, dupliquer, supprimer. Il y en a autant que tu veux dans le show.
+- **Son horloge** : « Suit le tempo » (la ligne est en mesures, et suit le BPM quand il change), « Secondes », ou « Timecode ». Changer d'horloge garde chaque chose à son moment.
+- **Avec un morceau** : en « Secondes », « Choisir un morceau… » (mp3, wav, flac, ogg, m4a…). La timeline prend sa durée, dessine sa forme d'onde, et le joue quand elle joue. Plus rapide encore : **glisse un ou plusieurs fichiers son sur la fenêtre**, chacun devient une timeline à son nom. Le fichier reste où il est : si tu changes d'ordinateur, prends-le avec toi (softlight dit à l'ouverture quels fichiers manquent, et la timeline joue sans son).
+- **Sa durée** : glisse le nombre ou double-clique pour le taper (en mesures, ou « 3:25 »).
+- **À la fin** : s'arrêter (elle reste sur son dernier état jusqu'à ce que tu l'arrêtes ou que tu lances une scène), « Go » (lancer la scène suivante, voir plus bas), passer à la timeline suivante de la liste, ou recommencer.
+
+**Enchaîner un concert avec Go**
+
+- Le bouton « Lancée à la main » choisit la **scène qui lance la timeline** : « Lancée par « Intro » ». Lancer cette scène (clic, Go, MIDI, manette, téléphone, enchaînement auto) fait partir la timeline avec elle. « Nouvelle scène à son nom » en crée une, avec la lumière de maintenant.
+- L'inverse se règle aussi depuis la scène : « Grande timeline » dans l'inspecteur. Sa case porte un petit signe de courbe.
+- Une scène par morceau, dans l'ordre de la banque : **Go** passe au morceau suivant, et la timeline d'avant s'en va avec le fondu de la scène.
+- Avec « À la fin : Go », les morceaux s'enchaînent seuls. Après la dernière scène de la banque, rien ne recommence tout seul.
+- Les scènes que la timeline joue elle-même ne changent pas l'ordre : Go part toujours de la scène qui l'a lancée.
+- Une timeline lancée à la main (bouton Lecture) reste en place quand tu lances des scènes par-dessus.
+
+**Enregistrer ce que tu joues**
+
+- Le **bouton rouge**, en Édition. La timeline part de la tête de lecture, avec son morceau si elle en a un, et tu joues : scènes, cues, médias posés sur une surface, réglages bougés à la main (souris, MIDI, manette, téléphone).
+- Un deuxième clic sur le bouton rouge finit : les scènes, les cues et les vidéos deviennent des blocs, les réglages des courbes. **Ctrl+Z enlève tout d'un coup.**
+- Rien n'est effacé : les nouveaux blocs vont sur une piste libre. Une courbe rejouée ne remplace que la partie rejouée. Tu peux donc enregistrer en plusieurs passes : les scènes d'abord, les couleurs ensuite.
+- Les réglages enregistrés sont relâchés à la fin, pour que tu voies leur courbe jouer.
+- L'enregistrement finit aussi tout seul à la fin de la timeline, quand elle s'arrête, ou quand la tête de lecture saute.
+
+**Suivre le timecode d'une autre machine** (table de mixage, lecteur, autre console)
+
+- Horloge « Timecode », puis le bouton à côté : **MIDI** (MTC), **réseau** (Art-Net) ou **entrée son** (LTC, le timecode en son, sur l'entrée de ton choix). Le menu affiche ce qui est reçu, en vert quand ça tourne.
+- **La timeline commence à** : le timecode de son début, tapé (« 1:00:00 ») ou pris au vol avec « Commencer au timecode reçu maintenant ».
+- Appuie sur Lecture : elle attend le timecode, puis va partout où il va, en avant comme en arrière. S'il s'arrête, elle reste où elle est, rien ne s'éteint. S'il avance de travers, elle rattrape doucement, ou saute au-delà d'un cinquième de seconde.
+- « À la fin : timeline suivante » fonctionne : chaque morceau garde son propre début.
+
+**Poser des choses**
+
+- **Clic droit sur une piste** (ou « Ajouter à… », à l'endroit de la tête de lecture) : une scène, une cue, une vidéo ou une image sur une surface, un marqueur. Un média se glisse aussi depuis la médiathèque : il va sur la surface sélectionnée.
+- Un bloc se glisse le long du temps et d'une piste à l'autre, s'étire par ses bords, et s'accroche à la grille et aux autres blocs (l'aimant du haut coupe l'accroche).
+- **Une scène** se lance au début de son bloc, avec son fondu, et continue après lui jusqu'à la suivante (le trait fin). **Une cue** est tenue du début à la fin de son bloc. **Une vidéo** joue sur sa surface du début à la fin de son bloc, puis la surface revient à ce que dit la scène.
+- **Animer un réglage** ajoute une courbe pour ce qui est choisi (surface, projecteurs, média) : double-clic pour une clé, glisse-la. Clic droit sur une clé : **taper sa valeur**, ou l'effacer. Clic droit sur la courbe : ses options.
+- **Déplacer une surface ou un tube** : « Gauche-droite », « Haut-bas », « Taille » et « Angle », en haut du même menu. Les valeurs partent de sa place sur le plan (le trait gris au milieu de la courbe) : 0 m, 100 %, 0°. 360° font un tour, 720° deux tours. La sortie vidéo et les pixels des tubes suivent. Sa place sur le plan ne change pas : timeline arrêtée, tout y revient, et une correction de calage vaut toujours pour tout le show. En Édition, les poignées restent à la place du plan.
+- **Marqueurs** : « Refrain », « Drop »… Un clic dessus y va ; clic droit pour le renommer ou l'enlever.
+- Ctrl + molette pour zoomer, molette pour se déplacer, clic ou glissé sur la règle pour déplacer la tête de lecture. Ctrl+Z annule.
+
+**Jouer**
+
+- Lecture, pause, retour au début, arrêt. **En Live on peut jouer, rien modifier.** Clic droit sur Lecture ou Arrêter : l'assigner à une touche MIDI. Dans la palette (Ctrl+K) : « Lancer la grande timeline… », pause / reprendre, arrêter.
+- **Le morceau** s'entend même si « Son des vidéos » est décoché et même au noir. Son volume est dans le menu à son nom ; le volume général et la sortie sont dans le menu du haut-parleur, en haut. Il faut `ffmpeg`.
+- Sur le tempo, elle attend le premier temps de la mesure pour partir, et suit le Tap.
+- **Qui gagne** : le noir et le master, puis ta main, puis les cues, puis la grande timeline, puis la scène. Tu peux donc lancer une cue ou bouger un curseur par-dessus sans l'arrêter.
+- Une scène lancée à la main pendant qu'elle joue reste jusqu'au prochain bloc de scène.
+- En **pause**, tout reste en place et ses vidéos s'arrêtent sur l'image. **Arrêtée**, ses courbes et ses vidéos s'effacent en une seconde vers la scène, et ses cues s'arrêtent.
+- L'**enchaînement auto** attend tant qu'une timeline est là, puis reprend.
+
 ## Tempo
 
 - **Tap** (bouton du haut, touche **T**, ou un pad MIDI) : le tempo est la moyenne de tes 8 derniers appuis. Une pause de plus de 2 s recommence ; un appui très décalé est ignoré ; s'il était juste un temps manqué, l'appui suivant reprend au même tempo sans perdre la moyenne ; deux appuis décalés qui s'accordent sur un autre tempo en font un nouveau. Le dernier appui cale le premier temps de la mesure : les effets suivent, les timelines en cours ne sautent pas.
@@ -513,6 +723,7 @@ Le panneau du bas : un seul tableau, 10 colonnes et autant de lignes que tu veux
 - **÷2 et ×2** (à côté du BPM) : le tempo deux fois plus lent ou plus rapide, sans déplacer le début de la mesure ni faire sauter les timelines.
 - **Suivre le son** (menu à côté du BPM : « Son du PC » ou « Entrée son ») : une fois calé, softlight ne passe jamais seul au double ni à la moitié du tempo. S'il s'est calé sur le mauvais des deux, clique ÷2 ou ×2 : il garde ton choix, et continue de suivre si le DJ change un peu la vitesse. Un morceau à un tout autre tempo est suivi comme avant.
 - **Suivre l'horloge MIDI** (vue Interfaces, section MIDI) : le tempo suit une table de mixage ou un séquenceur. Le Tap ne cale alors que le premier temps ; il reprend le tempo dès que l'horloge s'arrête.
+- **Suivre un autre programme** (menu ☰ > Lien OSC, « Qui mène » : l'autre, ou les deux) : le tempo et le premier temps reçus de MadMapper ou d'un autre softlight sont pris, sauf tant que le tempo suit le son de cet ordinateur ou une horloge MIDI (section « Lien OSC »).
 
 ## Réglé à la main
 
@@ -546,7 +757,7 @@ La règle de priorité du cahier des charges (4.9) : ce que tu règles à la mai
 
 ## Noir d'urgence
 
-**Noir** (ou Ctrl+B, ⌘B sur Mac) coupe toutes les intensités immédiatement, lyres en place ; un deuxième appui rallume. Le raccourci marche pendant la saisie d'un nom, quand une question est ouverte, et depuis une fenêtre de sortie. Une seule exception : tant qu'une fenêtre de fichier du système est ouverte (« Ouvrir… », « Enregistrer sous… », fichier GDTF, import ou export SVG), softlight ne lit plus le clavier. C'est pourquoi ces fenêtres ne s'ouvrent pas en Live (voir « Enregistrer »).
+**Noir** (ou Ctrl+B, ⌘B sur Mac) coupe toutes les intensités immédiatement, lyres en place, et les lasers (voir « Lasers ») ; un deuxième appui rallume. Le raccourci marche pendant la saisie d'un nom, quand une question est ouverte, et depuis une fenêtre de sortie. Une seule exception : tant qu'une fenêtre de fichier du système est ouverte (« Ouvrir… », « Enregistrer sous… », fichier GDTF, import ou export SVG), softlight ne lit plus le clavier. C'est pourquoi ces fenêtres ne s'ouvrent pas en Live (voir « Enregistrer »).
 
 ## Clavier
 
@@ -573,6 +784,7 @@ La règle de priorité du cahier des charges (4.9) : ce que tu règles à la mai
 - Depuis le 15 novembre 2026, le canevas est au **format 3** (un seul onglet Lyres, taille du plateau). Un softlight plus ancien refuse un show enregistré par cette version, avec le message « canevas d'une version plus récente de softlight (format 3) : mets softlight à jour ». Il ne relit pas non plus sa copie de secours, et l'efface dès que tu enregistres ou fermes ce show. **Mets donc à jour le PC et le Mac ensemble.**
 - Depuis le 25 novembre 2026, le patch est aussi au **format 3** (les pixels des barres LED). Tes anciens shows s'ouvrent et envoient exactement le même DMX qu'avant. Un softlight plus ancien refuse un show enregistré par cette version (« ce show vient d'une version plus récente de softlight (format 3) »).
 - Depuis le 26 novembre 2026, le patch est au **format 4** (les fonctions, plages nommées et roues des fichiers GDTF, avec les images des gobos : le show reste complet sur une autre machine, sans le fichier GDTF) et le canevas au **format 5** (les palettes). Les anciens shows s'ouvrent et envoient le même DMX ; leurs types gardent leurs curseurs en pour cent. Un softlight plus ancien refuse un show enregistré par cette version : **mets à jour le PC et le Mac ensemble.**
+- Depuis le 26 décembre 2026, le canevas est au **format 7** : tubes tournés et étirés, banques, enchaînement auto, cues tenues, boutons de la manette, lasers, caméras, volume du son des vidéos et grandes timelines. Un softlight plus ancien (dont les versions d'essai Windows du 20 décembre et Mac du 25 décembre) refuse un show enregistré par cette version, au lieu d'en effacer une partie sans rien dire : **mets à jour le PC et le Mac ensemble.** Les shows enregistrés avant s'ouvrent avec tout ce qu'ils contiennent.
 - Les shows plus anciens s'ouvrent normalement : spots et wash arrivent dans Lyres, avec leur profil, et le plateau fait 20 × 12 m.
 - Un show abîmé ou modifié à la main est remis d'aplomb à l'ouverture (timeline trop longue, clé de timeline impossible, groupe absent, taille de plateau impossible, projecteur à une position impossible ramené à 0, profil inconnu lu comme spot hybride), et un message dit ce qui a été corrigé.
 
@@ -652,27 +864,35 @@ Quand « Autoriser l'IA » est décoché, ou que softlight se ferme, la porte se
 L'IA lit l'état du show et envoie des ordres, exactement comme le ferait une main à l'écran. Elle joue par les mêmes règles que toi.
 
 **Elle peut :**
-- Lire l'état du show (scènes, cues, projecteurs, surfaces, groupes, médias, tempo, master, noir, vidéo).
+- Lire l'état du show (scènes, cues, projecteurs, surfaces, groupes, médias, grandes timelines, tempo et sa source, enchaînement auto, master, noir, vidéo et son, lasers, taille du plateau, fichier enregistré ou non).
 - Créer, mettre à jour et lancer des scènes.
 - Créer, lancer et arrêter des cues.
 - Régler la couleur, l'intensité et les attributs des projecteurs (pan, tilt, couleur, gobo, prisme, etc.).
 - Jouer un look du panneau Palettes sur des projecteurs ou des groupes.
 - Arrêter les mouvements en cours, relâcher tout (les projecteurs reviennent à la scène).
-- Changer le média et les effets d'une surface, son opacité.
+- Changer le média et les effets d'une surface, son opacité, sa fusion (Normal, Addition, Produit ou Écran) et le volume de sa vidéo. Une caméra se met sur une surface comme un autre média, si tu l'as déjà ajoutée à la bibliothèque : l'IA n'en ajoute pas.
+- Sur le plan, en mode Édition seulement et jamais ce qui est verrouillé (lui ou son groupe) : déplacer une surface ou un projecteur, tourner les barres et les tubes. Les places sont en mètres depuis le coin du plateau en haut à gauche (lointain jardin).
+- Lancer une grande timeline depuis son début, la mettre en pause, la retirer.
+- Lancer ou arrêter l'enchaînement auto.
 - Lancer le Go, passer à la scène suivante, arrêter toutes les cues.
 - Régler le master, le tempo (20 à 300 BPM), activer/désactiver la vidéo.
-- Déclencher le noir d'urgence.
+- Sur cet ordinateur : choisir la source du tempo (Manuel, Son du PC, Entrée son, avec l'appareil par défaut), allumer ou couper le son des vidéos, régler le volume général. Le son écouté pour le tempo sert seulement à trouver le tempo : il n'est ni enregistré ni envoyé.
+- Sur cet ordinateur aussi : allumer ou éteindre le lien OSC, choisir où il envoie (une adresse du réseau local seulement : cet ordinateur, 192.168…, 10…, Tailscale), qui mène et ce qui est partagé. La fenêtre « Lien OSC » montre aussitôt ce qu'elle a choisi.
+- Enregistrer le show dans son fichier, comme Ctrl+S, s'il a déjà été enregistré une fois.
+- Déclencher le noir d'urgence (qui coupe aussi les lasers), couper les lasers.
 - Annuler ou refaire (Ctrl+Z / Ctrl+Y), depuis l'historique.
 
 **Elle ne peut pas :**
 - Toucher au patch (adresses, univers, ajout ou retrait de projecteurs).
-- Toucher au plan (déplacer, étirer, tourner des surfaces ou des barres).
+- Toucher au plan en Live, ni déplacer ce qui est verrouillé, ni déformer une surface (coins, découpes, calage).
 - Lever le noir d'urgence : seul un humain le relève.
-- Ouvrir une fenêtre de fichier, changer de show, ou quitter softlight.
+- Allumer les lasers : seul un humain allume l'interrupteur « Laser », depuis l'écran.
+- Ouvrir une fenêtre de fichier, choisir où enregistrer un show neuf, changer de show, ou quitter softlight.
+- Envoyer le lien OSC hors du réseau local, ni changer le port qu'il écoute : seulement toi, à l'écran, fenêtre « Lien OSC ».
 
 ### Sécurité
 
-- Chaque changement de l'IA devient une étape de l'historique, annulable avec Ctrl+Z.
+- Chaque changement de l'IA devient une étape de l'historique, annulable avec Ctrl+Z. Ce qu'elle joue (scènes, cues, grandes timelines, auto, master, tempo, noir, lasers) et les réglages de l'ordinateur (source du tempo, son, lien OSC) n'en sont pas, comme à la main.
 - Une commande non prise à temps (boîte de dialogue ouverte, geste à l'écran) reçoit une réponse « occupé » : rien n'est fait en retard.
 - Le fil de lecture de la lumière n'attend jamais l'IA : la lumière continue, même si la fenêtre est occupée.
 - Toutes les valeurs sont vérifiées avant d'être appliquées (niveau 0 à 1, tempo 20 à 300, noms qui existent).

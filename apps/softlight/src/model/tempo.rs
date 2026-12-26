@@ -172,6 +172,17 @@ impl Show {
             self.bpm = bpm;
         }
         self.align_beat(at, f64::from(BAR));
+        self.note_downbeat();
+    }
+
+    /// The first beat of the bar is at `at` (the show's seconds), as
+    /// another program says (`crate::osc`): the bar line is put there,
+    /// as a tap does, but the tempo and the taps are left alone and it is
+    /// not counted as this show's own (`happened.rs`).
+    pub fn downbeat_at(&mut self, at: f64) {
+        if at.is_finite() {
+            self.align_beat(at, f64::from(BAR));
+        }
     }
 
     /// A tempo heard in the sound, `bpm`, with one of its beats at
@@ -205,6 +216,7 @@ impl Show {
         for (_, started) in &mut self.active_cues {
             *started += shift;
         }
+        self.shift_timeline(shift);
         self.videos.shift_beats(shift);
     }
 

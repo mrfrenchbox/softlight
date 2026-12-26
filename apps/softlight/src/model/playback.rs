@@ -11,14 +11,16 @@
 //! actions.
 
 use super::*;
+use crate::show_timeline::Plays;
 
 impl Show {
     // ------------------------------------------------------------ scenes
 
     /// Launches a scene by hand: fades from what is out now to the
     /// scene's state; the « Enchaînement auto » waits (`auto_advance.rs`).
+    /// The big timeline it starts, if any, takes the place of the one there.
     pub fn launch_scene(&mut self, index: usize) {
-        if self.launch(index) {
+        if self.launch_with_timeline(index) {
             self.auto_taken_over();
         }
     }
@@ -37,6 +39,7 @@ impl Show {
         // What a controller held is let go: the scene takes over.
         self.release_by_hand(|_| true);
         self.current_scene = Some(index);
+        self.note_launched();
         self.scene_started = self.beat_clock;
         self.clip = Some(Clip::Scene(index));
         // Playing, not a step of the undo history (`noted.rs`).
@@ -56,14 +59,14 @@ impl Show {
     #[must_use]
     pub fn next_scene(&self) -> Option<usize> {
         let scenes = self.playing_scenes();
-        let at = scenes.iter().position(|i| Some(*i) == self.current_scene);
+        let at = scenes.iter().position(|i| Some(*i) == self.scene_in_order());
         scenes.get(at.map_or(0, |at| (at + 1) % scenes.len())).copied()
     }
 
     /// Scène précédente de la banque.
     pub fn previous_scene(&mut self) {
         let scenes = self.playing_scenes();
-        let at = scenes.iter().position(|i| Some(*i) == self.current_scene);
+        let at = scenes.iter().position(|i| Some(*i) == self.scene_in_order());
         if let Some(previous) = scenes.get(at.map_or(0, |at| (at + scenes.len() - 1) % scenes.len())) {
             self.launch_scene(*previous);
         }
@@ -228,6 +231,7 @@ impl Show {
         if index >= self.cues.len() {
             return;
         }
+        self.stop_recording();
         self.cues.remove(index);
         self.midi_map.cue_deleted(index);
         self.videos.cue_ended();
@@ -237,6 +241,12 @@ impl Show {
                 *i -= 1;
             }
         }
+        let place = |i: usize| (i != index).then(|| if i > index { i - 1 } else { i });
+        self.move_timeline_cues(place);
+        self.rebind_blocks(|plays| match plays {
+            Plays::Cue(i) => place(i).map(Plays::Cue),
+            other => Some(other),
+        });
         self.clip = match self.clip {
             Some(Clip::Cue(i)) if i == index => None,
             Some(Clip::Cue(i)) if i > index => Some(Clip::Cue(i - 1)),
@@ -250,8 +260,14 @@ impl Show {
         if index >= self.scenes.len() {
             return;
         }
+        self.stop_recording();
         self.scenes.remove(index);
         self.midi_map.scene_deleted(index);
+        self.move_timeline_scene(|i| (i != index).then(|| if i > index { i - 1 } else { i }));
+        self.rebind_blocks(|plays| match plays {
+            Plays::Scene(i) => (i != index).then(|| Plays::Scene(if i > index { i - 1 } else { i })),
+            other => Some(other),
+        });
         self.current_scene = match self.current_scene {
             Some(i) if i == index => None,
             Some(i) if i > index => Some(i - 1),
@@ -300,12 +316,14 @@ impl Show {
 
     /// Moves the beat clock on by the time since the previous frame, at the
     /// tempo now. A tempo that is not a number moves it no further.
-    fn advance_beat_clock(&mut self, now: f64) {
+    /// Returns the time gone by, in seconds and in beats.
+    fn advance_beat_clock(&mut self, now: f64) -> (f64, f64) {
         let bpm = if self.bpm.is_finite() { f64::from(self.bpm.max(0.0)) } else { 0.0 };
-        if let Some(before) = self.clock_time {
-            self.beat_clock += (now - before).max(0.0) * bpm / 60.0;
-        }
+        let seconds = self.clock_time.map_or(0.0, |before| (now - before).max(0.0));
+        let beats = seconds * bpm / 60.0;
+        self.beat_clock += beats;
         self.clock_time = Some(now);
+        (seconds, beats)
     }
 
     // ------------------------------------------------------------ output
@@ -316,7 +334,8 @@ impl Show {
     /// (`DesignApp::tick`) when the window has not for a while; always
     /// under the application's lock.
     /// In order, each over the one before: `live`; the current scene's
-    /// timeline at its beat; the fade from what was out; each running cue,
+    /// timeline at its beat; the fade from what was out; the big timeline
+    /// in place, its videos then its curves (`timelines.rs`); each running cue,
     /// oldest first (its state, then its timeline); what a controller
     /// holds (`by_hand.rs`); then tempo effects
     /// move their settings around the value found; the plan's simulated
@@ -328,8 +347,9 @@ impl Show {
     /// number) is taken as the previous one.
     pub fn update(&mut self, now: f64) {
         let now = now.max(self.now);
-        self.advance_beat_clock(now);
+        let (seconds, beats) = self.advance_beat_clock(now);
         self.now = now;
+        self.advance_timeline(seconds, beats);
         self.advance_auto();
         let mut out = self.live.clone();
         if let Some(scene) = self.current_scene.and_then(|i| self.scenes.get(i)) {
@@ -339,6 +359,7 @@ impl Show {
             out.apply(&scene.timeline.evaluate(beat));
         }
         out = self.apply_fade(out);
+        self.apply_timeline(&mut out);
         let mut finished = Vec::new();
         for (index, started) in &self.active_cues {
             let Some(cue) = self.cues.get(*index) else {
@@ -361,6 +382,7 @@ impl Show {
             // Seen from the next tick on.
             self.videos.cue_ended();
         }
+        self.record_tick();
     }
 
     /// Runs every attribute effect on top of its base value, on the show's
@@ -444,7 +466,8 @@ impl Show {
         let missing_in_target: Vec<Setting> = from.iter().map(|(s, _)| *s).filter(|s| !target.contains(*s)).collect();
         let missing_in_from: Vec<Setting> = target.iter().map(|(s, _)| *s).filter(|s| !from.contains(*s)).collect();
         for setting in missing_in_target {
-            if let Some(rest) = self.resting_value(setting).or_else(|| silent(from.get(setting))) {
+            let from_there = setting.place().map(|place| Value::Number(place.rest_near(from.number(setting, 0.0))));
+            if let Some(rest) = from_there.or_else(|| self.resting_value(setting)).or_else(|| silent(from.get(setting))) {
                 target.set(setting, rest);
             }
         }
@@ -462,7 +485,7 @@ impl Show {
     /// fade; `None` for the others (media, lists), which switch. A fixture
     /// attribute rests where its real channel does (`Show::attr_default`),
     /// so a fade to nothing ends where the DMX then stays.
-    fn resting_value(&self, setting: Setting) -> Option<Value> {
+    pub(super) fn resting_value(&self, setting: Setting) -> Option<Value> {
         let number = |v: f32| Some(Value::Number(v));
         match setting {
             Setting::FixtureIntensity(_) => number(0.0),
@@ -470,6 +493,7 @@ impl Show {
             Setting::SurfaceOpacity(_) => number(1.0),
             Setting::SurfaceAdjust(_, a) => number(a.neutral()),
             Setting::Attr(i, a) => number(self.attr_default(i, a)),
+            Setting::SurfacePlace(_, place) | Setting::FixturePlace(_, place) => number(place.rest()),
             Setting::MediaParam(m, key) => self.library.get(m).map(|m| Value::Number(m.defaults.number(key.index()))),
             Setting::MediaVideo(_, key) => number(key.default_unit()),
             Setting::SurfaceVideo(s, key) => number(self.base_output.media(Setting::SurfaceMedia(s)).map_or_else(|| key.default_unit(), |m| self.media_video(m, key))),

@@ -15,6 +15,7 @@ impl Show {
     /// Forgets every setting `gone` says, everywhere (see the module's
     /// header).
     pub fn forget_settings(&mut self, gone: impl Fn(Setting) -> bool) {
+        self.stop_recording();
         let keep = |s: Setting| (!gone(s)).then_some(s);
         for state in [&mut self.live, &mut self.output, &mut self.base_output] {
             *state = state.rebound(keep);
@@ -26,9 +27,8 @@ impl Show {
         for state in self.scenes.iter_mut().map(|s| &mut s.state).chain(self.cues.iter_mut().map(|c| &mut c.state)) {
             *state = state.rebound(keep);
         }
-        let timelines = self.scenes.iter_mut().map(|s| &mut s.timeline).chain(self.cues.iter_mut().map(|c| &mut c.timeline));
-        for timeline in timelines {
-            timeline.lanes.retain(|lane| !gone(lane.setting));
+        for lanes in self.all_lanes_mut() {
+            lanes.retain(|lane| !gone(lane.setting));
         }
         self.midi_map.rebind_settings(keep);
     }

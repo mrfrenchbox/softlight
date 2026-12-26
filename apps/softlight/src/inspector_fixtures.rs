@@ -1,23 +1,34 @@
 //! Inspector for the selected fixtures, organised by feature families as on
-//! a lighting console (Dimmer, Position, Couleur, Gobo, Faisceau, Focus),
-//! each a folding section that remembers whether it is open (egui's memory:
-//! UI state only, never saved). A patched fixture shows what its real type
-//! has (`Show::real_types`, the same table as the DMX); a fixture « hors
-//! patch » shows its saved profile. A mixed selection shows every attribute
-//! any of them has, each row acting only on the fixtures that have it, with
-//! a count (« 2/3 ») when not all do (`rules.rs`). Each attribute has a
-//! slider, its origin chip, a MIDI button and a tempo button that runs an
-//! effect spread along those fixtures; a channel its GDTF file describes
-//! gets named buttons instead (`course.rs`: functions, named ranges, gobo
-//! pictures, colour swatches, shutter in hertz, rotations). The header
-//! (`header.rs`) names the real type or the models of the selection; the
-//! colour section and the folded « Autres canaux » list are in `color.rs`;
-//! the palettes line of four sections in `palettes.rs`; the confirmed
-//! control commands (reset…) in `controls.rs`; a fixed fixture selected
-//! alone gets « Sur le plan » (`plan_shape.rs`: angle, length, pixel order). Since the Palettes panel
+//! a lighting console (Dimmer, Position, Couleur, Gobo, Faisceau, Focus).
+//! Sketch B of the right column, chosen by the user on 25 December 2026:
+//! what one touches most is pinned at the top, under « Épinglés » (rows,
+//! and whole sections kept open: `pins.rs`, a preference of this
+//! computer), and every other section is folded at first; whether it is
+//! open is remembered by egui for the session (UI state only, never
+//! saved). A click on a section's title opens or folds it, its right-click
+//! pins it. A patched fixture shows what its real type has
+//! (`Show::real_types`, the same table as the DMX); a fixture « hors
+//! patch » shows its saved profile. A mixed selection shows every
+//! attribute any of them has, each row acting only on the fixtures that
+//! have it, with a count (« 2/3 ») when not all do (`rules.rs`). Each
+//! attribute has a slider and its origin chip, a piano and a metronome in
+//! front of its name while a control or a tempo effect drives it; its
+//! right-click assigns it to MIDI, starts or stops a tempo effect spread
+//! along those fixtures and pins it (`row_menu.rs`). A
+//! channel its GDTF file describes gets named buttons instead
+//! (`course.rs`: functions, named ranges, gobo pictures, colour swatches,
+//! shutter in hertz, rotations). The header (`header.rs`) names the real
+//! type or the models of the selection; the colour section and the folded
+//! « Autres canaux » list are in `color.rs`; the palettes line of four
+//! sections in `palettes.rs`; the confirmed control commands (reset…) in
+//! `controls.rs`; a fixed fixture selected alone gets « Sur le plan »
+//! (`plan_shape.rs`: angle, length, pixel order). Since the Palettes panel
 //! (`tiles_ui.rs`) plays the looks, the rows of every channel but the
-//! intensity and the shutter are kept under « Valeurs manuelles », folded
-//! by default, for channel tests.
+//! intensity and the shutter are kept under « Valeurs manuelles », for
+//! channel tests. A selection of lasers has them in a « Laser » section
+//! instead (pattern, rotation, size, the other channels of its table: what
+//! a laser plays with), under a line saying whether the « Laser » switch
+//! lets them light up (`laser_ui.rs`).
 //!
 //! With nothing selected it shows the stage's « Plateau » section instead
 //! (`inspector_stage.rs`).
@@ -26,14 +37,15 @@
 //! the focus (`Focus::Fixtures`), every frame, on the window's thread.
 
 use egui::collapsing_header::CollapsingState;
-use egui::{RichText, Ui, Vec2};
+use egui::{Rect, Response, RichText, Sense, Ui, Vec2};
 use egui_phosphor::regular as icon;
 
 use crate::fixtures::{AttributeEffect, Family};
-use crate::model::{Show, attr_setting};
+use crate::model::{MidiTarget, Show, attr_setting};
+use crate::row_menu::{self, Offer};
 use crate::state::Setting;
 use crate::theme;
-use crate::widgets::{LABEL_WIDTH, choice_button, default_effect, effect_editor, empty_state, icon_button, origin_chip, section_header};
+use crate::widgets::{choice_button, default_effect, draw_learning_outline, effect_editor, empty_state, origin_chip, section_header, stop_effect_button};
 
 /// The colour section, its notes and the « Autres canaux » list.
 pub mod color;
@@ -53,7 +65,10 @@ pub(crate) mod thumbnails;
 mod palettes;
 /// « Sur le plan »: angle, length and pixel order of a fixed fixture.
 mod plan_shape;
+/// What is pinned at the top: rows and sections, this computer's.
+pub mod pins;
 
+use pins::{Pins, Section};
 use rules::Row;
 
 /// Position presets: name, pan, tilt.
@@ -68,9 +83,10 @@ const POSITIONS: [(&str, f32, f32); 6] = [
 /// How an effect is spread along the selection: label, part of a cycle.
 const SPREADS: [(&str, f32); 3] = [("Ensemble", 0.0), ("Demi-vague", 0.5), ("Vague", 1.0)];
 
-/// The panel for the selected fixtures, in group order; when nothing is
-/// selected, the stage's size (`inspector_stage`) and a hint.
-pub fn fixtures_panel(ui: &mut Ui, show: &mut Show) {
+/// The panel for the selected fixtures, in group order, with `pins` at
+/// the top; when nothing is selected, the stage's size (`inspector_stage`)
+/// and a hint.
+pub fn fixtures_panel(ui: &mut Ui, show: &mut Show, pins: &mut Pins) {
     if show.selection_in_order().is_empty() {
         crate::inspector_stage::stage_section(ui, show);
         empty_state(ui, icon::CURSOR, "Rien de sélectionné", "Clique un projecteur, une surface ou une sortie sur le plan, ou choisis un onglet à gauche.");
@@ -82,38 +98,21 @@ pub fn fixtures_panel(ui: &mut Ui, show: &mut Show) {
     if selected.is_empty() {
         return;
     }
+    crate::laser_ui::state_line(ui, show, &selected);
+    let lasers = selected.iter().all(|i| show.is_laser(*i));
     let rows = rules::rows(show, &selected);
-    for family in Family::ALL {
-        let family_rows: Vec<&Row> = rows.iter().filter(|r| r.attribute.family() == family).collect();
-        // Couleur stays: the swatches colour the plan whatever the type.
-        // Focus and Autres have only raw values: under « Valeurs manuelles ».
-        if (family_rows.is_empty() && family != Family::Color) || matches!(family, Family::Focus | Family::Other) {
-            continue;
+    let sections = sections_of(&rows, pins, lasers);
+    pinned_area(ui, show, pins, (&rows, &selected), &sections);
+    let folded: Vec<Section> = sections.iter().copied().filter(|s| !pins.has_section(*s)).collect();
+    for section in folded {
+        let key = if section == Section::Laser { "laser" } else { section.title() };
+        if folding_section(ui, key, section.title(), Some(false), |ui| section_body(ui, show, pins, (&rows, &selected), section)) {
+            *pins = pins.with_section_toggled(section);
         }
-        folding_section(ui, family.label(), family.label(), true, |ui| {
-            if let Some(pool) = crate::fixture_palettes::Pool::of_family(family) {
-                palettes::palette_line(ui, show, &selected, pool);
-            }
-            match family {
-                Family::Color => color::color_section(ui, show, &selected),
-                Family::Position => {
-                    crate::joystick::ui::joystick(ui, show, &selected);
-                    position_presets(ui, show, &selected);
-                }
-                // The intensity and the shutter stay at hand.
-                Family::Dimmer => {
-                    for row in &family_rows {
-                        attr_row(ui, show, selected.len(), row);
-                    }
-                }
-                _ => {}
-            }
-            if family == Family::Position {
-                crate::motion::ui::limits_section(ui, show, &selected);
-            }
-        });
     }
-    manual_values(ui, show, &rows, selected.len());
+    if !lasers {
+        manual_values(ui, show, pins, &rows, selected.len());
+    }
     controls::controls_section(ui, show, &selected);
     color::other_channels(ui, show, &selected);
     if let [index] = selected[..] {
@@ -129,15 +128,102 @@ pub fn fixtures_panel(ui: &mut Ui, show: &mut Show) {
     }
 }
 
+/// The families whose rows a selection of lasers has in « Laser ».
+const LASER_FAMILIES: [Family; 4] = [Family::Gobo, Family::Beam, Family::Focus, Family::Other];
+
+/// The sections the selection shows, in the inspector's order, pinned or
+/// not: a family's when one of its rows is there (Couleur always: the
+/// swatches colour the plan whatever the type), Dimmer only for a row not
+/// pinned on its own; Focus and Autres have only raw values, under
+/// « Valeurs manuelles »; a laser's gobo and beam rows are in « Laser ».
+fn sections_of(rows: &[Row], pins: &Pins, lasers: bool) -> Vec<Section> {
+    let has = |family: Family| rows.iter().any(|r| r.attribute.family() == family);
+    let unpinned = |families: &[Family]| rows.iter().any(|r| families.contains(&r.attribute.family()) && !pins.has_row(r.attribute));
+    let mut sections: Vec<Section> = Family::ALL
+        .into_iter()
+        .filter(|family| match family {
+            Family::Dimmer => unpinned(&[Family::Dimmer]),
+            Family::Color => true,
+            Family::Focus | Family::Other => false,
+            family => has(*family) && !(lasers && LASER_FAMILIES.contains(family)),
+        })
+        .map(Section::Family)
+        .collect();
+    if lasers && unpinned(&LASER_FAMILIES) {
+        sections.push(Section::Laser);
+    }
+    sections
+}
+
+/// What a section holds: the palettes line of its family, then its
+/// swatches, joystick or rows (none of them pinned on its own).
+fn section_body(ui: &mut Ui, show: &mut Show, pins: &mut Pins, (rows, selected): (&[Row], &[usize]), section: Section) {
+    let total = selected.len();
+    let Section::Family(family) = section else {
+        // « Laser »: pattern, rotation, size and the other channels of
+        // their table, in channel family order.
+        let laser: Vec<&Row> = rows.iter().filter(|r| LASER_FAMILIES.contains(&r.attribute.family()) && !pins.has_row(r.attribute)).collect();
+        for row in laser {
+            attr_row(ui, show, pins, total, row);
+        }
+        return;
+    };
+    if let Some(pool) = crate::fixture_palettes::Pool::of_family(family) {
+        palettes::palette_line(ui, show, selected, pool);
+    }
+    match family {
+        Family::Color => color::color_section(ui, show, selected),
+        Family::Position => {
+            crate::joystick::ui::joystick(ui, show, selected);
+            position_presets(ui, show, selected);
+            crate::motion::ui::limits_section(ui, show, selected);
+        }
+        // The intensity and the shutter stay at hand.
+        Family::Dimmer => {
+            let dimmer: Vec<&Row> = rows.iter().filter(|r| r.attribute.family() == Family::Dimmer && !pins.has_row(r.attribute)).collect();
+            for row in dimmer {
+                attr_row(ui, show, pins, total, row);
+            }
+        }
+        _ => {}
+    }
+}
+
+/// « Épinglés »: the pinned rows the selection has, then the pinned
+/// sections it shows, open, and a line; when there is none, how to pin.
+fn pinned_area(ui: &mut Ui, show: &mut Show, pins: &mut Pins, (rows, selected): (&[Row], &[usize]), sections: &[Section]) {
+    let pinned_rows: Vec<&Row> = pins.rows().iter().filter_map(|a| rows.iter().find(|r| r.attribute == *a)).collect();
+    let pinned_sections: Vec<Section> = pins.sections().iter().copied().filter(|s| sections.contains(s)).collect();
+    if pinned_rows.is_empty() && pinned_sections.is_empty() {
+        ui.label(RichText::new(format!("{}  Épingle ici ce que tu touches le plus : clic droit sur un réglage ou sur le titre d'une section.", icon::PUSH_PIN)).small().color(theme::TEXT_FAINT));
+        return;
+    }
+    if !pinned_rows.is_empty() {
+        ui.add_space(theme::UNIT * 0.5);
+        ui.label(RichText::new(format!("{}  ÉPINGLÉS", icon::PUSH_PIN)).small().strong().color(theme::TEXT_MUTED))
+            .on_hover_text("Clic droit sur un réglage ou sur le titre d'une section : « Épingler en haut ». Gardé par cet ordinateur.");
+        for row in pinned_rows {
+            attr_row(ui, show, pins, selected.len(), row);
+        }
+    }
+    for section in pinned_sections {
+        if pinned_section(ui, section.title(), |ui| section_body(ui, show, pins, (rows, selected), section)) {
+            *pins = pins.with_section_toggled(section);
+        }
+    }
+    ui.separator();
+}
+
 /// « Valeurs manuelles », folded by default: every channel but the
-/// intensity and the shutter, value by value, family by family, to test a
-/// channel. To play, the Palettes panel's tiles (bottom panel).
-fn manual_values(ui: &mut Ui, show: &mut Show, rows: &[Row], total: usize) {
-    let manual: Vec<&Row> = rows.iter().filter(|r| r.attribute.family() != Family::Dimmer).collect();
+/// intensity and the shutter, and those pinned, value by value, family by
+/// family, to test a channel. To play, the Palettes panel's tiles (bottom
+/// panel).
+fn manual_values(ui: &mut Ui, show: &mut Show, pins: &mut Pins, rows: &[Row], total: usize) {
+    let manual: Vec<&Row> = rows.iter().filter(|r| r.attribute.family() != Family::Dimmer && !pins.has_row(r.attribute)).collect();
     if manual.is_empty() {
         return;
     }
-    folding_section(ui, "valeurs-manuelles", "Valeurs manuelles", false, |ui| {
+    folding_section(ui, "valeurs-manuelles", "Valeurs manuelles", None, |ui| {
         ui.label(RichText::new("Canal par canal, pour tester. Pour jouer : panneau Palettes, en bas.").small().color(theme::TEXT_FAINT));
         for family in Family::ALL {
             let family_rows: Vec<&&Row> = manual.iter().filter(|r| r.attribute.family() == family).collect();
@@ -146,103 +232,155 @@ fn manual_values(ui: &mut Ui, show: &mut Show, rows: &[Row], total: usize) {
             }
             ui.label(RichText::new(family.label()).small().strong().color(theme::TEXT_MUTED));
             for row in family_rows {
-                attr_row(ui, show, total, row);
+                attr_row(ui, show, pins, total, row);
             }
         }
     });
 }
 
-/// A section with a quiet title that folds; open or closed is remembered
-/// by egui under `key` (the same for every selection, whatever the title
-/// counts).
-fn folding_section(ui: &mut Ui, key: &str, title: &str, open_by_default: bool, add_body: impl FnOnce(&mut Ui)) {
+/// A section with a quiet title that folds, folded at first; open or
+/// folded is remembered by egui under `key` for the session (the same for
+/// every selection, whatever the title counts). A click on the title opens
+/// or folds it, as its arrow does; its right-click pins it when `pinned`
+/// says whether it is (`None`: it cannot be). Returns whether
+/// « Épingler en haut » was chosen.
+fn folding_section(ui: &mut Ui, key: &str, title: &str, pinned: Option<bool>, add_body: impl FnOnce(&mut Ui)) -> bool {
     ui.add_space(theme::UNIT * 0.5);
     let id = ui.make_persistent_id(("fixture-section", key));
-    CollapsingState::load_with_default_open(ui.ctx(), id, open_by_default)
-        .show_header(ui, |ui| {
-            ui.label(RichText::new(title.to_uppercase()).small().strong().color(theme::TEXT_MUTED));
-        })
-        .body_unindented(add_body);
+    let mut title_response = None;
+    let mut header = CollapsingState::load_with_default_open(ui.ctx(), id, false).show_header(ui, |ui| {
+        let tip = if pinned.is_some() { "Clic : ouvrir ou replier · clic droit : épingler en haut" } else { "Clic : ouvrir ou replier" };
+        title_response = Some(ui.add(section_title(title)).on_hover_text(tip));
+    });
+    let mut pin = false;
+    if let Some(response) = &title_response {
+        if response.clicked() {
+            header.toggle();
+        }
+        if let Some(pinned) = pinned {
+            pin = row_menu::section_menu(response, pinned);
+        }
+    }
+    header.body_unindented(add_body);
+    pin
 }
 
-/// One attribute for the fixtures of `row`: slider, value, count when only
-/// part of the `total` selected have it, origin, MIDI and tempo buttons,
-/// then the effect settings when an effect runs.
-fn attr_row(ui: &mut Ui, show: &mut Show, total: usize, row: &Row) {
+/// A pinned section: its title after a pin, always open; its right-click
+/// unpins it. Returns whether « Ne plus épingler » was chosen.
+fn pinned_section(ui: &mut Ui, title: &str, add_body: impl FnOnce(&mut Ui)) -> bool {
+    ui.add_space(theme::UNIT * 0.5);
+    let response = ui
+        .horizontal(|ui| {
+            ui.label(RichText::new(icon::PUSH_PIN).small().color(theme::TEXT_MUTED));
+            ui.add(section_title(title)).on_hover_text("Épinglé · clic droit : ne plus épingler")
+        })
+        .inner;
+    let unpin = row_menu::section_menu(&response, true);
+    add_body(ui);
+    unpin
+}
+
+/// A section's title: quiet capitals, answering a click and a right-click.
+fn section_title(title: &str) -> egui::Label {
+    egui::Label::new(RichText::new(title.to_uppercase()).small().strong().color(theme::TEXT_MUTED)).selectable(false).sense(Sense::click())
+}
+
+/// One attribute for the fixtures of `row`: name (after the marks of what
+/// drives it), slider, value, count when only part of the `total`
+/// selected have it, origin, its right-click (MIDI, tempo, pin), then the
+/// effect settings when an effect runs.
+fn attr_row(ui: &mut Ui, show: &mut Show, pins: &mut Pins, total: usize, row: &Row) {
     let Some(first) = row.first() else { return };
     let attribute = row.attribute;
     // A channel its GDTF file describes: named buttons (`course.rs`).
     if let Some(described) = course_rules::course_of(show, first, attribute).filter(|_| attribute != crate::fixtures::Attribute::Dimmer).cloned() {
-        course::course_row(ui, show, total, row, &described);
+        course::course_row(ui, show, pins, total, row, &described);
         return;
     }
     let setting = attr_setting(first, attribute);
     let mut value = show.live.number(setting, show.attr_default(first, attribute));
     let shown = show.output.number(setting, value);
     let label = row_label(show, row);
+    let target = rules::midi_target(show, row);
+    let offer = offer(show, pins, row);
     let line = ui.horizontal(|ui| {
-        ui.add_sized([LABEL_WIDTH, theme::ROW_HEIGHT], egui::Label::new(RichText::new(label).color(theme::TEXT_MUTED)).truncate());
+        let name = row_menu::name(ui, show, &label, &target, offer);
         ui.spacing_mut().slider_width = 110.0;
-        let changed = ui.add(egui::Slider::new(&mut value, 0.0..=1.0).show_value(false)).changed();
+        let slider = ui.add(egui::Slider::new(&mut value, 0.0..=1.0).show_value(false));
         ui.label(RichText::new(format!("{:>3.0} %", shown * 100.0)).monospace());
-        (changed, row_tools(ui, show, (row.having.len(), total), row))
+        row_tools(ui, show, (row.having.len(), total), row);
+        (slider.changed(), name | slider)
     });
-    let (changed, tempo) = line.inner;
+    let (changed, names) = line.inner;
     if changed {
         rules::set_value(show, row, value);
     }
-    tempo_and_effect(ui, show, row, tempo);
+    let asked = after_line(ui, show, pins, (row, &target, offer), (&names, line.response.rect));
+    tempo_and_effect(ui, show, row, asked);
+}
+
+/// What `row`'s right-click offers: its tempo effect, and its pin unless
+/// it is an « autre canal ».
+fn offer(show: &Show, pins: &Pins, row: &Row) -> Offer {
+    let running = row.first().is_some_and(|first| show.live.effect(Setting::AttrFx(first, row.attribute)).is_some());
+    Offer { tempo: Some(running), pin: Pins::can_pin(row.attribute).then(|| pins.has_row(row.attribute)) }
+}
+
+/// After `row`'s line: its right-click (`names`: its name and controls),
+/// and the outline of the whole line (`rect`) while it awaits a MIDI
+/// control. Returns whether its tempo effect was asked for, or to stop.
+fn after_line(ui: &Ui, show: &mut Show, pins: &mut Pins, (row, target, offer): (&Row, &MidiTarget, Offer), (names, rect): (&Response, Rect)) -> bool {
+    let chosen = row_menu::menu(names, show, target, offer);
+    if chosen.pin {
+        *pins = pins.with_row_toggled(row.attribute);
+    }
+    if show.midi_learning(&target.key) {
+        draw_learning_outline(ui, rect);
+    }
+    chosen.tempo
 }
 
 /// A row's name: the attribute's, except on a patched fixture its strobe,
 /// which is its shutter channel (« Shutter »), and its other channels,
-/// named by their file (`RealType::extra_label`).
+/// named by their file (`RealType::extra_label`); a laser's pattern,
+/// rotation, size and colour by those names (`laser_ui::row_name`).
 fn row_label(show: &Show, row: &Row) -> String {
     let Some(real) = row.first().and_then(|i| show.real_types.of(i)) else { return row.attribute.label().to_owned() };
     match (row.attribute, row.attribute.extra_index()) {
         (crate::fixtures::Attribute::Strobe, _) => "Shutter".to_owned(),
         (_, Some(k)) => real.extra_label(k).unwrap_or_else(|| row.attribute.label().to_owned()),
+        (attribute, None) if real.laser => crate::laser_ui::row_name(attribute).unwrap_or_else(|| attribute.label()).to_owned(),
         _ => row.attribute.label().to_owned(),
     }
 }
 
 /// The end of a row's line: the count when only `reached` of the `total`
-/// selected follow it, the origin chip, the MIDI and tempo buttons. Returns
-/// whether the tempo button was clicked.
-fn row_tools(ui: &mut Ui, show: &mut Show, (reached, total): (usize, usize), row: &Row) -> bool {
-    let Some(first) = row.first() else { return false };
-    let attribute = row.attribute;
-    let target = rules::midi_target(show, row);
-    let key = target.key.clone();
-    let learning = show.midi_learning(&key);
+/// selected follow it, then the origin chip.
+fn row_tools(ui: &mut Ui, show: &Show, (reached, total): (usize, usize), row: &Row) {
+    let Some(first) = row.first() else { return };
     if reached < total {
         ui.label(RichText::new(format!("{reached}/{total}")).small().color(theme::TEXT_FAINT))
             .on_hover_text(format!("Seuls {reached} des {total} projecteurs sélectionnés suivent ce réglage : il ne touche qu'eux"));
     }
-    origin_chip(ui, show, attr_setting(first, attribute));
-    let midi = show.midi_for(&key);
-    let on_pad = show.midi_map.pads.input_of(&key).map(|input| format!(" · manette : {}", input.label())).unwrap_or_default();
-    let assigned = midi.is_some() || !on_pad.is_empty();
-    let tip = midi.map_or_else(|| "Assigner à un contrôle MIDI ou à la manette (apprendre : bouge le contrôle, ou appuie sur un bouton ou une gâchette)".to_owned(), |c| format!("Assigné à {c}")) + &on_pad;
-    if icon_button(ui, icon::PIANO_KEYS, &tip, assigned || learning).clicked() {
-        show.midi_learn = Some(target);
-    }
-    let running = show.live.effect(Setting::AttrFx(first, attribute)).is_some();
-    icon_button(ui, icon::METRONOME, "Effet au tempo sur cet attribut, réparti sur la sélection", running).clicked()
+    origin_chip(ui, show, attr_setting(first, row.attribute));
 }
 
-/// Starts or stops the row's tempo effect when its button was clicked,
-/// then shows the effect's settings while one runs.
-fn tempo_and_effect(ui: &mut Ui, show: &mut Show, row: &Row, clicked: bool) {
+/// Starts or stops the row's tempo effect when its right-click `asked`,
+/// then shows the effect's settings while one runs, and « Arrêter
+/// l'effet » under them.
+fn tempo_and_effect(ui: &mut Ui, show: &mut Show, row: &Row, asked: bool) {
     let Some(first) = row.first() else { return };
     let fx = show.live.effect(Setting::AttrFx(first, row.attribute));
-    if clicked {
+    if asked {
         let next = if fx.is_some() { None } else { Some(default_effect()) };
         rules::set_effect(show, row, next, 1.0);
         return;
     }
     if let Some(fx) = fx {
         effect_settings(ui, show, row, fx);
+        if stop_effect_button(ui, (row.attribute, first)) {
+            rules::set_effect(show, row, None, 1.0);
+        }
     }
 }
 
@@ -287,3 +425,6 @@ fn position_presets(ui: &mut Ui, show: &mut Show, selected: &[usize]) {
         }
     });
 }
+
+#[cfg(test)]
+mod tests;

@@ -28,7 +28,7 @@ pub(super) const PATIENCE: usize = 20;
 pub(super) struct Bench {
     pub(super) rs: RenderState,
     pub(super) layers: Layers,
-    assets: Assets,
+    pub(super) assets: Assets,
     pub(super) show: Show,
     now: f64,
     /// Seconds of the show's clock between two frames.
@@ -112,11 +112,16 @@ impl Bench {
     pub(super) fn set(&mut self, setting: Setting, value: Value) {
         self.show.live.set(setting, value);
     }
+
+    /// The pixels of an RGBA texture drawn on this bench's card.
+    pub(super) fn read_back(&self, texture: &wgpu::Texture) -> Vec<[u8; 4]> {
+        self._card.read_back(texture)
+    }
 }
 
-const DRAWN: Work = Work { drawn: 1, kept: 0 };
-const KEPT: Work = Work { drawn: 0, kept: 1 };
-const NOTHING: Work = Work { drawn: 0, kept: 0 };
+pub(super) const DRAWN: Work = Work { drawn: 1, kept: 0 };
+pub(super) const KEPT: Work = Work { drawn: 0, kept: 1 };
+pub(super) const NOTHING: Work = Work { drawn: 0, kept: 0 };
 
 /// The library index of the built-in `name`.
 pub(super) fn built_in(name: &'static str) -> impl FnOnce(&mut Show) -> usize {

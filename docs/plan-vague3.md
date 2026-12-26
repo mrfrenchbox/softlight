@@ -129,14 +129,14 @@ Faire une branche à la fois, dans cet ordre, sauf si l'utilisateur en décide a
 |---|---|---|---|
 | 4.1 | `vague3/invite-memo` | petite | ☑ fusionnée le 19 décembre (`4437a0d`) |
 | 4.2 | `vague3/cue-tenue` | petite | ☑ fusionnée le 20 décembre (`1c47126`) |
-| 4.3 | `vague3/telecommande-web` | moyenne | ☐ |
-| 4.4 | `vague3/son-video` | moyenne | ☐ |
-| 4.5 | `vague3/timeline` (étapes T1 à T7, une sous-branche par étape) | très grosse | ☐ |
-| 4.6 | `vague3/entrees-video` | grosse | ☐ |
-| 4.7 | `vague3/laser-dmx` | moyenne | ☐ |
-| 4.8 | `vague3/telecommande-android` | moyenne | ☐ |
-| 4.9 | `vague3/laser-ilda` | très grosse | ☐ |
-| 4.10 | `vague3/visualiseur-3d` | très grosse | ☐ |
+| 4.3 | `nuit/telecommande` | moyenne | ☑ écrite dans la nuit du 25 décembre, à essayer sur un téléphone |
+| 4.4 | `nuit/son` | moyenne | ☑ écrit dans la nuit du 25 décembre, à écouter |
+| 4.5 | `nuit/timeline` (étapes T1 à T7) | très grosse | ☑ écrite dans la nuit du 25 décembre, à essayer à l'écran, à écouter, et avec un vrai timecode |
+| 4.6 | `vague3/entrees-video` (branche `nuit/entrees-video`) | grosse | ☑ caméras et cartes de capture ; NDI, Spout, Syphon, RTSP proposés |
+| 4.7 | `vague3/laser-dmx` (branche `nuit/laser-dmx`) | moyenne | ☑ écrit dans la nuit du 25 décembre, jamais essayé avec un vrai laser ; onglet ou filtre « Laser » à décider |
+| 4.8 | `vague3/telecommande-android` | moyenne | ☐ proposition écrite (`vagues/propositions-2026-12-25.md`, section 1), questions à l'utilisateur |
+| 4.9 | `vague3/laser-ilda` | très grosse | ☐ proposition écrite (même fichier, section 2), questions à l'utilisateur |
+| 4.10 | `vague3/visualiseur-3d` | très grosse | ☐ proposition écrite (même fichier, section 3), questions à l'utilisateur |
 
 ### 4.1 `vague3/invite-memo` : se souvenir du mode invité
 
@@ -234,13 +234,15 @@ Décidé par l'utilisateur :
 
 ### 4.6 `vague3/entrees-video` : caméra, NDI et autres flux en direct
 
-Aujourd'hui la catégorie « Flux live » existe dans les médias (`media.rs`, `Category::Live`), mais les flux sont **simulés** par des shaders.
+**Fait (nuit du 25 décembre)** : le point 1, par `ffmpeg`, sans bibliothèque nouvelle ; jamais essayé avec une vraie caméra. Les flux simulés par des shaders restent, marqués « simulée ». Les points 2 à 4 attendent une réponse de l'utilisateur (`docs/vagues/nuit-2026-12-25.md`).
 
 Ordre proposé (à confirmer avec l'utilisateur) :
 1. **Webcam et carte de capture USB** (Windows, Mac, Linux).
 2. **NDI** (caméra réseau, téléphone, autre PC). Le SDK NDI a une licence propriétaire : **demander à l'utilisateur avant**, et ne charger la bibliothèque NDI que si elle est installée sur l'ordinateur (pas embarquée).
 3. **Spout** (Windows) et **Syphon** (Mac) : partage d'image avec MadMapper ou Resolume sur le même ordinateur.
 4. Caméras IP (RTSP), plus tard.
+
+Fait : webcams et cartes de capture. Pour le reste, **proposition écrite** le 25 décembre : `docs/vagues/propositions-2026-12-25.md`, section 5.
 
 Règles : chaque source dans son propre fil ; une source débranchée garde sa dernière image ou passe au noir (au choix de l'utilisateur) avec un message, sans plantage ; une source qui revient reprend seule. Un flux s'utilise partout où un média s'utilise (surface, effet, pixel mapping). Les blocs réactifs à la caméra viendront plus tard.
 
@@ -254,6 +256,8 @@ Décidé : **laser DMX d'abord**, ILDA ensuite (4.9).
 - Il se règle dans les scènes, les cues et les timelines comme les autres projecteurs.
 - Onglet ou filtre « Laser » dans la liste des projecteurs, à confirmer avec l'utilisateur.
 
+Fait dans la nuit du 25 décembre (détail : `docs/softlight.md`, section « Lasers ») : type intégré « Laser DMX générique » (4 modes) ; un laser est reconnu à son nom, à son fichier GDTF ou à la coche « C'est un laser » (dialogue d'ajout, clic droit) ; interrupteur « Laser » en haut, coupé au lancement et à chaque show ouvert, allumé seulement après une question, jamais enregistré ; coupé, noir ou master à 0 : tous les canaux d'un laser à 0 sauf pan, tilt et leur vitesse, obturateur fermé ; le noir coupe aussi dans la sortie elle-même ; l'IA ne peut pas l'allumer. Pas fait : l'onglet ou le filtre « Laser » (les lasers vont dans Fixes, en attendant l'avis de l'utilisateur).
+
 ### 4.8 `vague3/telecommande-android` : l'appli Android
 
 Après la page web (4.3). Une appli Android qui :
@@ -261,15 +265,15 @@ Après la page web (4.3). Une appli Android qui :
 - affiche la télécommande de la page web (vue web dans l'appli) ;
 - garde l'appairage.
 
-Le logiciel complet sur Android viendra plus tard : pas dans cette branche. Outils de fabrication de l'appli et signature : proposer à l'utilisateur avant de commencer.
+Le logiciel complet sur Android viendra plus tard : pas dans cette branche. Outils de fabrication de l'appli et signature : proposer à l'utilisateur avant de commencer. **Proposition écrite** (25 décembre) : `docs/vagues/propositions-2026-12-25.md`, section 1, avec les questions.
 
 ### 4.9 `vague3/laser-ilda` : laser de dessin (ILDA)
 
-À détailler avec l'utilisateur avant de commencer. Base : cahier des charges, section 6, point 5. Interfaces Ether Dream, Helios, LaserCube, IDN ; fichiers ILDA ; onglet Laser, surfaces laser, dessin point par point, **zones interdites** (au-dessus du public) qui suivent la surface, curseur visible pour caler les formes. Sécurité : armement séparé, coupure immédiate au noir et à toute erreur, jamais de point fixe à pleine puissance.
+À détailler avec l'utilisateur avant de commencer (**proposition écrite** le 25 décembre : `docs/vagues/propositions-2026-12-25.md`, section 2). Base : cahier des charges, section 6, point 5. Interfaces Ether Dream, Helios, LaserCube, IDN ; fichiers ILDA ; onglet Laser, surfaces laser, dessin point par point, **zones interdites** (au-dessus du public) qui suivent la surface, curseur visible pour caler les formes. Sécurité : armement séparé, coupure immédiate au noir et à toute erreur, jamais de point fixe à pleine puissance.
 
 ### 4.10 `vague3/visualiseur-3d` : le visualiseur 3D
 
-À détailler avec l'utilisateur avant de commencer. Base : cahier des charges, section 6, point 3. Un **programme séparé** qui reçoit l'état du show (faisceaux, gobos, couleurs, brouillard), pour préparer un show sans les projecteurs. Calibrage des lyres dans l'espace et positions « point du plateau » ensuite.
+À détailler avec l'utilisateur avant de commencer (**proposition écrite** le 25 décembre : `docs/vagues/propositions-2026-12-25.md`, section 3). Base : cahier des charges, section 6, point 3. Un **programme séparé** qui reçoit l'état du show (faisceaux, gobos, couleurs, brouillard), pour préparer un show sans les projecteurs. Calibrage des lyres dans l'espace et positions « point du plateau » ensuite.
 
 ---
 

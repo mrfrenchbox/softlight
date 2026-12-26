@@ -5,14 +5,19 @@
 //! - `ears`: when that tempo is sure enough to give the show (pure);
 //! - `listener`: the background thread, « softlight tempo », that opens the
 //!   sound device chosen (cpal), feeds the ears and sends what they hear
-//!   into a bounded queue the application drains at each tick.
+//!   into a bounded queue the application drains at each tick;
+//! - `timecode`: another thread, for the sound of a timecode (LTC) on an
+//!   input;
+//! - `capture`: the sound of a device, for both threads.
 //!
 //! No interface here and nothing the light waits for: the thread never
 //! touches the show, and a device that stops or disappears only says so.
 
+mod capture;
 pub mod detector;
 pub mod ears;
 pub mod listener;
+pub mod timecode;
 
 pub use listener::{Beat, Listener, Message};
 

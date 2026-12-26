@@ -20,6 +20,7 @@ use crate::model::{Cue, Element, Group, Scene, Show, Stage};
 use crate::output_window::{Monitor, ScreenId, wanted_screen};
 use crate::outputs::{Destination, Output};
 use crate::state::{Setting, State};
+use crate::show_timeline::ShowTimeline;
 use crate::surfaces::Surface;
 
 /// Where an output is sent, as the show file says it: by the screen's
@@ -63,6 +64,7 @@ pub struct Now<'a> {
     pub materials: &'a Path,
     pub scenes: &'a [Scene],
     pub cues: &'a [Cue],
+    pub timelines: &'a [ShowTimeline],
     pub banks: &'a [String],
     pub midi: &'a MidiMap,
     pub notes: &'a str,
@@ -91,6 +93,7 @@ impl<'a> Now<'a> {
             materials: &show.materials_dir,
             scenes: &show.scenes,
             cues: &show.cues,
+            timelines: &show.timelines,
             banks: &show.banks,
             midi: &show.midi_map,
             notes: &show.notes,
@@ -123,6 +126,7 @@ pub struct Snapshot {
     pub media_texts: Vec<String>,
     pub scenes: Vec<Scene>,
     pub cues: Vec<Cue>,
+    pub timelines: Vec<ShowTimeline>,
     /// The banks' names.
     pub banks: Vec<String>,
     pub midi: MidiMap,
@@ -152,6 +156,7 @@ impl Snapshot {
             media_texts: now.media_texts(),
             scenes: now.scenes.to_vec(),
             cues: now.cues.to_vec(),
+            timelines: now.timelines.to_vec(),
             banks: now.banks.to_vec(),
             midi: now.midi.clone(),
             notes: now.notes.to_owned(),
@@ -177,6 +182,7 @@ impl Snapshot {
             materials,
             scenes: &self.scenes,
             cues: &self.cues,
+            timelines: &self.timelines,
             banks: &self.banks,
             midi: &self.midi,
             notes: &self.notes,

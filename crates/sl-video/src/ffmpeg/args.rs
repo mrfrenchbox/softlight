@@ -27,6 +27,8 @@ pub struct Form {
     pub limit: (u32, u32),
     /// Decoded and scaled on a single core.
     pub one_core: bool,
+    /// Decoded by the graphics card, when `ffmpeg` finds one that can.
+    pub on_card: bool,
 }
 
 /// The arguments of the process that gives `run` of the file `path`.
@@ -44,12 +46,18 @@ pub fn run_args(path: &Path, run: &Run, form: Form) -> Result<Vec<OsString>, Str
     Ok(args)
 }
 
-/// Where to start reading and on how many cores, as options put before the
-/// input.
+/// Where to start reading and what decodes (one core, the graphics card),
+/// as options put before the input.
 fn before_input(run: &Run, form: Form) -> Vec<OsString> {
     let mut options: Vec<OsString> = vec!["-loglevel".into(), "error".into()];
     if form.one_core {
         options.extend(["-filter_threads", "1", "-threads", "1"].map(OsString::from));
+    }
+    if form.on_card {
+        // `auto`: with no card that reads this format, `ffmpeg` goes on
+        // with the processor by itself. Pictures come back in memory, for
+        // the same filters as the others.
+        options.extend(["-hwaccel", "auto"].map(OsString::from));
     }
     if run.from > 0 {
         // Pictures are counted in millions at most: exact.
@@ -107,6 +115,7 @@ mod tests {
         wire: Wire::Yuv,
         limit: (1920, 1080),
         one_core: false,
+        on_card: false,
     };
 
     fn args(run: Run, form: Form) -> Vec<String> {
@@ -137,6 +146,15 @@ mod tests {
         assert_eq!((after(&args, "-threads"), after(&args, "-filter_threads")), ("1".to_owned(), "1".to_owned()));
         let place = |option: &str| args.iter().position(|a| a == option).unwrap();
         assert!(place("-threads") < place("-i"), "the decoder's, not the output's");
+    }
+
+    #[test]
+    fn the_graphics_card_is_asked_for_before_the_input() {
+        assert!(!args(RUN, FORM).contains(&"-hwaccel".to_owned()));
+        let args = args(RUN, Form { on_card: true, ..FORM });
+        assert_eq!(after(&args, "-hwaccel"), "auto");
+        let place = |option: &str| args.iter().position(|a| a == option).unwrap();
+        assert!(place("-hwaccel") < place("-i"));
     }
 
     #[test]

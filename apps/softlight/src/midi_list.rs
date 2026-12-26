@@ -33,7 +33,7 @@ struct Line {
 
 /// The control list (see the module's header).
 pub fn control_list(ui: &mut Ui, show: &mut Show) {
-    ui.label(RichText::new("Tout ce qui est assigné à un contrôleur. Pour en ajouter : le piano à droite d'un réglage, ou clic droit « Assigner au MIDI », puis bouge un contrôle.").small().color(theme::TEXT_FAINT));
+    ui.label(RichText::new("Tout ce qui est assigné à un contrôleur. Pour en ajouter : clic droit sur un réglage ou un bouton, « Assigner au MIDI », puis bouge un contrôle.").small().color(theme::TEXT_FAINT));
     if let Some(learning) = show.midi_learn.as_ref().map(|t| show.midi_label(t)) {
         ui.label(RichText::new(format!("En apprentissage : {learning} — bouge un fader, un bouton ou un pad du contrôleur (Échap : annuler)")).color(theme::ACCENT));
     }
@@ -126,11 +126,12 @@ fn import_button(ui: &mut Ui, show: &Show) {
     }
 }
 
-/// The right-click menu of a control that has no piano button: assign
-/// it to a MIDI control, say what it is on, take it off. `target` is only
-/// made when the menu is open.
+/// The right-click menu of a control that is no setting's row (master,
+/// noir, Go, Tap…): assign it to a MIDI control, say what it is on, take
+/// it off; it opens on the release, even after a slip (`right_click`).
+/// `target` is only made when the menu is open.
 pub fn assign_menu(response: &egui::Response, show: &mut Show, target: impl FnOnce() -> MidiTarget) {
-    response.context_menu(|ui| {
+    crate::right_click::widget_menu(response, |ui| {
         if entries(ui, show, &target()) {
             ui.close();
         }
@@ -138,11 +139,16 @@ pub fn assign_menu(response: &egui::Response, show: &mut Show, target: impl FnOn
 }
 
 /// What can be done about `target`'s MIDI control: in the right-click
-/// menu, and in the inspector of a scene. Returns whether one was chosen.
+/// menus (`assign_menu`, a setting's row in `row_menu.rs`), and in the
+/// inspector of a scene. Says the pad's button too, which « Assigner »
+/// may take (the first control touched). Returns whether one was chosen.
 pub fn entries(ui: &mut Ui, show: &mut Show, target: &MidiTarget) -> bool {
     let assigned = show.midi_for(&target.key);
     if let Some(control) = &assigned {
         ui.label(RichText::new(format!("{}  {control}", icon::PIANO_KEYS)).small().color(theme::TEXT_MUTED));
+    }
+    if let Some(input) = show.midi_map.pads.input_of(&target.key) {
+        ui.label(RichText::new(format!("{}  manette : {}", icon::GAME_CONTROLLER, input.label())).small().color(theme::TEXT_MUTED));
     }
     if show.midi_learning(&target.key) {
         ui.label(RichText::new("Bouge un fader, un bouton ou un pad du contrôleur… (Échap : annuler)").small().color(theme::ACCENT));

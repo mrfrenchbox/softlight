@@ -404,7 +404,7 @@ fn a_tick_of_the_playback_thread_applies_and_answers_the_controllers() {
     let (sampled, mut buffers) = (crate::pixel_map::Sampled::default(), crate::patch_bridge::Buffers::default());
     let mut pads = crate::pads::Pads::without_devices();
     let mut listen = crate::listen::Listen::without_devices();
-    let mut ticking = crate::tick::Ticking { patch: &patch, sampled: &sampled, buffers: &mut buffers, dmx: &mut dmx, frames: &mut frames, ticks: &mut ticks, midi: &mut bench.midi, pads: &mut pads, listen: &mut listen, frame };
+    let mut ticking = crate::tick::Ticking { patch: &patch, sampled: &sampled, buffers: &mut buffers, dmx: &mut dmx, frames: &mut frames, ticks: &mut ticks, midi: &mut bench.midi, pads: &mut pads, remote: &mut crate::remote::Remote::default(), osc: &mut crate::osc::Osc::default(), listen: &mut listen, sound: &mut crate::sound::Sound::default(), timecode: &mut crate::timecode::Timecodes::default(), frame };
     ticking.tick(&mut bench.show, Instant::now(), crate::perf::Ticker::Thread);
     assert!((bench.intensity(0) - 8192.0 / 16383.0).abs() < 1e-3, "the window hidden, the fader still drives the light");
     assert!(!bench.fake.sent(X_TOUCH).is_empty(), "and the controller is answered");
@@ -766,4 +766,20 @@ fn without_midi_everything_still_runs() {
     midi.feedback(&show);
     assert!(midi.rows(&show).is_empty() && midi.problems().is_empty());
     assert_eq!(midi.profile_names().next(), Some(GENERIC));
+}
+
+#[test]
+fn a_key_assigned_to_cut_the_lasers_cuts_them_and_never_lights_them() {
+    let mut bench = Bench::new(&[NANO]);
+    bench.assign(MidiTarget::laser_cut(), NANO, note(40), Behaviour::Trigger);
+    bench.show.laser_on = true;
+    bench.tick();
+    assert!(bench.show.laser_on, "nothing but the key cuts them");
+    for _ in 0..2 {
+        bench.fake.moves(NANO, note(40), Raw::seven(127));
+        bench.tick();
+        bench.fake.moves(NANO, note(40), Raw::seven(0));
+        bench.tick();
+        assert!(!bench.show.laser_on, "cut at the first press, still cut at the next");
+    }
 }

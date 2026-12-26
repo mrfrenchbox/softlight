@@ -9,14 +9,16 @@ Décidée avec l'utilisateur le 24 décembre 2026, après la soirée du 20 déce
 | # | Travail | Bloc | État |
 |---|---|---|---|
 | 1 | Découpes gardées en mémoire | Fluidité | dans `main` le 24 décembre, à essayer à l'écran |
-| 2 | Tempo qui ne saute plus au double ni à la moitié | Fluidité | codé le 24 décembre, à essayer avec de la musique |
-| 3 | Choix des médias : grande grille d'images | Ergonomie | codé le 24 décembre, à essayer à l'écran |
-| 4 | Scènes et cues : banques à la MadMapper | Ergonomie | décidé, croquis validé |
-| 5 | Dessin et calage, panneau de réglages, lumières et patch | Ergonomie | à discuter, ordre à fixer |
-| 6 | Entrées vidéo (caméra, NDI), laser, visualiseur 3D | Nouveautés | voir `plan-vague3.md` 4.6, 4.7, 4.9, 4.10 |
-| 7 | Télécommande téléphone, son des vidéos, grande timeline | Nouveautés | voir `plan-vague3.md` 4.3, 4.4, 4.5, 4.8 |
+| 2 | Tempo qui ne saute plus au double ni à la moitié | Fluidité | dans `main` le 24 décembre, à essayer avec de la musique |
+| 3 | Choix des médias : grande grille d'images | Ergonomie | dans `main` le 24 décembre, à essayer à l'écran |
+| 4 | Scènes et cues : banques à la MadMapper | Ergonomie | dans `main` le 24 décembre, essayé et validé par l'utilisateur |
+| 5 | Dessin et calage, panneau de réglages, lumières et patch | Ergonomie | dessin et calage, et panneau de réglages (croquis B) dans `main` le 26 décembre, à essayer ; **lumières et patch : à choisir** (`vagues/propositions-2026-12-25.md`, section 6) |
+| 6 | Entrées vidéo (caméra, NDI), laser, visualiseur 3D | Nouveautés | caméras et laser DMX dans `main` le 26 décembre, à essayer ; **NDI, laser de dessin et 3D : pas commencés** (`plan-vague3.md` 4.6 à 4.10) |
+| 7 | Télécommande téléphone, son des vidéos, grande timeline | Nouveautés | dans `main` le 26 décembre, à essayer ; **appli Android : pas commencée** (`plan-vague3.md` 4.8) |
 
-Les corrections de la section 3 n'ont pas encore de place dans cet ordre.
+Tout ce qui a été écrit le 25 décembre est dans `main` depuis le 26 : `vagues/nuit-2026-12-25.md` et `vagues/suite-2026-12-25.md`. Essai pas à pas avec l'utilisateur, encore à faire : `vagues/essai-nuit-2026-12-25.md`.
+
+**La suite** : section 5, « Ce qui manque ».
 
 ## 1. Fluidité
 
@@ -108,27 +110,48 @@ Règles : GO et l'enchaînement auto restent dans la banque de la scène qui jou
 
 Tous retenus par l'utilisateur. **Dessin et calage d'abord** (choisi le 24 décembre), l'ordre des deux autres reste à fixer :
 
-- **Dessin et calage** : placer, déformer et découper les surfaces, caler sur la déco.
-- **Panneau de réglages** : la colonne de droite.
-- **Lumières et patch** : ajouter, adresser et régler les projecteurs, faire bouger les lyres.
+- **Dessin et calage** : placer, déformer et découper les surfaces, caler sur la déco. Choisi par l'utilisateur sur maquette (24 décembre), dans `main` depuis le 26 décembre, à essayer :
+  - double-clic sur un bord : ajouter un point ; clic droit sur un point : l'enlever (découpes comprises) ;
+  - loupe à côté du point pendant qu'il bouge ;
+  - sur le vrai mur, avec « Curseur sur les sorties » (C) : la croix sur le point et le contour de la forme.
+- **Panneau de réglages** : la colonne de droite. Croquis B choisi le 25 décembre (les réglages épinglés en haut, le reste replié, MIDI et tempo dans le clic droit) ; dans `main` depuis le 26 décembre, à essayer (`vagues/suite-2026-12-25.md`, étape 9).
+- **Lumières et patch** : ajouter, adresser et régler les projecteurs, faire bouger les lyres. Deux croquis et les questions : `vagues/propositions-2026-12-25.md`, section 6.
 
 ## 3. Autres corrections venues de la soirée du 20 décembre
 
 | Sujet | Ce qu'on sait | À décider ou vérifier |
 |---|---|---|
-| Surface sans média | Vue noire en fusion Normal : elle cache ce qui est dessous | Cause à vérifier dans le code, puis la rendre transparente |
-| Vidéos 4K | Une 4K occupait 1,5 à 3,4 cœurs, une copie 720p 0,2 à 0,4. L'image est déjà réduite après décodage ; aucun décodage par la carte graphique trouvé dans `sl-video` | Copie légère proposée par softlight, ou décodage par la carte graphique |
+| ~~Surface sans média~~ | Vue noire en fusion Normal : elle cachait ce qui est dessous | **Fait le 25 décembre** : transparente partout (plan, sorties, pixel mapping) ; seul un masque cache |
+| ~~Vidéos 4K~~ | Une 4K occupait 1,5 à 3,4 cœurs, une copie 720p 0,2 à 0,4 | **Fait le 25 décembre** : la carte graphique décode ce qui dépasse le Full HD (travail du processeur divisé par trois environ), avec retour automatique au processeur. À vérifier pendant un vrai show, sur chaque ordinateur |
 | Ouvrir un projet coupe la vidéo | Voulu : rien ne sort à l'ouverture d'un show | Garder la règle, ou une exception demandée à l'écran ? |
 | « Autoriser l'IA » se décoche | Voulu : décoché à chaque lancement (`ai_bridge.rs`) | Le retenir ou non |
-| Pont IA limité | Ne peut ni déplacer une forme, ni enregistrer, ni régler la fusion | Branche `ia-suite`, en attente |
+| ~~Pont IA limité~~ | Ne pouvait ni déplacer une forme, ni enregistrer, ni régler la fusion | **Fait le 25 décembre** : déplacer surfaces et projecteurs, tourner les tubes (en Édition, jamais ce qui est verrouillé), enregistrer dans le fichier du show, fusion, volume, grandes timelines, enchaînement auto, source du tempo, son, couper les lasers, régler le lien OSC |
 | App Mac bloquée | Pas signée : « Ouvrir quand même » sur chaque nouveau Mac | Compte développeur Apple payant, ou rester ainsi |
-| Import SVG | Un trou devient une surface pleine ; chaque fichier est recadré à 8 m de large | Noté pendant la préparation du mapping de la soirée |
+| ~~Import SVG~~ | Un trou devenait une surface pleine ; chaque fichier était recadré à 8 m de large | **Fait le 25 décembre** : trous en découpes ; la page du fichier est posée, plus le dessin seul |
 
 ## 4. À essayer à l'écran
 
-Aucun compte rendu ne parle de : tubes et barres tournés sur le plan, mode invité, cue tenue, OSC, contrôleur MIDI, et les quatre points de `reprise.md`.
+Aucun compte rendu ne parle de : tubes et barres tournés sur le plan, mode invité, cue tenue, contrôleur MIDI, et les quatre points de `reprise.md`. Tous sont dans `vagues/essai-nuit-2026-12-25.md`, avec ce qui a été écrit le 25 décembre, dont le lien OSC avec MadMapper.
 
-## 5. Sources
+## 5. Ce qui manque
+
+Préparé le 26 décembre 2026, à la demande de l'utilisateur. **Rien n'est codé avant son oui.** Croquis, détail et pièges trouvés dans le code : `vagues/suite-2026-12-26.md`. L'ordre est proposé, pas encore validé.
+
+| Ordre | Lot | Pourquoi | Taille | Attend |
+|---|---|---|---|---|
+| 1 | **A1. Ajouter des médias par un bouton** (fichiers, dossier entier) | Sur son PC Linux, aucun moyen d'ajouter une vidéo soi-même ; 471 boucles à y mettre | petit | son oui |
+| 2 | **A2. Tourner une surface à la main** ; A3, la liste des surfaces lisible | Demandé le 25 décembre pour le masque du vidéoprojecteur | petit à moyen | son oui |
+| 3 | **Essai pas à pas** avec lui, puis corrections | Rien de ce qui a été écrit le 25 décembre n'a de compte rendu | selon ce qu'on trouve | un moment ensemble |
+| 4 | **B. Lumières et patch** : une seule sélection, nom et mode changés sans supprimer, carte de l'univers | Dernier écran de l'ergonomie (2.3) | moyen | croquis à choisir |
+| 5 | **C1. Appli Android** pour ses téléphones | Choisie le 25 décembre | moyen | sa clé de signature |
+| 6 | **C2. Voir le show en 3D** avec BlenderDMX | Choisi le 25 décembre | gros | à quoi il servira d'abord |
+| 7 | **C3, C4. NDI et autres sources, laser de dessin** | Proposés, sans réponse | moyen à gros | son matériel |
+| 8 | **D. Petites idées** | Section 7 des propositions | petit | son choix |
+
+À part, dès qu'il est d'accord : **E. publier la bêta** Windows et Mac. Et plus tard, ce que le cahier des charges prévoit encore (lot F).
+
+## 6. Sources
 
 - Comptes rendus de la soirée du 20 décembre, gardés hors du dépôt.
 - Vérifié dans le code le 24 décembre : découpes, plage de tempo, menu des médias, case de l'IA. Le reste vient des comptes rendus.
+- Vérifié dans le code le 26 décembre : la section 5 (glisser de fichiers sous Wayland, forme des surfaces, commandes du patch, lecture des GDTF).

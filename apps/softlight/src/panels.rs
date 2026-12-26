@@ -1,5 +1,5 @@
 //! Bottom panel, MadMapper-style: a menu chooses what it shows — scenes,
-//! cues and timelines; the Palettes panel (tiles to play, `tiles_ui.rs`);
+//! cues and timelines; the big timelines (`timelines_ui.rs`); the Palettes panel (tiles to play, `tiles_ui.rs`);
 //! the control list (MIDI assignments, `midi_list.rs`);
 //! the DMX monitor; the show's notes (`Show::notes`, saved with it); and
 //! the editors that come later.
@@ -27,6 +27,8 @@ pub enum BottomPanel {
     /// Scene and cue lists, and the timeline of the one chosen
     /// (`scenes_ui`).
     Scenes,
+    /// The big timelines, one per song (`timelines_ui`).
+    Timelines,
     /// Tiles to play: colours, gobos, beam, positions and movements of
     /// the group, intensity (`tiles_ui`).
     Palettes,
@@ -46,8 +48,9 @@ pub enum BottomPanel {
 
 impl BottomPanel {
     /// Every panel, in the menu's order.
-    pub const ALL: [Self; 8] = [
+    pub const ALL: [Self; 9] = [
         Self::Scenes,
+        Self::Timelines,
         Self::Palettes,
         Self::ControlList,
         Self::Library,
@@ -62,6 +65,7 @@ impl BottomPanel {
     pub const fn label(self) -> &'static str {
         match self {
             Self::Scenes => "Scènes · Cues · Timelines",
+            Self::Timelines => "Grandes timelines",
             Self::Palettes => "Palettes",
             Self::ControlList => "Liste de contrôle",
             Self::Library => "Bibliothèque",
@@ -76,7 +80,8 @@ impl BottomPanel {
     #[must_use]
     pub const fn icon(self) -> &'static str {
         match self {
-            Self::Scenes => icon::CHART_LINE_UP,
+            Self::Scenes => icon::GRID_FOUR,
+            Self::Timelines => icon::CHART_LINE_UP,
             Self::Palettes => icon::SWATCHES,
             Self::ControlList => icon::KEYBOARD,
             Self::Library => icon::BOOK_OPEN,
@@ -97,11 +102,13 @@ pub struct PanelState {
     /// The universe the DMX monitor shows (numbered from 1); moved to the
     /// first universe computed when it is not one of them.
     universe: u16,
+    /// The big timelines' panel.
+    pub timelines: crate::timelines_ui::TimelinesPanel,
 }
 
 impl Default for PanelState {
     fn default() -> Self {
-        Self { current: BottomPanel::Scenes, universe: 1 }
+        Self { current: BottomPanel::Scenes, universe: 1, timelines: crate::timelines_ui::TimelinesPanel::default() }
     }
 }
 
@@ -141,6 +148,7 @@ pub fn bottom_panel(ui: &mut Ui, show: &mut Show, state: &mut PanelState, frames
     ui.separator();
     match state.current {
         BottomPanel::Scenes => crate::scenes_ui::bottom_panel(ui, show),
+        BottomPanel::Timelines => crate::timelines_ui::panel(ui, show, &mut state.timelines),
         BottomPanel::Palettes => crate::tiles_ui::palettes_panel(ui, show),
         BottomPanel::ControlList => crate::midi_list::control_list(ui, show),
         BottomPanel::DmxMonitor => dmx_monitor(ui, show, state, frames),

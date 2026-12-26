@@ -1,6 +1,7 @@
 //! Finds the Art-Net nodes on the network, all the time, in the
 //! background: an ArtPoll every few seconds and every reply kept with the
-//! time it was seen.
+//! time it was seen. The timecodes other machines send to the same port are
+//! kept too, for the big timelines (`timecode.rs`).
 //!
 //! The Art-Net port (6454) is opened shared, so another lighting program
 //! (MadMapper…) can use it at the same time; if one holds it exclusively,
@@ -18,10 +19,13 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
-use sl_dmx::artnet::ARTNET_PORT;
+use sl_dmx::artnet::{ARTNET_PORT, parse_time_code};
 use sl_dmx::artpoll::{ART_POLL_LEN, NodeInfo, parse_art_poll_reply, write_art_poll};
 
+use sl_timecode::{Rate, Reading, Timecode};
+
 use crate::threads::Worker;
+use crate::timecode::{MAIL, Mail};
 
 /// Time between two polls (Art-Net asks controllers for 2.5 to 3 s).
 const POLL_EVERY: Duration = Duration::from_secs(3);
@@ -86,6 +90,8 @@ struct Found {
 #[derive(Debug)]
 pub struct Discovery {
     found: Arc<Mutex<Found>>,
+    /// The timecodes received on the same port, for `timecode.rs`.
+    timecodes: Mail,
     /// The search thread; `None` if the system refused it (`error` says).
     worker: Option<Worker>,
 }
@@ -95,12 +101,13 @@ impl Discovery {
     #[must_use]
     pub fn start() -> Self {
         let found = Arc::new(Mutex::new(Found::default()));
-        let shared = Arc::clone(&found);
-        match Worker::spawn("softlight découverte", move |stop| search(&shared, stop)) {
-            Ok(worker) => Self { found, worker: Some(worker) },
+        let timecodes = Mail::default();
+        let (shared, mail) = (Arc::clone(&found), Arc::clone(&timecodes));
+        match Worker::spawn("softlight découverte", move |stop| search(&shared, &mail, stop)) {
+            Ok(worker) => Self { found, timecodes, worker: Some(worker) },
             Err(e) => {
                 lock(&found).error = Some(format!("recherche des nodes impossible : {e}"));
-                Self { found, worker: None }
+                Self { found, timecodes, worker: None }
             }
         }
     }
@@ -109,6 +116,12 @@ impl Discovery {
     #[must_use]
     pub fn nodes(&self) -> Arc<Vec<Node>> {
         Arc::clone(&lock(&self.found).nodes)
+    }
+
+    /// Where the timecodes received are left.
+    #[must_use]
+    pub fn timecodes(&self) -> Mail {
+        Arc::clone(&self.timecodes)
     }
 
     /// Why the search does not run right now (the port taken…), if so.
@@ -132,12 +145,12 @@ fn lock(found: &Mutex<Found>) -> std::sync::MutexGuard<'_, Found> {
 
 /// Opens the port (again and again while another program holds it), then
 /// listens until asked to stop.
-fn search(found: &Mutex<Found>, stop: &AtomicBool) {
+fn search(found: &Mutex<Found>, timecodes: &Mail, stop: &AtomicBool) {
     while !stop.load(Ordering::Acquire) {
         match open_shared() {
             Ok(socket) => {
                 lock(found).error = None;
-                listen(&socket, found, stop);
+                listen(&socket, found, timecodes, stop);
             }
             Err(e) => {
                 lock(found).error = Some(format!("le port Art-Net 6454 est pris par un autre logiciel ({e}) : nouvel essai toutes les 5 s"));
@@ -169,7 +182,7 @@ fn open_shared() -> std::io::Result<UdpSocket> {
 
 /// Polls every `POLL_EVERY` (forgetting nodes gone silent) and keeps each
 /// reply, until asked to stop.
-fn listen(socket: &UdpSocket, found: &Mutex<Found>, stop: &AtomicBool) {
+fn listen(socket: &UdpSocket, found: &Mutex<Found>, timecodes: &Mail, stop: &AtomicBool) {
     let mut poll = [0u8; ART_POLL_LEN];
     write_art_poll(&mut poll);
     let mut buf = [0u8; RECEIVE_BUFFER];
@@ -192,6 +205,15 @@ fn listen(socket: &UdpSocket, found: &Mutex<Found>, stop: &AtomicBool) {
             }
         };
         let Some(packet) = buf.get(..len) else { continue };
+        if let Some(reading) = timecode_in(packet) {
+            let mut mail = timecodes.lock().unwrap_or_else(PoisonError::into_inner);
+            // Nobody takes them (softlight is busy): the last ones do.
+            if mail.len() >= MAIL {
+                mail.remove(0);
+            }
+            mail.push((reading, Instant::now()));
+            continue;
+        }
         let Ok(mut info) = parse_art_poll_reply(packet) else { continue };
         // Some nodes report 0.0.0.0: the packet's sender is then the truth.
         if let (true, IpAddr::V4(sender)) = (info.ip.is_unspecified(), from.ip()) {
@@ -199,6 +221,13 @@ fn listen(socket: &UdpSocket, found: &Mutex<Found>, stop: &AtomicBool) {
         }
         remember(found, Node { info, last_seen: Instant::now() });
     }
+}
+
+/// The timecode of an Art-Net packet, if it carries one that exists.
+fn timecode_in(packet: &[u8]) -> Option<Reading> {
+    let time = parse_time_code(packet)?;
+    let timecode = Timecode::new((time.hours, time.minutes, time.seconds, time.frames), Rate::from_code(time.kind)?)?;
+    Some(Reading::begun(timecode, 0.0))
 }
 
 /// Adds or refreshes a node, keeping the list sorted by address.

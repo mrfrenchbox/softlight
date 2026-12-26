@@ -3,7 +3,8 @@
 //! if its file is not there, the copy the show file carried
 //! (`material_copies.rs`) stands in for it; with neither, it is listed in
 //! what is missing (`missing_files.rs`) and waits for its file. An image or
-//! a video that is not there is listed too.
+//! a video that is not there is listed too. A camera is only a name to look
+//! for: nothing is opened here.
 //!
 //! Called by `from_text_with` (`document.rs`) for each saved entry, on the
 //! window's thread, while a show opens.
@@ -48,6 +49,10 @@ pub(super) struct Lost<'a> {
 /// A saved library entry, back in the library at its place even when its
 /// file or built-in material is missing (the user is told).
 pub(super) fn restored_media(saved: SavedMedia, materials: &Path, copies: &Copies, lost: &mut Lost<'_>) -> Media {
+    if let Some(camera) = saved.camera {
+        // Not plugged in now: it may come later, its inspector says so.
+        return crate::camera::media_of(&saved.name, camera.into());
+    }
     let mut media = match &saved.origin {
         SavedOrigin::BuiltIn(name) => crate::builtin_shaders::BUILTIN.iter().find(|(n, _)| n == name).map_or_else(
             || {

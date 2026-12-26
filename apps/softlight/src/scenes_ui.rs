@@ -171,6 +171,10 @@ fn scene(ui: &Ui, show: &mut Show, rect: Rect, index: usize) -> egui::Response {
         signs.push(icon::WAVE_SINE);
         detail.push_str(" · avec timeline");
     }
+    if let Some(timeline) = show.timeline_of_scene(index).and_then(|i| show.timelines.get(i)) {
+        signs.push(icon::CHART_LINE_UP);
+        detail.push_str(&format!(" · lance la grande timeline « {} »", timeline.name));
+    }
     if scene.skip_auto {
         signs.push(icon::SKIP_FORWARD);
         detail.push_str(" · hors de l'enchaînement auto");

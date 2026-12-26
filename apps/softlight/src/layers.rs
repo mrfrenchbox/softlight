@@ -16,15 +16,17 @@
 //! are. The same goes for the thumbnail and the preview of an image or of
 //! a clock-free material; videos, shaders that follow TIME or BEAT, and
 //! effects (shown on a moving rainbow) are drawn at every frame, as
-//! before. One exception: a video's *thumbnail* is one picture of it, the
-//! first that comes. The video is then not asked for again, so its player
+//! before, and a camera at each picture it gives. One exception: a video's
+//! *thumbnail* is one picture of it, the first that comes. The video is then not asked for again, so its player
 //! stops by itself (`Assets::retire_idle`) unless a surface or the preview
 //! plays it; the thumbnail stays that picture for as long as the show is
 //! open (a file replaced on disk is not looked at again, as for an image).
 //! A video that cannot be read is not asked for either, but once every ten
 //! seconds (`still::asks_video`): its failed player is forgotten meanwhile,
-//! and a file that has finished copying ends up with its thumbnail. `work`
-//! says what the last frame did with the surfaces.
+//! and a file that has finished copying ends up with its thumbnail. A
+//! camera's thumbnail is its last picture while something else reads it: a
+//! thumbnail never turns a camera on. `work` says what the last frame did
+//! with the surfaces.
 //!
 //! `DesignApp::frame` (main.rs) calls `Layers::update` once per frame, on
 //! the window's thread, before anything is drawn; while the window is
@@ -38,13 +40,19 @@
 //! then, as with a video that starts.
 //!
 //! The one video of the media grid that moves, under the pointer, is in
-//! `layers/hovered.rs`. The passes themselves are in `layers/passes.rs`, the fingerprints and
-//! the keep-or-draw rules in `layers/still.rs`.
+//! `layers/hovered.rs`. The passes themselves are in `layers/passes.rs`, the
+//! fingerprints and the keep-or-draw rules in `layers/still.rs`, the copies
+//! for pixel mapping in `layers/read_back.rs`.
 
+#[cfg(test)]
+mod blend_tests;
+#[cfg(test)]
+mod camera_tests;
 #[cfg(test)]
 mod gpu_tests;
 mod hovered;
 mod passes;
+mod read_back;
 #[cfg(test)]
 mod sample_tests;
 mod still;
@@ -53,31 +61,29 @@ mod video;
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
-use std::sync::atomic::{AtomicU8, Ordering};
 
 use eframe::egui_wgpu::{RenderState, Renderer};
 use eframe::wgpu;
 use egui::TextureId;
 
 use crate::assets::Assets;
+use crate::assets::cameras::CameraState;
+use crate::camera::CameraInput;
 use crate::gpu_programs::{Clock, Pass, Programs, Target};
 use crate::media::{Category, Media, Params, Source};
 use crate::mesh_cache::MeshCache;
 use crate::model::{Focus, Show, Tab};
-use crate::pixel_map::{self, SAMPLE_H, SAMPLE_W, Sampled};
+use crate::pixel_map::{self, Sampled};
 use crate::surface_id::SurfaceId;
 use crate::state::{Setting, Value};
 use passes::{Internal, Painted, Sources, aspect_of, draw_whole, record_picture};
-use video::{Shot, shot, thumbnail_shot};
+use read_back::Copies;
+use video::{Shot, media_shot, seen_shot, thumbnail_shot};
 use crate::video_play::Viewer;
-use still::{Done, Fingerprint, ImageState, asks_video, is_newer, keeps, kept_after_draw, surface_fingerprint, thumbnail_fingerprint, video_file, whole_fingerprint};
+use still::{Done, Fingerprint, ImageState, asks_video, keeps, kept_after_draw, surface_fingerprint, thumbnail_fingerprint, video_file, whole_fingerprint};
 
 pub use still::Work;
 
-/// Bytes of a row of the copy read back for pixel mapping (its size is
-/// chosen in `pixel_map`).
-const SAMPLE_ROW_BYTES: u32 = SAMPLE_W * 4;
 /// Library thumbnails and the inspector preview, in pixels.
 const THUMB: (u32, u32) = (192, 108);
 const PREVIEW: (u32, u32) = (480, 270);
@@ -87,27 +93,6 @@ const THUMB_EVERY: u64 = 3;
 /// Videos started at once for their thumbnail: each is a program decoding
 /// (ffmpeg), and the library may be opened during a show.
 const THUMB_VIDEOS: usize = 4;
-/// Read-back states shared with the `map_async` callback.
-const PENDING: u8 = 0;
-const MAPPED: u8 = 1;
-const FAILED: u8 = 2;
-
-/// One buffer the small copy of a surface's picture is read back through.
-#[derive(Debug)]
-struct ReadBack {
-    /// `SAMPLE_W` × `SAMPLE_H` RGBA pixels, mappable for reading.
-    buffer: wgpu::Buffer,
-    /// `PENDING`, `MAPPED` or `FAILED`, set by the `map_async` callback.
-    state: Arc<AtomicU8>,
-    /// A copy was made into `buffer` and not read yet: not reused meanwhile.
-    in_flight: bool,
-    /// The frame that copy was made in: of two copies that come back
-    /// together, the later one's colours are the ones kept.
-    serial: u64,
-    /// The surface that copy is the picture of.
-    owner: Option<SurfaceId>,
-}
-
 /// Everything one surface needs on the graphics card.
 #[derive(Debug)]
 struct SurfaceChain {
@@ -118,19 +103,8 @@ struct SurfaceChain {
     picture: Target,
     /// `picture` as registered with egui.
     id: TextureId,
-    /// `picture` shrunk to `SAMPLE_W` × `SAMPLE_H`, for pixel mapping.
-    small: Target,
-    /// Two read-back buffers, so a new copy can start while the previous
-    /// one is still on its way back.
-    ring: [ReadBack; 2],
-    /// Slot written this frame, mapped after submission.
-    pending: Option<usize>,
-    /// Latest colours read back, `SAMPLE_W` × `SAMPLE_H`, top row first.
-    samples: Vec<[u8; 4]>,
-    /// The frame the copy in `samples` was made in (0: none yet), and the
-    /// surface it is the picture of.
-    sampled: u64,
-    sampled_of: Option<SurfaceId>,
+    /// `picture`'s colours, brought back for pixel mapping.
+    copies: Copies,
     /// The surface shown here now: the chains keep their places when layers
     /// move, the surfaces do not.
     occupant: Option<SurfaceId>,
@@ -217,6 +191,8 @@ pub struct Layers {
     /// The video in focus and why it cannot play, if it cannot (copied
     /// from `Assets` by `update`, for the media inspector).
     video_error: Option<(PathBuf, String)>,
+    /// The camera in focus and how it is doing (the same way).
+    camera: Option<(CameraInput, CameraState)>,
     /// What the last `update` did with the surfaces: drawn, or kept.
     work: Work,
     /// The latest small copy of each surface's picture: what pixel-mapped
@@ -275,6 +251,9 @@ impl Layers {
         let gpu = self.gpu.get_or_insert_with(|| Gpu::new(&rs.device));
         let lead = self.smooth.tick(now) - now + video::LEAD;
         gpu.sources.videos.forget_unused(self.frame);
+        if show.video_on {
+            assets.cameras.keep_ready(&show.library);
+        }
         assets.videos.set_blocks(rs.device.features().contains(wgpu::Features::TEXTURE_COMPRESSION_BC));
         let frame = Frame { device: &rs.device, queue: &rs.queue, clock, now, serial: self.frame, lead };
         gpu.programs.begin_frame();
@@ -293,15 +272,19 @@ impl Layers {
         gpu.draw_preview(rs, &frame, &mut encoder, show, assets);
         gpu.draw_trials(rs, &frame, &mut encoder, show, assets);
         gpu.draw_hovered(rs, &frame, &mut encoder, show, assets);
+        // After the surfaces: a playhead that started takes its player first.
+        for (path, want) in show.videos_to_ready() {
+            assets.videos.make_ready(path, &want);
+        }
         gpu.programs.finish_frame(&rs.queue);
         rs.queue.submit([encoder.finish()]);
         gpu.after_submit(&rs.device, self.frame);
         let reads = gpu.chains.iter().zip(&show.surfaces).map(|(chain, surface)| {
-            let copy = chain.sampled_of.map(|owner| pixel_map::CopyRead { owner, serial: chain.sampled, size: (SAMPLE_W, SAMPLE_H), colors: &chain.samples });
-            pixel_map::ReadBack { surface: surface.id, shown: chain.drawn, copy }
+            pixel_map::ReadBack { surface: surface.id, shown: chain.drawn, copy: chain.copies.latest() }
         });
         self.sampled.publish(reads);
         self.note_video_error(show, assets);
+        self.note_camera(show, assets);
     }
 
     /// The latest small copies of the surfaces' pictures, for pixel
@@ -345,6 +328,23 @@ impl Layers {
         self.video_error.as_ref().filter(|(p, _)| p == path).map(|(_, reason)| reason.as_str())
     }
 
+    /// Copies how the camera in focus is doing, once its preview asked for
+    /// its picture this frame.
+    fn note_camera(&mut self, show: &Show, assets: &Assets) {
+        let Focus::Media(index) = show.focus else {
+            self.camera = None;
+            return;
+        };
+        let input = show.library.get(index).and_then(Media::camera);
+        self.camera = input.and_then(|input| Some((input.clone(), assets.cameras.state(&input.device)?)));
+    }
+
+    /// How a camera is doing; known for the media in focus only.
+    #[must_use]
+    pub fn camera_state(&self, input: &CameraInput) -> Option<&CameraState> {
+        self.camera.as_ref().filter(|(known, _)| known.device == input.device).map(|(_, state)| state)
+    }
+
     /// Forgets the previous show's pictures, when another show is put in
     /// place. The textures egui holds are freed at the next `update` (the
     /// only place the renderer is reachable); compiled shaders are kept, so
@@ -374,6 +374,15 @@ impl Layers {
         self.pictures()?.trial_texture(surface)
     }
 
+    /// The picture on the graphics card behind the texture of a surface or
+    /// of what is tried on one, for the programs that read it themselves
+    /// (`blend_draw`: « Produit », « Écran »).
+    #[must_use]
+    pub fn surface_view(&self, texture: TextureId) -> Option<wgpu::TextureView> {
+        let gpu = self.pictures()?;
+        gpu.chains.iter().find(|chain| chain.drawn && chain.id == texture).map(|chain| chain.picture.view.clone()).or_else(|| gpu.trial_view(texture))
+    }
+
     /// Texture of a library entry's thumbnail, once drawn (refreshed only
     /// while the Media tab or the media grid is open); the moving one when it
     /// is under the grid's pointer.
@@ -390,13 +399,14 @@ impl Layers {
     }
 
     /// Width per height of a media's picture: a file's own size (a video's
-    /// is its own shape, decoded inside 1280 × 720), or the shape
-    /// materials are drawn in. 16:9 until a file's first picture is drawn.
+    /// is its own shape, decoded inside 1280 × 720), a camera's, or the
+    /// shape materials are drawn in. 16:9 until a first picture is drawn.
     #[must_use]
     pub fn media_aspect(&self, media: &Media) -> f32 {
         const DRAWN: f32 = 16.0 / 9.0;
         match &media.source {
             Source::File(path) => self.pictures().and_then(|g| g.sources.images.get(path).map(|(t, _)| aspect_of(t.size)).or_else(|| g.sources.videos.aspect(path))).unwrap_or(DRAWN),
+            Source::Camera(input) => self.pictures().and_then(|g| g.sources.videos.aspect(input.as_path())).unwrap_or(DRAWN),
             Source::Shader(_) => DRAWN,
         }
     }
@@ -483,12 +493,7 @@ impl Gpu {
                 work: [Target::new(device, "work", size), Target::new(device, "work", size)],
                 picture,
                 id,
-                small: Target::new(device, "sample", (SAMPLE_W, SAMPLE_H)),
-                ring: [read_back(device), read_back(device)],
-                pending: None,
-                samples: Vec::new(),
-                sampled: 0,
-                sampled_of: None,
+                copies: Copies::new(device),
                 occupant: None,
                 drawn: false,
                 kept: None,
@@ -506,7 +511,7 @@ impl Gpu {
     fn draw_surface(&mut self, frame: &Frame<'_>, encoder: &mut wgpu::CommandEncoder, show: &Show, assets: &mut Assets, index: usize) -> Done {
         let Some(chain) = self.chains.get_mut(index) else { return Done::Nothing };
         let had_picture = std::mem::take(&mut chain.drawn);
-        chain.pending = None;
+        chain.copies.begin();
         let surface = show.surfaces.get(index).map(|s| s.id);
         let moved_in = std::mem::replace(&mut chain.occupant, surface) != surface;
         // Put back below only if this frame wants that very picture; never
@@ -516,10 +521,11 @@ impl Gpu {
         if !surface_visible(show, index) || show.surfaces.get(index).is_none_or(|s| s.mask) {
             return Done::Nothing;
         }
-        let shot = surface_shot(show, assets, index, frame.lead);
+        let playing = show.output.media(Setting::SurfaceMedia(index));
+        let shot = playing.and_then(|media| media_shot(show, assets, media, Viewer::Surface(index), frame.lead));
         if had_picture && (matches!(shot, Some(Shot::Waiting)) || surface_image(show, index).is_some_and(|path| assets.image_waits(path))) {
-            // A video that starts, an image being read: the picture that
-            // was there stays.
+            // A video or a camera that starts, an image being read: the
+            // picture that was there stays.
             chain.drawn = true;
             return Done::Kept;
         }
@@ -537,7 +543,7 @@ impl Gpu {
         let complete = !self.programs.ran_out();
         let Some(chain) = self.chains.get_mut(index) else { return Done::Nothing };
         chain.drawn = true;
-        let copied = chain.start_copy(encoder);
+        let copied = chain.copies.start(encoder, chain.occupant);
         chain.kept = kept_after_draw(wanted, complete, copied);
         Done::Drawn
     }
@@ -553,7 +559,7 @@ impl Gpu {
         if !record_picture((&mut self.programs, &mut self.sources, &self.internal), frame, encoder, show, assets, &painted) {
             return false;
         }
-        let shrink = Pass { source: &self.internal.reduce, params: &Params::default(), images: &[&chain.picture.view], target: &chain.small, mix: 1.0 };
+        let shrink = Pass { source: &self.internal.reduce, params: &Params::default(), images: &[&chain.picture.view], target: &chain.copies.small, mix: 1.0 };
         self.programs.record(frame.device, encoder, &shrink, &frame.clock);
         true
     }
@@ -567,17 +573,25 @@ impl Gpu {
     /// its failed player is forgotten the same way, and no work is spent on
     /// it; it is tried again every `still::VIDEO_RETRY_EVERY` seconds. No
     /// more than `THUMB_VIDEOS` are asked for at once, in the library's
-    /// order: the next ones wait for their turn.
+    /// order: the next ones wait for their turn. A camera's follows its
+    /// pictures while something else reads it.
     fn draw_thumbnails(&mut self, rs: &RenderState, frame: &Frame<'_>, encoder: &mut wgpu::CommandEncoder, show: &Show, assets: &mut Assets) {
         let mut videos = 0;
         for (index, media) in show.library.iter().enumerate() {
+            let camera = media.camera().map(|input| seen_shot(assets, input));
+            if matches!(camera, Some(None)) {
+                // Not being read: its last thumbnail stays, or its icon.
+                continue;
+            }
+            let camera = camera.flatten();
             let thumb = self.thumbs.entry(index).or_insert_with(|| {
                 let target = Target::new(&rs.device, "thumbnail", THUMB);
                 let id = rs.renderer.write().register_native_texture(&rs.device, &target.view, wgpu::FilterMode::Linear);
                 Thumb { target, id, kept: None, failed_at: None }
             });
             let params = show.media_params(index);
-            let wanted = thumbnail_fingerprint(media, &params, THUMB, &self.internal, &mut |path| assets.image_thumbnail(path).map(image_state_of));
+            let seen = camera.as_ref().map(Shot::state);
+            let wanted = thumbnail_fingerprint(media, &params, THUMB, &self.internal, &mut |path| seen.unwrap_or_else(|| assets.image_thumbnail(path).map(image_state_of)));
             if keeps(wanted, thumb.kept) {
                 continue;
             }
@@ -596,7 +610,7 @@ impl Gpu {
                     continue;
                 }
             }
-            let shot = video.map(|path| thumbnail_shot(assets, path));
+            let shot = camera.or_else(|| video.map(|path| thumbnail_shot(assets, path)));
             let drawn = draw_whole(&mut self.programs, &mut self.sources, &self.internal, frame, encoder, assets, (media, shot.as_ref()), &params, &self.thumb_work, &thumb.target);
             thumb.kept = kept_after_draw(wanted, drawn && !self.programs.ran_out(), true);
             if let Some(path) = video {
@@ -637,7 +651,7 @@ impl Gpu {
             Preview { target, id, work: Target::new(&rs.device, "preview work", PREVIEW), kept: None }
         });
         let params = show.media_params(index);
-        let shot = show.video_file(index).map(|_| shot(assets, show, Viewer::Preview, frame.lead));
+        let shot = media_shot(show, assets, index, Viewer::Preview, frame.lead);
         let video = shot.as_ref().map(Shot::state);
         let mut lookup = |path: &Path| video.unwrap_or_else(|| image_state(assets, path));
         let wanted = whole_fingerprint(media, &params, PREVIEW, &self.internal, &mut lookup);
@@ -654,80 +668,18 @@ impl Gpu {
     /// whose last copy may still be on its way.
     fn after_submit(&mut self, device: &wgpu::Device, serial: u64) {
         for chain in &mut self.chains {
-            if let Some(slot) = chain.pending.take() {
-                let read_back = &mut chain.ring[slot];
-                read_back.in_flight = true;
-                read_back.serial = serial;
-                read_back.state.store(PENDING, Ordering::Release);
-                let state = Arc::clone(&read_back.state);
-                read_back.buffer.map_async(wgpu::MapMode::Read, .., move |result| {
-                    state.store(if result.is_ok() { MAPPED } else { FAILED }, Ordering::Release);
-                });
-            }
+            chain.copies.submitted(serial);
         }
         // Non-blocking: only runs callbacks of work the GPU already finished.
         let _ = device.poll(wgpu::PollType::Poll);
         for chain in &mut self.chains {
-            chain.collect();
-        }
-    }
-}
-
-impl SurfaceChain {
-    /// Records the copy of `small` into a read-back buffer, if one is free
-    /// (both can still be on their way back); `after_submit` starts
-    /// reading it. Returns whether a copy was recorded.
-    fn start_copy(&mut self, encoder: &mut wgpu::CommandEncoder) -> bool {
-        let Some(slot) = self.ring.iter().position(|r| !r.in_flight) else { return false };
-        copy_to_buffer(encoder, &self.small, &self.ring[slot].buffer);
-        self.ring[slot].owner = self.occupant;
-        self.pending = Some(slot);
-        true
-    }
-
-    /// Takes the colours of the copies the graphics card finished: the
-    /// newest one's are kept in `samples` (two can come back together, in
-    /// any order). A copy that is lost may be the kept picture's: nothing
-    /// is kept then, so the picture is drawn and copied again.
-    fn collect(&mut self) {
-        for read_back in &mut self.ring {
-            if !read_back.in_flight {
-                continue;
-            }
-            let read = match read_back.state.load(Ordering::Acquire) {
-                MAPPED => read_colours(read_back, &mut self.samples, (&mut self.sampled, &mut self.sampled_of)),
-                FAILED => false,
-                _ => continue,
-            };
-            read_back.in_flight = false;
-            if !read {
-                self.kept = None;
+            if !chain.copies.collect() {
+                // The copy lost may be the kept picture's: it is drawn and
+                // copied again.
+                chain.kept = None;
             }
         }
     }
-}
-
-/// Reads a copy the graphics card finished, then gives its buffer back.
-/// Its colours replace `samples` only when the copy is newer than the one
-/// they hold (`sampled`, the frame of that one and the surface it was the
-/// picture of, brought up to date); `samples` is filled in place, without
-/// allocating once it has its size. `false` when the colours could not be
-/// read.
-fn read_colours(read_back: &ReadBack, samples: &mut Vec<[u8; 4]>, (sampled, sampled_of): (&mut u64, &mut Option<SurfaceId>)) -> bool {
-    let read = match read_back.buffer.slice(..).get_mapped_range() {
-        Ok(view) => {
-            if is_newer(read_back.serial, *sampled) {
-                samples.clear();
-                samples.extend_from_slice(view.as_chunks::<4>().0);
-                *sampled = read_back.serial;
-                *sampled_of = read_back.owner;
-            }
-            true
-        }
-        Err(_) => false,
-    };
-    read_back.buffer.unmap();
-    read
 }
 
 /// The decoded picture of an image file, as the fingerprints need it;
@@ -751,42 +703,6 @@ fn image_file(media: &Media) -> Option<&Path> {
         Source::File(path) if media.category == Category::Image => Some(path),
         _ => None,
     }
-}
-
-/// What the video of a surface gives this frame; `None` when it plays no
-/// video.
-fn surface_shot<'a>(show: &'a Show, assets: &mut Assets, index: usize, lead: f64) -> Option<Shot<'a>> {
-    let media = show.output.media(Setting::SurfaceMedia(index))?;
-    show.video_file(media)?;
-    Some(shot(assets, show, Viewer::Surface(index), lead))
-}
-
-/// One free read-back buffer of a surface's ring.
-fn read_back(device: &wgpu::Device) -> ReadBack {
-    ReadBack {
-        buffer: device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some("pixel mapping"),
-            size: u64::from(SAMPLE_ROW_BYTES * SAMPLE_H),
-            usage: wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST,
-            mapped_at_creation: false,
-        }),
-        state: Arc::new(AtomicU8::new(PENDING)),
-        in_flight: false,
-        serial: 0,
-        owner: None,
-    }
-}
-
-/// Records the copy of a surface's small picture into a read-back buffer.
-fn copy_to_buffer(encoder: &mut wgpu::CommandEncoder, small: &Target, buffer: &wgpu::Buffer) {
-    encoder.copy_texture_to_buffer(
-        small.texture.as_image_copy(),
-        wgpu::TexelCopyBufferInfo {
-            buffer,
-            layout: wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(SAMPLE_ROW_BYTES), rows_per_image: Some(SAMPLE_H) },
-        },
-        wgpu::Extent3d { width: SAMPLE_W, height: SAMPLE_H, depth_or_array_layers: 1 },
-    );
 }
 
 /// Whether a surface is shown in the output state.

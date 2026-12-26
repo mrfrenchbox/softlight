@@ -66,6 +66,7 @@ impl Show {
 
     /// The number `setting` would have with `live` as its live value and
     /// nothing holding it: that value, then the current scene's timeline,
+    /// the big timeline in place,
     /// then each running cue (its state, then its timeline). Fades and
     /// tempo effects are left out: they pass.
     #[must_use]
@@ -73,6 +74,9 @@ impl Show {
         let mut found = live.cloned();
         if let Some(scene) = self.current_scene.and_then(|i| self.scenes.get(i)) {
             found = timeline_value(&scene.timeline, self.beat_clock - self.scene_started, setting).or(found);
+        }
+        if let Some((timeline, at)) = self.timeline_out() {
+            found = timeline.evaluate(at).get(setting).cloned().or(found);
         }
         for (index, started) in &self.active_cues {
             let Some(cue) = self.cues.get(*index) else { continue };

@@ -1,5 +1,8 @@
 //! Surface operations of the canvas show: adding one as the top layer,
-//! swapping two layers, deleting, duplicating, and playing a media on one.
+//! swapping two layers, deleting, duplicating, playing a media on one,
+//! and shaping one (fitting it to an output's zone, giving it a media's
+//! proportions, straightening it, finding the output that shows it; a
+//! locked shape is never changed).
 //! Everything else knows a surface by its index (settings in the live
 //! state and in every scene and cue, group places, timeline lanes, the
 //! pen drawing a cut-out), so an operation that moves or removes a layer
@@ -8,6 +11,7 @@
 //! Called on the user's actions in the panels, on the window's thread.
 
 use super::*;
+use crate::show_timeline::Plays;
 
 impl Show {
     /// Adds a surface as the top layer, fully opaque, and opens it in the
@@ -24,6 +28,7 @@ impl Show {
 
     /// Swaps two surfaces' layers, moving their settings everywhere with them.
     pub fn swap_surfaces(&mut self, a: usize, b: usize) {
+        self.stop_recording();
         self.surfaces.swap(a, b);
         let swap = |state: &mut State| swap_surface_settings(state, a, b);
         swap(&mut self.live);
@@ -40,13 +45,18 @@ impl Show {
                 _ => {}
             }
         }
-        for lane in self.timelines_mut().flat_map(|t| t.lanes.iter_mut()) {
+        for lane in self.all_lanes_mut().flatten() {
             match surface_of(lane.setting) {
                 Some(i) if i == a => lane.setting = rebind_surface(lane.setting, b),
                 Some(i) if i == b => lane.setting = rebind_surface(lane.setting, a),
                 _ => {}
             }
         }
+        self.rebind_blocks(|plays| match plays {
+            Plays::Clip { surface, media } if surface == a => Some(Plays::Clip { surface: b, media }),
+            Plays::Clip { surface, media } if surface == b => Some(Plays::Clip { surface: a, media }),
+            other => Some(other),
+        });
         if let Some(PenTarget::Cutout(i)) = &mut self.aids.pen {
             *i = if *i == a { b } else if *i == b { a } else { *i };
         }
@@ -60,11 +70,6 @@ impl Show {
         self.videos.swap_surfaces(a, b);
     }
 
-    /// Every scene and cue timeline.
-    fn timelines_mut(&mut self) -> impl Iterator<Item = &mut Timeline> {
-        self.scenes.iter_mut().map(|s| &mut s.timeline).chain(self.cues.iter_mut().map(|c| &mut c.timeline))
-    }
-
     /// Deletes a surface. The layers above move down one place, carrying
     /// their settings, group places and timeline lanes; the deleted one's
     /// go with it.
@@ -72,6 +77,7 @@ impl Show {
         if index >= self.surfaces.len() {
             return;
         }
+        self.stop_recording();
         let last = self.surfaces.len() - 1;
         for i in index..last {
             self.swap_surfaces(i, i + 1);
@@ -88,9 +94,10 @@ impl Show {
         for group in &mut self.groups {
             group.members.retain(|m| *m != Member::Surface(last));
         }
-        for timeline in self.timelines_mut() {
-            timeline.lanes.retain(|lane| surface_of(lane.setting) != Some(last));
+        for lanes in self.all_lanes_mut() {
+            lanes.retain(|lane| surface_of(lane.setting) != Some(last));
         }
+        self.rebind_blocks(|plays| (!matches!(plays, Plays::Clip { surface, .. } if surface == last)).then_some(plays));
         self.midi_map.rebind_settings(|s| gone(s).then_some(s));
         self.rebind_by_hand(|s| gone(s).then_some(s));
         if matches!(self.aids.pen, Some(PenTarget::Cutout(_))) {
@@ -151,6 +158,49 @@ impl Show {
             }
         }
     }
+
+    /// Makes a surface cover an output's zone exactly. A locked shape (its
+    /// padlock or its group's) is left as it is, like a drag on the plan.
+    pub fn fit_surface_to_output(&mut self, surface: usize, output: usize) {
+        if self.is_locked(crate::edit_rules::PlanItem::Surface(surface)) {
+            return;
+        }
+        let Some(zone) = self.outputs.get(output).map(|o| o.region) else { return };
+        if let Some(s) = self.surfaces.get_mut(surface) {
+            s.shape.fit_into(zone);
+        }
+    }
+
+    /// Gives a surface the media's proportions: a straight rectangle with
+    /// the same centre and width. A locked shape is left as it is.
+    pub fn shape_surface_like_media(&mut self, surface: usize, media_aspect: f32) {
+        if self.is_locked(crate::edit_rules::PlanItem::Surface(surface)) {
+            return;
+        }
+        let Some(s) = self.surfaces.get_mut(surface) else { return };
+        let bounds = egui::Rect::from_points(&s.shape.outline());
+        let width = bounds.width();
+        s.shape.fit_into(egui::Rect::from_center_size(bounds.center(), Vec2::new(width, width / media_aspect.max(1e-3))));
+    }
+
+    /// Straightens a surface into the rectangle around it. A locked shape
+    /// is left as it is.
+    pub fn straighten_surface(&mut self, surface: usize) {
+        if self.is_locked(crate::edit_rules::PlanItem::Surface(surface)) {
+            return;
+        }
+        if let Some(s) = self.surfaces.get_mut(surface) {
+            let bounds = egui::Rect::from_points(&s.shape.outline());
+            s.shape.fit_into(bounds);
+        }
+    }
+
+    /// The output whose zone holds most of a surface, if any.
+    #[must_use]
+    pub fn output_of_surface(&self, surface: usize) -> Option<usize> {
+        let center = self.surfaces.get(surface).map(|s| egui::Rect::from_points(&s.shape.outline()).center())?;
+        self.outputs.iter().position(|o| o.region.contains(center))
+    }
 }
 
 /// The same setting for surface `to` instead of its own; a setting that
@@ -170,6 +220,7 @@ pub(crate) const fn rebind_surface(setting: Setting, to: usize) -> Setting {
         Setting::SurfaceAdjustFx(_, a) => Setting::SurfaceAdjustFx(to, a),
         Setting::SurfaceVideo(_, k) => Setting::SurfaceVideo(to, k),
         Setting::SurfaceVideoFx(_, k) => Setting::SurfaceVideoFx(to, k),
+        Setting::SurfacePlace(_, p) => Setting::SurfacePlace(to, p),
         other => other,
     }
 }

@@ -1,7 +1,9 @@
 //! What a mode's channels say beyond the canvas attributes: its colour
 //! system (« RGBW », « CMY + roue »…) and the channels softlight cannot
-//! set yet (« Autres canaux »: amber, control, and every GDTF
-//! name kept as `Other`, such as CMY or framing blades).
+//! set yet (« Autres canaux »: control, an amber without red, green and
+//! blue, and every GDTF name kept as `Other`, such as framing blades;
+//! not the cyan, magenta and yellow flags of a CMY fixture, which take
+//! the colour).
 //!
 //! Pure functions of a patch mode, called by `RealType::of` when the
 //! mirror of the patch is rebuilt (`real_types::sync`, start of a frame,
@@ -18,11 +20,13 @@ pub enum Mixing {
     Rgb {
         /// A white emitter too.
         white: bool,
-        /// An amber emitter too (left at its resting value for now).
+        /// An amber emitter too: it takes the warm part of the colour
+        /// (`patch_bridge/light.rs`).
         amber: bool,
     },
     /// Subtractive cyan, magenta and yellow flags (GDTF `ColorSub_C/M/Y`,
-    /// kept as unknown names: not driven yet).
+    /// kept as `Other` names): they take the colour's hue, the dimmer its
+    /// brightness (`patch_bridge/light.rs`).
     Cmy,
     /// A white emitter alone.
     White,
@@ -51,16 +55,15 @@ impl ColorSystem {
         if self.wheel { format!("{mixing} + roue") } else { mixing }
     }
 
-    /// Whether the colour swatches reach the fixture in DMX: only red,
-    /// green, blue and white emitters take them (`patch_bridge::live_values`).
+    /// Whether the colour swatches reach the fixture in DMX: red, green,
+    /// blue (with white and amber) or white emitters, and CMY flags take
+    /// them (`patch_bridge/light.rs`); a colour wheel alone does not.
     #[must_use]
     pub const fn takes_swatches(self) -> bool {
-        matches!(self.mixing, Mixing::Rgb { .. } | Mixing::White)
+        matches!(self.mixing, Mixing::Rgb { .. } | Mixing::Cmy | Mixing::White)
     }
 }
 
-/// The GDTF names of the cyan, magenta and yellow flags.
-const CMY: [&str; 3] = ["ColorSub_C", "ColorSub_M", "ColorSub_Y"];
 /// The GDTF reader's name for a channel with no attribute: never listed.
 const NO_FEATURE: &str = "NoFeature";
 
@@ -77,7 +80,7 @@ pub fn color_system(mode: &Mode) -> ColorSystem {
     let named = |name: &str| mode.channels.iter().any(|c| matches!(&c.attribute, Real::Other(n) if n == name));
     let mixing = if has_rgb(mode) {
         Mixing::Rgb { white: has(Real::White), amber: has(Real::Amber) }
-    } else if CMY.iter().all(|n| named(n)) {
+    } else if sl_show::CMY_FLAGS.iter().all(|n| named(n)) {
         Mixing::Cmy
     } else if has(Real::White) {
         Mixing::White
@@ -88,20 +91,23 @@ pub fn color_system(mode: &Mode) -> ColorSystem {
 }
 
 /// The channels softlight cannot set yet, by name, each once, in channel
-/// order: amber and control, every GDTF name kept as `Other`
-/// (« NoFeature » aside), and red, green or blue when the three are not
-/// all there (no colour is sent then).
+/// order: control, every GDTF name kept as `Other` (« NoFeature » aside,
+/// and the flags of a CMY fixture, which take the colour), and amber, red,
+/// green or blue when red, green and blue are not all there (no colour is
+/// sent then).
 #[must_use]
 pub fn other_channels(mode: &Mode) -> Vec<String> {
     let rgb = has_rgb(mode);
+    let cmy = color_system(mode).mixing == Mixing::Cmy;
     let mut names: Vec<String> = Vec::new();
     for channel in &mode.channels {
         let name = match &channel.attribute {
-            Real::Amber => "Amber",
+            Real::Amber if !rgb => "Amber",
             Real::Control => "Control",
             Real::Red if !rgb => "Red",
             Real::Green if !rgb => "Green",
             Real::Blue if !rgb => "Blue",
+            Real::Other(name) if cmy && sl_show::CMY_FLAGS.contains(&name.as_str()) => continue,
             Real::Other(name) if name != NO_FEATURE => name.as_str(),
             _ => continue,
         };
@@ -138,11 +144,13 @@ mod tests {
     }
 
     #[test]
-    fn only_emitters_take_the_swatches() {
+    fn emitters_and_cmy_flags_take_the_swatches_a_wheel_alone_does_not() {
         let takes = |attributes: &[Real]| color_system(&of(attributes)).takes_swatches();
         assert!(takes(&[Real::Red, Real::Green, Real::Blue]));
         assert!(takes(&[Real::White]));
-        assert!(!takes(&[other("ColorSub_C"), other("ColorSub_M"), other("ColorSub_Y")]), "CMY waits for the GDTF fiche");
+        assert!(takes(&[other("ColorSub_C"), other("ColorSub_M"), other("ColorSub_Y")]));
+        assert!(takes(&[Real::Dimmer, other("ColorSub_C"), other("ColorSub_M"), other("ColorSub_Y"), Real::ColorWheel]), "« CMY + roue » mixes with its flags");
+        assert!(!takes(&[other("ColorSub_C"), other("ColorSub_M")]), "two flags make no colour");
         assert!(!takes(&[Real::ColorWheel]));
     }
 
@@ -153,5 +161,10 @@ mod tests {
         // Red and green without blue send nothing: listed too.
         assert_eq!(other_channels(&of(&[Real::Red, Real::Green, Real::Dimmer])), ["Red", "Green"]);
         assert!(other_channels(&of(&[Real::Red, Real::Green, Real::Blue])).is_empty());
+        // An amber with red, green and blue takes the colour; the flags of
+        // a CMY fixture too, but not two flags alone.
+        assert!(other_channels(&of(&[Real::Red, Real::Green, Real::Blue, Real::Amber])).is_empty());
+        assert_eq!(other_channels(&of(&[Real::Dimmer, other("ColorSub_C"), other("ColorSub_M"), other("ColorSub_Y"), other("Blade1A")])), ["Blade1A"]);
+        assert_eq!(other_channels(&of(&[Real::Dimmer, other("ColorSub_C"), other("ColorSub_M")])), ["ColorSub_C", "ColorSub_M"]);
     }
 }

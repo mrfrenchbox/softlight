@@ -65,7 +65,7 @@ pub fn controls_section(ui: &mut Ui, show: &mut Show, selected: &[usize]) {
         return;
     }
     let asking = Id::new("softlight-commande-a-confirmer");
-    folding_section(ui, "Contrôle", "Contrôle", false, |ui| {
+    folding_section(ui, "Contrôle", "Contrôle", None, |ui| {
         ui.label(RichText::new(format!("Une commande est tenue {HOLD:.0} s puis relâchée ; jamais enregistrée dans une scène.")).small().color(theme::TEXT_FAINT));
         let mut waiting: Option<String> = ui.data(|d| d.get_temp(asking));
         ui.horizontal_wrapped(|ui| {
