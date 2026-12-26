@@ -15,6 +15,7 @@ use std::collections::HashMap;
 use std::io::Write;
 use std::path::{Path, PathBuf};
 
+use crate::folder_walk::{MAX_ENTRIES, files_under};
 use crate::media::Source;
 use crate::model::Show;
 use crate::show_timeline::Clock;
@@ -22,9 +23,6 @@ use crate::show_timeline::Clock;
 /// How deep a picked folder is searched: a stick holding a project folder
 /// holding the materials folder.
 const MAX_DEPTH: usize = 4;
-/// How many directory entries a search looks at at most, so that picking a
-/// whole disk cannot hold the window for long.
-const MAX_ENTRIES: usize = 50_000;
 
 /// What could not be found when a show opened.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -126,33 +124,9 @@ pub fn apply(show: &mut Show, found: &Found) {
 /// (in name order) for a name. Hidden files and links are left out.
 fn index_of(folder: &Path) -> HashMap<String, PathBuf> {
     let mut index = HashMap::new();
-    let mut seen = 0;
-    let mut level = vec![folder.to_path_buf()];
-    for _ in 0..=MAX_DEPTH {
-        let mut next = Vec::new();
-        for dir in &level {
-            let Ok(entries) = std::fs::read_dir(dir) else { continue };
-            let mut entries: Vec<_> = entries.filter_map(Result::ok).collect();
-            entries.sort_by_key(std::fs::DirEntry::file_name);
-            for entry in entries {
-                seen += 1;
-                if seen > MAX_ENTRIES {
-                    return index;
-                }
-                let name = entry.file_name().to_string_lossy().into_owned();
-                // The type of the entry itself: a link is neither.
-                let Ok(kind) = entry.file_type() else { continue };
-                if name.starts_with('.') {
-                    continue;
-                }
-                if kind.is_dir() {
-                    next.push(entry.path());
-                } else if kind.is_file() {
-                    index.entry(name.to_lowercase()).or_insert_with(|| entry.path());
-                }
-            }
-        }
-        level = next;
+    for file in files_under(folder, MAX_DEPTH, MAX_ENTRIES).files {
+        let Some(name) = file.file_name().map(|n| n.to_string_lossy().to_lowercase()) else { continue };
+        index.entry(name).or_insert(file);
     }
     index
 }

@@ -483,14 +483,21 @@ fn media(name: &str, category: Category, source: Source) -> Media {
     Media { name: name.to_owned(), category, source, defaults: Params::default() }
 }
 
-/// Classifies a file by extension, for the library and for dropped files.
+/// The images and the videos the library takes, by extension.
+pub const IMAGE_FILES: [&str; 3] = ["png", "jpg", "jpeg"];
+pub const VIDEO_FILES: [&str; 6] = ["mp4", "mov", "avi", "mkv", "webm", "m4v"];
+
+/// Classifies a file by extension, for the library and for added files.
 #[must_use]
 pub fn from_file(path: &Path) -> Option<Media> {
-    let ext = path.extension()?.to_str()?.to_ascii_lowercase();
-    let category = match ext.as_str() {
-        "png" | "jpg" | "jpeg" => Category::Image,
-        "mp4" | "mov" | "avi" | "mkv" | "webm" | "m4v" => Category::Video,
-        _ => return None,
+    let ext = path.extension()?.to_str()?;
+    let is_one = |of: &[&str]| of.iter().any(|e| ext.eq_ignore_ascii_case(e));
+    let category = if is_one(&IMAGE_FILES) {
+        Category::Image
+    } else if is_one(&VIDEO_FILES) {
+        Category::Video
+    } else {
+        return None;
     };
     let name = path.file_stem()?.to_string_lossy().into_owned();
     Some(media(&name, category, Source::File(path.to_path_buf())))

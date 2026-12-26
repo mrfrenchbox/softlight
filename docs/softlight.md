@@ -371,6 +371,14 @@ Sur Mac, un écran « inaccessible » (en recopie, ou derrière certains docks) 
 
 ## Médias
 
+**Ajouter tes images et tes vidéos** : le bouton **« Ajouter »**, en haut de l'onglet Médias et de la grille des médias. « Des fichiers… » en prend un ou plusieurs ; « Un dossier… » prend un dossier entier avec ses sous-dossiers (png, jpg ; mp4, mov, avi, mkv, webm, m4v ; 2 000 médias au plus à la fois).
+
+- Une ligne dit ce qui a été ajouté (« Dossier « Boucles », 3 sous-dossiers : 9 médias ajoutés, 2 déjà là »). **« Annuler l'ajout »**, à côté, enlève tout d'un coup, comme Ctrl+Z. La ligne s'en va dès que tu fais autre chose.
+- Un fichier déjà dans le show n'est pas ajouté deux fois. Les nouveaux portent la marque « Nouveau », et la liste va jusqu'à eux.
+- softlight ne copie rien : les fichiers restent où ils sont sur le disque.
+- En Live, le bouton est gris, comme tout ce qui ouvre une fenêtre de fichier.
+- Tu peux aussi glisser des fichiers ou un dossier dans la fenêtre (en Live, des fichiers seulement). Sous Linux avec Wayland, ce glisser n'existe pas encore : utilise le bouton.
+
 Onglet **Médias** : un clic sur un média l'ouvre dans l'inspecteur (réglages par défaut des matériaux, variante, surfaces qui le jouent). Glisser un média sur une surface du canevas le joue dessus. Pour choisir ce que joue une surface, le plus simple est la **grille des médias** (ci-dessous). Une image ou une vidéo se règle sur la surface qui la joue (cadrage, couleur, fusion, effets).
 
 **Fusion** (inspecteur de la surface) : comment une surface se mélange à celles qui sont dessous.

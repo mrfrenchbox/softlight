@@ -426,6 +426,9 @@ pub struct Show {
     pub mouse_pressed_cues: HashSet<usize>,
     /// « Choisir un média », while it is open (never saved).
     pub media_grid: Option<crate::media_grid::MediaGrid>,
+    /// What was last added to the library, while its line is shown
+    /// (`media_add`, never saved).
+    pub media_added: Option<crate::media_add::Added>,
     /// « Essayer »: media seen on the plan only, until they are sent
     /// (`media_trial`, never saved).
     pub media_trial: crate::media_trial::MediaTrial,
@@ -580,6 +583,7 @@ impl Show {
             bank_view: BankView::default(),
             mouse_pressed_cues: HashSet::new(),
             media_grid: None,
+            media_added: None,
             media_trial: crate::media_trial::MediaTrial::default(),
             media_marks: crate::media_marks::MediaMarks::default(),
             current_scene: None,

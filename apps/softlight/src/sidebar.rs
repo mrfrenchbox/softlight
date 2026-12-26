@@ -99,11 +99,16 @@ pub const fn category_icon(category: Category) -> &'static str {
 pub fn side_bar(ui: &mut Ui, show: &mut Show, state: &mut SidebarState, layers: &Layers) {
     tab_bar(ui, show);
     ui.add_space(theme::UNIT * 0.5);
-    ui.add(
-        egui::TextEdit::singleline(&mut state.search)
-            .hint_text(format!("{}  Rechercher", icon::MAGNIFYING_GLASS))
-            .desired_width(f32::INFINITY),
-    );
+    // From the right: « Ajouter » in its tab, the search field over the rest.
+    ui.allocate_ui_with_layout(Vec2::new(ui.available_width(), theme::ROW_HEIGHT), egui::Layout::right_to_left(egui::Align::Center), |ui| {
+        if show.tab == Tab::Media {
+            crate::media_add::button(ui, show);
+        }
+        ui.add(egui::TextEdit::singleline(&mut state.search).hint_text(format!("{}  Rechercher", icon::MAGNIFYING_GLASS)).desired_width(f32::INFINITY));
+    });
+    if show.tab == Tab::Media {
+        crate::media_add::told_line(ui, show);
+    }
     ui.separator();
     egui::ScrollArea::vertical()
         .auto_shrink(false)
@@ -213,12 +218,16 @@ fn library(ui: &mut Ui, show: &mut Show, state: &mut SidebarState, layers: &Laye
             show.focus = Focus::Media(camera);
         }
         for index in items {
-            media_row(ui, show, index, layers);
+            let row = media_row(ui, show, index, layers);
+            // The first one just added: the list goes to it, once.
+            if show.just_added(index) && show.take_unseen_media() {
+                ui.scroll_to_rect(row, Some(egui::Align::Center));
+            }
         }
     }
     ui.add_space(theme::UNIT);
     crate::inspector_library::library_tools(ui, show);
-    ui.label(RichText::new("Glisse un média ou un effet sur une surface du plan. Glisse tes propres images, vidéos ou SVG dans la fenêtre pour les importer.").small().color(theme::TEXT_FAINT));
+    ui.label(RichText::new("Glisse un média ou un effet sur une surface du plan. « Ajouter », en haut, prend tes images et tes vidéos, ou tout un dossier ; tu peux aussi les glisser dans la fenêtre, comme les SVG.").small().color(theme::TEXT_FAINT));
 }
 
 /// One library entry. The whole row is a single control: a click selects
@@ -241,7 +250,9 @@ fn media_row(ui: &mut Ui, show: &mut Show, index: usize, layers: &Layers) -> egu
             }
             let color = if selected { theme::ACCENT } else { theme::TEXT_MUTED };
             ui.label(RichText::new(&media.name).color(color));
-            if let Some(error) = media.error() {
+            if show.just_added(index) {
+                ui.label(RichText::new("nouveau").small().color(theme::ACCENT));
+            } else if let Some(error) = media.error() {
                 ui.label(RichText::new(icon::WARNING).color(theme::DANGER)).on_hover_text(error);
             } else if media.user_file().is_some() {
                 ui.label(RichText::new(icon::PENCIL_SIMPLE).small().color(theme::TEXT_FAINT)).on_hover_text("Ton matériau (fichier modifiable)");

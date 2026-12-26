@@ -105,6 +105,13 @@ pub fn places_in(output: &egui::FullOutput, text: &str) -> Vec<Pos2> {
     places
 }
 
+/// The events of a click at `at`, one frame after the other: the pointer
+/// comes, the button goes down, then up.
+pub fn click(at: Pos2) -> Vec<Vec<egui::Event>> {
+    let button = |pressed| egui::Event::PointerButton { pos: at, button: egui::PointerButton::Primary, pressed, modifiers: egui::Modifiers::NONE };
+    vec![vec![egui::Event::PointerMoved(at)], vec![button(true)], vec![button(false)]]
+}
+
 /// The input of a picture's `frame`: its size, its time, its `events`.
 fn input(size: Vec2, frame: usize, events: Vec<egui::Event>) -> egui::RawInput {
     let mut input = egui::RawInput { screen_rect: Some(Rect::from_min_size(Pos2::ZERO, size)), time: Some(frame as f64 * 0.5), events, ..Default::default() };

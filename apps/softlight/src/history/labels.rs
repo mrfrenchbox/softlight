@@ -37,7 +37,7 @@ pub fn label(step: &Step) -> String {
         step.cues.as_ref().map(|e| clips(e, &CUE)),
         step.timelines.as_ref().map(timelines),
         step.groups.as_ref().map(groups),
-        step.library.as_ref().map(|_| "Ajouter un média"),
+        step.library.as_ref().map(|l| if l.added.len() > 1 { "Ajouter des médias" } else { "Ajouter un média" }),
         (!step.media.is_empty()).then_some("Réglages du média"),
         step.midi.as_ref().map(|m| if m.assignments.is_empty() { "Contrôleurs MIDI" } else { "Assignation MIDI" }),
         step.notes.as_ref().map(|_| "Notes"),

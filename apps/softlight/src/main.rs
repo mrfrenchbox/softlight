@@ -83,6 +83,7 @@ mod fixture_menu;
 mod fixture_models;
 mod fixture_palettes;
 mod fixtures;
+mod folder_walk;
 mod frame_pace;
 #[cfg(test)]
 mod gpu_bench;
@@ -113,6 +114,7 @@ mod main_panels;
 mod main_window;
 mod material_copies;
 mod media;
+mod media_add;
 mod media_grid;
 mod media_marks;
 mod media_trial;
@@ -538,9 +540,10 @@ impl DesignApp {
     }
 
     /// Files dropped on the window: a show file opens (asking first about
-    /// unsaved changes; the rest of the drop is ignored), images and videos
-    /// join the library; in Edit mode, SVG files become surfaces and sound
-    /// files big timelines, one each.
+    /// unsaved changes; the rest of the drop is ignored); in Edit mode, SVG
+    /// files become surfaces and sound files big timelines, one each.
+    /// The others are looked at once the lock is released: images and
+    /// videos join the library, with those of the folders dropped.
     fn import_dropped(&mut self, ctx: &egui::Context) {
         let paths: Vec<PathBuf> = ctx.input(|i| {
             i.raw
@@ -550,28 +553,28 @@ impl DesignApp {
                 .filter(|p| !p.as_os_str().is_empty())
                 .collect()
         });
+        let mut others = Vec::new();
         for path in paths {
-            if path.extension().is_some_and(|e| e.eq_ignore_ascii_case(session::EXTENSION)) {
+            let named = |extension: &str| path.extension().is_some_and(|e| e.eq_ignore_ascii_case(extension));
+            if named(session::EXTENSION) {
                 self.open_picked(ctx, path);
                 return;
             }
-            if path
-                .extension()
-                .is_some_and(|e| e.eq_ignore_ascii_case("svg"))
-            {
-                if !self.show.layout_editable() {
-                    continue;
-                }
+            let (svg, sound) = (named("svg"), timelines_ui::songs::is_sound(&path));
+            if !svg && !sound {
+                others.push(path);
+            } else if !self.show.layout_editable() {
+                // Live mode: the layout is locked during the show.
+            } else if svg {
                 let (text, error) = svg::import_file(&mut self.show, &path);
                 self.files.tell(text, error);
-            } else if let Some(media) = media::from_file(&path) {
-                self.show.library.push(media);
-                self.show.focus = Focus::Media(self.show.library.len() - 1);
-                self.show.tab = Tab::Media;
-            } else if timelines_ui::songs::is_sound(&path) && self.show.layout_editable() {
+            } else {
                 self.panels.timelines.songs.dropped(path);
                 self.panels.current = panels::BottomPanel::Timelines;
             }
+        }
+        if !others.is_empty() {
+            self.defer(deferred::Deferred::Dropped { paths: others, folders: self.show.file_actions_allowed() });
         }
     }
 
@@ -662,6 +665,7 @@ impl DesignApp {
         // « Supprimer » asked by a menu, a key or the palette this frame:
         // served before the history looks, so it is one step at once.
         self.serve_delete(&ctx);
+        self.follow_added();
         // A gesture over is a step of the undo history.
         self.history_after(&ctx);
         self.follow_files(&ctx);

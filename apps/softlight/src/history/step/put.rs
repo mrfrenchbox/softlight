@@ -181,8 +181,11 @@ impl Step {
             }
             Way::Undo => {
                 edit.stayed = true;
-                let names: Vec<&str> = edit.added.iter().map(|m| m.name.as_str()).collect();
-                return vec![format!("« {} » reste dans la bibliothèque : d'autres médias sont arrivés après", names.join(", "))];
+                let stays = match edit.added.as_slice() {
+                    [one] => format!("« {} » reste", one.name),
+                    several => format!("les {} médias restent", several.len()),
+                };
+                return vec![format!("{stays} dans la bibliothèque : d'autres médias sont arrivés après")];
             }
             Way::Redo => show.library.extend(edit.added.iter().cloned()),
         }
