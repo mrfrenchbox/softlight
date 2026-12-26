@@ -124,7 +124,9 @@ impl Description {
             self.read = true;
         } else if let Some(rest) = line.strip_prefix("  Duration: ") {
             self.duration = self.duration.or_else(|| duration(rest));
-        } else if let Some(rest) = line.strip_prefix("  Stream #") {
+        } else if let Some(rest) = line.trim_start().strip_prefix("Stream #") {
+            // Further in when its tracks are in a group (a time code track
+            // next to the pictures, since ffmpeg 9).
             self.in_track = false;
             if self.track.is_none() {
                 self.track = track(rest);
