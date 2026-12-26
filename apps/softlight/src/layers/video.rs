@@ -146,7 +146,8 @@ pub(super) fn hovered_shot<'a>(assets: &mut Assets, path: &'a Path, seconds: f64
 pub(super) struct Shaders {
     yuv: ShaderSource,
     hap: ShaderSource,
-    rgba: ShaderSource,
+    /// Also for the image files (`passes::draw_media`).
+    pub rgba: ShaderSource,
 }
 
 impl Shaders {

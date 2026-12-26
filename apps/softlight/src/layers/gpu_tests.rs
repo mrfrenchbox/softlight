@@ -472,6 +472,26 @@ fn an_image_nobody_plays_leaves_only_its_small_thumbnail() {
 }
 
 #[test]
+fn a_transparent_image_lets_what_is_below_show() {
+    // Most logos are saved white where they are transparent.
+    for (pixel, shown) in [([255, 255, 255, 0], [0, 0, 0, 0]), ([200, 100, 50, 128], [100, 50, 25, 128])] {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("logo.png");
+        image::RgbaImage::from_pixel(16, 9, image::Rgba(pixel)).save(&path).unwrap();
+        let pick = |show: &mut Show| {
+            show.library.push(crate::media::from_file(&path).unwrap());
+            show.library.len() - 1
+        };
+        let Some(mut bench) = Bench::playing(pick) else { return };
+        bench.read_image(&path);
+        assert_eq!(bench.frame(), DRAWN);
+        let picture = &bench.layers.gpu.as_ref().unwrap().chains[0].picture;
+        let middle = bench.read_back(&picture.texture)[(picture.size.0 * (picture.size.1 / 2) + picture.size.0 / 2) as usize];
+        assert!(middle.iter().zip(shown).all(|(got, want)| got.abs_diff(want) <= 1), "{pixel:?} shown as {middle:?}");
+    }
+}
+
+#[test]
 fn a_surface_keeps_its_picture_while_the_next_image_is_read() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("vert.png");

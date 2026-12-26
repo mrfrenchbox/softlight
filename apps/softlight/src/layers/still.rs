@@ -178,7 +178,7 @@ fn picture_piece(recipe: &mut Recipe, internal: &Internal, piece: Piece, path: &
     recipe.piece(piece);
     path.hash(&mut recipe.0);
     state.hash_into(recipe);
-    recipe.shader(&internal.copy)?;
+    recipe.shader(&internal.video.rgba)?;
     Some(aspect_of(state.size))
 }
 

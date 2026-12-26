@@ -443,7 +443,7 @@ ffmpeg, version 4.3 ou plus récente (celui de Homebrew sur Mac convient), est c
 
 - Chaque vidéo est décodée à sa forme, jusqu'à la qualité de l'image choisie dans l'inspecteur d'une sortie (Légère, Nette, Full HD ou **4K**), jamais plus grande que le fichier. Une vidéo 4:3, verticale, anamorphique ou filmée au téléphone garde ses proportions avec « Remplir », « Entière » et « Au format du média ».
 - Une vidéo qui démarre laisse sur sa surface l'image d'avant jusqu'à sa première image : pas d'éclair noir.
-- La transparence (HAP Alpha, ProRes 4444…) est respectée sur le plan et les sorties.
+- La transparence (HAP Alpha, ProRes 4444…, et les images png) est respectée sur le plan et les sorties : un logo au fond transparent laisse voir ce qui est dessous.
 - Une vidéo à l'arrêt, ou terminée, n'est pas recalculée à chaque image par la carte graphique, comme une image fixe.
 - L'inspecteur de la vidéo dit son format, sa taille, sa durée, son nombre d'images, son lecteur (« HAP » : softlight ; ou « ffmpeg »), et « Vidéo incomplète : N images manquantes » pour un fichier HAP coupé (copie interrompue : il joue jusqu'à la coupure).
 - L'aperçu de l'inspecteur joue la vidéo avec ses réglages, et les vignettes de l'onglet Médias en montrent une image fixe (la première), à sa forme, avec des bandes noires. La vignette reste cette image tant que le show est ouvert, même si le fichier est remplacé sur le disque.

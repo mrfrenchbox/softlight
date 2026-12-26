@@ -31,26 +31,23 @@ use crate::state::{Adjust, Setting};
 pub(super) struct Internal {
     /// Last pass of every surface: picture frame and colour correction.
     pub correction: ShaderSource,
-    /// Plain copy: files into a picture.
-    pub copy: ShaderSource,
     /// Pictures into the small copy read back for pixel mapping, each pixel
     /// the average of the area it covers.
     pub reduce: ShaderSource,
     /// What an effect is shown on when nothing is below it.
     pub rainbow: ShaderSource,
-    /// What turns a video picture into RGBA.
+    /// What turns a video's picture, or an image's, into RGBA.
     pub video: super::video::Shaders,
 }
 
 impl Internal {
-    /// Parses the four shaders (built into the program: nothing is read
+    /// Parses the shaders (built into the program: nothing is read
     /// from disk).
     pub fn new() -> Self {
         let internal = |name: &'static str, text: &str| ShaderSource::new(Origin::BuiltIn(name), text.to_owned(), 0, None);
         let rainbow = crate::builtin_shaders::BUILTIN.iter().find(|(n, _)| *n == "Arc-en-ciel").map_or("", |(_, t)| t);
         Self {
             correction: internal("interne:correction", crate::builtin_shaders::CORRECTION),
-            copy: internal("interne:copie", crate::builtin_shaders::COPY),
             reduce: internal("interne:reduction", crate::builtin_shaders::REDUCE),
             rainbow: internal("interne:arc-en-ciel", rainbow),
             video: super::video::Shaders::new(),
@@ -115,7 +112,7 @@ pub(super) fn draw_media(
                 entry.1 = picture.version;
             }
             let aspect = aspect_of(entry.0.size);
-            let pass = Pass { source: &internal.copy, params: &Params::default(), images: &[&entry.0.view], target, mix: 1.0 };
+            let pass = Pass { source: &internal.video.rgba, params: &Params::default(), images: &[&entry.0.view], target, mix: 1.0 };
             drawn(programs.record(frame.device, encoder, &pass, &frame.clock), aspect)
         }
         Source::File(_) | Source::Camera(_) => {
