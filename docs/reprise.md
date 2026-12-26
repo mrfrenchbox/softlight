@@ -20,6 +20,8 @@
 - Contrôle complet : 2 234 tests réussis, 0 échec, `clippy` sans avertissement, la version Windows compile.
 - **À la fusion : canevas au format 8** (angle des surfaces, `suite-2026-12-26.md`, A2). La bêta en ligne ne doit pas ouvrir ces shows.
 
+**Codé le 26 décembre au soir, avec son accord** : la branche locale `suite/shownet-dmx`, partie de `suite/lumieres-et-patch`. Le type intégré « Laser ShowNET » (DJ, 19 canaux ; professionnel, 34), d'après les tableaux de Laserworld. Son laser : Laserworld DS-1000RGB MK5, ShowNET intégré. Jamais essayé sur le laser : comparer d'abord les canaux, faisceau vers un mur. Contrôle complet : 2 240 tests réussis, 0 échec, `clippy` sans avertissement.
+
 **Prochain travail** : l'essai avec lui (`docs/vagues/essai-suite-2026-12-26.md`), les corrections, puis la fusion s'il est d'accord. Ensuite `docs/roadmap.md`, section 5 « Ce qui manque » ; croquis, pièges et questions dans `docs/vagues/suite-2026-12-26.md`. Rien de nouveau ne se code sans l'accord de l'utilisateur (`CLAUDE.md`).
 
 **Attend l'utilisateur** :

@@ -558,14 +558,16 @@ mod tests {
 
     #[test]
     fn images_of_the_add_dialog_for_a_laser() {
-        let mut show = Show::empty(Path::new("pas-de-materiaux"));
-        let mut patch = sl_show::Show::new();
-        let mut dialog = AddDialog::new(&patch, Kind::LedBar);
-        dialog.choose_type(&patch, sl_show::builtin::LASER);
-        let mut open = Some(dialog);
-        crate::off_screen::picture("laser-ajout", egui::Vec2::new(760.0, 820.0), &[], |ui| {
-            add_dialog(ui.ctx(), &mut open, &mut show, &mut patch);
-        });
+        for (name, fixture_type) in [("laser-ajout", sl_show::builtin::LASER), ("laser-ajout-shownet", sl_show::builtin::SHOWNET)] {
+            let mut show = Show::empty(Path::new("pas-de-materiaux"));
+            let mut patch = sl_show::Show::new();
+            let mut dialog = AddDialog::new(&patch, Kind::LedBar);
+            dialog.choose_type(&patch, fixture_type);
+            let mut open = Some(dialog);
+            crate::off_screen::picture(name, egui::Vec2::new(760.0, 820.0), &[], |ui| {
+                add_dialog(ui.ctx(), &mut open, &mut show, &mut patch);
+            });
+        }
     }
 
     #[test]

@@ -189,7 +189,7 @@ fn channel_name(attribute: &Real) -> String {
         Real::Zoom => "Taille",
         Real::Focus => "Netteté",
         Real::Control => "Commandes",
-        Real::Other(name) if name == "NoFeature" => "Inconnu, laissé à 0",
+        Real::Other(name) if name == "NoFeature" => "Laissé à 0",
         Real::Other(name) => name.as_str(),
     };
     name.to_owned()
@@ -218,9 +218,10 @@ mod tests {
     use super::*;
 
     #[test]
-    fn every_channel_of_the_built_in_laser_has_a_french_name() {
-        let laser = &sl_show::builtin::types()[sl_show::builtin::LASER];
-        for channel in laser.modes.iter().flat_map(|m| &m.channels) {
+    fn every_channel_of_the_built_in_lasers_has_a_french_name() {
+        let types = sl_show::builtin::types();
+        let lasers = [&types[sl_show::builtin::LASER], &types[sl_show::builtin::SHOWNET]];
+        for channel in lasers.iter().flat_map(|t| &t.modes).flat_map(|m| &m.channels) {
             let name = channel_name(&channel.attribute);
             assert!(!name.is_empty() && !name.contains("Gobo") && !name.contains("Zoom") && name != "NoFeature", "{name}");
         }
