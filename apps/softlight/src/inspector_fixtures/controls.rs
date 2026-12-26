@@ -67,7 +67,8 @@ pub fn controls_section(ui: &mut Ui, show: &mut Show, selected: &[usize]) {
     let asking = Id::new("softlight-commande-a-confirmer");
     folding_section(ui, "Contrôle", "Contrôle", None, |ui| {
         ui.label(RichText::new(format!("Une commande est tenue {HOLD:.0} s puis relâchée ; jamais enregistrée dans une scène.")).small().color(theme::TEXT_FAINT));
-        let mut waiting: Option<String> = ui.data(|d| d.get_temp(asking));
+        // Kept as an `Option`, read back as one: egui keeps by type.
+        let mut waiting = ui.data(|d| d.get_temp::<Option<String>>(asking)).flatten();
         ui.horizontal_wrapped(|ui| {
             for (name, _) in &found {
                 if ui.add(choice_button(waiting.as_deref() == Some(name), name)).on_hover_text("Demande confirmation avant d'envoyer").clicked() {
@@ -120,15 +121,22 @@ mod tests {
     use crate::patch_bridge::{GroupChoice, add};
     use sl_show::{Command, Fixture, FixtureId, Position, builtin};
 
-    #[test]
-    fn a_reset_goes_to_each_fixture_that_has_one() {
+    /// A show of moving heads: number 8 a « Lyre basique », the others
+    /// spots with a « Reset ».
+    fn spots(numbers: &[u32]) -> (Show, sl_show::Show) {
         let mut show = Show::empty(std::path::Path::new("pas-de-materiaux"));
         let mut patch = sl_show::Show::new();
         patch.apply(Command::AddType(crate::real_types::courses::tests::hero_spot())).unwrap();
         let hero = patch.patch().types.len() - 1;
-        let fixture = |id: u32, ty: usize| Fixture { id: FixtureId(id), name: format!("F{id}"), fixture_type: ty, mode: 0, address: None, position: Position::default() };
-        add(&mut show, &mut patch, vec![fixture(7, hero), fixture(8, builtin::MOVING_HEAD), fixture(9, hero)], Kind::MovingHead, &GroupChoice::Without).unwrap();
+        let fixture = |id: u32| Fixture { id: FixtureId(id), name: format!("F{id}"), fixture_type: if id == 8 { builtin::MOVING_HEAD } else { hero }, mode: 0, address: None, position: Position::default() };
+        add(&mut show, &mut patch, numbers.iter().copied().map(fixture).collect(), Kind::MovingHead, &GroupChoice::Without).unwrap();
         crate::real_types::sync(&mut show, &patch);
+        (show, patch)
+    }
+
+    #[test]
+    fn a_reset_goes_to_each_fixture_that_has_one() {
+        let (mut show, _patch) = spots(&[7, 8, 9]);
         let found = commands(&show, &[0, 1, 2]);
         assert_eq!(found.len(), 1);
         let (name, fixtures) = &found[0];
@@ -137,5 +145,37 @@ mod tests {
         send(&mut show, fixtures);
         assert!(show.aids.controls.holds(9, 4.0));
         assert!(!show.aids.controls.holds(8, 4.0));
+    }
+
+    #[test]
+    fn the_question_waits_for_its_answer_then_the_command_goes() {
+        let (mut show, _patch) = spots(&[7]);
+        let ctx = egui::Context::default();
+        crate::theme::apply(&ctx);
+        let mut time = 0.0;
+        let mut frame = |show: &mut Show, events: Vec<egui::Event>| {
+            time += 0.03;
+            let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::Vec2::new(340.0, 300.0));
+            let input = egui::RawInput { time: Some(time), events, screen_rect: Some(screen), ..Default::default() };
+            let mut output = ctx.run_ui(input, |ui| controls_section(ui, show, &[0]));
+            output.textures_delta.clear();
+            output
+        };
+        let mut click = |show: &mut Show, text: &str| {
+            let texts = crate::off_screen::texts_in(&frame(show, Vec::new()));
+            let at = texts.iter().find(|(whole, _)| whole == text).map(|(_, area)| area.center()).unwrap_or_else(|| panic!("« {text} » not drawn"));
+            // One frame more: a section opens on the next one.
+            crate::off_screen::click(at).into_iter().chain([Vec::new()]).for_each(|events| {
+                frame(show, events);
+            });
+        };
+        click(&mut show, "CONTRÔLE");
+        click(&mut show, "Reset");
+        assert!(!show.aids.controls.holds(7, show.now), "nothing goes before the answer");
+        click(&mut show, "Annuler");
+        assert!(!show.aids.controls.holds(7, show.now));
+        click(&mut show, "Reset");
+        click(&mut show, "Envoyer");
+        assert!(show.aids.controls.holds(7, show.now), "confirmed: sent");
     }
 }
