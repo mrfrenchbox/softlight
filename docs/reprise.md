@@ -16,7 +16,7 @@
 **Attend l'utilisateur** :
 
 1. Ses réponses aux quatre questions de `suite-2026-12-26.md` (ajouter des médias par un bouton, tourner une surface, lumières et patch, son matériel), et l'essai pas à pas.
-2. Son accord pour publier une bêta Windows et Mac dans les Releases GitHub (celles en ligne sont des essais, la version Windows date du 20 décembre).
+2. Son accord pour publier une bêta Windows et Mac dans les Releases GitHub (celles en ligne sont des essais, la version Windows date du 20 décembre). Les deux zips sont prêts : fabriqués par GitHub depuis `main` (`0ac9f49`) le 26 décembre, ouverts et complets, gardés 30 jours dans l'onglet Actions. Jamais lancés sur un vrai PC ni un vrai Mac.
 3. Des photos et vidéos de soirée pour la page d'accueil ; l'image actuelle montre la colonne de droite d'avant le 25 décembre.
 4. Faire essayer softlight et recueillir les retours dans les Issues.
 
