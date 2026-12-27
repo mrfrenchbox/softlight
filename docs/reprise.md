@@ -32,13 +32,15 @@
 
 **Commencé le 27 décembre, à sa demande** : l'appli Android (lot C1), sur la branche locale `suite/annonce-reseau`, partie de `suite/quatre-defauts` (copie `~/softlight-wt/android`). Fait : softlight s'annonce sur le réseau local quand la télécommande est allumée (`crates/sl-remote/src/announce.rs`). Reste : l'appli elle-même (chercher softlight, afficher la page, garder l'appairage et l'écran allumé), sa fabrication par GitHub et sa clé de signature.
 
+**Sur GitHub et `commun` depuis le 27 décembre**, à sa demande : `suite/lumieres-et-patch`, `suite/shownet-dmx`, `suite/quatre-defauts` et `suite/annonce-reseau`, chacune contenant la précédente. Pas dans `main` : la fusion attend son essai (format 8).
+
 **Prochain travail** : l'essai avec lui (`docs/vagues/essai-suite-2026-12-26.md`), les corrections, puis la fusion s'il est d'accord. Ensuite `docs/roadmap.md`, section 5 « Ce qui manque » ; croquis, pièges et questions dans `docs/vagues/suite-2026-12-26.md`. Rien de nouveau ne se code sans l'accord de l'utilisateur (`CLAUDE.md`).
 
 **Attend l'utilisateur** :
 
 1. L'essai pas à pas, celui de la suite et celui de la nuit du 25 décembre.
 2. Son matériel, avant tout croquis : quel boîtier laser ILDA en USB, quel contrôleur MIDI, quelle caméra réseau ou quel programme qui envoie du NDI ou du Spout.
-3. Dire si on retire de la page des versions les deux essais de décembre (Windows du 20, Mac du 25) : ils n'ouvrent pas les shows au format 7.
+3. ~~Retirer de la page des versions les deux essais de décembre (Windows du 20, Mac du 25).~~ Fait le 27 décembre, avec son accord ; leurs étiquettes git restent.
 4. Des photos et vidéos de soirée pour la page d'accueil ; l'image actuelle montre la colonne de droite d'avant le 25 décembre.
 5. Faire essayer softlight et recueillir les retours dans les Issues.
 
