@@ -21,7 +21,7 @@ Une fonction qui sert au premier point passe avant une fonction qui sert au seco
 | **2. Ouvrir aux testeurs** | Donner son avis en une minute | Trois personnes ont essayé et répondu | Des photos de soirée |
 | **3. Laser** | Le laser comme une sortie de projection, à la MadMapper | Un dessin calé sur la déco, coupé net par le noir | Le modèle du boîtier ILDA, son avis sur un croquis |
 | **4. Téléphone et contrôleur** | Jouer sans la souris | Un show joué au téléphone et au contrôleur MIDI | Une clé de signature, le modèle du contrôleur |
-| **5. Images partagées** | L'image passe entre softlight et MadMapper, dans les deux sens | Une image reçue joue sur une surface, une sortie est vue dans MadMapper | Sur quel ordinateur il a MadMapper |
+| **5. Images partagées** | L'image passe entre softlight et MadMapper, dans les deux sens | Une image reçue joue sur une surface, une sortie est vue dans MadMapper | Son accord pour NDI, installé à part |
 | **6. Voir le show en 3D** | Préparer sans les projecteurs | Le plan s'ouvre dans BlenderDMX | À quoi elle servira d'abord |
 
 **Confirmé le 27 décembre** : la bêta est ouverte à tous, sans choisir les testeurs. softlight reste gratuit et n'est pas à vendre.
@@ -107,7 +107,7 @@ Point de départ : `vagues/propositions-2026-12-25.md`, section 2. Le laser DMX 
 
 - **Appli Android** : codée, jamais lancée sur un téléphone. L'essayer, puis la signer.
 - **Contrôleur MIDI** : codé, jamais essayé avec un vrai contrôleur.
-- **Lien OSC avec MadMapper** : codé, jamais essayé avec MadMapper. À faire dès qu'il a les deux sous la main.
+- **Lien OSC avec MadMapper** : codé, jamais essayé avec MadMapper. À essayer avec un collègue, sans attendre cette étape : rien à coder.
 
 ## 5. Images partagées avec les autres logiciels
 
@@ -116,7 +116,7 @@ Spout (Windows), Syphon (Mac), NDI (réseau), dans les deux sens :
 - **Recevoir** : l'image de MadMapper, Resolume ou TouchDesigner joue sur une surface de softlight ; une caméra réseau aussi.
 - **Envoyer** : une sortie de softlight devient une source dans l'autre logiciel. Pas prévu avant pour Spout et Syphon ; le cahier des charges le prévoit pour NDI (4.8).
 
-Une sorte à la fois, à choisir avec l'utilisateur. En attendant, une caméra virtuelle (OBS par exemple) fait déjà entrer une image. Détail : `vagues/propositions-2026-12-25.md`, section 5.
+**Le vrai besoin** (27 décembre) : l'utilisateur travaille avec des collègues qui ont MadMapper, sur Mac ou sur Windows selon les jours. Deux ordinateurs, donc **NDI d'abord** : il passe par le réseau et marche sur les deux. Spout et Syphon ne partagent l'image que sur un même ordinateur : ensuite, si besoin. NDI n'est pas libre : softlight ne s'en servirait que s'il est déjà installé, choix à confirmer par l'utilisateur. En attendant, une caméra virtuelle (OBS par exemple) fait déjà entrer une image. Détail : `vagues/propositions-2026-12-25.md`, section 5.
 
 ## 6. Voir le show en 3D
 
