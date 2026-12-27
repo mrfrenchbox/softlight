@@ -19,7 +19,7 @@ pub enum Fit {
     Stretch,
     /// Covers the whole surface; what sticks out is cut.
     Fill,
-    /// Shown whole, with black bars where shapes differ.
+    /// Shown whole; what is below shows where shapes differ.
     Contain,
 }
 
@@ -43,7 +43,7 @@ impl Fit {
         match self {
             Self::Stretch => "L'image prend exactement la forme de la surface (elle peut être déformée).",
             Self::Fill => "L'image garde ses proportions et couvre toute la surface ; ce qui dépasse est coupé.",
-            Self::Contain => "L'image garde ses proportions et se voit en entier ; des bandes noires complètent.",
+            Self::Contain => "L'image garde ses proportions et se voit en entier ; le reste laisse voir ce qui est dessous.",
         }
     }
 }
@@ -90,7 +90,7 @@ impl PictureFrame {
         }
     }
 
-    /// Point of the picture (0..1, y down; outside means black) shown at
+    /// Point of the picture (0..1, y down; outside, what is below shows) shown at
     /// surface coordinates `uv`: the same sum as the correction shader,
     /// kept here so tests check it.
     #[cfg(test)]
@@ -133,7 +133,7 @@ mod tests {
     fn containing_adds_bars_above_and_below_a_wide_picture() {
         let f = frame(Fit::Contain);
         let top = f.picture_uv(Pos2::new(0.5, 0.0), 1.0, 2.0);
-        assert!(top.y < 0.0, "the top of the surface is a black bar, got {top:?}");
+        assert!(top.y < 0.0, "the top of the surface is outside the picture, got {top:?}");
         assert!((f.picture_uv(Pos2::new(0.0, 0.5), 1.0, 2.0).x).abs() < 1e-5);
     }
 

@@ -16,7 +16,6 @@ use egui::{CornerRadius, Rect, RichText, Ui};
 use egui_phosphor::regular as icon;
 
 use crate::model::Show;
-use crate::state::{Setting, Value};
 use crate::surface_id::SurfaceId;
 use crate::theme;
 
@@ -72,7 +71,7 @@ impl Show {
     /// Plays for good what is tried, as if chosen in the grid.
     pub fn send_trial(&mut self) {
         for (surface, media) in self.tried() {
-            self.live.set(Setting::SurfaceMedia(surface), Value::Media(media));
+            self.play_on(surface, media);
             if let Some(played) = media.and_then(|m| self.library.get(m)) {
                 self.media_marks.note_played(played);
             }
@@ -123,6 +122,7 @@ pub fn trial_bar(ui: &mut Ui, rect: Rect, show: &mut Show) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::state::Setting;
     use crate::surfaces::{Shape, Surface};
     use egui::Pos2;
     use std::path::Path;

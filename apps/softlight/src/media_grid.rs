@@ -20,7 +20,7 @@ use crate::media::{Category, Media, Source};
 use crate::media_marks::MediaMarks;
 use crate::model::Show;
 use crate::sidebar::category_icon;
-use crate::state::{Setting, Value};
+use crate::state::Setting;
 use crate::surface_id::SurfaceId;
 use crate::theme;
 use crate::widgets::choice_button;
@@ -189,7 +189,7 @@ pub fn folder_name(folder: &Path) -> String {
 fn play(show: &mut Show, surfaces: &[usize], media: Option<usize>) {
     show.stop_trying(surfaces);
     for surface in surfaces {
-        show.live.set(Setting::SurfaceMedia(*surface), Value::Media(media));
+        show.play_on(*surface, media);
     }
     if let Some(played) = media.filter(|_| !surfaces.is_empty()).and_then(|m| show.library.get(m)) {
         show.media_marks.note_played(played);

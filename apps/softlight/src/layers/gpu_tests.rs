@@ -501,6 +501,26 @@ fn a_transparent_image_lets_what_is_below_show() {
 }
 
 #[test]
+fn what_is_below_shows_around_a_picture_shown_whole() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("bandeau.png");
+    image::RgbaImage::from_pixel(64, 4, image::Rgba([200, 100, 50, 255])).save(&path).unwrap();
+    let pick = |show: &mut Show| {
+        show.library.push(crate::media::from_file(&path).unwrap());
+        show.library.len() - 1
+    };
+    let Some(mut bench) = Bench::playing(pick) else { return };
+    bench.show.surfaces[0].frame.fit = crate::surfaces::Fit::Contain;
+    bench.read_image(&path);
+    assert_eq!(bench.frame(), DRAWN);
+    let picture = &bench.layers.gpu.as_ref().unwrap().chains[0].picture;
+    let (width, height) = picture.size;
+    let pixels = bench.read_back(&picture.texture);
+    assert_eq!(pixels[(width * (height / 2) + width / 2) as usize][3], 255, "the picture itself");
+    assert_eq!(pixels[(width / 2) as usize], [0, 0, 0, 0], "above it");
+}
+
+#[test]
 fn the_picture_played_turns_with_a_surface_of_any_shape() {
     const COLOURS: [[u8; 3]; 4] = [[220, 30, 30], [30, 200, 60], [40, 60, 220], [230, 230, 230]];
     // Red and green above, blue and white below.

@@ -135,6 +135,15 @@ impl Show {
         self.focus = Focus::Surface(new);
     }
 
+    /// Puts `media` (`None`: nothing) on a surface, in the live state. The
+    /// settings made there for another media go with it (`State::play`).
+    pub fn play_on(&mut self, surface: usize, media: Option<usize>) {
+        if self.live.media(Setting::SurfaceMedia(surface)) != media {
+            self.release_by_hand(|setting| setting.surface_of_param() == Some(surface));
+        }
+        self.live.play(surface, media);
+    }
+
     /// Plays a media on a surface (in the live state). Not held by hand:
     /// what a surface plays stays under the cues, so a cue that brings
     /// another video or a logo still shows (`by_hand.rs`).
@@ -149,8 +158,7 @@ impl Show {
                     list.push(EffectSlot { media, amount: 0.5 })
                 });
         } else {
-            self.live
-                .set(Setting::SurfaceMedia(surface), Value::Media(Some(media)));
+            self.play_on(surface, Some(media));
             // Played by hand: the plan shows it, not what was tried there.
             self.stop_trying(&[surface]);
             if let Some(played) = self.library.get(media) {

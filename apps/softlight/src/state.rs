@@ -99,6 +99,15 @@ impl Setting {
         }
     }
 
+    /// The surface whose media this sets one input of, if it does.
+    #[must_use]
+    pub const fn surface_of_param(self) -> Option<usize> {
+        match self {
+            Self::SurfaceParam(surface, _) | Self::SurfaceParamFx(surface, _) => Some(surface),
+            _ => None,
+        }
+    }
+
     /// What of a place this moves, if it does.
     #[must_use]
     pub const fn place(self) -> Option<Place> {
@@ -312,8 +321,26 @@ impl State {
         self.set(setting, Value::Effects(list));
     }
 
-    /// Writes every entry of `other` over this state.
+    /// Puts `media` on `surface`. Another media than the one there comes
+    /// without the settings made for that one on this surface: they are kept
+    /// by position, so they would fall on settings of the new one that have
+    /// nothing to do with them.
+    pub fn play(&mut self, surface: usize, media: Option<usize>) {
+        let setting = Setting::SurfaceMedia(surface);
+        if self.media(setting) != media {
+            self.values.retain(|s, _| s.surface_of_param() != Some(surface));
+        }
+        self.set(setting, Value::Media(media));
+    }
+
+    /// Writes every entry of `other` over this state. A surface it gives
+    /// another media loses the settings of the one before (`play`).
     pub fn apply(&mut self, other: &Self) {
+        for (setting, value) in &other.values {
+            if let (Setting::SurfaceMedia(surface), Value::Media(media)) = (setting, value) {
+                self.play(*surface, *media);
+            }
+        }
         for (setting, value) in &other.values {
             self.values.insert(*setting, value.clone());
         }
@@ -430,6 +457,27 @@ mod tests {
             Color32::BLUE
         );
         assert!((scene.number(Setting::FixtureIntensity(1), 0.0) - 1.0).abs() < 1e-6);
+    }
+
+    #[test]
+    fn a_cue_with_another_media_drops_the_settings_of_the_one_before() {
+        let param = |surface, key| Setting::SurfaceParam(surface, ParamKey(key));
+        let mut scene = State::default();
+        scene.play(0, Some(1));
+        for setting in [param(0, 0), param(0, 1), param(1, 0)] {
+            scene.set(setting, Value::Number(0.2));
+        }
+        let mut cue = State::default();
+        cue.play(0, Some(1));
+        let mut same = scene.clone();
+        same.apply(&cue);
+        assert_eq!(same, scene, "the same media keeps its settings");
+        cue.play(0, Some(2));
+        cue.set(param(0, 1), Value::Number(0.7));
+        scene.apply(&cue);
+        assert_eq!(scene.get(param(0, 0)), None);
+        assert_eq!(scene.get(param(0, 1)), Some(&Value::Number(0.7)), "the cue's own");
+        assert_eq!(scene.get(param(1, 0)), Some(&Value::Number(0.2)), "another surface");
     }
 
     #[test]

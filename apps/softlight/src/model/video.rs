@@ -130,13 +130,14 @@ impl Show {
 }
 
 /// During a fade, puts back in `out` the playback settings of videos that
-/// are not replaced by the scene coming in (`target`): they change at once,
+/// are not replaced by the scene coming in (`target`), or that it brings on
+/// an empty surface: they change at once,
 /// so a scene launched on the video already there starts it at its own in
 /// point and speed mode. (The others switch half-way, with their media.)
 pub(super) fn settings_of_videos_that_stay(out: &mut State, from: &State, target: &State) {
     let stays = |surface: usize| {
         let media = Setting::SurfaceMedia(surface);
-        from.media(media).is_some() && from.media(media) == target.media(media)
+        target.media(media).is_some() && from.media(media).is_none_or(|before| Some(before) == target.media(media))
     };
     let stays_somewhere = |media: usize| {
         target.iter().any(|(setting, value)| match setting {

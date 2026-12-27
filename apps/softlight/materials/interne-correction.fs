@@ -13,7 +13,8 @@
         {"NAME": "zoom", "TYPE": "float", "DEFAULT": 1.0},
         {"NAME": "rotation", "TYPE": "float", "DEFAULT": 0.0},
         {"NAME": "decalageX", "TYPE": "float", "DEFAULT": 0.0},
-        {"NAME": "decalageY", "TYPE": "float", "DEFAULT": 0.0}
+        {"NAME": "decalageY", "TYPE": "float", "DEFAULT": 0.0},
+        {"NAME": "bandes", "TYPE": "float", "DEFAULT": 0.0}
     ]
 }*/
 
@@ -33,7 +34,8 @@ void main() {
     // …then into the picture, laid as the fit asks.
     vec2 q = p / vec2(largeur, hauteur) + 0.5 + vec2(decalageX, decalageY);
     if (q.x < 0.0 || q.x > 1.0 || q.y < 0.0 || q.y > 1.0) {
-        gl_FragColor = vec4(0.0, 0.0, 0.0, 1.0);
+        // Outside the picture: what is below shows (0), or black bars (1).
+        gl_FragColor = vec4(0.0, 0.0, 0.0, bandes);
         return;
     }
     vec4 c = IMG_NORM_PIXEL(inputImage, vec2(q.x, 1.0 - q.y));

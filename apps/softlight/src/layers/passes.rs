@@ -229,8 +229,14 @@ pub(super) fn correction_params(show: &Show, index: usize, picture_aspect: f32) 
 /// preview show an image or a video.
 pub(super) fn letterbox_params(target_aspect: f32, picture_aspect: f32) -> Params {
     let whole = PictureFrame { fit: Fit::Contain, ..PictureFrame::default() };
-    framed_params(&whole, target_aspect, picture_aspect, Adjust::neutral)
+    let mut params = framed_params(&whole, target_aspect, picture_aspect, Adjust::neutral);
+    params.values[BARS][0] = 1.0;
+    params
 }
+
+/// The correction shader's input that makes what is outside the picture
+/// black; at 0, as on every surface, what is below shows there.
+const BARS: usize = 12;
 
 /// The correction shader's inputs: `adjust` gives inputs 1 to 4 (colour),
 /// `frame` laid on a surface `surface_aspect` wide gives inputs 5 to 11.
@@ -284,6 +290,9 @@ mod tests {
         let wide = 16.0 / 9.0;
         let close = |a: [f32; 7], b: [f32; 7]| a.iter().zip(b).all(|(x, y)| (x - y).abs() < 1e-5);
         let four_three = letterbox_params(wide, 4.0 / 3.0);
+        let inputs = crate::isf::Shader::parse(crate::builtin_shaders::CORRECTION).unwrap().inputs;
+        assert_eq!(inputs[BARS].name, "bandes");
+        assert!((four_three.number(BARS) - 1.0).abs() < 1e-6, "a thumbnail keeps its black bars");
         assert!(close(frame_inputs(&four_three), [wide, 4.0 / 3.0, 1.0, 1.0, 0.0, 0.0, 0.0]), "bars on the sides");
         let upright = letterbox_params(wide, 9.0 / 16.0);
         assert!(close(frame_inputs(&upright), [wide, 9.0 / 16.0, 1.0, 1.0, 0.0, 0.0, 0.0]), "a vertical video stays vertical");

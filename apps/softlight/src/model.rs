@@ -60,6 +60,7 @@ mod fixture_ops;
 mod groups;
 mod noted;
 mod hand_state;
+mod fades;
 mod happened;
 mod library;
 mod playback;

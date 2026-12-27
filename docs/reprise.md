@@ -22,6 +22,14 @@
 
 **Codé le 26 décembre au soir, avec son accord** : la branche locale `suite/shownet-dmx`, partie de `suite/lumieres-et-patch`. Le type intégré « Laser ShowNET » (DJ, 19 canaux ; professionnel, 34), d'après les tableaux de Laserworld. Son laser : Laserworld DS-1000RGB MK5, ShowNET intégré. Jamais essayé sur le laser : comparer d'abord les canaux, faisceau vers un mur. Contrôle complet : 2 240 tests réussis, 0 échec, `clippy` sans avertissement.
 
+**Corrigé le 27 décembre, avec son accord** : la branche locale `suite/quatre-defauts`, partie de `suite/shownet-dmx`. Jamais vu dans la fenêtre.
+
+- Les réglages d'un matériau faits sur une surface ne passent plus au matériau suivant (à la main, par une cue, une timeline ou un fondu). Reste un cas : un réglage tenu par un contrôleur MIDI pendant qu'une cue change le média.
+- « Entière » laisse voir ce qui est dessous autour de l'image, au lieu de bandes noires (les vignettes gardent les leurs). Un show qui s'en servait pour cacher le dessous change d'aspect.
+- Dans un fondu, une image monte de 0 sur une surface vide et descend à 0 si la scène suivante n'en a pas ; ce qui ne se fond pas change à mi-fondu (`model/fades.rs`).
+- Le bouton « Auto » du haut demande avant de démarrer.
+- Contrôle complet : 2 248 tests réussis, 0 échec, `clippy` sans avertissement, la version Windows compile.
+
 **Prochain travail** : l'essai avec lui (`docs/vagues/essai-suite-2026-12-26.md`), les corrections, puis la fusion s'il est d'accord. Ensuite `docs/roadmap.md`, section 5 « Ce qui manque » ; croquis, pièges et questions dans `docs/vagues/suite-2026-12-26.md`. Rien de nouveau ne se code sans l'accord de l'utilisateur (`CLAUDE.md`).
 
 **Attend l'utilisateur** :
