@@ -36,7 +36,7 @@
 
 **Bêta du 27 décembre** : étiquette `beta-2026-12-27`, Windows, Mac et Linux (`packaging/linux/`, `.github/workflows/linux.yml`), fabriquées par GitHub depuis `main`.
 
-**Prochain travail** : étape 1 de `docs/roadmap.md` (réécrite le 27 décembre), l'essai avec lui puis les corrections. Étape 2, les testeurs : trois formulaires GitHub écrits (`.github/ISSUE_TEMPLATE/`) ; la fenêtre « Donner mon avis » (`feedback.rs`) est codée avec son accord, vérifiée par les tests et en images, jamais dans la fenêtre. Rien de nouveau ne se code sans l'accord de l'utilisateur (`CLAUDE.md`).
+**Prochain travail** : étape 1 de `docs/roadmap.md` (réécrite le 27 décembre), l'essai avec lui puis les corrections. Étape 2 : les trois formulaires sont en ligne ; la fenêtre « Donner mon avis » (`feedback.rs`) est codée sur la branche `suite/donner-mon-avis`, vérifiée par les tests et en images, à essayer avec lui avant la fusion. Ensuite le laser, qui attend le modèle de son boîtier ILDA et ce qu'il veut projeter d'abord, puis NDI. Rien de nouveau ne se code sans l'accord de l'utilisateur (`CLAUDE.md`).
 
 **Attend l'utilisateur** :
 
