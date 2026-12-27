@@ -613,6 +613,18 @@ Un petit serveur web pour le réseau local. Ne sait rien du show : il rend des `
 | `page/index.html`, `remote.css`, `remote.js` | La page du téléphone, mise dans le programme par `include_str!`. `remote.js` ne décide rien : un bouton s'allume quand softlight le dit (le bandeau « Couper les lasers » quand il dit `laser`, jamais pour un invité). | Le navigateur du téléphone. |
 | `examples/page.rs` | Sert la page avec un faux show (lasers allumés au départ, pour voir « Couper les lasers ») et écrit les ordres reçus, pour la regarder dans un navigateur sans softlight. | `cargo run -p sl-remote --example page`. |
 
+#### `android/` : l'appli Android de la télécommande
+
+En Java, sans bibliothèque ni Gradle, hors du workspace Rust. Elle ne sait rien du show : elle trouve softlight et affiche la page qu'il sert.
+
+| Fichier | Rôle |
+|---|---|
+| `src/…/MainActivity.java` | Les deux écrans : la liste des ordinateurs, la page en plein écran (téléphone gardé allumé). Rouvre le dernier ordinateur, le suit quand son adresse change ; « Retour » rend la liste. |
+| `src/…/Finder.java` | Écoute les annonces du Wi-Fi (`announce.rs`), une adresse demandée à la fois. |
+| `src/…/Memory.java` | Garde l'appairage par nom d'ordinateur, à la place du navigateur (`memory()` dans `remote.js`). |
+| `src/…/Place.java` | Une adresse acceptée : IPv4 du réseau local seulement. Essais : `test/`. |
+| `packaging/android/fabriquer-apk.sh` | Fabrique et signe l'appli ; lancé par `.github/workflows/android.yml`. |
+
 ### 3.6 septies `crates/sl-audio` : le son des vidéos
 
 Ne sait rien du show : on lui dit quels fichiers doivent s'entendre, où en est chacun et à quel volume (`Wanted`, `Voice`), il s'en charge.

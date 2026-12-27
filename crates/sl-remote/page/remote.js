@@ -27,12 +27,16 @@ const sliding = {}; // when a finger last moved each slider
 
 // ---- The line ----
 
+// The Android app keeps the pairing itself (android/, Memory.java): a
+// browser forgets it when the address of the computer changes.
+const memory = () => window.SoftlightApp || localStorage;
+
 function keep(key, value) {
-  try { localStorage.setItem(key, value); } catch { /* private browsing: asked again next time */ }
+  try { memory().setItem(key, value); } catch { /* private browsing: asked again next time */ }
 }
 
 function kept(key) {
-  try { return localStorage.getItem(key); } catch { return null; }
+  try { return memory().getItem(key); } catch { return null; }
 }
 
 function send(message) {
@@ -87,7 +91,7 @@ function refused(why) {
     error: "softlight n'a pas pu ajouter ce téléphone.",
   };
   if (why === 'unknown') {
-    try { localStorage.removeItem(TOKEN); } catch { /* nothing was kept */ }
+    try { memory().removeItem(TOKEN); } catch { /* nothing was kept */ }
   }
   $('pair-error').textContent = words[why] || '';
   $('code').value = '';

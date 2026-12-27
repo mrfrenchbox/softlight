@@ -30,7 +30,7 @@
 - Le bouton « Auto » du haut demande avant de démarrer.
 - Contrôle complet : 2 248 tests réussis, 0 échec, `clippy` sans avertissement, la version Windows compile.
 
-**Commencé le 27 décembre, à sa demande** : l'appli Android (lot C1), sur la branche locale `suite/annonce-reseau`, partie de `suite/quatre-defauts` (copie `~/softlight-wt/android`). Fait : softlight s'annonce sur le réseau local quand la télécommande est allumée (`crates/sl-remote/src/announce.rs`). Reste : l'appli elle-même (chercher softlight, afficher la page, garder l'appairage et l'écran allumé), sa fabrication par GitHub et sa clé de signature.
+**Commencé le 27 décembre, à sa demande** : l'appli Android (lot C1), sur la branche locale `suite/annonce-reseau`, partie de `suite/quatre-defauts` (copie `~/softlight-wt/android`). Fait : softlight s'annonce sur le réseau local quand la télécommande est allumée (`crates/sl-remote/src/announce.rs`). L'appli est écrite aussi (`android/`, voir la carte du code) et se fabrique ; jamais lancée sur un téléphone. Reste : la fabriquer par GitHub (`android.yml`, à l'envoi de la branche), l'essayer, puis sa clé de signature (secrets `ANDROID_CLE_B64` et `ANDROID_CLE_MDP`). Sans la clé, chaque version demande de désinstaller la précédente.
 
 **Sur GitHub et `commun` depuis le 27 décembre**, à sa demande : `suite/lumieres-et-patch`, `suite/shownet-dmx`, `suite/quatre-defauts` et `suite/annonce-reseau`, chacune contenant la précédente. Pas dans `main` : la fusion attend son essai (format 8).
 
