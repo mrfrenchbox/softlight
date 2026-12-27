@@ -4,6 +4,15 @@
 
 **Le constat** : presque tout est codé, presque rien n'est essayé. Au 27 décembre : 2 252 tests réussis, mais aucun compte rendu à l'écran, aucun retour de testeur, et plusieurs fonctions jamais essayées sur du vrai matériel. La suite commence donc par essayer et écouter, pas par ajouter.
 
+## Le cap
+
+**Dit par l'utilisateur le 27 décembre** : ne plus avoir besoin de MadMapper, mais pouvoir utiliser les deux ensemble pour ceux qui le veulent.
+
+- **S'en passer** : une soirée entière, préparée et jouée avec softlight seul. À faire : essayer ce qui est codé (étape 1), puis le laser (étape 3).
+- **Jouer ensemble** : le tempo, les scènes et la couleur passent déjà par le lien OSC, jamais essayé avec un vrai MadMapper. Les matériaux ISF sont au même format. Il manque l'image (étape 5).
+
+Une fonction qui sert au premier point passe avant une fonction qui sert au second.
+
 ## En un coup d'œil
 
 | Étape | But | Fini quand | Attend l'utilisateur |
@@ -12,7 +21,7 @@
 | **2. Ouvrir aux testeurs** | Donner son avis en une minute | Trois personnes ont essayé et répondu | Des photos de soirée |
 | **3. Laser** | Le laser comme une sortie de projection, à la MadMapper | Un dessin calé sur la déco, coupé net par le noir | Le modèle du boîtier ILDA, son avis sur un croquis |
 | **4. Téléphone et contrôleur** | Jouer sans la souris | Un show joué au téléphone et au contrôleur MIDI | Une clé de signature, le modèle du contrôleur |
-| **5. Autres sources vidéo** | NDI, Spout, caméra réseau | Sa source à lui joue sur une surface | Laquelle il a vraiment |
+| **5. Images partagées** | L'image passe entre softlight et MadMapper, dans les deux sens | Une image reçue joue sur une surface, une sortie est vue dans MadMapper | Sur quel ordinateur il a MadMapper |
 | **6. Voir le show en 3D** | Préparer sans les projecteurs | Le plan s'ouvre dans BlenderDMX | À quoi elle servira d'abord |
 
 **Confirmé le 27 décembre** : la bêta est ouverte à tous, sans choisir les testeurs. softlight reste gratuit et n'est pas à vendre.
@@ -98,11 +107,16 @@ Point de départ : `vagues/propositions-2026-12-25.md`, section 2. Le laser DMX 
 
 - **Appli Android** : codée, jamais lancée sur un téléphone. L'essayer, puis la signer.
 - **Contrôleur MIDI** : codé, jamais essayé avec un vrai contrôleur.
-- **Lien OSC avec MadMapper** : codé, jamais essayé avec MadMapper.
+- **Lien OSC avec MadMapper** : codé, jamais essayé avec MadMapper. À faire dès qu'il a les deux sous la main.
 
-## 5. Autres sources vidéo
+## 5. Images partagées avec les autres logiciels
 
-NDI, Spout (Windows), Syphon (Mac), caméra réseau. Coder d'abord celle que l'utilisateur a, une seule. En attendant, une caméra virtuelle (OBS par exemple) les fait déjà entrer. Détail : `vagues/propositions-2026-12-25.md`, section 5.
+Spout (Windows), Syphon (Mac), NDI (réseau), dans les deux sens :
+
+- **Recevoir** : l'image de MadMapper, Resolume ou TouchDesigner joue sur une surface de softlight ; une caméra réseau aussi.
+- **Envoyer** : une sortie de softlight devient une source dans l'autre logiciel. Pas prévu avant pour Spout et Syphon ; le cahier des charges le prévoit pour NDI (4.8).
+
+Une sorte à la fois, à choisir avec l'utilisateur. En attendant, une caméra virtuelle (OBS par exemple) fait déjà entrer une image. Détail : `vagues/propositions-2026-12-25.md`, section 5.
 
 ## 6. Voir le show en 3D
 
@@ -112,6 +126,7 @@ Envoyer le plan à BlenderDMX, choisi le 25 décembre. Gros : softlight devra ga
 
 Proposition, à valider :
 
+- une soirée entière sans avoir besoin de MadMapper ;
 - trois soirées entières sans plantage ni noir, dont une sur un autre ordinateur que ceux de l'utilisateur ;
 - lancé pour de vrai sous Windows, Mac et Linux ;
 - un show enregistré s'ouvre dans toutes les versions suivantes ;
