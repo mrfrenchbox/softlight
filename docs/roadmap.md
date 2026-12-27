@@ -9,11 +9,13 @@
 | Étape | But | Fini quand | Attend l'utilisateur |
 |---|---|---|---|
 | **1. Essayer et corriger** | Ce qui est codé marche en vrai | Le guide d'essai est coché, les problèmes bloquants sont corrigés | Une séance devant l'écran |
-| **2. Ouvrir aux testeurs** | Donner son avis en une minute | Trois personnes ont essayé et répondu | Des photos de soirée, trois personnes à qui l'envoyer |
+| **2. Ouvrir aux testeurs** (en attente) | Donner son avis en une minute | Trois personnes ont essayé et répondu | Qu'il soit content du résultat et le dise |
 | **3. Laser** | Le laser comme une sortie de projection, à la MadMapper | Un dessin calé sur la déco, coupé net par le noir | Le modèle du boîtier ILDA, son avis sur un croquis |
 | **4. Téléphone et contrôleur** | Jouer sans la souris | Un show joué au téléphone et au contrôleur MIDI | Une clé de signature, le modèle du contrôleur |
 | **5. Autres sources vidéo** | NDI, Spout, caméra réseau | Sa source à lui joue sur une surface | Laquelle il a vraiment |
 | **6. Voir le show en 3D** | Préparer sans les projecteurs | Le plan s'ouvre dans BlenderDMX | À quoi elle servira d'abord |
+
+**Décidé le 27 décembre** : le dépôt reste public, mais on n'invite personne tant que l'utilisateur n'est pas fier du résultat. D'ici là, on teste entre nous, et l'étape 3 peut passer avant la 2.
 
 Une étape à la fois pour le code. Le croquis d'une étape peut se préparer pendant la précédente.
 
@@ -28,6 +30,8 @@ Une étape à la fois pour le code. Le croquis d'une étape peut se préparer pe
 Rien de nouveau ne se code pendant cette étape. Seule exception, avec son accord : la fenêtre « Donner mon avis » (étape 2).
 
 ## 2. Ouvrir aux testeurs
+
+En attente de son feu vert. Les formulaires et la fenêtre sont prêts ; le reste ne presse pas.
 
 **Avant** : il fallait trouver le dépôt, avoir un compte GitHub et savoir quoi écrire. Résultat : aucun ticket.
 
