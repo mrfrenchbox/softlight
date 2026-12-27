@@ -9,7 +9,7 @@
 | Étape | But | Fini quand | Attend l'utilisateur |
 |---|---|---|---|
 | **1. Essayer et corriger** | Ce qui est codé marche en vrai | Le guide d'essai est coché, les problèmes bloquants sont corrigés | Une séance devant l'écran |
-| **2. Ouvrir aux testeurs** | Donner son avis en une minute | Trois personnes ont essayé et répondu | Son choix pour ceux sans compte GitHub, des photos de soirée |
+| **2. Ouvrir aux testeurs** | Donner son avis en une minute | Trois personnes ont essayé et répondu | Des photos de soirée, trois personnes à qui l'envoyer |
 | **3. Laser** | Le laser comme une sortie de projection, à la MadMapper | Un dessin calé sur la déco, coupé net par le noir | Le modèle du boîtier ILDA, son avis sur un croquis |
 | **4. Téléphone et contrôleur** | Jouer sans la souris | Un show joué au téléphone et au contrôleur MIDI | Une clé de signature, le modèle du contrôleur |
 | **5. Autres sources vidéo** | NDI, Spout, caméra réseau | Sa source à lui joue sur une surface | Laquelle il a vraiment |
@@ -25,7 +25,7 @@ Une étape à la fois pour le code. Le croquis d'une étape peut se préparer pe
 4. Corriger dans cet ordre : plantage ou noir, show abîmé, fonction qui ne marche pas, gêne.
 5. Publier une bêta corrigée, avec son accord.
 
-Rien de nouveau ne se code pendant cette étape, sauf la fenêtre « Donner mon avis » (étape 2) s'il dit oui.
+Rien de nouveau ne se code pendant cette étape. Seule exception, avec son accord : la fenêtre « Donner mon avis » (étape 2).
 
 ## 2. Ouvrir aux testeurs
 
@@ -41,7 +41,7 @@ Rien de nouveau ne se code pendant cette étape, sauf la fenêtre « Donner mon 
 
 En français et en anglais, dans `.github/ISSUE_TEMPLATE/`. Ils n'apparaissent qu'une fois dans `main`, sur GitHub.
 
-### 2.2 « Donner mon avis », dans softlight (croquis, pas codé)
+### 2.2 « Donner mon avis », dans softlight (codé le 27 décembre, à essayer)
 
 Dans le menu ☰ :
 
@@ -52,17 +52,17 @@ Dans le menu ☰ :
 |  +--------------------------------------------+  |
 |  | J'aimerais pouvoir…                        |  |
 |  +--------------------------------------------+  |
-|  Joint : softlight 0.1.0, Linux    [voir tout]   |
+|  Joint : softlight 0.1.0, Linux                  |
 |                                                  |
 |  [ Copier le texte ]     [ Ouvrir sur GitHub ]   |
 +--------------------------------------------------+
 ```
 
-- **Copier le texte** : pour ceux sans compte. Le testeur le colle dans le message qu'il envoie d'habitude.
+- **Copier le texte** : pour ceux sans compte. Choisi par l'utilisateur le 27 décembre. Le testeur le colle dans le message qu'il envoie d'habitude.
 - **Ouvrir sur GitHub** : le bon formulaire, déjà rempli (les champs ont des noms fixes pour ça).
-- Pour un problème : la carte graphique et les dernières erreurs sont proposées en plus, montrées avant de partir. Jamais le show, ni le nom des fichiers sans que le testeur les voie.
-- softlight n'envoie rien tout seul. Refusé en Live : ouvrir un navigateur pendant un show est un risque.
-- Dans le code : `perf_window::report` et `error_report::file` donnent déjà ces informations ; `inspector_library.rs` sait déjà ouvrir un fichier avec le programme du système.
+- Pour un problème : la carte graphique et les dernières erreurs sont proposées en plus, montrées avant de partir, à décocher si on veut. Jamais le show.
+- softlight n'envoie rien tout seul. En Live, « Ouvrir sur GitHub » est grisé : le navigateur viendrait par-dessus le show.
+- Dans le code : `feedback.rs`. Les testeurs l'auront avec la prochaine bêta.
 
 ### 2.3 Ce que devient une demande
 

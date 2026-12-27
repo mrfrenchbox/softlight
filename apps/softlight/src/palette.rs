@@ -55,6 +55,9 @@ pub enum Action {
     /// Opens the Performances window (`perf_window.rs`), also opened by a
     /// click on the status bar's « N img/s ».
     Performances,
+    /// Opens the « Donner mon avis » window (`feedback.rs`), also in the ☰
+    /// menu.
+    Feedback,
     /// A new quad surface (Q); Edit mode only.
     AddQuad,
     /// The drawing tool, for a quad clicked corner by corner (Shift+Q);
@@ -113,7 +116,7 @@ pub struct PaletteState {
 }
 
 /// The actions every show has: action, label, shortcut.
-const GENERAL: [(Action, &str, &str); 23] = [
+const GENERAL: [(Action, &str, &str); 24] = [
     (Action::NextScene, "Go : scène suivante", "G"),
     (Action::Tap, "Tap tempo", "T"),
     (Action::Undo, "Annuler", "Ctrl+Z"),
@@ -131,6 +134,7 @@ const GENERAL: [(Action, &str, &str); 23] = [
     (Action::ShowAll, "Tout voir", "Origine"),
     (Action::Help, "Aide et raccourcis", "F1"),
     (Action::Performances, "Performances (carte graphique, temps par image)", ""),
+    (Action::Feedback, "Donner mon avis (idée, problème, essai)", ""),
     (Action::AddQuad, "Ajouter une surface (quad)", "Q"),
     (Action::DrawQuad, "Dessiner un quad point par point (4 clics)", "Maj+Q"),
     (Action::DrawShape, "Dessiner une forme libre point par point", "P"),

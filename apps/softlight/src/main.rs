@@ -74,6 +74,7 @@ mod discovery;
 mod dmx_output;
 mod dmx_routes;
 mod document;
+mod feedback;
 mod files;
 mod edit_rules;
 mod error_report;
@@ -242,6 +243,8 @@ struct DesignApp {
     osc: osc::Osc,
     /// The « Lien OSC » window.
     osc_view: osc_window::OscView,
+    /// The « Donner mon avis » window (`feedback`).
+    feedback: feedback::FeedbackView,
     /// « Source du tempo »: the tempo heard in the sound, listened to in
     /// the background.
     listen: listen::Listen,
@@ -409,6 +412,7 @@ impl DesignApp {
             remote_view: remote_window::RemoteView::default(),
             osc,
             osc_view: osc_window::OscView::default(),
+            feedback: feedback::FeedbackView::default(),
             listen,
             sound,
             timecode,
@@ -522,6 +526,7 @@ impl DesignApp {
             Action::ShowAll => self.canvas.show_all(),
             Action::Help => self.palette.help_open = true,
             Action::Performances => self.perf_view.open = true,
+            Action::Feedback => self.feedback.open = true,
             Action::AddQuad => surfaces::add_surface(show, "quad"),
             Action::DrawQuad => {
                 show.tab = Tab::Surfaces;
@@ -658,6 +663,7 @@ impl DesignApp {
         self.performances(&ctx, frame);
         self.remote_window(&ctx);
         self.osc_window(&ctx);
+        self.feedback_window(&ctx, frame);
         self.timings.lap(perf::Part::Panels);
         if !asking {
             for action in actions {

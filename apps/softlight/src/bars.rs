@@ -71,6 +71,8 @@ pub enum BarAction {
     Remote,
     /// « Lien OSC… » in the ☰ menu.
     Osc,
+    /// « Donner mon avis… » in the ☰ menu.
+    Feedback,
 }
 
 /// What the ☰ menu's « Annuler » and « Refaire » would undo and redo: the
@@ -209,7 +211,7 @@ fn left_side(ui: &mut Ui, show: &mut Show, steps: Steps<'_>, labels: Labels, lef
     let mut file = None;
     ui.menu_button(icon::LIST, |ui| {
         let step = history_entries(ui, steps);
-        file = step.or(file_menu(ui, allowed).map(BarAction::File)).or(ask_entry(ui, steps.ask_before_deleting)).or(ai_entry(ui, steps.ai_allowed)).or(remote_entry(ui, steps.remote_on)).or(osc_entry(ui, steps.osc_on));
+        file = step.or(file_menu(ui, allowed).map(BarAction::File)).or(ask_entry(ui, steps.ask_before_deleting)).or(ai_entry(ui, steps.ai_allowed)).or(remote_entry(ui, steps.remote_on)).or(osc_entry(ui, steps.osc_on)).or(feedback_entry(ui));
     });
     if !labels.short {
         ui.label(RichText::new("softlight").strong().size(15.0).color(theme::TEXT));
@@ -323,6 +325,16 @@ fn osc_entry(ui: &mut Ui, on: bool) -> Option<BarAction> {
         ui.close();
     }
     clicked.then_some(BarAction::Osc)
+}
+
+/// The ☰ menu's « Donner mon avis… »: opens its window (`feedback.rs`).
+fn feedback_entry(ui: &mut Ui) -> Option<BarAction> {
+    ui.separator();
+    let clicked = ui.button("Donner mon avis…").on_hover_text("Une idée, un problème, un essai de matériel : une phrase suffit").clicked();
+    if clicked {
+        ui.close();
+    }
+    clicked.then_some(BarAction::Feedback)
 }
 
 /// What « Autoriser l'IA » allows, on hover.

@@ -336,6 +336,13 @@ impl crate::DesignApp {
         }
     }
 
+    /// The card drawing, on one line, for a problem reported
+    /// (`feedback.rs`).
+    pub(crate) fn card_line(&mut self, frame: &eframe::Frame) -> Option<String> {
+        self.read_graphics(frame);
+        self.perf_view.graphics.as_ref().map(|g| format!("{} {}", g.used.line(), g.used.driver).trim_end().to_owned())
+    }
+
     fn read_graphics(&mut self, frame: &eframe::Frame) {
         if self.perf_view.graphics.is_none() {
             self.perf_view.graphics = frame.wgpu_render_state().map(Graphics::of);

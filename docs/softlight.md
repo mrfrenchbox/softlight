@@ -886,6 +886,17 @@ Le plafond d'images/s (« Max : 60 img/s ») suit maintenant un horaire fixe : s
 
 Pour comparer sur un ordinateur lent : `SOFTLIGHT_GPU=dx12`, `vulkan`, `gl`, `cpu` (le processeur dessine) ou un morceau du nom de la carte (`intel`, `radeon`…) force le choix ; s'il ne correspond à rien, le choix normal est gardé, et la fenêtre « Performances » le dit : « SOFTLIGHT_GPU = … : sans effet, aucune carte ne correspond ». `SOFTLIGHT_PERF_LOG=rapport.txt` lance softlight sur le show de démo (ou un show vide avec `SOFTLIGHT_APERCU_VUE=vide`), écrit le rapport dans le fichier au bout de 6 secondes et se ferme tout seul ; si le fichier ne peut pas être écrit, softlight réessaie deux fois puis se ferme, et note l'erreur. `SOFTLIGHT_TEST_SORTIE=2` (avec l'une des deux variables précédentes) ouvre les 2 premières sorties du show de démo dans des fenêtres de test, pour mesurer ce que coûtent les sorties. Regarde la ligne « Premier plan » du rapport : si softlight n'était pas au premier plan pendant la mesure, les images/s peuvent être celles que le pilote laisse à un programme en arrière-plan, pas celles de softlight. Si toutes les fenêtres de softlight sont réduites pendant une telle mesure, rien n'est dessiné : softlight se ferme quand même au bout de 20 secondes, sans rapport.
 
+## Donner ton avis
+
+Menu ☰, **« Donner mon avis… »** (ou Ctrl+K, « avis ») : une idée, un problème, ou un essai de matériel. Une phrase suffit.
+
+- **Copier le texte** : à coller dans un message. Pas besoin de compte.
+- **Ouvrir sur GitHub** : ouvre le formulaire déjà rempli dans le navigateur. Il faut un compte GitHub, et le ticket est public. Un texte trop long est copié : colle-le dans le formulaire.
+
+softlight n'envoie rien tout seul. La version et le système vont avec ton texte ; pour un problème, la carte graphique et les dernières erreurs notées aussi, affichées dans la fenêtre et à décocher si tu préfères. Ton dossier personnel y est écrit « ~ ». Relis quand même : un nom de fichier peut y rester.
+
+En Live, « Ouvrir sur GitHub » est grisé : le navigateur viendrait par-dessus le show.
+
 ## Si softlight ne démarre pas
 
 Quand softlight ne peut pas démarrer (aucune carte graphique trouvée, fenêtre refusée par le système), une boîte de message le dit, avec la raison. La même chose est écrite dans le fichier **`softlight-erreur.txt`** du dossier temporaire (sur Windows : taper `%TEMP%` dans la barre d'adresse de l'Explorateur) ; la boîte donne son chemin. Ce fichier reçoit aussi les erreurs que personne ne peut voir à l'écran : une erreur de la carte graphique pendant le show, la copie de secours impossible à écrire à la fermeture, un arrêt inattendu. À joindre quand tu signales un problème.

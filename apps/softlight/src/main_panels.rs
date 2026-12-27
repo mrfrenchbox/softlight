@@ -64,6 +64,7 @@ impl crate::DesignApp {
             Some(bars::BarAction::AskBeforeDeleting(ask)) => self.files.ask_before_deleting(ask),
             Some(bars::BarAction::Remote) => self.remote_view.open = true,
             Some(bars::BarAction::Osc) => self.osc_view.open = true,
+            Some(bars::BarAction::Feedback) => self.feedback.open = true,
             Some(bars::BarAction::AllowAi(allowed)) => {
                 if let Err(why) = self.ai.allow(allowed) {
                     self.files.tell(why, true);
