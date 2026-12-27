@@ -1,6 +1,6 @@
 //! « Essayer »: media chosen for surfaces that show on the plan only, until
 //! « Envoyer » plays them for the public. Decided with the user on
-//! 24 December 2026 (`docs/roadmap.md`, 2.1).
+//! 24 December 2026 (`docs/vagues/roadmap-2026-12-24.md`, 2.1).
 //!
 //! A trial never touches `Show::live` nor `Show::output`: the video
 //! outputs, the pixel mapping and the DMX do not know of it. The plan alone

@@ -1,0 +1,17 @@
+name: "💡 Une idée / An idea"
+description: "Ce que tu aimerais voir dans softlight. Une phrase suffit. / One sentence is enough."
+title: "Idée : "
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: idee
+    attributes:
+      label: "Ton idée / Your idea"
+      placeholder: "J'aimerais pouvoir…"
+    validations:
+      required: true
+  - type: textarea
+    id: usage
+    attributes:
+      label: "Ça te servirait à quoi ? / What for? (facultatif / optional)"
+      placeholder: "Pendant une soirée, quand…"

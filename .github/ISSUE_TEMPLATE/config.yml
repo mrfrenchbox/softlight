@@ -1,0 +1,8 @@
+blank_issues_enabled: true
+contact_links:
+  - name: "⬇️ Télécharger softlight / Download"
+    url: https://github.com/mrfrenchbox/softlight/releases
+    about: "La dernière bêta, pour Windows, Mac et Linux."
+  - name: "🗺️ Ce qui est prévu / What is planned"
+    url: https://github.com/mrfrenchbox/softlight/blob/main/docs/roadmap.md
+    about: "La suite du projet, étape par étape (en français)."

@@ -58,8 +58,10 @@ The manual is [`docs/softlight.md`](docs/softlight.md) (in French).
 
 ## Help
 
-The most useful help is to try softlight with your own gear and open an issue
-saying what worked and what did not: fixture, USB box, controller, system.
+Try softlight with your own gear, then
+[tell us in one minute](https://github.com/mrfrenchbox/softlight/issues/new/choose):
+an idea, a problem, or gear that works. One sentence is enough. What is planned
+is in the [roadmap](docs/roadmap.md) (in French).
 
 ## Licence
 
@@ -85,5 +87,9 @@ Apple et pour Linux (PC 64 bits) sont sur la
 [page des versions](https://github.com/mrfrenchbox/softlight/releases). Elles ne
 sont pas signées : Windows et macOS préviennent au premier lancement, et le
 LISEZ-MOI de chaque archive dit quoi faire.
+
+**Une idée, un problème, un essai ?**
+[Dis-le en une minute](https://github.com/mrfrenchbox/softlight/issues/new/choose),
+une phrase suffit. La suite prévue est dans la [roadmap](docs/roadmap.md).
 
 Mode d'emploi : [`docs/softlight.md`](docs/softlight.md).
