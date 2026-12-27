@@ -31,7 +31,7 @@ use crate::assets::cameras::Given;
 use crate::assets::{Assets, Stream};
 use crate::camera::CameraInput;
 use crate::gpu_programs::{Pass, Programs, Target};
-use crate::media::{Params, ShaderSource};
+use crate::media::{Category, Params, ShaderSource};
 use crate::model::Show;
 use crate::video_play::Viewer;
 
@@ -125,13 +125,11 @@ fn shot<'a>(assets: &mut Assets, show: &'a Show, viewer: Viewer, lead: f64) -> S
     }
 }
 
-/// What a video gives its thumbnail.
-pub(super) fn thumbnail_shot<'a>(assets: &mut Assets, path: &'a Path) -> Shot<'a> {
-    match assets.videos.thumbnail(path) {
-        Some(picture) => Shot::Picture { stream: Stream::Thumbnail(path.to_path_buf()), path, picture },
-        None if assets.video_failed(path) => Shot::Failed,
-        None => Shot::Waiting,
-    }
+/// What an image or a video file gives its thumbnail: a small picture, once
+/// it is made (`assets/thumbnails.rs`).
+pub(super) fn file_shot<'a>(assets: &mut Assets, path: &'a Path, category: Category) -> Option<Shot<'a>> {
+    let picture = assets.thumbnails.picture(path, category == Category::Video)?;
+    Some(Shot::Picture { stream: Stream::Thumbnail(path.to_path_buf()), path, picture })
 }
 
 /// What a video gives the media grid's picture under the pointer, played
@@ -148,7 +146,8 @@ pub(super) fn hovered_shot<'a>(assets: &mut Assets, path: &'a Path, seconds: f64
 pub(super) struct Shaders {
     yuv: ShaderSource,
     hap: ShaderSource,
-    rgba: ShaderSource,
+    /// Also for the image files (`passes::draw_media`).
+    pub rgba: ShaderSource,
 }
 
 impl Shaders {
@@ -231,6 +230,11 @@ impl Textures {
     /// Width per height of the pictures of `path`, once one was drawn.
     pub fn aspect(&self, path: &Path) -> Option<f32> {
         self.shapes.get(path).map(|size| super::passes::aspect_of(*size))
+    }
+
+    /// Lets go of the textures of `stream`, drawn once and for all.
+    pub fn let_go(&mut self, stream: &Stream) {
+        self.uploaded.remove(stream);
     }
 
     /// Lets go of the textures no player used lately.

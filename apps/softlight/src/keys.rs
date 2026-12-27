@@ -81,20 +81,20 @@ fn pressed_first(input: &mut egui::InputState, modifiers: Modifiers, key: Key) -
     first
 }
 
-/// Whether Delete or Backspace deletes the selected fixtures: fixtures are
-/// selected and the plan is shown (the Patch view has its own selection).
+/// Whether Delete or Backspace deletes the selected fixtures: some are,
+/// and the view shows fixtures, the plan or the patch (one selection for
+/// both). Also what the palette and the Patch view's « Supprimer » offer.
 /// Live and padlocks are refused later, with a line in the status bar
 /// (`fixture_delete`). Never while typing: `shortcuts` reads no key then.
 #[must_use]
 pub fn deletes_fixtures(show: &Show) -> bool {
-    show.view == crate::model::View::Canvas && show.focus == Focus::Fixtures && !show.selection.is_empty()
+    show.view != crate::model::View::Outputs && show.focus == Focus::Fixtures && !show.selection.is_empty()
 }
 
 /// Whether Delete or Backspace went down alone this frame (a Mac's ⌫ key
 /// is Backspace; Delete needs fn there): one deletion asked per press, a
-/// held key's repeats left out. Also read by the Patch view.
-#[must_use]
-pub fn delete_key_pressed(ctx: &egui::Context) -> bool {
+/// held key's repeats left out.
+fn delete_key_pressed(ctx: &egui::Context) -> bool {
     pressed_once(ctx, Key::Delete) || pressed_once(ctx, Key::Backspace)
 }
 
@@ -181,7 +181,7 @@ impl crate::DesignApp {
             if deletes_fixtures(&self.show) {
                 return Some(Action::DeleteFixtures);
             }
-            // In the Patch view the key is the table's (`patch_view`).
+            // The Patch view shows no surface: nothing unseen is deleted.
             if let Focus::Surface(index) = self.show.focus
                 && self.show.view != crate::model::View::Patch
                 && self.show.layout_editable()
@@ -302,13 +302,15 @@ mod tests {
     }
 
     #[test]
-    fn the_delete_key_deletes_fixtures_only_when_some_are_selected_on_the_plan() {
+    fn the_delete_key_deletes_fixtures_only_when_some_are_selected_and_on_screen() {
         let mut show = Show::demo(Path::new("pas-de-medias"), Path::new("pas-de-materiaux"));
         assert!(!deletes_fixtures(&show), "nothing selected");
         show.selection = [2, 5].into_iter().collect();
         assert!(deletes_fixtures(&show));
         show.view = crate::model::View::Patch;
-        assert!(!deletes_fixtures(&show), "the Patch view has its own selection");
+        assert!(deletes_fixtures(&show), "one selection for the plan and the patch");
+        show.view = crate::model::View::Outputs;
+        assert!(!deletes_fixtures(&show), "no fixture is shown there");
         show.view = crate::model::View::Canvas;
         show.focus = Focus::Surface(0);
         assert!(!deletes_fixtures(&show), "a surface is shown: it is the surface's key");

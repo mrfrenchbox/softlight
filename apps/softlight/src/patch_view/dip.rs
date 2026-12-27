@@ -4,8 +4,9 @@
 //! when there is one, chooses DMX or a built-in program and is said apart.
 //!
 //! `dip_button` is drawn by the Patch view for each patched row, every
-//! frame, on the window's thread. The rules are pure functions. The broken
-//! switches ticked are kept while softlight runs, never saved.
+//! frame, on the window's thread; the fixtures' card says the same switches
+//! in a line (`raised`). The rules are pure functions. The broken switches
+//! ticked are kept while softlight runs, never saved.
 
 use std::collections::HashMap;
 
@@ -32,6 +33,15 @@ const fn up(channel: u16) -> u16 {
 fn numbers(bits: u16) -> String {
     let list: Vec<String> = (0..SWITCHES).filter(|n| bits & (1 << n) != 0).map(|n| (n + 1).to_string()).collect();
     list.join(", ")
+}
+
+/// « leviers 3, 5, 6 »: the switches to push up for `channel`; `None` for
+/// 512, which they cannot make.
+#[must_use]
+pub fn raised(channel: u16) -> Option<String> {
+    let bits = up(channel);
+    let name = if bits.count_ones() > 1 { "leviers" } else { "levier" };
+    (bits != 0).then(|| format!("{name} {}", numbers(bits)))
 }
 
 /// The first address, from the fixture's own on, then from 1, that leaves
@@ -113,6 +123,7 @@ mod tests {
             assert_eq!(numbers(up(channel)), switches, "{channel}");
         }
         assert_eq!(up(512), 0, "needs a tenth");
+        assert_eq!([52, 1, 512].map(raised), [Some("leviers 3, 5, 6".to_owned()), Some("levier 1".to_owned()), None]);
     }
 
     #[test]

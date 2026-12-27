@@ -167,7 +167,8 @@ pub fn surfaces(show: &Show) -> String {
     for (i, surface) in show.surfaces.iter().enumerate() {
         let bounds = surface.shape.bounds();
         let locked = if show.is_locked(PlanItem::Surface(i)) { ", verrouillée" } else { "" };
-        let place = format!("milieu ({:.2} ; {:.2}) m, {:.2} × {:.2} m{locked}", bounds.center().x, bounds.center().y, bounds.width(), bounds.height());
+        let turned = if surface.turn == 0.0 { String::new() } else { format!(", tournée de {:.0}°", surface.turn) };
+        let place = format!("milieu ({:.2} ; {:.2}) m, {:.2} × {:.2} m{turned}{locked}", bounds.center().x, bounds.center().y, bounds.width(), bounds.height());
         let plays = if surface.mask { "masque : cache ce qui est dessous, ne joue rien".to_owned() } else { surface_plays(show, i) };
         let _ = writeln!(text, "{}. {} — {plays} — {place}", i + 1, surface.name);
     }

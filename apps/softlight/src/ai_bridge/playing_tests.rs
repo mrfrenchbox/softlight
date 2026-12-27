@@ -167,6 +167,7 @@ fn the_ai_cuts_the_lasers_and_nothing_it_asks_lights_them() {
 #[test]
 fn the_lists_tell_the_places_the_plateau_and_what_plays() {
     let mut bench = with_timelines();
+    bench.show.turn_surface(1, 30.0);
     let Outcome::Done(state) = ask(&mut bench, Request::GetShowState) else { panic!("state") };
     for line in ["Plateau : ", "Enchaînement auto : arrêté", "Grande timeline en place : aucune"] {
         assert!(state.contains(line), "{line}: {state}");
@@ -175,6 +176,7 @@ fn the_lists_tell_the_places_the_plateau_and_what_plays() {
     let screen = surfaces.lines().find(|l| l.contains(SCREEN)).unwrap();
     assert!(screen.contains("fusion Normal") && screen.contains("milieu (10.00 ; 2.20) m") && screen.contains("8.80 × 2.80 m"), "{screen}");
     assert!(surfaces.lines().any(|l| l.contains("Masque poutre") && l.contains("masque")), "{surfaces}");
+    assert!(surfaces.lines().all(|l| l.contains("tournée de 30°") == l.contains("Mur gauche")), "the one turned, alone: {surfaces}");
     let Outcome::Done(fixtures) = ask(&mut bench, Request::ListFixtures) else { panic!("fixtures") };
     assert!(fixtures.lines().all(|l| l.contains("plan (")), "{fixtures}");
     assert!(fixtures.lines().any(|l| l.contains("angle 0°")), "fixed fixtures tell their angle: {fixtures}");

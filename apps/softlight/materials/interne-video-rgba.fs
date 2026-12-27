@@ -1,5 +1,5 @@
 /*{
-    "DESCRIPTION": "Une image vidéo RVBA (transparence droite) recopiée à alpha prémultiplié, ce que l'affichage attend (utilisée par softlight, pas dans la bibliothèque).",
+    "DESCRIPTION": "Une image RVBA, d'un fichier image ou d'une vidéo (transparence droite), recopiée à alpha prémultiplié, ce que l'affichage attend (utilisée par softlight, pas dans la bibliothèque).",
     "CATEGORIES": ["Internal"],
     "INPUTS": [
         {"NAME": "inputImage", "TYPE": "image"}

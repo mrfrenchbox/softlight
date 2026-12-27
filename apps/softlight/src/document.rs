@@ -79,7 +79,10 @@ pub const PART: &str = "canevas";
 /// (`laser`), cameras (`camera`), the sound of videos (`VideoKey::Volume`)
 /// and the big timelines (`timelines`). The versions of December wrote them
 /// under format 6: their shows open with everything.
-pub const FORMAT: u32 = 7;
+/// 8 (27 December 2026): the angle of a surface turned by hand
+/// (`Surface::turn`). An older softlight would show its picture straight,
+/// then drop the angle on its next save.
+pub const FORMAT: u32 = 8;
 
 /// The canvas as read back.
 #[derive(Debug, Deserialize)]
@@ -323,6 +326,7 @@ pub fn from_text_with(text: &str, materials: &Path, monitors: &[Monitor], copies
     warnings.extend(repair_timelines(&mut document));
     warnings.extend(repair_positions(&mut document.elements));
     warnings.extend(crate::model::repair_bars(&mut document.elements));
+    warnings.extend(document.surfaces.iter_mut().filter_map(Surface::repair_turn));
     let (stage, stage_warning) = Stage::repaired(document.stage.width, document.stage.depth);
     warnings.extend(stage_warning);
     let copies = Copies::read(copies, &mut warnings);

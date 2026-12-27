@@ -31,7 +31,7 @@
 use std::collections::HashMap;
 
 use sl_show::fixture_type::Home;
-use sl_show::{Attribute as Real, Mode};
+use sl_show::{Attribute as Real, Fixture, Mode, Patch};
 
 use crate::fixtures::{self, AttrSet, Attribute, Profile};
 use crate::model::{Element, Kind, Show};
@@ -41,8 +41,11 @@ pub mod channels;
 /// What each channel does along its course: functions, named ranges,
 /// wheels, control commands, shutter.
 pub mod courses;
+/// Where a fixture's settings go when its type or mode changes.
+pub mod new_places;
 
 pub use channels::ColorSystem;
+use new_places::NewPlaces;
 
 /// How the plan draws a moving head.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -89,7 +92,25 @@ pub struct RealType {
     pub laser: bool,
 }
 
+/// Whether a patch fixture is a laser: as the user marked it on the plan,
+/// else by its type's name.
+fn is_laser(patch: &Patch, fixture: &Fixture, marked: Option<bool>) -> bool {
+    marked.unwrap_or_else(|| patch.types.get(fixture.fixture_type).is_some_and(|t| crate::laser::named(&t.manufacturer, &t.name)))
+}
+
+/// The patch's fixtures by their number.
+fn by_number(patch: &Patch) -> HashMap<u32, &Fixture> {
+    patch.fixtures.iter().map(|f| (f.id.0, f)).collect()
+}
+
 impl RealType {
+    /// The type of a patch fixture, for a laser or not; `None` when the
+    /// patch has no readable type for it.
+    fn of_fixture(patch: &Patch, fixture: &Fixture, laser: bool) -> Option<Self> {
+        let mode = patch.mode_of(fixture).ok()?;
+        patch.types.get(fixture.fixture_type).map(|t| Self::of(t, mode, laser))
+    }
+
     /// The type of a patch fixture's mode, for a laser or not.
     fn of(fixture_type: &sl_show::FixtureType, mode: &Mode, laser: bool) -> Self {
         let attributes = crate::patch_bridge::offered(mode);
@@ -175,9 +196,9 @@ pub struct RealTypes {
     /// kept for fixtures that left the patch: one that comes back with
     /// another type or mode is seen (`retyped`).
     by_fixture: HashMap<u32, usize>,
-    /// Elements whose type changed at the last rebuild, with the other
-    /// channels (`Attribute::EXTRAS`) that no longer mean the same channel.
-    retyped: Vec<(usize, Vec<Attribute>)>,
+    /// Elements whose type or mode changed at the last rebuild, with their
+    /// slots before and after.
+    retyped: Vec<(usize, usize, usize)>,
     /// The patch revision and element count the address labels were last
     /// written for (`addresses_due`); `None` before the first time.
     addresses: Option<(u64, usize)>,
@@ -196,31 +217,29 @@ impl RealTypes {
             return false;
         }
         self.stamp = Some(stamp);
-        let by_number: HashMap<u32, &sl_show::Fixture> = patch.patch().fixtures.iter().map(|f| (f.id.0, f)).collect();
-        let named = |f: &sl_show::Fixture| patch.patch().types.get(f.fixture_type).is_some_and(|t| crate::laser::named(&t.manufacturer, &t.name));
+        let patch = patch.patch();
+        let numbered = by_number(patch);
         let mut of_element = Vec::with_capacity(elements.len());
         let mut lasers = Vec::new();
         // One type per (type, mode, laser or not) of the patch, worked out once.
         let mut known: HashMap<(usize, usize, bool), Option<usize>> = HashMap::new();
         for element in elements {
-            let Some(f) = element.fixture.and_then(|n| by_number.get(&n).copied()) else {
+            let Some(f) = element.fixture.and_then(|n| numbered.get(&n).copied()) else {
                 of_element.push(None);
                 continue;
             };
-            let laser = element.laser.unwrap_or_else(|| named(f));
+            let laser = is_laser(patch, f, element.laser);
             let slot = match known.get(&(f.fixture_type, f.mode, laser)) {
                 Some(slot) => *slot,
                 None => {
-                    let found = patch.patch().types.get(f.fixture_type).zip(patch.patch().mode_of(f).ok()).map(|(t, m)| RealType::of(t, m, laser));
-                    let slot = found.map(|t| self.slot_for(t));
+                    let slot = RealType::of_fixture(patch, f, laser).map(|t| self.slot_for(t));
                     known.insert((f.fixture_type, f.mode, laser), slot);
                     slot
                 }
             };
             if let Some(slot) = slot {
-                let before = self.by_fixture.insert(f.id.0, slot);
-                if let Some(changed) = before.filter(|b| *b != slot).map(|b| self.changed_extras(b, slot)) {
-                    self.retyped.push((of_element.len(), changed));
+                if let Some(before) = self.by_fixture.insert(f.id.0, slot).filter(|before| *before != slot) {
+                    self.retyped.push((of_element.len(), before, slot));
                 }
                 if laser {
                     lasers.push((f.id.0, self.types.get(slot).and_then(|t| t.courses.shutter_closed).map_or(0.0, courses::unit)));
@@ -230,8 +249,8 @@ impl RealTypes {
         }
         // A laser of the patch no canvas fixture drives is cut too.
         let driven: std::collections::HashSet<u32> = elements.iter().filter_map(|e| e.fixture).collect();
-        for f in patch.patch().fixtures.iter().filter(|f| !driven.contains(&f.id.0) && named(f)) {
-            let closed = patch.patch().types.get(f.fixture_type).zip(patch.patch().mode_of(f).ok()).and_then(|(t, m)| RealType::of(t, m, true).courses.shutter_closed);
+        for f in patch.fixtures.iter().filter(|f| !driven.contains(&f.id.0) && is_laser(patch, f, None)) {
+            let closed = RealType::of_fixture(patch, f, true).and_then(|t| t.courses.shutter_closed);
             lasers.push((f.id.0, closed.map_or(0.0, courses::unit)));
         }
         self.of_element = of_element;
@@ -252,17 +271,17 @@ impl RealTypes {
         self.lasers.iter().any(|(n, _)| *n == number)
     }
 
-    /// The other channels whose meaning differs between the types in two
-    /// slots: another channel name, or another course.
-    fn changed_extras(&self, before: usize, after: usize) -> Vec<Attribute> {
-        let (Some(before), Some(after)) = (self.types.get(before), self.types.get(after)) else { return Attribute::EXTRAS.to_vec() };
-        Attribute::EXTRAS.iter().enumerate().filter(|(k, a)| before.extras.get(*k) != after.extras.get(*k) || before.courses.get(**a) != after.courses.get(**a)).map(|(_, a)| *a).collect()
-    }
-
-    /// The elements whose type changed at the last rebuilds, with their
-    /// other channels that changed meaning; emptied.
-    pub fn take_retyped(&mut self) -> Vec<(usize, Vec<Attribute>)> {
-        std::mem::take(&mut self.retyped)
+    /// The elements whose type or mode changed at the last rebuild, and
+    /// where their settings go; emptied.
+    fn take_retyped(&mut self) -> (Vec<usize>, NewPlaces) {
+        let retyped = std::mem::take(&mut self.retyped);
+        let mut places = NewPlaces::default();
+        for (element, before, after) in &retyped {
+            if let (Some(before), Some(after)) = (self.types.get(*before), self.types.get(*after)) {
+                places.note(*element, before, after);
+            }
+        }
+        (retyped.into_iter().map(|(element, ..)| element).collect(), places)
     }
 
     /// Whether the elements' address labels must be written again
@@ -317,19 +336,36 @@ impl RealTypes {
 }
 
 /// Brings `show`'s mirror of the patch up to date (start of each frame).
+/// The settings of a fixture whose type or mode changed follow its
+/// channels everywhere, or are forgotten (`new_places.rs`).
 pub fn sync(show: &mut Show, patch: &sl_show::Show) {
+    let places = follow(show, patch);
+    if !places.is_empty() {
+        show.rebind_settings(|s| places.setting(s));
+    }
+}
+
+/// The same once a step undone or redone put the patch or the fixtures
+/// back (`history/step/put.rs`), whatever the patch's revision and the
+/// element count say. The step put every setting back where this patch has
+/// it: none moves again.
+pub fn put_back(show: &mut Show, patch: &sl_show::Show) {
+    show.real_types.outdated();
+    follow(show, patch);
+}
+
+/// The mirror up to date, and the commands held by fixtures that left the
+/// patch or changed type let go. Returns where the settings of those that
+/// changed go.
+fn follow(show: &mut Show, patch: &sl_show::Show) -> NewPlaces {
     if !show.real_types.sync(&show.elements, patch) {
-        return;
+        return NewPlaces::default();
     }
-    let retyped = show.real_types.take_retyped();
-    // Commands of fixtures that left the patch or changed type let go.
+    let (retyped, places) = show.real_types.take_retyped();
     let present: std::collections::HashSet<u32> = patch.patch().fixtures.iter().map(|f| f.id.0).collect();
-    let changed: std::collections::HashSet<u32> = retyped.iter().filter_map(|(i, _)| show.elements.get(*i)?.fixture).collect();
+    let changed: std::collections::HashSet<u32> = retyped.iter().filter_map(|i| show.elements.get(*i)?.fixture).collect();
     show.aids.controls.keep_only(|n| present.contains(&n) && !changed.contains(&n));
-    // Values of other channels that now mean another channel are dropped.
-    for (element, extras) in retyped.into_iter().filter(|(_, extras)| !extras.is_empty()) {
-        show.forget_settings(|s| matches!(s, crate::state::Setting::Attr(i, a) | crate::state::Setting::AttrFx(i, a) if i == element && extras.contains(&a)));
-    }
+    places
 }
 
 impl Show {
@@ -477,4 +513,4 @@ pub fn tab_kind(mode: &Mode) -> Kind {
 }
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;

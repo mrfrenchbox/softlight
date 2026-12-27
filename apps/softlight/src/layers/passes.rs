@@ -31,26 +31,23 @@ use crate::state::{Adjust, Setting};
 pub(super) struct Internal {
     /// Last pass of every surface: picture frame and colour correction.
     pub correction: ShaderSource,
-    /// Plain copy: files into a picture.
-    pub copy: ShaderSource,
     /// Pictures into the small copy read back for pixel mapping, each pixel
     /// the average of the area it covers.
     pub reduce: ShaderSource,
     /// What an effect is shown on when nothing is below it.
     pub rainbow: ShaderSource,
-    /// What turns a video picture into RGBA.
+    /// What turns a video's picture, or an image's, into RGBA.
     pub video: super::video::Shaders,
 }
 
 impl Internal {
-    /// Parses the four shaders (built into the program: nothing is read
+    /// Parses the shaders (built into the program: nothing is read
     /// from disk).
     pub fn new() -> Self {
         let internal = |name: &'static str, text: &str| ShaderSource::new(Origin::BuiltIn(name), text.to_owned(), 0, None);
         let rainbow = crate::builtin_shaders::BUILTIN.iter().find(|(n, _)| *n == "Arc-en-ciel").map_or("", |(_, t)| t);
         Self {
             correction: internal("interne:correction", crate::builtin_shaders::CORRECTION),
-            copy: internal("interne:copie", crate::builtin_shaders::COPY),
             reduce: internal("interne:reduction", crate::builtin_shaders::REDUCE),
             rainbow: internal("interne:arc-en-ciel", rainbow),
             video: super::video::Shaders::new(),
@@ -68,7 +65,8 @@ pub(super) struct Sources {
 
 /// Draws a media (shader, image or video) into `target`. Returns the
 /// picture's own width per height when something was drawn. A video or a
-/// camera is drawn from `shot`, what it gives this frame.
+/// camera is drawn from `shot`, what it gives this frame, and so is an
+/// image for its thumbnail: a small picture instead of the whole file.
 #[allow(clippy::too_many_arguments)] // the pieces of one frame, passed apart to satisfy the borrow checker
 pub(super) fn draw_media(
     programs: &mut Programs,
@@ -94,7 +92,7 @@ pub(super) fn draw_media(
             let pass = Pass { source, params, images: &[], target, mix: 1.0 };
             drawn(programs.record(frame.device, encoder, &pass, &frame.clock), target_aspect)
         }
-        Source::File(path) if media.category != Category::Video => {
+        Source::File(path) if media.category != Category::Video && shot.is_none() => {
             let Some(picture) = assets.image(path) else {
                 crate::gpu_programs::clear(encoder, &target.view);
                 return None;
@@ -114,7 +112,7 @@ pub(super) fn draw_media(
                 entry.1 = picture.version;
             }
             let aspect = aspect_of(entry.0.size);
-            let pass = Pass { source: &internal.copy, params: &Params::default(), images: &[&entry.0.view], target, mix: 1.0 };
+            let pass = Pass { source: &internal.video.rgba, params: &Params::default(), images: &[&entry.0.view], target, mix: 1.0 };
             drawn(programs.record(frame.device, encoder, &pass, &frame.clock), aspect)
         }
         Source::File(_) | Source::Camera(_) => {
@@ -231,8 +229,14 @@ pub(super) fn correction_params(show: &Show, index: usize, picture_aspect: f32) 
 /// preview show an image or a video.
 pub(super) fn letterbox_params(target_aspect: f32, picture_aspect: f32) -> Params {
     let whole = PictureFrame { fit: Fit::Contain, ..PictureFrame::default() };
-    framed_params(&whole, target_aspect, picture_aspect, Adjust::neutral)
+    let mut params = framed_params(&whole, target_aspect, picture_aspect, Adjust::neutral);
+    params.values[BARS][0] = 1.0;
+    params
 }
+
+/// The correction shader's input that makes what is outside the picture
+/// black; at 0, as on every surface, what is below shows there.
+const BARS: usize = 12;
 
 /// The correction shader's inputs: `adjust` gives inputs 1 to 4 (colour),
 /// `frame` laid on a surface `surface_aspect` wide gives inputs 5 to 11.
@@ -286,6 +290,9 @@ mod tests {
         let wide = 16.0 / 9.0;
         let close = |a: [f32; 7], b: [f32; 7]| a.iter().zip(b).all(|(x, y)| (x - y).abs() < 1e-5);
         let four_three = letterbox_params(wide, 4.0 / 3.0);
+        let inputs = crate::isf::Shader::parse(crate::builtin_shaders::CORRECTION).unwrap().inputs;
+        assert_eq!(inputs[BARS].name, "bandes");
+        assert!((four_three.number(BARS) - 1.0).abs() < 1e-6, "a thumbnail keeps its black bars");
         assert!(close(frame_inputs(&four_three), [wide, 4.0 / 3.0, 1.0, 1.0, 0.0, 0.0, 0.0]), "bars on the sides");
         let upright = letterbox_params(wide, 9.0 / 16.0);
         assert!(close(frame_inputs(&upright), [wide, 9.0 / 16.0, 1.0, 1.0, 0.0, 0.0, 0.0]), "a vertical video stays vertical");

@@ -84,9 +84,9 @@ fn a_camera_has_a_thumbnail_once_something_else_has_read_it() {
     let camera = bench.show.library.len() - 1;
     let plain_colour = built_in("Couleur unie")(&mut bench.show);
     bench.show.set_surface_media(0, plain_colour);
-    bench.show.tab = Tab::Media;
+    bench.on_screen = vec![camera];
     let frames = |bench: &mut Bench| {
-        for _ in 0..2 * THUMB_EVERY {
+        for _ in 0..2 * thumbs::EVERY {
             bench.frame();
         }
     };

@@ -1,0 +1,49 @@
+softlight pour Linux, PC 64 bits ({{DATE}}, version {{COMMIT}})
+===============================================================
+
+Il faut une distribution de 2022 ou plus récente (glibc 2.35 : Ubuntu 22.04,
+Debian 12, Fedora 36, Arch, CachyOS...) et une carte graphique Vulkan ou
+OpenGL.
+
+INSTALLER
+1. Extrais toute l'archive.
+2. Dans un terminal, depuis le dossier extrait :
+     ./installer-softlight.sh
+   softlight va dans ~/.local/Programs/softlight et dans le menu des
+   applications. Mettre à jour : la même chose avec une archive plus récente.
+   Tes shows et tes matériaux restent.
+
+SANS INSTALLER
+- Lance ./softlight/softlight. Garde le dossier « demo » à côté.
+
+BOÎTIER SUNLITE (SIUDI-DMX OUT)
+- L'installateur propose d'autoriser son accès. À la main :
+     sudo cp softlight/70-softlight.rules /etc/udev/rules.d/
+     sudo udevadm control --reload
+  puis débranche et rebranche le boîtier.
+- « sl-test usb » (dans le dossier softlight) liste les boîtiers.
+
+VIDÉOS
+- Les vidéos HAP marchent tout de suite. Les autres (H.264, ProRes...)
+  demandent ffmpeg, version 4.3 ou plus récente :
+     Arch, CachyOS : sudo pacman -S ffmpeg
+     Debian, Ubuntu : sudo apt install ffmpeg
+
+TÉLÉCOMMANDE SUR TÉLÉPHONE
+- Si la page ne s'ouvre pas, ouvre le port du pare-feu :
+     sudo ufw allow 8765/tcp
+
+PILOTER SOFTLIGHT AVEC CLAUDE (pont sl-mcp, dans le dossier)
+- Dans softlight, menu ☰ : coche « Autoriser l'IA ». Puis, dans un terminal :
+     claude mcp add --scope user softlight -- ~/.local/Programs/softlight/sl-mcp
+- L'IA peut déclencher le noir d'urgence, jamais le lever.
+
+ATTENTION AUX VERSIONS
+- Un softlight plus ancien refuse les shows enregistrés par une version plus
+  récente. Mets tous tes ordinateurs à la même version.
+
+LICENCE
+- Logiciel libre et gratuit, même pour les prestations payées : GNU GPL,
+  version 3 ou plus récente (LICENSE.txt). Crédits : THIRD_PARTY.md.
+- Code source, nouvelles versions, et où signaler un problème :
+  https://github.com/mrfrenchbox/softlight

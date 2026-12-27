@@ -1,14 +1,15 @@
 //! Shared building blocks, so every panel looks and behaves the same:
-//! section headers, icon buttons, option buttons, chips, the "where does
-//! this value come from" chip, and the setting row, whose right-click
-//! assigns it to MIDI and starts its tempo effect (`row_menu.rs`).
+//! section headers, icon buttons, the lines of a list, option buttons,
+//! chips, the "where does this value come from" chip, and the setting row,
+//! whose right-click assigns it to MIDI and starts its tempo effect
+//! (`row_menu.rs`).
 //!
 //! Used by the bars, the sidebar, the inspector, the canvas toolbar and
 //! the bottom panels, every frame they are drawn, on the window's thread.
 //! Nothing here keeps state of its own: values are read from and written
 //! to `Show`.
 
-use egui::{Align2, Color32, CornerRadius, Rect, Response, Sense, Stroke, StrokeKind, Ui, Vec2};
+use egui::{Align, Align2, Color32, CornerRadius, Layout, Rect, Response, RichText, Sense, Stroke, StrokeKind, Ui, Vec2};
 use egui_phosphor::regular as icon;
 
 use crate::fixtures::{AttributeEffect, Wave};
@@ -21,6 +22,10 @@ use crate::theme;
 pub const LABEL_WIDTH: f32 = 96.0;
 /// Size of square icon buttons.
 const ICON_BUTTON: f32 = 26.0;
+/// Between the buttons of a list's line: close, to leave room for its name.
+const LINE_BUTTONS_GAP: f32 = 2.0;
+/// The least room for what a list's line says after its name.
+const DETAIL_LEAST: f32 = 32.0;
 /// Colour of the "timeline" origin chip.
 const TIMELINE_COLOR: Color32 = Color32::from_rgb(0x4C, 0xB4, 0xE6);
 /// Colour of the "cue" origin chip.
@@ -75,6 +80,30 @@ pub fn lock_button(ui: &mut Ui, locked: &mut bool) -> bool {
         *locked = !*locked;
     }
     clicked
+}
+
+/// One line of a list: its `buttons` on the right, from the outside in,
+/// then in the room they leave its icon and name (the answer returned: a
+/// click chooses it) and what it is doing, `detail`, in its colour. A name
+/// too long ends with « … »; the pointer on it says all of it, then `tip`.
+pub fn list_line(ui: &mut Ui, selected: bool, (glyph, name): (&str, &str), (detail, color): (&str, Color32), tip: &str, buttons: impl FnOnce(&mut Ui)) -> Response {
+    let room = Vec2::new(ui.available_width(), theme::ROW_HEIGHT);
+    ui.allocate_ui_with_layout(room, Layout::right_to_left(Align::Center), |ui| {
+        ui.scope(|ui| {
+            ui.spacing_mut().item_spacing.x = LINE_BUTTONS_GAP;
+            buttons(ui);
+        });
+        ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
+            let text = RichText::new(format!("{glyph}  {name}")).color(if selected { theme::ACCENT } else { theme::TEXT });
+            let line = ui.add(egui::Button::selectable(selected, text).truncate()).on_hover_text(format!("{name}\n{detail}\n{tip}"));
+            if ui.available_width() >= DETAIL_LEAST {
+                ui.add(egui::Label::new(RichText::new(detail).small().color(color)).truncate());
+            }
+            line
+        })
+        .inner
+    })
+    .inner
 }
 
 /// A framed option button: clearly clickable at rest, accent when chosen.

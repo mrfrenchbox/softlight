@@ -11,6 +11,9 @@ repository.workspace = true
 [dependencies]
 # Random codes and tokens, from the system.
 getrandom = "0.4.3"
+# Tells the local network softlight is there, for the phone app (MIT or
+# Apache-2.0).
+mdns-sd = { version = "0.23.1", default-features = false }
 serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"
 # The WebSocket protocol over a plain socket, without an async runtime

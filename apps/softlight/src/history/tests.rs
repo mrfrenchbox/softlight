@@ -13,8 +13,11 @@ use crate::model::{Anchor, Focus, Kind, Mode, Stage};
 use crate::patch_bridge::{GroupChoice, add};
 use crate::state::{Setting, Value};
 
+mod modes;
 mod random;
 mod review;
+pub mod screen;
+mod typing;
 
 /// A show, its patch and its history, as the window holds them.
 pub struct Bench {
@@ -61,6 +64,16 @@ impl Bench {
         self.history.redo(&mut self.show, &mut self.patch, &[])
     }
 
+    /// Fixture `id` of the patch.
+    pub fn fixture(&self, id: u32) -> &Fixture {
+        self.patch.patch().fixture(FixtureId(id)).unwrap()
+    }
+
+    /// The plan's fixture driving patch fixture `id`.
+    pub fn element(&self, id: u32) -> usize {
+        self.show.elements.iter().position(|e| e.fixture == Some(id)).unwrap()
+    }
+
     /// Everything saved: the canvas as text (addresses brought up to date
     /// first, as every tick does) and the patch.
     pub fn saved(&mut self) -> (String, sl_show::ShowData) {
@@ -91,6 +104,7 @@ fn gestures() -> Vec<(&'static str, Gesture)> {
     vec![
         ("coin", |s, _| s.surfaces[0].shape.set_handle(1, Pos2::new(15.0, 0.5))),
         ("surface déplacée", |s, _| s.surfaces[1].shape.translate(Vec2::new(1.0, 0.5))),
+        ("surface tournée", |s, _| s.turn_surface(1, 30.0)),
         ("découpe", |s, _| s.surfaces[0].cutouts.push(crate::surfaces::Cutout::centered())),
         ("cadenas", |s, _| s.surfaces[2].locked = true),
         ("intensité", |s, _| s.set_by_hand(Setting::FixtureIntensity(2), Value::Number(0.33))),
@@ -148,6 +162,16 @@ fn gestures() -> Vec<(&'static str, Gesture)> {
         }),
         ("adresse", |_, p| p.apply(sl_show::Command::SetAddress(FixtureId(1), Some(Address { universe: 3, channel: 100 }))).unwrap()),
         ("dépatcher", |_, p| p.apply(sl_show::Command::RemoveFixture(FixtureId(2))).unwrap()),
+        ("nom", |s, p| {
+            let bar = s.elements.iter().position(|e| e.fixture == Some(3)).unwrap();
+            crate::fixture_change::rename(s, p, bar, "Cour haut");
+        }),
+        ("mode et adresse", |s, p| {
+            let two = [FixtureId(1), FixtureId(2)];
+            add(s, p, two.map(|id| Fixture { id: FixtureId(id.0 + 70), name: "Barre".to_owned(), fixture_type: builtin::LED_BAR_RGB_16, mode: 2, address: None, position: Position::default() }).into(), Kind::LedBar, &GroupChoice::Without).unwrap();
+            let wanted = crate::fixture_change::Wanted { fixtures: two.map(|id| FixtureId(id.0 + 70)).into(), mode: Some(0), start: Some(Address { universe: 2, channel: 9 }) };
+            crate::fixture_change::change(s, p, &wanted).unwrap();
+        }),
         ("plateau", |s, _| {
             s.resize_stage(Stage::new(30.0, 20.0), Anchor::default()).unwrap();
         }),
@@ -343,6 +367,40 @@ fn patch_and_canvas_steps_come_back_in_their_order() {
     assert!(done(&bench.redo()));
     assert_eq!(bench.saved(), added);
     assert_eq!(bench.show.elements.len(), last + 1);
+}
+
+#[test]
+fn a_surface_turned_is_a_named_step_and_made_straight_another() {
+    use crate::surfaces::{Shape, Surface};
+    let mut bench = Bench::demo();
+    // An oval and a wall of a stadium, far from the stage's corner.
+    bench.show.add_surface(Surface::new("Ovale", Shape::Ellipse { center: Pos2::new(8.0, 6.0), radius: Vec2::new(3.0, 1.0), turn: 0.0 }));
+    let far = [(700.0, 500.0), (800.0, 500.0), (800.0, 540.0), (700.0, 540.0)].map(|(x, y)| Pos2::new(x, y));
+    bench.show.add_surface(Surface::new("Stade", Shape::Quad(far)));
+    bench.look();
+    let start = bench.saved();
+    for index in (1..bench.show.surfaces.len()).rev() {
+        // A long drag: a little more at each frame, several times round.
+        for frame in 1..=3000u16 {
+            bench.show.turn_surface(index, f32::from(frame) * 0.7);
+        }
+        assert!(bench.look());
+        assert_eq!(bench.history.next_undo(), Some("Tourner la surface"), "{}", bench.show.surfaces[index].name);
+        if index > 1 {
+            assert!(done(&bench.undo()));
+        }
+    }
+    // Its corners were not those of a rectangle: more than a turn.
+    bench.show.straighten_surface(1);
+    assert!(bench.look());
+    assert_eq!(bench.history.next_undo(), Some("Déformer la surface"));
+    assert!(done(&bench.undo()) && done(&bench.undo()));
+    assert_eq!(bench.saved(), start);
+    // Turned and moved at once is not a move alone.
+    bench.show.turn_surface(1, 20.0);
+    bench.show.surfaces[1].shape.translate(Vec2::new(1.0, 0.0));
+    assert!(bench.look());
+    assert_eq!(bench.history.next_undo(), Some("Tourner la surface"));
 }
 
 /// The demo's first LED bar.

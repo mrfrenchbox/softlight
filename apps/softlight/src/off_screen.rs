@@ -6,13 +6,17 @@
 //!
 //! `SOFTLIGHT_IMAGES=/tmp/images cargo test -p softlight images_of`
 //!
+//! `drawn` gives the pixels themselves, with the pictures a test made play
+//! (`layers::gpu_tests`).
+//!
 //! Only for tests.
 
 use std::path::PathBuf;
 
+use eframe::egui_wgpu::RenderState;
 use egui::{Pos2, Rect, Vec2};
 
-use crate::gpu_bench;
+use crate::gpu_bench::{self, Card};
 use crate::theme;
 
 /// Pixels per point of the pictures.
@@ -20,15 +24,40 @@ const SHARP: f32 = 2.0;
 /// Frames drawn before the picture: sizes settle, menus open.
 const FRAMES: usize = 4;
 
+/// What a panel shows: its pixels row by row, and how many across and down.
+pub struct Drawn {
+    pub pixels: Vec<[u8; 4]>,
+    pub size: (u32, u32),
+}
+
+impl Drawn {
+    /// Red, green, blue at `at`, in the panel's points.
+    pub fn at(&self, at: Pos2) -> [u8; 3] {
+        let place = (at.to_vec2() * SHARP).floor();
+        #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)] // a point of the picture
+        let index = place.y as usize * self.size.0 as usize + place.x as usize;
+        let [r, g, b, _] = self.pixels[index];
+        [r, g, b]
+    }
+}
+
 /// Draws `ui` in a panel of `size` points, `events` coming one frame after
 /// the other, and writes what the last frame shows.
-pub fn picture(name: &str, size: Vec2, events: &[Vec<egui::Event>], mut draw: impl FnMut(&mut egui::Ui)) {
+pub fn picture(name: &str, size: Vec2, events: &[Vec<egui::Event>], draw: impl FnMut(&mut egui::Ui)) {
     let Some(folder) = std::env::var_os("SOFTLIGHT_IMAGES").map(PathBuf::from) else { return };
     let Some(card) = gpu_bench::card("off_screen") else { return };
-    let rs = card.render_state();
+    let drawn = drawn(&card, &card.render_state(), size, events, draw);
+    std::fs::create_dir_all(&folder).unwrap();
+    image::save_buffer(folder.join(format!("{name}.png")), &drawn.pixels.concat(), drawn.size.0, drawn.size.1, image::ColorType::Rgba8).unwrap();
+}
+
+/// What the last frame shows of `ui` in a panel of `size` points, `events`
+/// coming one frame after the other; on `card`, with the pictures known to
+/// the renderer of `rs`.
+pub fn drawn(card: &Card, rs: &RenderState, size: Vec2, events: &[Vec<egui::Event>], mut draw: impl FnMut(&mut egui::Ui)) -> Drawn {
     let ctx = egui::Context::default();
     theme::apply(&ctx);
-    crate::blend_draw::install(&ctx, &rs);
+    crate::blend_draw::install(&ctx, rs);
     let mut shown = None;
     // As many frames after the events: a menu opens, then finds its size.
     for frame in 0..2 * FRAMES + events.len() {
@@ -41,7 +70,7 @@ pub fn picture(name: &str, size: Vec2, events: &[Vec<egui::Event>], mut draw: im
         output.textures_delta.clear();
         shown = Some(output);
     }
-    let Some(output) = shown else { return };
+    let output = shown.expect("a frame at least");
     let jobs = ctx.tessellate(output.shapes, output.pixels_per_point);
     let pixels = (size * SHARP).ceil();
     #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)] // a picture's size
@@ -68,9 +97,7 @@ pub fn picture(name: &str, size: Vec2, events: &[Vec<egui::Event>], mut draw: im
     }
     drop(renderer);
     rs.queue.submit(before.into_iter().chain([encoder.finish()]));
-    let read = card.read_back(&texture).concat();
-    std::fs::create_dir_all(&folder).unwrap();
-    image::save_buffer(folder.join(format!("{name}.png")), &read, width, height, image::ColorType::Rgba8).unwrap();
+    Drawn { pixels: card.read_back(&texture), size: (width, height) }
 }
 
 /// Where a text holding `text` is drawn when `draw` fills a panel of
@@ -92,17 +119,32 @@ pub fn place_of(size: Vec2, text: &str, mut draw: impl FnMut(&mut egui::Ui)) -> 
 /// Where the texts holding `text` are drawn in `output`, top to bottom
 /// (menus included): for a test to click on them, or to count them.
 pub fn places_in(output: &egui::FullOutput, text: &str) -> Vec<Pos2> {
-    fn find(shape: &egui::Shape, text: &str, places: &mut Vec<Pos2>) {
+    let mut places: Vec<Pos2> = texts_in(output).into_iter().filter(|(whole, _)| whole.contains(text)).map(|(_, area)| area.center()).collect();
+    places.sort_by(|a, b| a.y.total_cmp(&b.y));
+    places
+}
+
+/// Every text drawn in `output` (an empty field has none) and the room it
+/// takes there. A text cut with « … » is given whole.
+pub fn texts_in(output: &egui::FullOutput) -> Vec<(String, Rect)> {
+    fn find(shape: &egui::Shape, texts: &mut Vec<(String, Rect)>) {
         match shape {
-            egui::Shape::Text(t) if t.galley.text().contains(text) => places.push(t.visual_bounding_rect().center()),
-            egui::Shape::Vec(list) => list.iter().for_each(|s| find(s, text, places)),
+            egui::Shape::Text(t) if t.galley.text().is_empty() => {}
+            egui::Shape::Text(t) => texts.push((t.galley.text().to_owned(), t.visual_bounding_rect())),
+            egui::Shape::Vec(list) => list.iter().for_each(|s| find(s, texts)),
             _ => {}
         }
     }
-    let mut places = Vec::new();
-    output.shapes.iter().for_each(|s| find(&s.shape, text, &mut places));
-    places.sort_by(|a, b| a.y.total_cmp(&b.y));
-    places
+    let mut texts = Vec::new();
+    output.shapes.iter().for_each(|s| find(&s.shape, &mut texts));
+    texts
+}
+
+/// The events of a click at `at`, one frame after the other: the pointer
+/// comes, the button goes down, then up.
+pub fn click(at: Pos2) -> Vec<Vec<egui::Event>> {
+    let button = |pressed| egui::Event::PointerButton { pos: at, button: egui::PointerButton::Primary, pressed, modifiers: egui::Modifiers::NONE };
+    vec![vec![egui::Event::PointerMoved(at)], vec![button(true)], vec![button(false)]]
 }
 
 /// The input of a picture's `frame`: its size, its time, its `events`.

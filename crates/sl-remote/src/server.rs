@@ -21,6 +21,7 @@ use serde_json::json;
 use tungstenite::protocol::WebSocketConfig;
 use tungstenite::{Message, WebSocket};
 
+use crate::announce::Announcement;
 use crate::http::{self, Route};
 use crate::messages::{self, MAX_TEXT, Order, Said};
 use crate::pairing::{Desk, Phone, PhoneId, Refusal};
@@ -107,9 +108,10 @@ impl Drop for Server {
 }
 
 impl Server {
-    /// Starts answering on `port` for the phones paired before. Returns at
-    /// once: `error` says later whether the port could be opened.
-    pub fn start(port: u16, phones: Vec<Phone>) -> Result<Self, String> {
+    /// Starts answering on `port` for the phones paired before, announced
+    /// on the local network under `name` if one is given. Returns at once:
+    /// `error` says later whether the port could be opened.
+    pub fn start(port: u16, phones: Vec<Phone>, name: Option<String>) -> Result<Self, String> {
         let shared = Arc::new(Shared {
             desk: Mutex::new(Desk::new(phones)?),
             screen: Mutex::new((0, Arc::from(""))),
@@ -124,7 +126,7 @@ impl Server {
         let welcoming = Arc::clone(&shared);
         std::thread::Builder::new()
             .name("softlight télécommande".to_owned())
-            .spawn(move || welcome(port, &welcoming, &sender))
+            .spawn(move || welcome(port, name.as_deref(), &welcoming, &sender))
             .map_err(|e| format!("télécommande impossible à démarrer ({e})"))?;
         Ok(Self { shared, events })
     }
@@ -206,7 +208,7 @@ impl Server {
 }
 
 /// Opens the port and gives each browser a thread, until the `Server` goes.
-fn welcome(port: u16, shared: &Arc<Shared>, events: &SyncSender<Event>) {
+fn welcome(port: u16, name: Option<&str>, shared: &Arc<Shared>, events: &SyncSender<Event>) {
     let listener = match open(port, shared) {
         Ok(listener) => listener,
         Err(e) => {
@@ -214,6 +216,11 @@ fn welcome(port: u16, shared: &Arc<Shared>, events: &SyncSender<Event>) {
             *lock(&shared.door) = Door::Failed(format!("port {port} indisponible : {why}"));
             return;
         }
+    };
+    // Without it (no network yet, or refused), phones still come by address.
+    let _announced = match (name, listener.local_addr()) {
+        (Some(name), Ok(at)) => Announcement::new(name, at.port()).ok(),
+        _ => None,
     };
     while !shared.stop.load(Ordering::Relaxed) {
         match listener.accept() {
@@ -235,6 +242,9 @@ fn welcome(port: u16, shared: &Arc<Shared>, events: &SyncSender<Event>) {
             Err(_) => std::thread::sleep(LOOK_EVERY),
         }
     }
+    // The port is free before the goodbye to the network, which may take a
+    // moment: a remote turned on again wants it at once.
+    drop(listener);
 }
 
 /// One socket less when it goes, however its thread ends.

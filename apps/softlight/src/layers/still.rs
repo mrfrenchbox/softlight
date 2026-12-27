@@ -10,16 +10,13 @@
 //! entry it was asked for: after a surface is deleted or two are swapped,
 //! a picture is kept only where the very same picture would be drawn.
 //!
-//! One picture is still by decision, not by nature: a video's thumbnail is
-//! one picture of the video, the first that comes, so its fingerprint is
-//! the file's path alone, and no video is decoded for a thumbnail once it
-//! has its picture (`thumbnail_fingerprint`). It stays that picture for as
-//! long as the show is open, even if the file is replaced on disk, as an
-//! image file replaced on disk is not read again either. A video that
-//! cannot be read is asked for again only now and then (`asks_video`).
+//! One picture is still by decision, not by nature: a file's thumbnail is
+//! one small picture of it, a video's first, so its fingerprint is the
+//! file's path alone (`thumbnail_fingerprint`), and nothing is read for a
+//! thumbnail once it has its picture (`thumbs.rs`).
 //!
 //! Called by `Layers::update` (`layers.rs`) once per surface every frame,
-//! once per library entry when the thumbnails are due, and once for the
+//! once per thumbnail on screen when they are due, and once for the
 //! preview, on the window's thread. Nothing here touches the graphics
 //! card or the disk, and nothing allocates.
 
@@ -74,8 +71,8 @@ enum Piece {
     /// One picture of a video or a camera, by its number
     /// (`sl_video::Picture::serial`).
     Video,
-    /// One picture of a video file, for its thumbnail.
-    VideoPicture,
+    /// A library entry, whatever its settings (`subject`).
+    Subject,
     /// One effect of a surface.
     Effect,
     /// The last pass: picture frame and colour correction.
@@ -181,7 +178,7 @@ fn picture_piece(recipe: &mut Recipe, internal: &Internal, piece: Piece, path: &
     recipe.piece(piece);
     path.hash(&mut recipe.0);
     state.hash_into(recipe);
-    recipe.shader(&internal.copy)?;
+    recipe.shader(&internal.video.rgba)?;
     Some(aspect_of(state.size))
 }
 
@@ -228,7 +225,7 @@ pub(super) fn surface_fingerprint(show: &Show, index: usize, size: (u32, u32), i
 
 /// The fingerprint of a library entry's preview (`passes::draw_whole`) at
 /// `size` pixels, with the settings `params`; also its thumbnail's, but
-/// for a video (`thumbnail_fingerprint`). `None` when it is not still, as
+/// for a file (`thumbnail_fingerprint`). `None` when it is not still, as
 /// for `surface_fingerprint`: a video plays in the preview. An effect is
 /// shown on the rainbow, which moves with the tempo: never still today.
 pub(super) fn whole_fingerprint(media: &Media, params: &Params, size: (u32, u32), internal: &Internal, image: ImageLookup<'_>) -> Option<Fingerprint> {
@@ -258,34 +255,28 @@ pub(super) fn video_file(media: &Media) -> Option<&Path> {
     }
 }
 
-/// The fingerprint of a library entry's thumbnail. A video's thumbnail is
-/// one picture of it, the first that comes: its fingerprint is its file's
-/// path, and once drawn the video is not asked for again, so no video is
-/// decoded for a thumbnail and the disk is never read for one. The file
-/// replaced on disk keeps its thumbnail until the show is opened again.
-/// Anything else is as its preview (`whole_fingerprint`).
-pub(super) fn thumbnail_fingerprint(media: &Media, params: &Params, size: (u32, u32), internal: &Internal, image: ImageLookup<'_>) -> Option<Fingerprint> {
-    let Some(path) = video_file(media) else {
-        return whole_fingerprint(media, params, size, internal, image);
-    };
-    let mut recipe = Recipe::new(Piece::VideoPicture, size);
-    path.hash(&mut recipe.0);
-    Some(recipe.finish())
+/// What a library entry is, whatever its settings: its file, its camera or
+/// its shader.
+pub(super) fn subject(media: &Media) -> Fingerprint {
+    let mut recipe = Recipe::new(Piece::Subject, (0, 0));
+    match &media.source {
+        Source::File(path) => path.hash(&mut recipe.0),
+        Source::Camera(input) => input.as_path().hash(&mut recipe.0),
+        Source::Shader(shader) => shader.origin.hash(&mut recipe.0),
+    }
+    recipe.finish()
 }
 
-/// Seconds a thumbnail leaves alone a video that cannot be read before it
-/// tries it once more (the file may have finished copying meanwhile).
-pub(super) const VIDEO_RETRY_EVERY: f64 = 10.0;
-
-/// Whether a thumbnail that still waits for its video's first picture asks
-/// for the video at `now` (seconds). `failed_at`: when the video was last
-/// seen unable to play (`None`: it starts, plays, or was never tried). A
-/// video that failed is left alone for `VIDEO_RETRY_EVERY`, so its player
-/// is retired (`Assets::retire_idle`) instead of being kept for nothing,
-/// then tried once more; never in a loop. Asked again at once if the clock
-/// went back.
-pub(super) fn asks_video(failed_at: Option<f64>, now: f64) -> bool {
-    failed_at.is_none_or(|at| now < at || now - at >= VIDEO_RETRY_EVERY)
+/// The fingerprint of a library entry's thumbnail. A file's is one picture
+/// of it, drawn once: its fingerprint is the file itself (`subject`), and
+/// one replaced on disk keeps its thumbnail until the show is opened again.
+/// Anything else is as its preview (`whole_fingerprint`), a camera's from
+/// the picture it gives now (`seen`).
+pub(super) fn thumbnail_fingerprint(media: &Media, params: &Params, size: (u32, u32), internal: &Internal, seen: Option<ImageState>) -> Option<Fingerprint> {
+    match &media.source {
+        Source::File(_) => Some(subject(media)),
+        Source::Shader(_) | Source::Camera(_) => whole_fingerprint(media, params, size, internal, &mut |_| seen),
+    }
 }
 
 /// Whether the picture already computed can be shown as it is: the one

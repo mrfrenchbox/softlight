@@ -2,9 +2,10 @@
 //! patch together, in one step of the undo history (Ctrl+Z brings them
 //! back with their patch, addresses, groups, scene values and MIDI
 //! assignments). One rule both ways: deleting from the plan removes from
-//! the patch, and « Supprimer » in the Patch view removes from the plan
-//! (`Wanted::from_patch`; a patch fixture no plan fixture drives leaves the
-//! patch alone). Only « Dépatcher » keeps a fixture, without an address.
+//! the patch, and « Supprimer » in the Patch view, on the same selection,
+//! removes from the plan. A patch fixture no plan fixture drives is deleted
+//! from its row there (`Wanted::from_patch`). Only « Dépatcher » keeps a
+//! fixture, without an address.
 //!
 //! Rules: refused in Live (the patch is locked there) and for a fixture
 //! with a padlock (its own or its group's), with a line in the status bar.

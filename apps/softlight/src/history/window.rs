@@ -2,15 +2,16 @@
 //! egui's input, `gesture.rs`), and undo or redo asked by a shortcut, the
 //! ☰ menu or the palette, with a line in the status bar.
 //!
-//! Methods of `DesignApp`, on the window's thread, under the
-//! application's lock: `history_before` at the start of every frame,
-//! `history_after` once the panels and the actions of the frame are done,
-//! `undo_or_redo` for Ctrl+Z, Ctrl+Y and Ctrl+Maj+Z, the ☰ menu's entries
-//! and the palette's; `step_history` for those and the AI's (`ai_bridge`).
+//! On the window's thread, under the application's lock:
+//! `History::frame_begins` at the start of every frame, `frame_ends` once
+//! the panels and the actions of the frame are done, both called by
+//! `DesignApp` (`history_before`, `history_after`); its `undo_or_redo` for
+//! Ctrl+Z, Ctrl+Y and Ctrl+Maj+Z, the ☰ menu's entries and the palette's;
+//! `step_history` for those and the AI's (`ai_bridge`).
 
 use egui::{Event, Key};
 
-use super::{Answer, History, Signs, Start, Watch, Way};
+use super::{Answer, History, Monitor, Show, Signs, Start, Watch, Way};
 
 /// The keys that move what is selected on the plan while held.
 const ARROWS: [Key; 4] = [Key::ArrowLeft, Key::ArrowRight, Key::ArrowUp, Key::ArrowDown];
@@ -33,31 +34,46 @@ const fn changes_something(event: &Event) -> bool {
     !matches!(event, Event::PointerMoved(_) | Event::MouseMoved(_) | Event::PointerGone | Event::WindowFocused(_) | Event::MouseWheel { .. } | Event::Zoom(_) | Event::Rotate(_))
 }
 
-impl crate::DesignApp {
+impl History {
     /// The start of a frame: a press begins a gesture, what is pending
     /// before it is noted first.
-    pub(crate) fn history_before(&mut self, ctx: &egui::Context) {
-        match self.history.watch.start(signs(ctx)) {
+    pub fn frame_begins(&mut self, ctx: &egui::Context, show: &mut Show, patch: &mut sl_show::Show, monitors: &[Monitor]) {
+        match self.watch.start(signs(ctx)) {
             Start::Wait => {}
             Start::Look => {
-                self.history.look(&mut self.show, &mut self.patch, &self.monitors);
+                self.look(show, patch, monitors);
             }
-            Start::KeepAside => self.history.keep_aside(&mut self.show, &mut self.patch, &self.monitors),
+            Start::KeepAside => self.keep_aside(show, patch, monitors),
         }
     }
 
     /// The end of a frame: a gesture over is a step. A patch change (one
-    /// command, made at once) is one too, whatever is held.
-    pub(crate) fn history_after(&mut self, ctx: &egui::Context) {
-        let end = self.history.watch.end(signs(ctx), ctx.input(|i| i.time));
+    /// command, made at once) is one too, whatever is held; but not while a
+    /// field is typed in: a fixture's name changes in the patch at each
+    /// letter, and is one step once its field is left.
+    pub fn frame_ends(&mut self, ctx: &egui::Context, show: &mut Show, patch: &mut sl_show::Show, monitors: &[Monitor]) {
+        let signs = signs(ctx);
+        let end = self.watch.end(signs, ctx.input(|i| i.time));
         if end.left_field {
-            self.history.field_left(&mut self.show, &mut self.patch, &self.monitors);
+            self.field_left(show, patch, monitors);
         } else {
-            self.history.drop_aside();
+            self.drop_aside();
         }
-        if end.look || self.history.patch_changed(&self.patch) {
-            self.history.look(&mut self.show, &mut self.patch, &self.monitors);
+        if end.look || (signs.typing.is_none() && self.patch_changed(patch)) {
+            self.look(show, patch, monitors);
         }
+    }
+}
+
+impl crate::DesignApp {
+    /// The start of a frame, for the history (`History::frame_begins`).
+    pub(crate) fn history_before(&mut self, ctx: &egui::Context) {
+        self.history.frame_begins(ctx, &mut self.show, &mut self.patch, &self.monitors);
+    }
+
+    /// The end of a frame, for the history (`History::frame_ends`).
+    pub(crate) fn history_after(&mut self, ctx: &egui::Context) {
+        self.history.frame_ends(ctx, &mut self.show, &mut self.patch, &self.monitors);
     }
 
     /// Ctrl+Z (`Way::Undo`) or Ctrl+Y (`Way::Redo`). While drawing point by

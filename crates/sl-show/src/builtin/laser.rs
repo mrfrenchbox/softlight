@@ -18,7 +18,7 @@ use crate::fixture_type::{Attribute as A, Channel, FixtureType, Home, Mode, Reso
 use crate::functions::{Function, Functions, NamedRange, Range, Slot, Unit, Wheel};
 
 /// One DMX step of an 8-bit channel on the 16-bit scale.
-const STEP: u16 = 257;
+pub(super) const STEP: u16 = 257;
 /// The first channel's values that turn a laser off.
 const OFF: (u8, u8) = (0, 49);
 /// Its values that play patterns that stay still.
@@ -31,7 +31,7 @@ const MIDDLE_OF_HALF: u8 = 64;
 const MIDDLE: u8 = 128;
 /// The name the GDTF reader gives a channel nobody knows the use of: never
 /// shown, never set.
-const UNKNOWN: &str = "NoFeature";
+pub(super) const UNKNOWN: &str = "NoFeature";
 /// The colours of the « Motifs et couleurs » mode, in channel order: name,
 /// first value, last value, sRGB.
 const COLOURS: [(&str, u8, u8, [u8; 3]); 7] = [
@@ -156,12 +156,12 @@ fn laser(name: &str, lines: Vec<Line>) -> Mode {
 
 /// A channel softlight has no attribute of its own for, by its name on
 /// screen.
-fn other(name: &str) -> A {
+pub(super) fn other(name: &str) -> A {
     A::Other(name.to_owned())
 }
 
 /// The part of a channel's course between two DMX values.
-fn part(name: &str, values: (u8, u8)) -> Function {
+pub(super) fn part(name: &str, values: (u8, u8)) -> Function {
     let range = range(values);
     Function { name: name.to_owned(), attribute: name.to_owned(), range, default: range.from, physical: None, unit: Unit::None, wheel: None, depends_on: None, sets: Vec::new() }
 }

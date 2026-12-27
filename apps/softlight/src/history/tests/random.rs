@@ -9,17 +9,17 @@ use super::*;
 
 /// A small random number generator (xorshift), so a failure can be
 /// replayed from its seed.
-struct Dice(u64);
+pub struct Dice(pub u64);
 
 impl Dice {
-    fn roll(&mut self, below: usize) -> usize {
+    pub fn roll(&mut self, below: usize) -> usize {
         self.0 ^= self.0 << 13;
         self.0 ^= self.0 >> 7;
         self.0 ^= self.0 << 17;
         usize::try_from(self.0 % u64::try_from(below.max(1)).unwrap()).unwrap()
     }
 
-    fn unit(&mut self) -> f32 {
+    pub fn unit(&mut self) -> f32 {
         f32::from(u16::try_from(self.roll(1001)).unwrap()) / 1000.0
     }
 }

@@ -62,17 +62,18 @@ struct Kept {
     cutouts: Vec<Cutout>,
     warp: Option<WarpGrid>,
     feather: f32,
+    turn: f32,
     mesh: Arc<StageMesh>,
 }
 
 impl Kept {
     fn new(surface: &Surface, mesh: Arc<StageMesh>) -> Self {
-        Self { shape: surface.shape.clone(), cutouts: surface.cutouts.clone(), warp: surface.warp.clone(), feather: surface.feather, mesh }
+        Self { shape: surface.shape.clone(), cutouts: surface.cutouts.clone(), warp: surface.warp.clone(), feather: surface.feather, turn: surface.turn, mesh }
     }
 
     #[allow(clippy::float_cmp)] // any change at all asks for a new mesh
     fn suits(&self, surface: &Surface) -> bool {
-        self.shape == surface.shape && self.cutouts == surface.cutouts && self.warp == surface.warp && self.feather == surface.feather
+        self.shape == surface.shape && self.cutouts == surface.cutouts && self.warp == surface.warp && self.feather == surface.feather && self.turn == surface.turn
     }
 }
 
@@ -126,10 +127,11 @@ mod tests {
 
     #[test]
     fn every_change_of_geometry_gives_the_new_mesh() {
-        let moved = |s: &mut Surface| s.shape = Shape::Ellipse { center: Pos2::ZERO, radius: Vec2::splat(2.0) };
+        let moved = |s: &mut Surface| s.shape = Shape::Ellipse { center: Pos2::ZERO, radius: Vec2::splat(2.0), turn: 0.0 };
         type Change<'a> = (&'a str, &'a dyn Fn(&mut Surface));
-        let changes: [Change<'_>; 5] = [
+        let changes: [Change<'_>; 6] = [
             ("shape", &moved),
+            ("turned", &|s| *s = s.turned_to(30.0)),
             ("hole moved", &|s| s.cutouts[0].points[0].x -= 0.01),
             ("hole removed", &|s| s.cutouts.clear()),
             ("fine warp", &|s| {
@@ -147,6 +149,12 @@ mod tests {
             assert_ne!(before, after, "{what}");
             assert_eq!(*after, crate::fine_mesh::build(&surface), "{what}");
         }
+        // How it lies alone, its points as they were.
+        let cache = MeshCache::default();
+        let mut pyramid = Surface::new("Pyramide", Shape::Triangle([Pos2::new(5.0, 0.0), Pos2::new(10.0, 8.0), Pos2::new(0.0, 8.0)]));
+        let upright = cache.mesh(&pyramid, crate::fine_mesh::build);
+        pyramid.turn = 30.0;
+        assert_ne!(upright, cache.mesh(&pyramid, crate::fine_mesh::build), "its directions");
     }
 
     #[test]

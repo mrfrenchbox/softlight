@@ -4,18 +4,22 @@
 //! them by their place: the running scene and cues, the settings of the
 //! live state, the output, the fade in progress, what is held by hand,
 //! the videos' playheads (each stays at its instant, on its surface), and
-//! what the panels show. `Renumber` says where each place went;
-//! `Show::renumber_playing` moves all of those along, so a surface keeps
-//! what it plays when the layers move under it.
+//! what the panels show. `Renumber` says where each place went, and
+//! `NewPlaces` where the attributes of a fixture put back in another mode
+//! went; `Show::renumber_playing` moves all of those along, so a surface
+//! keeps what it plays when the layers move under it, and a value never
+//! drives another channel than its own.
 //!
 //! Called by `history::step` when a step is undone or redone, on the
 //! window's thread, under the application's lock.
 
 use std::collections::BTreeSet;
+use std::sync::Arc;
 
 use super::surface_ops::rebind_surface;
 use super::fixture_ops::rebind_fixture;
 use super::{Clip, Focus, PenTarget, Show, fixture_of, surface_of};
+use crate::real_types::new_places::NewPlaces;
 use crate::state::Setting;
 
 /// Where the places of one list go when it changes.
@@ -71,6 +75,9 @@ impl Renumber {
 /// Where the places of every list go when a step is undone or redone.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Renumbering {
+    /// The attributes of the fixtures whose type or mode changes, numbered
+    /// as before; `None`: no fixture changes.
+    pub attributes: Option<Arc<NewPlaces>>,
     /// `Show::surfaces`.
     pub surfaces: Renumber,
     /// `Show::elements`.
@@ -94,6 +101,7 @@ impl Renumbering {
     /// no longer there.
     #[must_use]
     pub fn setting(&self, setting: Setting) -> Option<Setting> {
+        let setting = self.attributes.as_ref().map_or(Some(setting), |places| places.setting(setting))?;
         if let Some(surface) = surface_of(setting) {
             return self.surfaces.place(surface).map(|to| rebind_surface(setting, to));
         }
@@ -137,16 +145,7 @@ impl Show {
         if places.is_same() {
             return;
         }
-        // Undone or redone: the places it noted are the old ones.
-        self.recording = None;
-        let setting = |s: Setting| places.setting(s);
-        for state in [&mut self.live, &mut self.output, &mut self.base_output] {
-            *state = state.rebound(setting);
-        }
-        if let Some((from, ..)) = &mut self.fade {
-            *from = from.rebound(setting);
-        }
-        self.rebind_by_hand(setting);
+        self.rebind_playing(|s| places.setting(s));
         if places.surfaces != Renumber::Same {
             // The videos playing go on where they are, on their surface.
             self.videos.renumber_surfaces(|i| places.surfaces.place(i));

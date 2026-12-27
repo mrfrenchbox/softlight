@@ -57,10 +57,15 @@ fn font_definitions() -> egui::FontDefinitions {
     fonts
 }
 
-/// Applies fonts, colours and spacing to the whole application.
+/// Applies fonts, colours and spacing to the whole application, and when a
+/// field is left.
 pub fn apply(ctx: &egui::Context) {
     ctx.set_fonts(font_definitions());
     ctx.set_visuals(visuals());
+    // A field is left as soon as something else is pressed. egui waits for
+    // a click: after a drag the field kept the keyboard, the scenes' keys
+    // were typed in it, and the drag was one undo step with the name.
+    ctx.options_mut(|options| options.input_options.surrender_focus_on = egui::SurrenderFocusOn::Presses);
     ctx.all_styles_mut(|style| {
         style.text_styles = [
             (

@@ -1,8 +1,9 @@
 //! Under the Patch view's table: the plan's fixtures « hors patch », those
 //! no patch fixture stands behind (never patched, like the demo's, or
 //! taken out of the patch by an older softlight). They get no DMX. Each
-//! can be deleted from here, through the same question and undo step as
-//! anywhere (`fixture_delete::request`).
+//! can be selected and located like the table's, and deleted from here,
+//! through the same question and undo step as anywhere
+//! (`fixture_delete::request`).
 //!
 //! Drawn by `patch_view::patch_view` every frame the Patch view is shown,
 //! on the window's thread: one pass over the plan and the patch per frame,
@@ -26,8 +27,9 @@ pub fn off_patch(show: &Show, patch: &sl_show::Patch) -> Vec<usize> {
 }
 
 /// The section, folded at first: a line saying what they are, « Supprimer
-/// les N », then one row per fixture with its own « Supprimer ».
-pub fn section(ui: &mut Ui, show: &Show, patch: &sl_show::Patch, editable: bool) {
+/// les N », then one row per fixture with its own « Localiser » and
+/// « Supprimer ».
+pub fn section(ui: &mut Ui, show: &mut Show, patch: &sl_show::Patch, editable: bool) {
     let listed = off_patch(show, patch);
     if listed.is_empty() {
         return;
@@ -39,11 +41,13 @@ pub fn section(ui: &mut Ui, show: &Show, patch: &sl_show::Patch, editable: bool)
         if ui.add_enabled(editable, egui::Button::new(all)).on_disabled_hover_text(DELETE_LOCKED).clicked() {
             crate::fixture_delete::request(ui.ctx(), listed.iter().copied());
         }
-        egui::Grid::new("hors-patch-liste").striped(true).num_columns(3).spacing([theme::UNIT * 2.0, theme::UNIT * 0.5]).show(ui, |ui| {
+        egui::Grid::new("hors-patch-liste").striped(true).num_columns(4).spacing([theme::UNIT * 2.0, theme::UNIT * 0.5]).show(ui, |ui| {
             for index in listed {
                 let Some(element) = show.elements.get(index) else { continue };
-                ui.label(&element.name);
-                ui.label(RichText::new(kind_label(element.kind)).color(theme::TEXT_MUTED));
+                let (name, kind) = (element.name.clone(), element.kind);
+                super::selecting_text(ui, show, &[index], &name);
+                ui.label(RichText::new(kind_label(kind)).color(theme::TEXT_MUTED));
+                super::locate_button(ui, show, &[index]);
                 let delete = egui::Button::new(RichText::new(format!("{} Supprimer", icon::TRASH)).small());
                 if ui.add_enabled(editable, delete).on_hover_text("Le retirer du plan").on_disabled_hover_text(DELETE_LOCKED).clicked() {
                     crate::fixture_delete::request(ui.ctx(), [index]);

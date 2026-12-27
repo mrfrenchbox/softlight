@@ -58,10 +58,10 @@ impl Step {
         self.put_parts(show, patch, way);
         let mut notes = self.put_library(show, way);
         notes.extend(self.put_screens(show, monitors, way));
-        // Fixtures put back with the labels and laser marks they had then:
-        // the mirror of the patch is built again, whatever the patch says.
+        // Fixtures put back with the modes, the labels and the laser marks
+        // they had then: the mirror of the patch is built again.
         if self.elements.is_some() || self.patch.is_some() {
-            show.real_types.outdated();
+            crate::real_types::put_back(show, patch);
         }
         notes
     }
@@ -181,8 +181,11 @@ impl Step {
             }
             Way::Undo => {
                 edit.stayed = true;
-                let names: Vec<&str> = edit.added.iter().map(|m| m.name.as_str()).collect();
-                return vec![format!("« {} » reste dans la bibliothèque : d'autres médias sont arrivés après", names.join(", "))];
+                let stays = match edit.added.as_slice() {
+                    [one] => format!("« {} » reste", one.name),
+                    several => format!("les {} médias restent", several.len()),
+                };
+                return vec![format!("{stays} dans la bibliothèque : d'autres médias sont arrivés après")];
             }
             Way::Redo => show.library.extend(edit.added.iter().cloned()),
         }

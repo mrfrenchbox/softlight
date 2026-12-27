@@ -57,13 +57,14 @@ mod banks;
 mod bar;
 mod by_hand;
 mod fixture_ops;
-mod forget;
 mod groups;
 mod noted;
 mod hand_state;
+mod fades;
 mod happened;
 mod library;
 mod playback;
+mod rebind;
 mod recording;
 mod renumber;
 mod settings;
@@ -74,7 +75,7 @@ mod timelines;
 mod video;
 
 pub use banks::{BankView, COLUMNS as BANK_COLUMNS, Cell, first_bank, is_first_bank};
-pub use bar::{Bar, repair_bars, side_signs, snapped};
+pub use bar::{Bar, normalized, repair_bars, side_signs, snapped};
 pub use crate::midi::MidiTarget;
 pub use noted::Played;
 pub use renumber::{Renumber, Renumbering};
@@ -426,6 +427,9 @@ pub struct Show {
     pub mouse_pressed_cues: HashSet<usize>,
     /// « Choisir un média », while it is open (never saved).
     pub media_grid: Option<crate::media_grid::MediaGrid>,
+    /// What was last added to the library, while its line is shown
+    /// (`media_add`, never saved).
+    pub media_added: Option<crate::media_add::Added>,
     /// « Essayer »: media seen on the plan only, until they are sent
     /// (`media_trial`, never saved).
     pub media_trial: crate::media_trial::MediaTrial,
@@ -580,6 +584,7 @@ impl Show {
             bank_view: BankView::default(),
             mouse_pressed_cues: HashSet::new(),
             media_grid: None,
+            media_added: None,
             media_trial: crate::media_trial::MediaTrial::default(),
             media_marks: crate::media_marks::MediaMarks::default(),
             current_scene: None,
@@ -693,6 +698,17 @@ pub const fn attr_setting(fixture: usize, attribute: crate::fixtures::Attribute)
     match attribute {
         crate::fixtures::Attribute::Dimmer => Setting::FixtureIntensity(fixture),
         other => Setting::Attr(fixture, other),
+    }
+}
+
+/// The fixture and the attribute a setting is the value of, if it is one:
+/// the way back of `attr_setting`.
+#[must_use]
+pub const fn attribute_of(setting: Setting) -> Option<(usize, crate::fixtures::Attribute)> {
+    match setting {
+        Setting::FixtureIntensity(i) => Some((i, crate::fixtures::Attribute::Dimmer)),
+        Setting::Attr(i, a) => Some((i, a)),
+        _ => None,
     }
 }
 

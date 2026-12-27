@@ -7,6 +7,9 @@
 # TAG+="uaccess" donne l'accès à la session locale active (KDE, GNOME…),
 # sans ouvrir l'appareil aux autres utilisateurs.
 #
+# Le numéro compte : avant 73 (73-seat-late.rules donne l'accès), sinon la
+# règle ne fait rien.
+#
 # Installer : copier ce fichier dans /etc/udev/rules.d/, puis recharger :
 #   sudo udevadm control --reload && sudo udevadm trigger
 # ou simplement rebrancher le boîtier.

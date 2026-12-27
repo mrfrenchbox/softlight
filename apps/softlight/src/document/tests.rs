@@ -68,6 +68,20 @@ fn a_big_timeline_is_refused_by_older_softlights_and_kept_from_the_trial_version
     assert_eq!(back.timelines, show.timelines);
 }
 
+/// The beta of 26 December 2026 reads format 7 and knows no angle.
+#[test]
+fn a_turned_surface_is_refused_by_the_first_beta_and_kept_here() {
+    const READ_WITHOUT_ANGLES: u32 = 7;
+    let mut show = Show::demo(Path::new("pas-de-medias"), Path::new("pas-de-materiaux"));
+    show.surfaces[0].turn = 0.5;
+    let text = to_text(&show, &[]).unwrap();
+    let canvas: serde_json::Value = serde_json::from_str(&text).unwrap();
+    assert!(canvas["format"].as_u64().unwrap() > u64::from(READ_WITHOUT_ANGLES), "the beta would drop the angle on its next save");
+    let (back, warnings) = from_text(&text, Path::new("pas-de-materiaux"), &[]).unwrap();
+    assert!(warnings.is_empty(), "{warnings:?}");
+    assert!((back.surfaces[0].turn - 0.5).abs() < 1e-6);
+}
+
 /// The demo canvas as a format `format` softlight wrote it: spots and
 /// washes under their old kinds, `Spot` and `Wash`, in the elements and
 /// in their groups.
@@ -336,6 +350,33 @@ fn a_fixture_at_no_position_is_put_back_at_0_with_a_warning() {
     assert_eq!(back.elements[2].pos, egui::Pos2::new(0.0, show.elements[2].pos.y), "the readable axis stays");
     assert_eq!(back.elements[5].pos, egui::Pos2::ZERO);
     assert_eq!(warnings.len(), 1, "{warnings:?}");
+    assert!(to_saved_text_with(&back, &[], &mut SceneTexts::default()).is_ok(), "the show can be saved again");
+}
+
+#[test]
+fn turned_surfaces_come_back_and_an_impossible_angle_is_put_right_with_a_warning() {
+    let mut show = Show::demo(Path::new("pas-de-medias"), Path::new("pas-de-materiaux"));
+    crate::surfaces::add_surface(&mut show, "cercle");
+    let oval = show.surfaces.len() - 1;
+    let before = to_text(&show, &[]).unwrap();
+    assert!(!before.contains(r#""turn""#), "nothing written while none is turned");
+    show.turn_surface(1, 37.5);
+    show.turn_surface(oval, -90.0);
+    let text = to_text(&show, &[]).unwrap();
+    assert!(text != before, "the unsaved-changes check compares this text: it must see the angles");
+    let (back, warnings) = from_text(&text, Path::new("pas-de-materiaux"), &[]).unwrap();
+    assert!(warnings.is_empty(), "{warnings:?}");
+    for (a, b) in back.surfaces.iter().zip(&show.surfaces) {
+        assert_eq!((&a.shape, a.turn.to_bits()), (&b.shape, b.turn.to_bits()), "{}", b.name);
+    }
+    // Edited by hand: two turns and a bit, and an angle too large for the
+    // file's numbers, read back as infinite.
+    let mut canvas: serde_json::Value = serde_json::from_str(&text).unwrap();
+    canvas["surfaces"][1]["turn"] = serde_json::json!(725.0);
+    canvas["surfaces"][oval]["turn"] = serde_json::json!(1e39);
+    let (back, warnings) = from_text(&canvas.to_string(), Path::new("pas-de-materiaux"), &[]).unwrap();
+    assert!((back.surfaces[1].turn - 5.0).abs() < 1e-3 && back.surfaces[oval].turn == 0.0, "{} {}", back.surfaces[1].turn, back.surfaces[oval].turn);
+    assert!(warnings.len() == 1 && warnings[0].contains(&show.surfaces[oval].name), "{warnings:?}");
     assert!(to_saved_text_with(&back, &[], &mut SceneTexts::default()).is_ok(), "the show can be saved again");
 }
 

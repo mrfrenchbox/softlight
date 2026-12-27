@@ -1,8 +1,8 @@
 //! Work the window's thread does once the application's lock is released:
 //! the native file dialogs (open a show, save as, GDTF file, SVG import
-//! and export), which hold that thread until the user answers, and the
-//! disk work that follows (writing a show or its recovery copy, reading a
-//! GDTF or SVG file). Done under the lock, they would stop the playback
+//! and export, media to add), which hold that thread until the user
+//! answers, and the disk work that follows (writing a show or its recovery
+//! copy, reading a GDTF or SVG file, a folder of media). Done under the lock, they would stop the playback
 //! thread, and the light with it, for as long as a dialog stays open.
 //!
 //! During a frame, under the lock, the application only records what is
@@ -33,6 +33,8 @@ use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
 use crate::dialogs::Intent;
+use crate::media;
+use crate::media_add::{Gathered, gather};
 use crate::missing_files::{self, Found, Missing};
 use crate::session::{self, Snapshot};
 use crate::svg;
@@ -57,6 +59,10 @@ pub enum Ask {
     ImportMidi,
     /// Pick a sound file for a big timeline (`timelines_ui/songs.rs`).
     Song,
+    /// Pick images and videos for the library (`media_add.rs`).
+    AddFiles,
+    /// Pick a folder of images and videos for the library.
+    AddFolder,
 }
 
 /// What decides whether something asked for may open its dialog.
@@ -83,7 +89,7 @@ impl Rules {
             && match asked {
                 Ask::ImportSvg | Ask::Song => self.layout_editable,
                 Ask::Gdtf => self.patch_editable && self.add_dialog_open,
-                Ask::ExportSvg | Ask::ImportMidi => true,
+                Ask::ExportSvg | Ask::ImportMidi | Ask::AddFiles | Ask::AddFolder => true,
             }
     }
 
@@ -128,6 +134,13 @@ pub enum Deferred {
     ImportMidi,
     /// Ask which sound file a big timeline plays.
     Song,
+    /// Ask which images and videos join the library.
+    AddFiles,
+    /// Ask which folder's images and videos join the library.
+    AddFolder,
+    /// Look for images and videos in what was dropped on the window;
+    /// in its folders too, if they may be read (`folders`).
+    Dropped { paths: Vec<PathBuf>, folders: bool },
     /// The alert's folder button: ask which folder, look in it for what
     /// `missing` lists, and copy the materials found into `materials`.
     Search { missing: Missing, materials: PathBuf },
@@ -155,6 +168,8 @@ pub enum Outcome {
     MidiRead { path: PathBuf, read: Result<crate::midi::import::Imported, String> },
     /// The sound file picked; it is read in the background afterwards.
     SongPicked(PathBuf),
+    /// The images and videos picked or dropped.
+    MediaGathered(Gathered),
     /// The folder was searched.
     Searched(Found),
     /// No folder was picked: what was missing still is.
@@ -166,6 +181,11 @@ pub enum Outcome {
 pub trait Chooser {
     /// A file to open, among those named `kind` with these extensions.
     fn open(&mut self, kind: &str, extensions: &[&str]) -> Option<PathBuf>;
+    /// Files to open, one or several; none if cancelled. One at most by
+    /// default, asked as `open` does.
+    fn open_several(&mut self, kind: &str, extensions: &[&str]) -> Vec<PathBuf> {
+        self.open(kind, extensions).into_iter().collect()
+    }
     /// Where to save a file of that `kind`, `name` proposed.
     fn save(&mut self, kind: &str, extensions: &[&str], name: &str) -> Option<PathBuf>;
     /// A folder to look in, `title` on the dialog. Never answers by
@@ -195,14 +215,26 @@ impl Native<'_> {
     /// A file dialog for files named `kind` with these extensions, owned
     /// by the main window (where the system gives the window's handle;
     /// elsewhere the dialog simply has no owner).
-    fn dialog(&self, kind: &str, extensions: &[&str]) -> rfd::FileDialog {
+    fn dialog(&self, kind: &str, extensions: &[impl ToString]) -> rfd::FileDialog {
         rfd::FileDialog::new().add_filter(kind, extensions).set_parent(self.parent)
     }
 }
 
+/// The extensions a dialog shows files of. On Linux some of the system's
+/// dialogs tell `.JPG` from `.jpg`, and cameras write the first: in
+/// capitals too. Windows and macOS never do.
+fn any_case(extensions: &[&str]) -> Vec<String> {
+    let capitals = extensions.iter().filter(|_| cfg!(target_os = "linux")).map(|e| e.to_uppercase());
+    extensions.iter().map(|e| (*e).to_owned()).chain(capitals).collect()
+}
+
 impl Chooser for Native<'_> {
     fn open(&mut self, kind: &str, extensions: &[&str]) -> Option<PathBuf> {
-        self.dialog(kind, extensions).pick_file()
+        self.dialog(kind, &any_case(extensions)).pick_file()
+    }
+
+    fn open_several(&mut self, kind: &str, extensions: &[&str]) -> Vec<PathBuf> {
+        self.dialog(kind, &any_case(extensions)).pick_files().unwrap_or_default()
     }
 
     fn save(&mut self, kind: &str, extensions: &[&str], name: &str) -> Option<PathBuf> {
@@ -265,6 +297,12 @@ impl Deferred {
                 Some(Outcome::MidiRead { path, read })
             }
             Self::Song => chooser.open("Fichier son", &crate::timelines_ui::songs::EXTENSIONS).map(Outcome::SongPicked),
+            Self::AddFiles => {
+                let paths = chooser.open_several("Images et vidéos", &[&media::IMAGE_FILES[..], &media::VIDEO_FILES[..]].concat());
+                (!paths.is_empty()).then(|| Outcome::MediaGathered(gather(&paths, true)))
+            }
+            Self::AddFolder => chooser.folder("Dossier à ajouter, avec ses sous-dossiers").map(|folder| Outcome::MediaGathered(gather(&[folder], true))),
+            Self::Dropped { paths, folders } => Some(Outcome::MediaGathered(gather(&paths, folders))),
             Self::Search { missing, materials } => match chooser.folder("Dossier où chercher les fichiers qui manquent") {
                 Some(folder) => Some(Outcome::Searched(missing_files::search(&missing, &folder, &materials))),
                 None => Some(Outcome::SearchCancelled(missing)),
@@ -343,6 +381,8 @@ impl crate::DesignApp {
                 Ask::Gdtf => self.defer(Deferred::Gdtf),
                 Ask::ImportMidi => self.defer(Deferred::ImportMidi),
                 Ask::Song => self.defer(Deferred::Song),
+                Ask::AddFiles => self.defer(Deferred::AddFiles),
+                Ask::AddFolder => self.defer(Deferred::AddFolder),
                 Ask::ExportSvg => {
                     // The surfaces as they are now: the show is not read
                     // again once the lock is released.
@@ -381,6 +421,7 @@ impl crate::DesignApp {
                 self.files.tell(text, error);
             }
             Outcome::SongPicked(path) => self.panels.timelines.songs.picked(path),
+            Outcome::MediaGathered(gathered) => self.media_gathered(&gathered),
             Outcome::Searched(found) => self.search_done(found),
             Outcome::SearchCancelled(missing) => self.search_cancelled(missing),
         }
@@ -505,6 +546,31 @@ mod tests {
     }
 
     #[test]
+    fn media_are_picked_and_their_folder_read_with_the_lock_free() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join("Lave.MP4"), "").unwrap();
+        let (app, asked, free) = served(App { deferred: vec![Deferred::AddFiles], applied: Vec::new() }, Some(dir.path().join("Lave.MP4")));
+        assert_eq!(asked, [r#"ouvrir Images et vidéos ["png", "jpg", "jpeg", "mp4", "mov", "avi", "mkv", "webm", "m4v"]"#]);
+        assert!(app.applied[0].starts_with("MediaGathered(") && app.applied[0].contains("Lave.MP4"), "{:?}", app.applied);
+        assert_eq!(free, [true]);
+        let (app, asked, free) = served(App { deferred: vec![Deferred::AddFolder], applied: Vec::new() }, Some(dir.path().to_path_buf()));
+        assert_eq!(asked, ["dossier Dossier à ajouter, avec ses sous-dossiers"]);
+        assert!(app.applied[0].contains("Lave.MP4"), "{:?}", app.applied);
+        assert_eq!(free, [true]);
+        // Cancelled: nothing happens, no line says anything.
+        let (app, asked, _) = served(App { deferred: vec![Deferred::AddFiles, Deferred::AddFolder], applied: Vec::new() }, None);
+        assert_eq!(asked.len(), 2);
+        assert!(app.applied.is_empty(), "{:?}", app.applied);
+    }
+
+    #[test]
+    fn a_dialog_on_linux_shows_files_named_in_capitals_too() {
+        let shown = any_case(&["jpg", "mp4"]);
+        assert_eq!(shown[..2], ["jpg", "mp4"]);
+        assert_eq!(shown.len(), if cfg!(target_os = "linux") { 4 } else { 2 }, "{shown:?}");
+    }
+
+    #[test]
     fn save_as_asks_where_then_writes_the_show_there() {
         let (mut session, snapshot, dir, patch) = snapshot("une surface");
         // Typed without the extension: it is added.
@@ -615,7 +681,7 @@ mod tests {
         // Only the dialogs are refused: the rule does not lean on the
         // layout's or the patch's own locks.
         let rules = Rules { layout_editable: true, patch_editable: true, add_dialog_open: true, file_dialogs: false };
-        for asked in [Ask::ImportSvg, Ask::ExportSvg, Ask::Gdtf, Ask::ImportMidi] {
+        for asked in [Ask::ImportSvg, Ask::ExportSvg, Ask::Gdtf, Ask::ImportMidi, Ask::Song, Ask::AddFiles, Ask::AddFolder] {
             assert!(!rules.allow(asked), "{asked:?}");
         }
         let mut show = crate::model::Show::empty(Path::new("pas-de-materiaux"));

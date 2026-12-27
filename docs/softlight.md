@@ -11,7 +11,7 @@ Au lancement, softlight rouvre le dernier show. **Rien ne part tant que tu ne le
 ## L'écran
 
 - **Barre du haut** : menu ☰ (annuler, refaire, nouveau, ouvrir, enregistrer, show de démo), Édition / Live, les vues (Canevas, Patch, Interfaces), le tempo, puis à droite **Vidéo**, **Laser** (seulement si le show a un laser), **DMX**, le master (il n'agit que sur les intensités) et le **Noir** d'urgence. Quand la fenêtre est trop étroite pour tout écrire, les boutons se raccourcissent (« Vidéo », « Laser », « DMX », sans le mot « Master » ni le nom du logiciel) : l'icône et la couleur disent toujours l'état, le texte complet reste au survol. Quand même les boutons raccourcis ne tiennent pas (la fenêtre d'un portable, surtout avec un laser), la barre passe sur deux lignes : en haut le menu, les vues et tout ce qui sort, le **Noir** toujours en haut à droite ; en dessous le tempo, « Auto » et la recherche. Elle revient sur une ligne dès que la fenêtre s'élargit.
-- **À gauche**, un onglet par sorte de chose : Surfaces, Lyres, Fixes, Groupes, Sorties, Médias. Lyres réunit toutes les lyres (spot, beam, wash, hybride). Fixes réunit les projecteurs fixes : barres LED, PAR, gradateurs, blinders, strobes.
+- **À gauche**, un onglet par sorte de chose : Surfaces, Lyres, Fixes, Groupes, Sorties, Médias. Lyres réunit toutes les lyres (spot, beam, wash, hybride). Fixes réunit les projecteurs fixes : barres LED, PAR, gradateurs, blinders, strobes. Un nom trop long finit par « … » : la souris posée dessus le dit en entier, avec ce que la surface joue, l'écran de la sortie ou le contenu du groupe.
 - **Au centre**, le canevas : le plateau vu de dessus (public en bas), les surfaces de projection, les cadres bleus des sorties vidéo, les projecteurs. On peut aussi poser des choses à côté du plateau (un pont de face, un écran latéral).
 - **À droite**, l'inspecteur de ce qui est sélectionné.
 - **En bas**, les banques de scènes et de cues avec leurs timelines (voir « Banques de scènes et de cues »), la liste de contrôle (les assignations MIDI), ou le moniteur DMX (ce qui part réellement, canal par canal).
@@ -33,8 +33,8 @@ Au lancement, softlight rouvre le dernier show. **Rien ne part tant que tu ne le
 
 « Supprimer » retire les projecteurs **du plan et du patch** d'un seul coup, d'où que tu le fasses : supprimer sur le plan les enlève du patch, supprimer dans la vue Patch les enlève du plan. Seul **Dépatcher** (vue Patch) garde le projecteur, sans adresse.
 
-1. Sélectionne-les (clic, Maj + clic, lasso, ou « Sélectionner les N »), sur le plan ou dans la vue Patch.
-2. Au choix : **Suppr** ou **⌫** sur le plan ; clic droit sur l'un d'eux, sur le plan ou dans la liste, **Supprimer (N)** ; le bouton **Supprimer** en haut de l'inspecteur ; « Supprimer les projecteurs sélectionnés » dans la palette (Ctrl+K, quand le plan est affiché) ; ou, dans la vue Patch, le bouton **Supprimer** ou la touche **Suppr**.
+1. Sélectionne-les (clic, Maj + clic, lasso, ou « Sélectionner les N »), sur le plan, dans les listes ou dans la vue Patch : c'est la même sélection partout.
+2. Au choix : **Suppr** ou **⌫**, sur le plan ou dans la vue Patch ; clic droit sur l'un d'eux, sur le plan ou dans la liste, **Supprimer (N)** ; le bouton **Supprimer** en haut de l'inspecteur ou de la vue Patch ; « Supprimer les projecteurs sélectionnés » dans la palette (Ctrl+K).
 3. softlight demande « Supprimer 3 projecteurs ? » : **Supprimer** (Entrée) ou **Annuler** (Échap). Tant que la question est là, rien d'autre ne réagit (ni raccourci, ni palette), et une touche Entrée ou Suppr gardée enfoncée ne supprime rien : il faut une nouvelle pression. Entrée sur la case ou sur « Annuler » (après Tab) ne supprime pas. La case **Ne plus demander** supprime ensuite sans question, sur cet ordinateur ; pour remettre la question, menu ☰, case « Demander avant de supprimer des projecteurs ». Si le show change pendant la question, rien n'est supprimé.
 4. La barre d'état dit « 3 projecteurs supprimés (Ctrl+Z pour annuler) ».
 
@@ -54,15 +54,30 @@ Au lancement, softlight rouvre le dernier show. **Rien ne part tant que tu ne le
 
 ## La vue Patch
 
-Un projecteur du patch par ligne, sous des titres de colonnes : **N°**, **Nom**, **Type**, **Mode**, **Univers**, **Adresse**, **Canaux**, puis Patcher / Dépatcher, **Canevas** (l'onglet où il est sur le plan) et, s'il y a un souci, une alerte.
+Un projecteur du patch par ligne, sous des titres de colonnes : **N°**, **Nom**, **Type**, **Mode**, **Univers**, **Adresse**, **Canaux**, puis Patcher / Dépatcher, **Canevas** (l'onglet où il est sur le plan) et, s'il y a un souci, une alerte. Sur un petit écran, le tableau se fait glisser de côté (Maj + molette, ou deux doigts).
+
+**Une seule sélection** pour le plan, les listes et le patch : clique sur le numéro ou le nom d'un projecteur, et il est sélectionné partout. La colonne de droite montre alors sa **fiche**, où se changent son nom et son mode (« La fiche : nom, mode et adresse »).
+
+**La carte**, au-dessus du tableau, montre les 512 canaux d'un univers : un bloc par projecteur avec son nom (son numéro quand le nom ne tient pas), et les canaux libres autour. Un clic sur son titre, « Univers 1 : 96 canaux pris sur 512 », la replie.
+
+- Laisse la souris sur un canal : « Canal 33 : Spot 3 », ou « Canal 97 : libre (97 → 128, 32 canaux) » pour trouver de la place.
+- Un clic sur un bloc sélectionne son projecteur partout, comme un clic sur sa ligne (Ctrl ou Maj pour en ajouter ou en retirer).
+- **En rouge**, avec un triangle : plusieurs projecteurs sur les mêmes canaux (un show écrit ailleurs ; softlight refuse une telle adresse). Un clic les sélectionne tous : « Adresser à la suite », dans leur fiche, les met l'un après l'autre.
+- Les autres couleurs : vert pour l'onglet Lyres, violet pour l'onglet Fixes, ambre pour la sélection, gris pour un projecteur sur aucun plan.
+- Avec plusieurs univers, un bouton pour chacun (U1, U2…). La carte va d'elle-même à l'univers de ce que tu viens de sélectionner.
+- La carte se regarde, elle ne change rien : une adresse se règle dans le tableau ou dans la fiche.
+
+Le tableau :
 
 - **Univers** et **Adresse** (de 1 à 512) se règlent séparément, en glissant ou en tapant le nombre. La nouvelle adresse s'applique quand tu lâches le nombre ou quitte le champ. **Canaux** dit ce que le projecteur prend à partir de là : « 17 → 64, 48 canaux ».
-- Une adresse qui chevaucherait un autre projecteur, ou qui dépasserait le canal 512, n'est pas appliquée : la ligne le dit en orange (« Chevauche le n° 12 « Spot 3 » (univers 1, 33 → 71, 39 canaux) », « Dépasse l'univers : finirait au canal 515 (512 au plus) ») et le champ revient à l'adresse d'avant. Pendant que tu glisses, Canaux passe en orange dès que l'adresse ne tient pas.
-- Clic sur le numéro ou le nom : sélectionne la ligne ; Ctrl ou Maj + clic en ajoute ou en retire.
-- **Supprimer** (ou la touche Suppr) : enlève la sélection **du patch et du plan**, avec la même question, les mêmes refus (Live, cadenas) et la même annulation (Ctrl+Z) que sur le plan. Voir « Supprimer des projecteurs ».
-- **Dépatcher** : enlève seulement l'adresse. Le projecteur reste dans le patch et sur le plan, mais ne reçoit plus de DMX. **Patcher** lui redonne la première adresse libre de l'univers 1.
+- Une adresse qui chevaucherait un autre projecteur, ou qui dépasserait le canal 512, n'est pas appliquée : la ligne le dit en orange (« Chevauche le n° 12 « Spot 3 » (univers 1, 33 → 71, 39 canaux) », « Dépasse l'univers : finirait au canal 515 (512 au plus) ») et le champ revient à l'adresse d'avant. Canaux est en orange tant que l'adresse ne tient pas, aussi pendant que tu glisses ; laisse la souris dessus pour lire pourquoi.
+- Ctrl ou Maj + clic sur un numéro ou un nom : ajoute le projecteur à la sélection, ou l'en retire.
+- La **cible**, dans la colonne Canevas : **Localiser**, le plan s'affiche et le projecteur y clignote. Marche aussi en Live.
+- **Supprimer (N)** (ou la touche Suppr) : enlève la sélection **du patch et du plan**, avec la même question, les mêmes refus (Live, cadenas) et la même annulation (Ctrl+Z) que sur le plan. Voir « Supprimer des projecteurs ».
+- **Dépatcher** : enlève seulement l'adresse. Le projecteur reste dans le patch et sur le plan, mais ne reçoit plus de DMX. **Patcher** lui redonne la première place libre, dans l'univers suivant si le premier est plein.
 - **DIP** : les interrupteurs à lever sur l'appareil pour son adresse (« Adresse 33 : lever 1, 6 »). Un clic sur un interrupteur le note en panne : softlight propose alors l'adresse libre la plus proche qui s'en passe. Cette note est oubliée à la fermeture.
-- Sous le tableau, **Sur le plan, hors patch (N)** (replié) liste les projecteurs du plan qui ne sont pas dans le patch : ceux du show de démo, ou ceux qu'une ancienne version laissait sur le plan après « Retirer ». Chacun a son bouton **Supprimer**, et « Supprimer les N » les enlève tous du plan, avec la même question.
+- Un projecteur **en gris** est dans le patch sans être sur le plan (un ancien show) : rien ne le pilote, il ne se sélectionne pas. Son bouton **Supprimer** l'enlève du patch.
+- Sous le tableau, **Sur le plan, hors patch (N)** (replié) liste les projecteurs du plan qui ne sont pas dans le patch : ceux du show de démo, ou ceux qu'une ancienne version laissait sur le plan après « Retirer ». Ils se sélectionnent et se localisent comme les autres. Chacun a son bouton **Supprimer**, et « Supprimer les N » les enlève tous du plan, avec la même question.
 - Le résumé « U1.017 » reste utilisé ailleurs (liste des projecteurs, ligne sous la fenêtre d'ajout) : univers 1, adresse 17.
 
 En Live, le patch est verrouillé comme le plan : ni ajout, ni retrait, ni changement d'adresse, ni Patcher / Dépatcher, ni annuler / refaire ce qui change le patch. La fenêtre « Ajouter des projecteurs » est grisée. Repasse en Édition (touche E) pour changer le patch. Les destinations DMX de la vue Interfaces restent réglables. En Live, softlight n'ouvre pas non plus de fenêtre de fichier (ouvrir, enregistrer sous, GDTF, SVG) : voir « Enregistrer ».
@@ -88,6 +103,8 @@ En Live, le patch est verrouillé comme le plan : ni ajout, ni retrait, ni chang
 - **Retoucher une forme** (onglet Surfaces, en Édition, surface sélectionnée et sans cadenas) :
   - **Double-clic sur un bord** : un point s'ajoute à cet endroit. Un petit rond montre d'avance où il va se poser. **Clic droit sur un point** : il s'enlève, tant qu'il en reste assez pour faire une forme. Pareil pour les bords et les points d'une découpe. Chaque geste s'annule avec Ctrl+Z.
   - Un quad qui a un point de plus ou de moins devient une forme libre. S'il était en perspective, son image ne suit plus cette perspective : la barre d'état le dit, et Ctrl+Z la rend.
+  - **Tourner** : un rond au-dessus de la surface sélectionnée, relié à elle par un trait. Fais-le glisser : elle tourne autour de son milieu, de 15° en 15° ; avec Alt, librement. L'angle est écrit à côté. L'image, les découpes et la grille fine tournent avec la forme (un masque tourne donc avec ses trous). Le rond tourne avec la surface ; s'il devait sortir de l'écran ou passer sous la barre d'outils, il se rapproche du milieu. Dans l'inspecteur, « Ajuster » → **Tourner la surface** : l'angle exact, un quart de tour ou 15° d'un clic, et « Droit » pour revenir à 0°. « Rotation », plus haut dans « Calage », ne tourne que l'image à l'intérieur.
+  - Sur une surface tournée, « Au format du média » garde son angle ; « Remplir » une sortie et « Remettre droite » la ramènent à 0°.
   - **Loupe** : pendant qu'un point bouge, un carré à côté montre l'endroit agrandi 5 fois. Avec les flèches du clavier, elle reste 1,5 seconde après le dernier appui.
   - **Au mur** : avec **Curseur sur les sorties** (touche C), la vraie projection montre le contour de la surface sélectionnée et une grande croix sur le point que tu places, même quand l'aimant ou le mode fin l'écarte de la souris. Le reste du temps, la croix suit la souris. Jamais en Live.
 - **Sur Windows** : la molette zoome (souris comme pavé tactile) ; Espace + glisser ou la molette enfoncée déplacent la vue.
@@ -115,11 +132,28 @@ Ctrl+Z remet l'ancienne taille et tout ce qui avait bougé (voir « Annuler et r
 ### Épinglés en haut, le reste replié
 
 - En haut, **Épinglés** : les réglages que tu touches le plus. Au départ, l'intensité.
-- Clic droit sur un réglage (son nom ou son curseur), **Épingler en haut** : il passe dans les épinglés, dans l'ordre où tu les épingles. Clic droit sur le titre d'une section (Dimmer, Position, Couleur, Gobo, Faisceau, Laser), **Épingler en haut** : la section entière reste ouverte en haut, par exemple les pastilles de couleur ou le joystick. **Ne plus épingler** au même endroit.
+- Clic droit sur un réglage (son nom ou son curseur), **Épingler en haut** : il passe dans les épinglés, dans l'ordre où tu les épingles. Clic droit sur le titre d'une section (Fiche, Dimmer, Position, Couleur, Gobo, Faisceau, Laser), **Épingler en haut** : la section entière reste ouverte en haut, par exemple les pastilles de couleur ou le joystick. **Ne plus épingler** au même endroit.
 - Ce sont des réglages de cet ordinateur, gardés d'un lancement à l'autre et pour tous les shows ; un épinglé que la sélection n'a pas ne s'affiche pas. Les autres canaux d'un fichier GDTF (shows automatiques, programmes…) ne s'épinglent pas : ils changent d'un modèle à l'autre.
 - Les autres sections sont repliées au départ. Un clic sur leur titre les ouvre ou les replie ; softlight s'en souvient jusqu'à ce que tu le fermes.
 - Le clic droit d'un réglage propose aussi **Assigner au MIDI** (ou à la manette) et **Effet au tempo** (**Arrêter l'effet au tempo** quand il tourne). Il s'ouvre au relâché du bouton, même si la souris a un peu bougé.
 - Devant le nom d'un réglage, un piano dit qu'un contrôle le pilote (son survol dit lequel, et la touche de la manette) ; un métronome, qu'un effet au tempo le fait bouger. Sous un effet en cours, **Arrêter l'effet** l'arrête d'un clic.
+
+### La fiche : nom, mode et adresse
+
+**Fiche**, la première section, dit ce qu'est un projecteur et où il est en DMX. Tout s'y change sur place, sans rien supprimer, et s'annule avec Ctrl+Z. Elle est repliée au départ comme les autres, sauf dans la vue Patch, où elle est ouverte.
+
+- **Nom** : il change à chaque lettre, sur le plan, dans les listes et dans le patch. 64 caractères au plus. Un champ vidé remet le nom d'avant.
+- **Mode** : les modes du projecteur, avec leur nombre de canaux. En changer **garde le projecteur** à sa place sur le plan, dans ses groupes, ses scènes, ses cues, ses timelines et ses assignations MIDI. Un réglage reste quand son canal fait la même chose dans les deux modes ; un « autre canal » est retrouvé par son nom. Ce que le nouveau mode n'a pas est oublié, et Ctrl+Z le rend.
+- **Adresse** : l'univers et l'adresse de départ, comme dans la vue Patch. **Canaux** dit ce qu'il prend et les petits interrupteurs (DIP) à lever sur l'appareil : « 52 → 99 · leviers 3, 5, 6 ». Sans adresse, **Patcher** lui donne la première place libre.
+- **Quand ça ne tient pas** (le mode prend plus de canaux, ou la place est prise), rien ne change : la fiche dit ce qui gêne (« Étendu » prend 21 canaux et chevauche « Spot 4 ») et propose la première place libre. **Le mettre en 1.052** fait les deux d'un coup, **Ne rien changer** laisse tout comme avant.
+- **Localiser** : fait clignoter la sélection sur le plan. Marche aussi en Live, où le reste de la fiche se lit mais ne se change pas.
+
+Avec plusieurs projecteurs :
+
+- Chaque type est sur sa ligne avec leur nombre (« 3 × Générique · LED RGBW ») et son mode : en choisir un le donne à tous ceux de ce type.
+- **Départ**, puis **Adresser à la suite à partir de 1.001** : l'un après l'autre, dans l'ordre de leurs numéros, et dans l'univers suivant quand un est plein. Leurs anciennes places comptent comme libres.
+
+### Ses réglages
 
 Avec un seul projecteur :
 
@@ -285,6 +319,12 @@ Avec la case **Pixel mapping** de l'inspecteur (section Couleur), un projecteur 
 Un laser de soirée piloté en DMX (motifs, couleurs, taille, rotation, position) s'ajoute comme un projecteur et se règle dans les scènes, les cues et les timelines comme les autres. **softlight n'est pas un dispositif de sécurité** : garde la clé ou l'arrêt d'urgence du laser à portée de main, suis sa notice et les règles du lieu, et ne vise jamais le public ni les yeux.
 
 - **L'ajouter** : Ajouter des projecteurs, puis le type intégré « Laser DMX générique » ou **Fichier GDTF…**. Le type intégré a 4 modes : compare le tableau des canaux affiché sous le formulaire avec la notice du laser (même ordre, mêmes valeurs) ; sinon, choisis un autre mode. « C'est un laser » se coche tout seul quand le nom du type contient « laser » ou que le fichier GDTF décrit un laser ; sinon, coche-le toi-même. Un laser arrive dans Fixes, dans une petite boîte sur le plan.
+- **Laser Laserworld, tarm ou RTI avec ShowNET** : prends le type intégré « Laser ShowNET », en « DJ » (19 canaux, le réglage d'usine) ou « Professionnel » (34 canaux), le même que dans le ShowNET Admin Tool. Les canaux viennent des tableaux de Laserworld (firmware 2021010602).
+  - Interrupteur 10 du laser sur ON, son adresse DMX sur les autres. En Art-Net : dans l'Admin Tool, « Data source for internal DMX effects » sur « ArtNet input », « Store Data », puis éteins et rallume le laser.
+  - Le motif 1 est le fichier `001.ild` de la carte SD du laser, le 2 `002.ild`, etc. Un numéro sans fichier ne montre rien.
+  - La taille va **de grand (0) à petit (255)** : un motif tout petit met toute la lumière au même endroit, à éviter.
+  - En mode professionnel, le laser prend la couleur du projecteur, comme un PAR ; règle « Couleur » sur « Couleurs du motif » pour garder celles du fichier.
+  - Laissés à 0, jamais touchés : les modes où le laser joue seul ou au son, sa vitesse de balayage, sa zone de sécurité, sa balance des blancs et ses réglages internes. Ils se règlent dans le laser, avec l'Admin Tool.
 - **Le marquer après coup** : clic droit sur le projecteur, « C'est un laser » (en Édition). Ctrl+Z l'enlève. La marque est enregistrée avec le show.
 - **L'interrupteur « Laser »**, en haut à côté de « DMX », n'apparaît que si le show a un laser. Il est **coupé au lancement, à l'ouverture de chaque show**, et dès que le dernier laser est enlevé ; il n'est jamais enregistré. Coupé, rien ne sort des lasers, quoi que demandent les scènes : leur obturateur reste fermé et leurs autres canaux à 0, sauf la position (pan, tilt et leur vitesse), qui ne fait pas de lumière. Pour l'allumer : un clic, puis « Allumer les lasers » dans la question (la touche Entrée n'y répond pas). Allumé, le bouton est orange ; un clic le coupe aussitôt. « Couper les lasers » est aussi dans la recherche d'actions (Ctrl+K).
 - **Couper les lasers d'une touche** : clic droit sur le bouton « Laser », **Assigner au MIDI**, puis appuie sur une touche d'un contrôleur MIDI ou un bouton de la manette. Cette touche coupe les lasers à chaque appui, sans toucher au reste de la lumière, et ne les rallume jamais : seule la question à l'écran le fait. Sa lumière, sur le contrôleur, est allumée tant que les lasers peuvent sortir.
@@ -371,6 +411,14 @@ Sur Mac, un écran « inaccessible » (en recopie, ou derrière certains docks) 
 
 ## Médias
 
+**Ajouter tes images et tes vidéos** : le bouton **« Ajouter »**, en haut de l'onglet Médias et de la grille des médias. « Des fichiers… » en prend un ou plusieurs ; « Un dossier… » prend un dossier entier avec ses sous-dossiers (png, jpg ; mp4, mov, avi, mkv, webm, m4v ; 2 000 médias au plus à la fois).
+
+- Une ligne dit ce qui a été ajouté (« Dossier « Boucles », 3 sous-dossiers : 9 médias ajoutés, 2 déjà là »). **« Annuler l'ajout »**, à côté, enlève tout d'un coup, comme Ctrl+Z. La ligne s'en va dès que tu fais autre chose.
+- Un fichier déjà dans le show n'est pas ajouté deux fois. Les nouveaux portent la marque « Nouveau », et la liste va jusqu'à eux.
+- softlight ne copie rien : les fichiers restent où ils sont sur le disque.
+- En Live, le bouton est gris, comme tout ce qui ouvre une fenêtre de fichier.
+- Tu peux aussi glisser des fichiers ou un dossier dans la fenêtre (en Live, des fichiers seulement). Sous Linux avec Wayland, ce glisser n'existe pas encore : utilise le bouton.
+
 Onglet **Médias** : un clic sur un média l'ouvre dans l'inspecteur (réglages par défaut des matériaux, variante, surfaces qui le jouent). Glisser un média sur une surface du canevas le joue dessus. Pour choisir ce que joue une surface, le plus simple est la **grille des médias** (ci-dessous). Une image ou une vidéo se règle sur la surface qui la joue (cadrage, couleur, fusion, effets).
 
 **Fusion** (inspecteur de la surface) : comment une surface se mélange à celles qui sont dessous.
@@ -394,7 +442,7 @@ Tes propres matériaux et effets (fichiers `.fs` du dossier `materiaux`) sont re
 - **Récents** : les 24 derniers médias posés à la main sur une surface, le plus récent d'abord, gardés aussi sur cet ordinateur.
 - **Plusieurs surfaces à la fois** : clique sur le nom à côté de « Média pour » et coche celles qui doivent recevoir le même média.
 - « Aucun », en premier, vide la surface. Les effets s'ajoutent toujours dans l'inspecteur.
-- Les images des vidéos arrivent peu à peu : softlight n'en prépare que 4 à la fois, pour ne pas ralentir le show.
+- Les images des fichiers arrivent peu à peu, d'abord celles qui sont à l'écran : softlight n'en prépare que 4 à la fois, pour ne pas ralentir le show. Une icône tient leur place en attendant.
 
 **Le show emporte une copie de tes matériaux.** À chaque enregistrement (et dans la copie de secours), le fichier `.softlight` garde le texte de chaque matériau `.fs` de la bibliothèque. Sur un autre PC, un matériau dont le fichier manque dans le dossier `materiaux` joue d'après cette copie, sans rien te demander et sans rien écrire dans le dossier. Dès que le fichier est là, c'est lui qui joue (la copie ne sert que s'il manque), et la copie est refaite au prochain enregistrement. Un matériau supprimé du dossier pendant que tu travailles reste signalé comme disparu, comme avant. Un fichier de plus de 1 Mo n'est pas copié. Les images et vidéos ne sont jamais copiées dans le show.
 
@@ -435,12 +483,12 @@ ffmpeg, version 4.3 ou plus récente (celui de Homebrew sur Mac convient), est c
 
 - Chaque vidéo est décodée à sa forme, jusqu'à la qualité de l'image choisie dans l'inspecteur d'une sortie (Légère, Nette, Full HD ou **4K**), jamais plus grande que le fichier. Une vidéo 4:3, verticale, anamorphique ou filmée au téléphone garde ses proportions avec « Remplir », « Entière » et « Au format du média ».
 - Une vidéo qui démarre laisse sur sa surface l'image d'avant jusqu'à sa première image : pas d'éclair noir.
-- La transparence (HAP Alpha, ProRes 4444…) est respectée sur le plan et les sorties.
+- La transparence (HAP Alpha, ProRes 4444…, et les images png) est respectée sur le plan et les sorties : un logo au fond transparent laisse voir ce qui est dessous.
 - Une vidéo à l'arrêt, ou terminée, n'est pas recalculée à chaque image par la carte graphique, comme une image fixe.
 - L'inspecteur de la vidéo dit son format, sa taille, sa durée, son nombre d'images, son lecteur (« HAP » : softlight ; ou « ffmpeg »), et « Vidéo incomplète : N images manquantes » pour un fichier HAP coupé (copie interrompue : il joue jusqu'à la coupure).
-- L'aperçu de l'inspecteur joue la vidéo avec ses réglages, et les vignettes de l'onglet Médias en montrent une image fixe (la première qui arrive), à sa forme, avec des bandes noires. La vignette reste cette image tant que le show est ouvert, même si le fichier est remplacé sur le disque.
+- L'aperçu de l'inspecteur joue la vidéo avec ses réglages, et les vignettes de l'onglet Médias en montrent une image fixe (la première), à sa forme, avec des bandes noires. La vignette reste cette image tant que le show est ouvert, même si le fichier est remplacé sur le disque.
 - Une **image** est lue en arrière-plan : une grande photo ne fige plus ni la fenêtre ni la lumière, et la surface garde ce qu'elle montrait jusqu'à ce que l'image soit prête. Si le fichier manque (disque pas encore branché), softlight réessaie toutes les 5 secondes tant qu'on la demande.
-- Une vidéo que softlight ne peut pas lire : l'inspecteur affiche « Vidéo illisible » et la raison (fichier introuvable, fichier incomplet ou abîmé, fichier abîmé ou format inconnu, pas d'image dans ce fichier, accès refusé, ou le message de ffmpeg). Sa vignette reste noire et softlight la réessaie toutes les 10 secondes ; une surface ou l'aperçu qui la joue la réessaie toutes les 5 secondes, sans rien lancer de plus entre deux essais : une vidéo sur une clé USB branchée en retard démarre toute seule. Seuls les fichiers de l'ordinateur sont lus : une adresse (http://…) donne « pas un fichier de cet ordinateur ».
+- Une vidéo que softlight ne peut pas lire : l'inspecteur affiche « Vidéo illisible » et la raison (fichier introuvable, fichier incomplet ou abîmé, fichier abîmé ou format inconnu, pas d'image dans ce fichier, accès refusé, ou le message de ffmpeg). Sa vignette reste une icône. softlight la réessaie toutes les 5 secondes tant que sa vignette est à l'écran, ou qu'une surface ou l'aperçu la joue, sans rien lancer de plus entre deux essais : une vidéo sur une clé USB branchée en retard démarre toute seule. Seuls les fichiers de l'ordinateur sont lus : une adresse (http://…) donne « pas un fichier de cet ordinateur ».
 - Une vidéo que personne ne montre depuis 2 secondes (ni surface visible dans la fenêtre, ni aperçu) arrête de décoder ; sa lecture, elle, continue avec le show : quand elle réapparaît, elle reprend à l'instant où elle en est.
 
 ### Le son des vidéos
@@ -584,6 +632,12 @@ Si la page ne s'ouvre pas du tout, le pare-feu de l'ordinateur bloque sans doute
 - Comme la manette : tout ce que règle le téléphone compte comme réglé à la main (devant les cues, derrière le noir et le master), et ce n'est pas une étape de Ctrl+Z.
 - Un téléphone qui part (écran éteint, Wi-Fi perdu) lâche ses cues tenues en 4 secondes au plus. Il se reconnecte tout seul.
 - **Invité** : coche-la pour un téléphone prêté. Il joue les scènes, les cues et les lumières, mais n'a ni le noir, ni le master, ni l'enchaînement auto, ni la coupure des lasers ; l'auto reprend après le délai du mode invité.
+
+Tant que la télécommande est allumée, softlight annonce le nom de l'ordinateur sur le réseau local (jamais le code), pour que l'appli Android le trouve toute seule. Rien ne change pour le navigateur.
+
+### L'appli Android (facultative, pas encore essayée sur un téléphone)
+
+Elle affiche la même page, avec en plus : softlight trouvé tout seul sur le Wi-Fi, le code gardé même quand l'adresse de l'ordinateur change, le plein écran, et le téléphone qui ne s'éteint pas. Android 8 ou plus récent. Elle rouvre le dernier ordinateur utilisé ; « Retour » montre la liste. Si rien n'apparaît (certains Wi-Fi bloquent la recherche), tape l'adresse affichée par softlight.
 
 La liaison n'est pas chiffrée et softlight ne répond qu'aux adresses d'un réseau local. Sur un Wi-Fi ouvert au public, éteins la télécommande ou utilise un réseau à toi (le partage de connexion d'un téléphone suffit).
 
@@ -739,7 +793,7 @@ La règle de priorité du cahier des charges (4.9) : ce que tu règles à la mai
 
 - **Ctrl+Z** annule, **Ctrl+Y** ou **Ctrl+Maj+Z** refait (⌘ sur Mac). Aussi dans le menu ☰, qui dit ce qui sera annulé : « Annuler : Déplacer la surface », « Refaire : Intensité »… La barre d'état dit ce qui a été fait.
 - Une seule liste pour tout le show : le plan, les surfaces et leurs découpes, les médias et leurs réglages (lecture des vidéos comprise), les effets, les scènes, les cues, les timelines, les groupes, les sorties et leur calage, l'écran de chaque sortie, le patch, les assignations MIDI faites ou retirées dans la liste de contrôle, les notes, la taille du plateau, et les réglages de l'inspecteur. La vue Patch n'a plus de boutons à elle.
-- Un geste est une seule étape : un glisser de coin, un glisser de curseur, un nom tapé (validé quand tu quittes le champ), un ajout de projecteurs, un appui long sur une flèche. Garder Ctrl+Z enfoncé n'annule qu'une étape.
+- Un geste est une seule étape : un glisser de coin, un glisser de curseur, un nom tapé (validé quand tu quittes le champ, ou dès que tu appuies ailleurs), un ajout de projecteurs, un appui long sur une flèche. Garder Ctrl+Z enfoncé n'annule qu'une étape.
 - Ne sont pas des étapes : ce que fait un contrôleur (un Flash relâché, un Toggle, un fader, un temps de fondu), une assignation MIDI apprise en bougeant un contrôle, une copie « Convertir en HAP » qui arrive dans la bibliothèque. Ils ne vident pas non plus ce qui peut être refait.
 - 200 étapes au plus. La liste repart à zéro quand tu ouvres un autre show (ouvrir n'est pas une étape).
 - **Ce qui se joue ne s'annule pas** et ne bouge pas quand tu annules : lancer une scène, une cue, Go, le master, le noir, le tempo, les fondus en cours, ce que tient un contrôleur, l'instant où en est chaque vidéo. Si tu lances une scène, ce que tu avais changé dans les réglages avant ne revient plus par Ctrl+Z (ce serait un saut de lumière) ; le reste (une surface déplacée, une scène enregistrée…) s'annule toujours. Un réglage qu'un contrôleur a bougé depuis reste où le contrôleur l'a mis.
@@ -762,7 +816,7 @@ La règle de priorité du cahier des charges (4.9) : ce que tu règles à la mai
 ## Clavier
 
 - Les touches 1 à 9 lancent les scènes de la banque affichée, ligne par ligne, d'après la **place** de la touche : elles marchent aussi sur un clavier AZERTY, sans Maj.
-- Suppr (et ⌫ sur Mac) supprime la surface choisie ; quand ce sont des projecteurs qui sont sélectionnés sur le plan, il les supprime (plan et patch, après la question si elle est active : voir « Supprimer des projecteurs »). Dans la vue Patch, il supprime les lignes sélectionnées (même question), jamais une surface. Une touche gardée enfoncée ne compte qu'une fois. Jamais pendant la saisie d'un nom.
+- Suppr (et ⌫ sur Mac) supprime la surface choisie ; quand ce sont des projecteurs qui sont sélectionnés, sur le plan ou dans la vue Patch, il les supprime (plan et patch, après la question si elle est active : voir « Supprimer des projecteurs »). Dans la vue Patch, jamais une surface. Une touche gardée enfoncée ne compte qu'une fois. Jamais pendant la saisie d'un nom.
 - Origine (fn + ← sur un MacBook) : « Tout voir », aussi pendant un dessin point par point.
 - Ctrl+Z annule, Ctrl+Y (ou Ctrl+Maj+Z) refait : voir « Annuler et refaire ».
 - T : Tap tempo. La touche M de l'essai (« simuler » une assignation MIDI) a disparu.
@@ -785,6 +839,7 @@ La règle de priorité du cahier des charges (4.9) : ce que tu règles à la mai
 - Depuis le 25 novembre 2026, le patch est aussi au **format 3** (les pixels des barres LED). Tes anciens shows s'ouvrent et envoient exactement le même DMX qu'avant. Un softlight plus ancien refuse un show enregistré par cette version (« ce show vient d'une version plus récente de softlight (format 3) »).
 - Depuis le 26 novembre 2026, le patch est au **format 4** (les fonctions, plages nommées et roues des fichiers GDTF, avec les images des gobos : le show reste complet sur une autre machine, sans le fichier GDTF) et le canevas au **format 5** (les palettes). Les anciens shows s'ouvrent et envoient le même DMX ; leurs types gardent leurs curseurs en pour cent. Un softlight plus ancien refuse un show enregistré par cette version : **mets à jour le PC et le Mac ensemble.**
 - Depuis le 26 décembre 2026, le canevas est au **format 7** : tubes tournés et étirés, banques, enchaînement auto, cues tenues, boutons de la manette, lasers, caméras, volume du son des vidéos et grandes timelines. Un softlight plus ancien (dont les versions d'essai Windows du 20 décembre et Mac du 25 décembre) refuse un show enregistré par cette version, au lieu d'en effacer une partie sans rien dire : **mets à jour le PC et le Mac ensemble.** Les shows enregistrés avant s'ouvrent avec tout ce qu'ils contiennent.
+- Depuis le 27 décembre 2026, le canevas est au **format 8** (les surfaces tournées à la main). La bêta du 26 décembre refuse un show enregistré par cette version : **mets tous tes ordinateurs à jour ensemble.** Les shows d'avant s'ouvrent ici avec tout ce qu'ils contiennent.
 - Les shows plus anciens s'ouvrent normalement : spots et wash arrivent dans Lyres, avec leur profil, et le plateau fait 20 × 12 m.
 - Un show abîmé ou modifié à la main est remis d'aplomb à l'ouverture (timeline trop longue, clé de timeline impossible, groupe absent, taille de plateau impossible, projecteur à une position impossible ramené à 0, profil inconnu lu comme spot hybride), et un message dit ce qui a été corrigé.
 

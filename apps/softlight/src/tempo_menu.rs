@@ -41,9 +41,27 @@ pub fn auto_button(ui: &mut Ui, show: &mut Show) {
         "Enchaînement auto : les scènes se suivent sur un temps, tous les {} temps, dans l'ordre du show. Lancer une scène ou bouger un réglage à la main le met en pause {:.0} s. Réglages dans le menu à côté.",
         show.auto.settings.beats, show.auto.settings.pause
     );
-    if ui.add(button).on_hover_text(hint).clicked() {
-        show.set_auto(!show.auto.on);
+    let button = ui.add(button).on_hover_text(hint);
+    if !show.auto.on {
+        egui::Popup::menu(&button).show(|ui| {
+            if let Some(sure) = confirm(ui) {
+                show.set_auto(sure);
+            }
+        });
+    } else if button.clicked() {
+        show.set_auto(false);
     }
+}
+
+/// Asks before the rotation starts: whether it was agreed to, once
+/// answered.
+fn confirm(ui: &mut Ui) -> Option<bool> {
+    ui.colored_label(theme::WARN, "L'auto va changer les scènes toute seule. Confirmer ?");
+    ui.horizontal(|ui| {
+        let yes = ui.button("Oui, lancer").clicked().then_some(true);
+        yes.or(ui.button("Non").clicked().then_some(false))
+    })
+    .inner
 }
 
 /// The menu of the tempo's source and of the rotation.
@@ -134,17 +152,10 @@ fn auto_section(ui: &mut Ui, show: &mut Show) {
             show.set_auto(false);
         }
     }
-    if show.auto.confirm_pending {
-        ui.colored_label(theme::WARN, "L'auto va changer les scènes toute seule. Confirmer ?");
-        ui.horizontal(|ui| {
-            if ui.button("Oui, lancer").clicked() {
-                show.set_auto(true);
-                show.auto.confirm_pending = false;
-            }
-            if ui.button("Non").clicked() {
-                show.auto.confirm_pending = false;
-            }
-        });
+    if show.auto.confirm_pending
+        && let Some(sure) = confirm(ui)
+    {
+        show.set_auto(sure);
     }
     ui.horizontal(|ui| {
         ui.label("Tous les");
@@ -186,4 +197,56 @@ pub(crate) fn preferences_section(ui: &mut Ui, show: &mut Show) {
             .small()
             .color(theme::TEXT_FAINT),
     );
+}
+
+#[cfg(test)]
+mod tests {
+    use std::path::Path;
+
+    use egui::{Event, PointerButton, Pos2, Rect, Vec2};
+
+    use super::*;
+
+    /// Where a text is drawn.
+    fn place_of(output: &egui::FullOutput, text: &str) -> Option<Pos2> {
+        fn find(shape: &egui::Shape, text: &str) -> Option<Pos2> {
+            match shape {
+                egui::Shape::Text(t) if t.galley.text().contains(text) => Some(t.visual_bounding_rect().center()),
+                egui::Shape::Vec(list) => list.iter().find_map(|s| find(s, text)),
+                _ => None,
+            }
+        }
+        output.shapes.iter().find_map(|s| find(&s.shape, text))
+    }
+
+    #[test]
+    fn the_auto_button_asks_before_it_starts_and_stops_at_once() {
+        let ctx = egui::Context::default();
+        let mut show = Show::empty(Path::new("pas-de-materiaux"));
+        let mut time = 0.0;
+        let mut click = |show: &mut Show, text: &str| {
+            let mut frame = |events: Vec<Event>| {
+                time += 0.05;
+                let input = egui::RawInput { time: Some(time), events, screen_rect: Some(Rect::from_min_size(Pos2::ZERO, Vec2::splat(500.0))), ..Default::default() };
+                let mut output = ctx.run_ui(input, |ui| auto_button(ui, show));
+                output.textures_delta.clear();
+                output
+            };
+            frame(Vec::new());
+            let pos = place_of(&frame(Vec::new()), text).unwrap_or_else(|| panic!("« {text} » not drawn"));
+            for pressed in [true, false] {
+                frame(vec![Event::PointerMoved(pos), Event::PointerButton { pos, button: PointerButton::Primary, pressed, modifiers: egui::Modifiers::NONE }]);
+            }
+            frame(Vec::new());
+        };
+        click(&mut show, "Auto");
+        assert!(!show.auto.on, "it asks first");
+        click(&mut show, "Non");
+        assert!(!show.auto.on);
+        click(&mut show, "Auto");
+        click(&mut show, "Oui, lancer");
+        assert!(show.auto.on);
+        click(&mut show, "Auto");
+        assert!(!show.auto.on, "stopping asks nothing");
+    }
 }

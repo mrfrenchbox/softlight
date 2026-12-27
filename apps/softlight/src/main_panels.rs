@@ -139,7 +139,7 @@ impl crate::DesignApp {
                 // What is pinned is this computer's: a right-click that
                 // changed it is kept at once (`inspector_fixtures/pins.rs`).
                 let mut pins = self.files.pins().clone();
-                inspector::inspector(ui, &mut self.show, &mut pins, &self.layers, &self.monitors);
+                inspector::inspector(ui, &mut self.show, &mut self.patch, &mut pins, &self.layers, &self.monitors);
                 self.files.remember_pins(&pins);
             });
         egui::Panel::bottom("bottom").resizable(true).default_size(BOTTOM_HEIGHT).frame(panel_frame()).show(ui, |ui| {
@@ -174,7 +174,7 @@ impl crate::DesignApp {
                     None
                 }
                 View::Patch => {
-                    patch_view::patch_view(ui, &self.show, &mut self.patch, &mut self.patch_view);
+                    patch_view::patch_view(ui, &mut self.show, &mut self.patch, &mut self.patch_view);
                     None
                 }
                 View::Outputs => {

@@ -106,6 +106,35 @@ fn a_selection_in_several_groups_is_listed_once() {
 }
 
 #[test]
+fn a_click_selects_alone_and_a_held_key_adds_or_takes_out() {
+    let mut show = demo();
+    let selected = |show: &Show| (0..show.elements.len()).filter(|i| show.is_selected(*i)).collect::<Vec<_>>();
+    show.click_fixtures(&[2, 3], false);
+    show.click_fixtures(&[5], true);
+    assert_eq!(selected(&show), [2, 3, 5]);
+    show.click_fixtures(&[2, 3], true);
+    assert_eq!(selected(&show), [5], "a second click with the key takes them out");
+    // While a surface is shown, what was selected before is forgotten.
+    show.focus = Focus::Surface(0);
+    assert!(selected(&show).is_empty());
+    show.click_fixtures(&[7], true);
+    assert_eq!(selected(&show), [7]);
+}
+
+#[test]
+fn a_right_press_keeps_the_selection_it_falls_on() {
+    let mut show = demo();
+    show.click_fixtures(&[2, 3], false);
+    show.select_unless_selected(&[3]);
+    assert_eq!(show.selection, [2, 3].into());
+    show.select_unless_selected(&[4]);
+    assert_eq!(show.selection, [4].into());
+    show.focus = Focus::Surface(0);
+    show.select_unless_selected(&[4]);
+    assert!(show.is_selected(4), "the inspector comes back to it");
+}
+
+#[test]
 fn deleting_a_cue_keeps_the_other_running_cues_right() {
     let mut show = demo();
     let count = show.cues.len();
@@ -240,12 +269,52 @@ fn a_locked_shape_keeps_its_place_under_the_one_click_fits() {
     show.straighten_surface(wall);
     show.fit_surface_to_output(wall, 0);
     show.shape_surface_like_media(wall, 4.0);
+    show.turn_surface(wall, 30.0);
     assert_eq!(show.surfaces[wall].shape.outline(), before, "its own padlock");
     // A locked group locks its surfaces too.
     show.surfaces[wall].locked = false;
     show.groups.push(Group { name: "Murs".to_owned(), kind: None, members: vec![Member::Surface(wall)], locked: true });
     show.fit_surface_to_output(wall, 0);
+    show.turn_surface(wall, 30.0);
     assert_eq!(show.surfaces[wall].shape.outline(), before, "its group's padlock");
+}
+
+#[test]
+fn the_one_click_fits_put_a_turned_surface_upright_or_keep_its_angle() {
+    use crate::surfaces::{Shape, Surface};
+    use egui::{Pos2, Rect};
+    let rect = Rect::from_min_size(Pos2::new(3.0, 4.0), Vec2::new(4.0, 2.0));
+    let near = |a: Rect, b: Rect| a.min.distance(b.min) < 1e-3 && a.max.distance(b.max) < 1e-3;
+    let shapes = [
+        Shape::Quad([rect.left_top(), rect.right_top(), rect.right_bottom(), rect.left_bottom()]),
+        Shape::Triangle([rect.center_top(), rect.right_bottom(), rect.left_bottom()]),
+        Shape::Ellipse { center: rect.center(), radius: rect.size() / 2.0, turn: 0.0 },
+    ];
+    for shape in shapes {
+        let mut show = demo();
+        let what = shape.kind_label();
+        show.add_surface(Surface::new("Tournée", shape));
+        let last = show.surfaces.len() - 1;
+        show.turn_surface(last, 30.0);
+        let turned = show.surfaces[last].clone();
+        assert!(!near(turned.shape.bounds(), rect), "{what}: turned");
+        // Back to its own size, not to the larger area it takes turned.
+        show.straighten_surface(last);
+        assert!(show.surfaces[last].turn == 0.0 && near(show.surfaces[last].shape.bounds(), rect), "{what}: {:?}", show.surfaces[last].shape);
+        // As wide, twice as high, around the same middle, still turned.
+        show.surfaces[last] = turned.clone();
+        show.shape_surface_like_media(last, 1.0);
+        let square = &show.surfaces[last];
+        let (size, middle) = (square.around().size(), square.around().middle());
+        assert!((size - Vec2::splat(4.0)).length() < 1e-3 && middle.distance(rect.center()) < 1e-3, "{what}: {size:?} around {middle:?}");
+        assert!((square.turn - 30.0).abs() < 1e-3, "{what}: {}", square.turn);
+        // The whole zone, its picture upright.
+        show.surfaces[last] = turned;
+        show.fit_surface_to_output(last, 0);
+        let (zone, full) = (show.outputs[0].region, &show.surfaces[last]);
+        assert!(full.turn == 0.0 && near(full.shape.bounds(), zone), "{what}: {:?} instead of {zone:?}", full.shape);
+        assert!(full.local_to_stage(Pos2::ZERO).distance(zone.min) < 1e-3, "{what}: its picture too");
+    }
 }
 
 #[test]

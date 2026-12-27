@@ -6,8 +6,9 @@
 //! applied: the row says why and the field goes back.
 //!
 //! Called by `patch_view::table` for each row, every frame the Patch view
-//! is shown, on the window's thread. The warnings of the whole patch are
-//! worked out once per patch revision (`Warnings`), not every frame.
+//! is shown, and by the fixtures' card (`inspector_fixtures/card.rs`), on
+//! the window's thread. The warnings of the whole patch are worked out
+//! once per patch revision (`Warnings`), not every frame.
 
 use std::collections::HashMap;
 
@@ -83,28 +84,30 @@ impl Warnings {
     }
 }
 
-/// The two numbers of a patched fixture's address, each in its grid cell
-/// (« Univers », « Adresse »). Returns the address shown (as being edited)
-/// and, once a number is let go, the address asked for.
-pub fn address_fields(ui: &mut Ui, fixture: &Fixture, address: Address, footprint: u16, editable: bool) -> (Address, Option<Address>) {
-    let id = ui.id().with(("adresse", fixture.id));
-    let (universe, universe_shown) = ui
-        .add_enabled_ui(editable, |ui| settled_number(ui, id.with("u"), address.universe, 1..=u16::MAX, "Univers DMX du projecteur : 1, 2, 3…"))
-        .inner;
-    let channel_hint = format!("Adresse de départ dans l'univers, de 1 à 512 : le projecteur prend ses {footprint} canaux à partir d'elle");
-    let (channel, channel_shown) = ui
-        .add_enabled_ui(editable, |ui| settled_number(ui, id.with("c"), address.channel, 1..=sl_dmx::DMX_SLOT_COUNT, &channel_hint))
-        .inner;
+/// The two numbers of an address (`id` tells them from others), each a
+/// widget of its own: the table's cells « Univers » and « Adresse », or
+/// `named`, « univers 1 » and « adresse 52 », where no column says it.
+/// `hint`: what the channel's tooltip says. Returns the address shown (as
+/// being edited) and, once a number is let go, the address asked for.
+pub fn address_fields(ui: &mut Ui, id: egui::Id, address: Address, hint: &str, named: bool, editable: bool) -> (Address, Option<Address>) {
+    let name = |name: &'static str| if named { name } else { "" };
+    let mut field = |key: &str, value: u16, most: u16, name: &str, hint: &str| {
+        let number = |ui: &mut Ui| settled_number(ui, id.with(key), value, (1..=most, name), hint);
+        ui.add_enabled_ui(editable, number).inner
+    };
+    let (universe, universe_shown) = field("u", address.universe, u16::MAX, name("univers "), "Univers DMX : 1, 2, 3…");
+    let (channel, channel_shown) = field("c", address.channel, sl_dmx::DMX_SLOT_COUNT, name("adresse "), hint);
     let shown = Address { universe: universe_shown, channel: channel_shown };
     let asked = (universe.is_some() || channel.is_some()).then(|| Address { universe: universe.unwrap_or(address.universe), channel: channel.unwrap_or(address.channel) });
     (shown, asked)
 }
 
-/// A number edited by dragging or typing, given back only once the
-/// gesture ends (drag released, field left); also the value shown now.
-fn settled_number(ui: &mut Ui, id: egui::Id, current: u16, range: std::ops::RangeInclusive<u16>, hint: &str) -> (Option<u16>, u16) {
+/// A number after its name, edited by dragging or typing, given back only
+/// once the gesture ends (drag released, field left); also the value shown
+/// now.
+fn settled_number(ui: &mut Ui, id: egui::Id, current: u16, (range, name): (std::ops::RangeInclusive<u16>, &str), hint: &str) -> (Option<u16>, u16) {
     let mut value = ui.data_mut(|d| d.get_temp::<u16>(id)).unwrap_or(current);
-    let response = ui.add(egui::DragValue::new(&mut value).range(range)).on_hover_text(hint);
+    let response = ui.add(egui::DragValue::new(&mut value).range(range).prefix(name)).on_hover_text(hint);
     let ended = response.drag_stopped() || response.lost_focus() || (response.changed() && !response.dragged() && !response.has_focus());
     if ended {
         ui.data_mut(|d| d.remove::<u16>(id));

@@ -1,0 +1,45 @@
+# Fabrique l'appli Android (la télécommande) sur un PC de GitHub : à la main
+# (onglet Actions, « Run workflow »), ou quand une branche suite/ envoyée
+# change l'appli.
+#
+# Signée par la clé de l'utilisateur si les secrets du dépôt ANDROID_CLE_B64
+# (le fichier de la clé, en base64) et ANDROID_CLE_MDP existent ; sinon par
+# une clé d'essai jetable (packaging/android/fabriquer-apk.sh).
+name: Appli Android
+
+on:
+  workflow_dispatch:
+  push:
+    branches: ["suite/**"]
+    paths: ["android/**", "packaging/android/**", ".github/workflows/android.yml"]
+
+permissions:
+  contents: read
+
+jobs:
+  android:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # le numéro de version compte les commits
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+      - name: Fabrication
+        env:
+          CLE_B64: ${{ secrets.ANDROID_CLE_B64 }}
+          ANDROID_CLE_MDP: ${{ secrets.ANDROID_CLE_MDP }}
+        run: |
+          if [ -n "$CLE_B64" ]; then
+            printf '%s' "$CLE_B64" | base64 -d > "$RUNNER_TEMP/cle.jks"
+            export ANDROID_CLE="$RUNNER_TEMP/cle.jks"
+          fi
+          packaging/android/fabriquer-apk.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: softlight-android
+          path: release/softlight-android.apk
+          retention-days: 30

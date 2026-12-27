@@ -47,16 +47,20 @@ fn renaming_id() -> Id {
 
 /// The palettes line of `pool` for the `selected` fixtures.
 pub fn palette_line(ui: &mut Ui, show: &mut Show, selected: &[usize], pool: Pool) {
-    let mut renaming: Option<(usize, String)> = ui.data(|d| d.get_temp(renaming_id()));
+    // Kept as an `Option`, read back as one: egui keeps by type.
+    let mut renaming = ui.data(|d| d.get_temp::<Option<(usize, String)>>(renaming_id())).flatten();
     let mut asked = None;
     ui.horizontal_wrapped(|ui| {
         ui.label(RichText::new("Palettes").small().color(theme::TEXT_FAINT));
         for (i, palette) in show.palettes.iter().enumerate().filter(|(_, p)| p.pool == pool) {
             if let Some((_, text)) = renaming.as_mut().filter(|(r, _)| *r == i) {
                 let edit = ui.add(egui::TextEdit::singleline(text).desired_width(90.0));
-                edit.request_focus();
                 if edit.lost_focus() {
                     asked = Some(Asked::Rename(i, text.clone()));
+                } else if !edit.has_focus() {
+                    // Just opened: the name is typed at once. Asked again
+                    // every frame, the field could never be left.
+                    edit.request_focus();
                 }
                 continue;
             }
@@ -173,5 +177,78 @@ mod tests {
         assert_eq!(names, ["B", "Rouge", "A"]);
         move_within_pool(&mut palettes, 0, -1);
         assert_eq!(palettes[0].name, "B", "already first");
+    }
+
+    /// The demonstration show, its first group selected, its colour
+    /// palettes drawn frame after frame.
+    struct Line {
+        ctx: egui::Context,
+        show: Show,
+        selected: Vec<usize>,
+        time: f64,
+    }
+
+    impl Line {
+        fn new() -> Self {
+            let ctx = egui::Context::default();
+            crate::theme::apply(&ctx);
+            let mut show = Show::demo(std::path::Path::new("pas-de-medias"), std::path::Path::new("pas-de-materiaux"));
+            show.launch_scene(0);
+            show.update(10.0);
+            show.select_group(0);
+            let selected = show.selection_in_order();
+            Self { ctx, show, selected, time: 0.0 }
+        }
+
+        fn frame(&mut self, events: Vec<egui::Event>) -> egui::FullOutput {
+            self.time += 0.03;
+            let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, Vec2::new(340.0, 200.0));
+            let input = egui::RawInput { time: Some(self.time), events, screen_rect: Some(screen), ..Default::default() };
+            let (show, selected) = (&mut self.show, &self.selected);
+            let mut output = self.ctx.run_ui(input, |ui| palette_line(ui, show, selected, Pool::Color));
+            output.textures_delta.clear();
+            output
+        }
+
+        /// A click on the first text holding `text`.
+        fn click(&mut self, text: &str) {
+            let output = self.frame(Vec::new());
+            let at = crate::off_screen::places_in(&output, text)[0];
+            self.click_at(at);
+        }
+
+        fn click_at(&mut self, at: egui::Pos2) {
+            for events in crate::off_screen::click(at) {
+                self.frame(events);
+            }
+            self.frame(Vec::new());
+        }
+
+        /// The name of the last palette.
+        fn last(&self) -> &str {
+            self.show.palettes.last().map_or("", |p| p.name.as_str())
+        }
+    }
+
+    #[test]
+    fn a_new_palette_s_name_is_typed_at_once_and_kept_with_enter_or_a_click_elsewhere() {
+        for by_enter in [true, false] {
+            let mut line = Line::new();
+            line.click(icon::PLUS);
+            let first = line.last().to_owned();
+            assert!(line.ctx.text_edit_focused(), "its name can be typed at once");
+            line.frame(vec![egui::Event::Text(" vive".to_owned())]);
+            if by_enter {
+                let key = |pressed| egui::Event::Key { key: egui::Key::Enter, physical_key: Some(egui::Key::Enter), pressed, repeat: false, modifiers: egui::Modifiers::NONE };
+                line.frame(vec![key(true)]);
+                line.frame(vec![key(false)]);
+            } else {
+                line.click_at(egui::Pos2::new(300.0, 180.0));
+            }
+            line.frame(Vec::new());
+            assert_ne!(line.last(), first, "the name typed is the palette's, by Enter: {by_enter}");
+            assert!(line.last().contains("vive"), "{}", line.last());
+            assert!(!line.ctx.text_edit_focused(), "the keyboard is free again: the shortcuts work");
+        }
     }
 }

@@ -99,16 +99,21 @@ pub const fn category_icon(category: Category) -> &'static str {
 pub fn side_bar(ui: &mut Ui, show: &mut Show, state: &mut SidebarState, layers: &Layers) {
     tab_bar(ui, show);
     ui.add_space(theme::UNIT * 0.5);
-    ui.add(
-        egui::TextEdit::singleline(&mut state.search)
-            .hint_text(format!("{}  Rechercher", icon::MAGNIFYING_GLASS))
-            .desired_width(f32::INFINITY),
-    );
+    // From the right: « Ajouter » in its tab, the search field over the rest.
+    ui.allocate_ui_with_layout(Vec2::new(ui.available_width(), theme::ROW_HEIGHT), egui::Layout::right_to_left(egui::Align::Center), |ui| {
+        if show.tab == Tab::Media {
+            crate::media_add::button(ui, show);
+        }
+        ui.add(egui::TextEdit::singleline(&mut state.search).hint_text(format!("{}  Rechercher", icon::MAGNIFYING_GLASS)).desired_width(f32::INFINITY));
+    });
+    if show.tab == Tab::Media {
+        crate::media_add::told_line(ui, show);
+    }
     ui.separator();
     egui::ScrollArea::vertical()
         .auto_shrink(false)
         .show(ui, |ui| match show.tab {
-            Tab::Surfaces => crate::surfaces::surface_list(ui, show),
+            Tab::Surfaces => crate::surface_list::surface_list(ui, show),
             Tab::MovingHeads => fixture_list::fixture_list(ui, show, Kind::MovingHead, state),
             Tab::Fixed => fixture_list::fixture_list(ui, show, Kind::LedBar, state),
             Tab::Groups => crate::inspector_groups::group_list(ui, show),
@@ -213,12 +218,16 @@ fn library(ui: &mut Ui, show: &mut Show, state: &mut SidebarState, layers: &Laye
             show.focus = Focus::Media(camera);
         }
         for index in items {
-            media_row(ui, show, index, layers);
+            let row = media_row(ui, show, index, layers);
+            // The first one just added: the list goes to it, once.
+            if show.just_added(index) && show.take_unseen_media() {
+                ui.scroll_to_rect(row, Some(egui::Align::Center));
+            }
         }
     }
     ui.add_space(theme::UNIT);
     crate::inspector_library::library_tools(ui, show);
-    ui.label(RichText::new("Glisse un média ou un effet sur une surface du plan. Glisse tes propres images, vidéos ou SVG dans la fenêtre pour les importer.").small().color(theme::TEXT_FAINT));
+    ui.label(RichText::new("Glisse un média ou un effet sur une surface du plan. « Ajouter », en haut, prend tes images et tes vidéos, ou tout un dossier ; tu peux aussi les glisser dans la fenêtre, comme les SVG.").small().color(theme::TEXT_FAINT));
 }
 
 /// One library entry. The whole row is a single control: a click selects
@@ -232,16 +241,20 @@ fn media_row(ui: &mut Ui, show: &mut Show, index: usize, layers: &Layers) -> egu
         .horizontal(|ui| {
             let (rect, _) = ui.allocate_exact_size(THUMB, Sense::hover());
             ui.painter().rect_filled(rect, CornerRadius::same(3), Color32::BLACK);
-            if let Some(texture) = layers.thumbnail(index) {
+            // Asked for by the rows on screen only: that is what gets it made.
+            let picture = ui.is_rect_visible(rect).then(|| layers.thumbnail(index)).flatten();
+            if let Some(texture) = picture {
                 let uv = egui::Rect::from_min_max(egui::Pos2::ZERO, egui::pos2(1.0, 1.0));
                 ui.painter().image(texture, rect, uv, Color32::WHITE);
             } else {
-                // Not drawn yet, or a camera that is off.
+                // Not drawn yet, a file that cannot be read, or a camera that is off.
                 ui.painter().text(rect.center(), egui::Align2::CENTER_CENTER, category_icon(media.category), egui::FontId::proportional(14.0), theme::TEXT_FAINT);
             }
             let color = if selected { theme::ACCENT } else { theme::TEXT_MUTED };
             ui.label(RichText::new(&media.name).color(color));
-            if let Some(error) = media.error() {
+            if show.just_added(index) {
+                ui.label(RichText::new("nouveau").small().color(theme::ACCENT));
+            } else if let Some(error) = media.error() {
                 ui.label(RichText::new(icon::WARNING).color(theme::DANGER)).on_hover_text(error);
             } else if media.user_file().is_some() {
                 ui.label(RichText::new(icon::PENCIL_SIMPLE).small().color(theme::TEXT_FAINT)).on_hover_text("Ton matériau (fichier modifiable)");
@@ -301,6 +314,77 @@ mod tests {
 
     fn button(at: egui::Pos2, pressed: bool) -> egui::Event {
         egui::Event::PointerButton { pos: at, button: egui::PointerButton::Primary, pressed, modifiers: egui::Modifiers::NONE }
+    }
+
+    #[test]
+    fn only_the_thumbnails_on_screen_are_asked_for() {
+        let mut show = Show::empty(Path::new("pas-de-materiaux"));
+        show.library = (0..500).map(|n| crate::media::from_file(Path::new(&format!("/v/{n:03}.mp4"))).unwrap()).collect();
+        show.tab = Tab::Media;
+        let (ctx, mut state, mut layers) = (egui::Context::default(), SidebarState::default(), Layers::default());
+        let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, Vec2::new(320.0, 600.0));
+        for time in 0..3 {
+            layers = Layers::default();
+            let input = egui::RawInput { time: Some(f64::from(time)), screen_rect: Some(screen), ..Default::default() };
+            ctx.run_ui(input, |ui| side_bar(ui, &mut show, &mut state, &layers)).textures_delta.clear();
+        }
+        let asked = layers.asked();
+        assert!(asked.contains(&0) && (5..40).contains(&asked.len()), "{asked:?}");
+    }
+
+    /// The room inside the column's margins when it opens: its tabs make it
+    /// a little wider than `main_panels.rs` asks.
+    const COLUMN: Vec2 = Vec2::new(274.0, 600.0);
+
+    /// The demonstration show, with a long name in each list.
+    fn long_names() -> Show {
+        let mut show = Show::demo(Path::new("pas-de-medias"), Path::new("pas-de-materiaux"));
+        show.surfaces[1].name = "Mur gauche derrière le bar, côté jardin".to_owned();
+        show.groups[0].name = "Toutes les lyres de la scène, face et contre".to_owned();
+        show.outputs[0].name = "Vidéoprojecteur du plafond, côté jardin".to_owned();
+        show
+    }
+
+    /// The texts drawn in the column with `tab` open, and their room.
+    fn column(show: &mut Show, tab: Tab) -> Vec<(String, egui::Rect)> {
+        let (ctx, mut state, layers) = (egui::Context::default(), SidebarState::default(), Layers::default());
+        theme::apply(&ctx);
+        show.tab = tab;
+        let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, COLUMN);
+        let mut output = egui::FullOutput::default();
+        for time in 0..3 {
+            let input = egui::RawInput { time: Some(f64::from(time)), screen_rect: Some(screen), ..Default::default() };
+            output = ctx.run_ui(input, |ui| side_bar(ui, show, &mut state, &layers));
+            output.textures_delta.clear();
+        }
+        crate::off_screen::texts_in(&output)
+    }
+
+    #[test]
+    fn no_text_of_a_list_runs_over_another() {
+        let mut show = long_names();
+        for (tab, name) in [(Tab::Surfaces, "Mur gauche derrière"), (Tab::Groups, "Toutes les lyres"), (Tab::Outputs, "Vidéoprojecteur du plafond")] {
+            let texts = column(&mut show, tab);
+            assert!(texts.iter().any(|(text, _)| text.contains(name)), "{tab:?} lists it");
+            for (i, (a, room)) in texts.iter().enumerate() {
+                assert!(room.right() <= COLUMN.x, "{tab:?}: {a} goes out of the column");
+                for (b, other) in &texts[i + 1..] {
+                    let over = room.intersect(*other);
+                    assert!(over.width() < 1.0 || over.height() < 1.0, "{tab:?}: {a} over {b}");
+                }
+            }
+        }
+    }
+
+    /// `SOFTLIGHT_IMAGES=<folder> cargo test -p softlight images_of`.
+    #[test]
+    fn images_of_the_lists() {
+        let (mut show, mut state, layers) = (long_names(), SidebarState::default(), Layers::default());
+        for (tab, name) in [(Tab::Surfaces, "surfaces"), (Tab::Groups, "groupes"), (Tab::Outputs, "sorties")] {
+            show.tab = tab;
+            let size = COLUMN + Vec2::splat(20.0); // the picture has margins of 10
+            crate::off_screen::picture(&format!("liste-{name}"), size, &[], |ui| side_bar(ui, &mut show, &mut state, &layers));
+        }
     }
 
     #[test]

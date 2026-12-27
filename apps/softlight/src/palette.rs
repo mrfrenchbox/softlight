@@ -190,7 +190,7 @@ fn show_actions(show: &Show, list: &mut Vec<(Action, String, &'static str)>) {
     if show.laser_on {
         list.push((Action::CutLasers, "Couper les lasers".to_owned(), ""));
     }
-    // Like the Delete key: the plan's selection, shown on the plan.
+    // Like the Delete key: the selection, where fixtures are shown.
     if crate::keys::deletes_fixtures(show) {
         list.push((Action::DeleteFixtures, format!("Supprimer les projecteurs sélectionnés ({})", show.selection.len()), "Suppr"));
     }
@@ -436,14 +436,14 @@ mod tests {
     }
 
     #[test]
-    fn deleting_fixtures_is_offered_only_on_the_plan_with_a_selection() {
+    fn deleting_fixtures_is_offered_only_where_the_selection_is_shown() {
         let offered = |show: &Show| actions(show).iter().any(|(action, _, _)| matches!(action, Action::DeleteFixtures));
         let mut show = Show::demo(std::path::Path::new("pas-de-medias"), std::path::Path::new("pas-de-materiaux"));
         assert!(!offered(&show), "nothing selected");
         show.selection = [1, 4].into_iter().collect();
         assert!(offered(&show));
         show.view = crate::model::View::Patch;
-        assert!(!offered(&show), "the Patch view has its own selection and its own « Supprimer »");
+        assert!(offered(&show), "one selection for the plan and the patch");
         show.view = crate::model::View::Outputs;
         assert!(!offered(&show));
     }

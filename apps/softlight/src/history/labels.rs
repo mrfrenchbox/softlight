@@ -7,6 +7,8 @@
 //! Called once per step, when it is made (`step::diff`), on the window's
 //! thread.
 
+use sl_show::Fixture;
+
 use super::edit::{ClipEdit, ListEdit, Pair};
 use super::step::Step;
 use crate::model::{Element, Group};
@@ -17,6 +19,11 @@ use crate::surfaces::Surface;
 
 /// The name when nothing better is known.
 pub const GENERIC: &str = "Modifier le show";
+/// Two steps the same, in metres: every point was moved as much.
+const SAME_STEP: f32 = 1e-4;
+/// A drag turns a surface a little at each frame: at its end, each point is
+/// where one turn would put it but for this part of the surface's size.
+const DRIFT: f32 = 1e-4;
 
 /// The step's name.
 #[must_use]
@@ -37,7 +44,7 @@ pub fn label(step: &Step) -> String {
         step.cues.as_ref().map(|e| clips(e, &CUE)),
         step.timelines.as_ref().map(timelines),
         step.groups.as_ref().map(groups),
-        step.library.as_ref().map(|_| "Ajouter un média"),
+        step.library.as_ref().map(|l| if l.added.len() > 1 { "Ajouter des médias" } else { "Ajouter un média" }),
         (!step.media.is_empty()).then_some("Réglages du média"),
         step.midi.as_ref().map(|m| if m.assignments.is_empty() { "Contrôleurs MIDI" } else { "Assignation MIDI" }),
         step.notes.as_ref().map(|_| "Notes"),
@@ -57,7 +64,7 @@ fn patch(before: &sl_show::Show, after: &sl_show::Show) -> &'static str {
     } else if a.types.len() != b.types.len() {
         "Importer un type de projecteur"
     } else if a.fixtures != b.fixtures {
-        "Adresse DMX"
+        fixtures(&b.fixtures, &a.fixtures)
     } else if before.outputs() != after.outputs() {
         "Destinations DMX"
     } else {
@@ -65,10 +72,22 @@ fn patch(before: &sl_show::Show, after: &sl_show::Show) -> &'static str {
     }
 }
 
-/// What changed of one item: the first of `parts` that differs.
+/// What changed of the patch's fixtures, the same ones before and after:
+/// a mode that does not fit where the fixture is moves it too.
+fn fixtures(before: &[Fixture], after: &[Fixture]) -> &'static str {
+    let count = |differs: fn(&Fixture, &Fixture) -> bool| before.iter().zip(after).filter(|(b, a)| differs(b, a)).count();
+    let kinds = [
+        (count(|b, a| b.mode != a.mode), "Mode du projecteur", "Mode des projecteurs"),
+        (count(|b, a| b.address != a.address), "Adresse DMX", "Adresses DMX"),
+        (count(|b, a| b.name != a.name), "Nom du projecteur", "Noms des projecteurs"),
+    ];
+    kinds.into_iter().find(|(n, ..)| *n > 0).map_or("Patch", |(n, one, several)| if n == 1 { one } else { several })
+}
+
 /// A part of an item, by its name, and whether it differs in two of them.
 type Part<T> = (&'static str, fn(&T, &T) -> bool);
 
+/// What changed of one item: the first of `parts` that differs.
 fn first_of<T>(pair: &Pair<T>, parts: &[Part<T>]) -> Option<&'static str> {
     parts.iter().find(|(_, differs)| differs(&pair.before, &pair.after)).map(|(name, _)| *name)
 }
@@ -114,7 +133,13 @@ fn surfaces(step: &Step) -> Option<&'static str> {
 
 fn surface(pair: &Pair<Surface>) -> Option<&'static str> {
     if pair.before.shape != pair.after.shape {
-        return Some(if moved_whole(&pair.before, &pair.after) { "Déplacer la surface" } else { "Déformer la surface" });
+        return Some(if turned_whole(&pair.before, &pair.after) {
+            "Tourner la surface"
+        } else if moved_whole(&pair.before, &pair.after, SAME_STEP) {
+            "Déplacer la surface"
+        } else {
+            "Déformer la surface"
+        });
     }
     first_of(
         pair,
@@ -130,12 +155,19 @@ fn surface(pair: &Pair<Surface>) -> Option<&'static str> {
     )
 }
 
-/// Whether every handle moved by the same step: the shape was moved, not
-/// reshaped.
-fn moved_whole(before: &Surface, after: &Surface) -> bool {
+/// Whether the shape was turned by hand and not reshaped as well (as
+/// « Remettre droite » does): turned as much, it was already this one.
+fn turned_whole(before: &Surface, after: &Surface) -> bool {
+    let drift = SAME_STEP.max(DRIFT * after.around().size().max_elem());
+    before.turn != after.turn && moved_whole(&before.turned_to(after.turn), after, drift)
+}
+
+/// Whether every handle moved by the same step, within `tolerance` metres:
+/// the shape was moved, not reshaped.
+fn moved_whole(before: &Surface, after: &Surface, tolerance: f32) -> bool {
     let (b, a) = (before.shape.handles(), after.shape.handles());
     let Some(delta) = b.first().zip(a.first()).map(|(b, a)| *a - *b) else { return false };
-    b.len() == a.len() && b.iter().zip(&a).all(|(b, a)| ((*a - *b) - delta).length() < 1e-4)
+    b.len() == a.len() && b.iter().zip(&a).all(|(b, a)| ((*a - *b) - delta).length() < tolerance)
 }
 
 fn outputs(edit: &ListEdit<Output>) -> &'static str {

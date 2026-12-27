@@ -406,7 +406,7 @@ fn set_surface_media(show: &mut Show, surface: &str, media: Option<&str>) -> Res
     };
     // As the inspector's list: in the live state, not held by hand (a cue
     // bringing another media must still show over it).
-    show.live.set(Setting::SurfaceMedia(i), Value::Media(chosen));
+    show.play_on(i, chosen);
     let name = chosen.map_or_else(|| "rien".to_owned(), |m| format!("« {} »", show.library[m].name));
     Ok(format!("{name} sur la surface « {} »", show.surfaces[i].name))
 }

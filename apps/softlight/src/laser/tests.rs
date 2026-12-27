@@ -235,7 +235,7 @@ fn images_of_the_lasers() {
     // The inspector of the laser, the scene asking for its light.
     lit(&mut show);
     show.selection = std::iter::once(0).collect();
-    crate::off_screen::picture("laser-inspecteur", Vec2::new(380.0, 640.0), &[], |ui| crate::inspector_fixtures::fixtures_panel(ui, &mut show, &mut crate::inspector_fixtures::pins::Pins::default()));
+    crate::off_screen::picture("laser-inspecteur", Vec2::new(380.0, 640.0), &[], |ui| crate::inspector_fixtures::fixtures_panel(ui, &mut show, &mut patch, &mut crate::inspector_fixtures::pins::Pins::default()));
     // The plan: the two lasers, cut then lit.
     show.output.set(Setting::FixtureIntensity(2), Value::Number(1.0));
     show.output.set(Setting::Attr(2, Attribute::Pan), Value::Number(0.3));
@@ -304,4 +304,51 @@ fn the_right_click_of_the_laser_button_assigns_a_control_that_cuts_them() {
     }
     assert_eq!(show.midi_learn.as_ref().map(|target| target.key.as_str()), Some("laser:cut"), "the next control moved will cut them");
     assert!(!show.laser_on && !crate::laser_ui::asking(&ctx), "the right-click neither lights them nor asks to");
+}
+
+/// A ShowNET laser in mode `mode` at channel 1, everything a scene can ask
+/// of it at full: every row it is offered.
+fn shownet(mode: usize) -> (Show, sl_show::Show) {
+    let mut show = Show::empty(Path::new("pas-de-materiaux"));
+    let mut patch = sl_show::Show::new();
+    add(&mut show, &mut patch, vec![fixture(1, builtin::SHOWNET, mode, 1, "Jardin")], Kind::LedBar, &GroupChoice::Without).unwrap();
+    crate::real_types::sync(&mut show, &patch);
+    (show, patch)
+}
+
+#[test]
+fn a_shownet_laser_is_dark_until_the_switch_then_follows_intensity_and_colour() {
+    for (mode, channels) in [(0, 19), (1, 34)] {
+        let (mut show, patch) = shownet(mode);
+        assert!(show.is_laser(0), "known by its name");
+        show.output.set(Setting::FixtureIntensity(0), Value::Number(1.0));
+        show.output.set(Setting::FixtureColor(0), Value::Color(egui::Color32::from_rgb(255, 0, 0)));
+        show.output.set(Setting::Attr(0, Attribute::Gobo1), Value::Number(1.0));
+        assert_eq!(levels(&dmx(&mut show, &patch), 1..=channels), vec![0; usize::from(channels)], "cut");
+        show.light_lasers();
+        let sent = levels(&dmx(&mut show, &patch), 1..=channels);
+        assert_eq!(sent[..2], [255, 255], "its intensity, its pattern");
+        if mode == 1 {
+            assert_eq!(sent[2..9], [128, 128, 0, 128, 0, 128, 0], "normal speed, centred, straight");
+            assert_eq!(sent[12..16], [255, 255, 0, 0], "the scene's red");
+        }
+        show.output.set(Setting::FixtureIntensity(0), Value::Number(0.0));
+        assert_eq!(levels(&dmx(&mut show, &patch), 1..=1), [0]);
+    }
+}
+
+#[test]
+fn nothing_a_show_asks_reaches_the_settings_of_a_shownet_laser() {
+    for (mode, rows, left) in [(0, 13, 14..=17), (1, 11, 18..=34)] {
+        let (mut show, patch) = shownet(mode);
+        show.light_lasers();
+        let offered: Vec<Attribute> = Attribute::ALL.into_iter().filter(|a| show.has_attribute(0, *a)).collect();
+        assert_eq!(offered.len(), rows, "every line of the chart but those left alone has its row: {offered:?}");
+        for attribute in offered {
+            show.output.set(Setting::Attr(0, attribute), Value::Number(1.0));
+        }
+        show.output.set(Setting::FixtureIntensity(0), Value::Number(1.0));
+        let sent = levels(&dmx(&mut show, &patch), left.clone());
+        assert!(sent.iter().all(|v| *v == 0), "{left:?}: {sent:?}");
+    }
 }

@@ -23,6 +23,8 @@ const MOST: usize = 16;
 /// A section of the fixtures' inspector.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Section {
+    /// « Fiche »: name, type, mode and DMX address (`card.rs`).
+    Card,
     /// A family's section (Dimmer, Position, Couleur, Gobo, Faisceau).
     Family(Family),
     /// « Laser », for a selection of lasers.
@@ -31,7 +33,8 @@ pub enum Section {
 
 /// The sections that can be pinned, with their key in the preferences
 /// file; Focus and Autres have no section of their own.
-const SECTIONS: [(Section, &str); 6] = [
+const SECTIONS: [(Section, &str); 7] = [
+    (Section::Card, "fiche"),
     (Section::Family(Family::Dimmer), "dimmer"),
     (Section::Family(Family::Position), "position"),
     (Section::Family(Family::Color), "couleur"),
@@ -45,6 +48,7 @@ impl Section {
     #[must_use]
     pub const fn title(self) -> &'static str {
         match self {
+            Self::Card => "Fiche",
             Self::Family(family) => family.label(),
             Self::Laser => "Laser",
         }
@@ -189,6 +193,9 @@ mod tests {
         assert!(pinned.has_section(color) && pinned.has_row(Attribute::Zoom) && !pinned.has_row(Attribute::Gobo1));
         assert_eq!(pinned.with_section_toggled(Section::Family(Family::Focus)), pinned, "Focus has no section");
         assert_eq!(pinned.with_section_toggled(color).sections(), [Section::Laser]);
+        let card = Pins::default().with_section_toggled(Section::Card);
+        assert_eq!(card.written().1, json!(["fiche"]));
+        assert_eq!(Pins::read(None, Some(&json!(["fiche"]))), card);
     }
 
     #[test]

@@ -12,7 +12,7 @@ Décidée avec l'utilisateur le 24 décembre 2026, après la soirée du 20 déce
 | 2 | Tempo qui ne saute plus au double ni à la moitié | Fluidité | dans `main` le 24 décembre, à essayer avec de la musique |
 | 3 | Choix des médias : grande grille d'images | Ergonomie | dans `main` le 24 décembre, à essayer à l'écran |
 | 4 | Scènes et cues : banques à la MadMapper | Ergonomie | dans `main` le 24 décembre, essayé et validé par l'utilisateur |
-| 5 | Dessin et calage, panneau de réglages, lumières et patch | Ergonomie | dessin et calage, et panneau de réglages (croquis B) dans `main` le 26 décembre, à essayer ; **lumières et patch : à choisir** (`vagues/propositions-2026-12-25.md`, section 6) |
+| 5 | Dessin et calage, panneau de réglages, lumières et patch | Ergonomie | dessin et calage, et panneau de réglages (croquis B) dans `main` le 26 décembre, à essayer ; lumières et patch codé le 26 décembre, dans `main` le 27, à essayer (`vagues/suite-2026-12-26.md`, lot B) |
 | 6 | Entrées vidéo (caméra, NDI), laser, visualiseur 3D | Nouveautés | caméras et laser DMX dans `main` le 26 décembre, à essayer ; **NDI, laser de dessin et 3D : pas commencés** (`plan-vague3.md` 4.6 à 4.10) |
 | 7 | Télécommande téléphone, son des vidéos, grande timeline | Nouveautés | dans `main` le 26 décembre, à essayer ; **appli Android : pas commencée** (`plan-vague3.md` 4.8) |
 
@@ -115,7 +115,7 @@ Tous retenus par l'utilisateur. **Dessin et calage d'abord** (choisi le 24 déce
   - loupe à côté du point pendant qu'il bouge ;
   - sur le vrai mur, avec « Curseur sur les sorties » (C) : la croix sur le point et le contour de la forme.
 - **Panneau de réglages** : la colonne de droite. Croquis B choisi le 25 décembre (les réglages épinglés en haut, le reste replié, MIDI et tempo dans le clic droit) ; dans `main` depuis le 26 décembre, à essayer (`vagues/suite-2026-12-25.md`, étape 9).
-- **Lumières et patch** : ajouter, adresser et régler les projecteurs, faire bouger les lyres. Deux croquis et les questions : `vagues/propositions-2026-12-25.md`, section 6.
+- **Lumières et patch** : ajouter, adresser et régler les projecteurs, faire bouger les lyres. Croquis validé le 26 décembre, puis codé sur une branche, à essayer : la fiche dans la colonne de droite, une seule sélection, la carte de l'univers (`vagues/suite-2026-12-26.md`, lot B).
 
 ## 3. Autres corrections venues de la soirée du 20 décembre
 
@@ -135,17 +135,17 @@ Aucun compte rendu ne parle de : tubes et barres tournés sur le plan, mode invi
 
 ## 5. Ce qui manque
 
-Préparé le 26 décembre 2026, à la demande de l'utilisateur. **Rien n'est codé avant son oui.** Croquis, détail et pièges trouvés dans le code : `vagues/suite-2026-12-26.md`. L'ordre est proposé, pas encore validé.
+Préparé le 26 décembre 2026, à la demande de l'utilisateur. **Rien n'est codé avant son oui** : le même jour, il a validé les croquis des lots 1, 2 et 4. Croquis, détail et pièges trouvés dans le code : `vagues/suite-2026-12-26.md`.
 
 | Ordre | Lot | Pourquoi | Taille | Attend |
 |---|---|---|---|---|
-| 1 | **A1. Ajouter des médias par un bouton** (fichiers, dossier entier) | Sur son PC Linux, aucun moyen d'ajouter une vidéo soi-même ; 471 boucles à y mettre | petit | son oui |
-| 2 | **A2. Tourner une surface à la main** ; A3, la liste des surfaces lisible | Demandé le 25 décembre pour le masque du vidéoprojecteur | petit à moyen | son oui |
-| 3 | **Essai pas à pas** avec lui, puis corrections | Rien de ce qui a été écrit le 25 décembre n'a de compte rendu | selon ce qu'on trouve | un moment ensemble |
-| 4 | **B. Lumières et patch** : une seule sélection, nom et mode changés sans supprimer, carte de l'univers | Dernier écran de l'ergonomie (2.3) | moyen | croquis à choisir |
-| 5 | **C1. Appli Android** pour ses téléphones | Choisie le 25 décembre | moyen | sa clé de signature |
+| 1 | **A1. Ajouter des médias par un bouton** (fichiers, dossier entier) | Sur son PC Linux, aucun moyen d'ajouter une vidéo soi-même ; 471 boucles à y mettre | petit | codé, à essayer avec lui |
+| 2 | **A2. Tourner une surface à la main** ; A3, la liste des surfaces lisible | Demandé le 25 décembre pour le masque du vidéoprojecteur | petit à moyen | codés, à essayer avec lui |
+| 3 | **Essai pas à pas** avec lui, puis corrections | Rien de ce qui a été écrit les 25 et 26 décembre n'a de compte rendu (`vagues/essai-nuit-2026-12-25.md`, `vagues/essai-suite-2026-12-26.md`) | selon ce qu'on trouve | un moment ensemble |
+| 4 | **B. Lumières et patch** : une seule sélection, nom et mode changés sans supprimer, carte de l'univers | Dernier écran de l'ergonomie (2.3) | moyen | codé, à essayer avec lui |
+| 5 | **C1. Appli Android** pour ses téléphones | Choisie le 25 décembre | moyen | commencée le 27 décembre : l'annonce de softlight et l'appli sont codées (branche `suite/annonce-reseau`), jamais essayées sur un téléphone ; sa clé de signature |
 | 6 | **C2. Voir le show en 3D** avec BlenderDMX | Choisi le 25 décembre | gros | à quoi il servira d'abord |
-| 7 | **C3, C4. NDI et autres sources, laser de dessin** | Proposés, sans réponse | moyen à gros | son matériel |
+| 7 | **C3, C4. NDI et autres sources, laser de dessin** | Il a un laser ILDA en USB, une caméra réseau ou NDI, Spout | moyen à gros | lesquels exactement, puis un croquis |
 | 8 | **D. Petites idées** | Section 7 des propositions | petit | son choix |
 
 À part : **E. la bêta** Windows et Mac, [publiée le 26 décembre](https://github.com/mrfrenchbox/softlight/releases/tag/beta-2026-12-26). Et plus tard, ce que le cahier des charges prévoit encore (lot F).

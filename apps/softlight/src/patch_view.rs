@@ -10,24 +10,34 @@
 //! channel 512 is not applied, its row says why. « DIP » shows the
 //! switches to push up on the fixture for its address (`dip.rs`).
 //!
-//! One rule both ways: « Supprimer » (or the Delete key) takes the
-//! selected fixtures out of the patch and off the plan, through the same
-//! question, undo step and refusals as on the plan (`fixture_delete`).
-//! « Dépatcher » only takes the address away: the fixture stays in the
-//! patch and on the plan. The plan's fixtures « hors patch » are listed
-//! under the table, where they can be deleted too (`off_patch.rs`). Live
-//! locks the patch (`Show::patch_editable`): those buttons are greyed,
-//! with a hint.
+//! One selection for the plan, the lists and this view
+//! (`Show::selection`): a click on a row's number or name selects the
+//! fixture everywhere, and the inspector shows its card, where its name
+//! and its mode change (`inspector_fixtures/card.rs`). « Localiser », on
+//! each row, makes it flash on the plan.
 //!
-//! `patch_view` is drawn by `DesignApp::central_view` (`main.rs`) every
-//! frame while the Patch view is shown, on the window's thread. Each frame
-//! the table reads the patch's fixture list in place, after one pass over
-//! the canvas elements for the « Canevas » column; a change asked by a row
-//! is applied once the table is drawn. The add dialog is not drawn here
-//! but by `DesignApp::draw_panels`, whatever the view (`add_fixtures`).
+//! One rule both ways: « Supprimer » (or the Delete key, `keys.rs`) takes
+//! the selected fixtures out of the patch and off the plan, through the
+//! same question, undo step and refusals as on the plan
+//! (`fixture_delete`). « Dépatcher » only takes the address away: the
+//! fixture stays in the patch and on the plan. A fixture of the patch that
+//! is on no plan (an old show) cannot be selected: its row has its own
+//! « Supprimer ». The plan's fixtures « hors patch » are listed under the
+//! table, where they can be deleted too (`off_patch.rs`). Live locks the
+//! patch (`Show::patch_editable`): those buttons are greyed, with a hint;
+//! selecting and locating still work.
+//!
+//! `patch_view` is drawn by `DesignApp::central_view` (`main_panels.rs`)
+//! every frame while the Patch view is shown, on the window's thread. Each
+//! frame the table reads the patch's fixture list in place, after one pass
+//! over the canvas elements for the « Canevas » column; the address change
+//! asked by a row is applied once the table is drawn. The add dialog is not
+//! drawn here but by `DesignApp::draw_panels`, whatever the view
+//! (`add_fixtures`).
 
-mod address;
-mod dip;
+pub mod address;
+pub mod dip;
+mod map;
 mod off_patch;
 
 use std::collections::HashMap;
@@ -51,10 +61,10 @@ const COLUMNS: [&str; 10] = ["N°", "Nom", "Type", "Mode", "Univers", "Adresse",
 /// put in place (`DesignApp::replace_show`).
 #[derive(Debug, Default)]
 pub struct PatchViewState {
-    /// Selected fixtures, in the order they were clicked.
-    selection: Vec<FixtureId>,
     /// The add dialog, while it is open.
     pub add: Option<AddDialog>,
+    /// The map of a universe, above the table.
+    map: map::MapState,
     /// Last message: text, whether it is an error.
     pub message: Option<(String, bool)>,
     /// The last address refused, said next to its row until the next
@@ -66,54 +76,43 @@ pub struct PatchViewState {
     broken: dip::Broken,
 }
 
-/// The canvas tabs whose elements drive one patch fixture.
-#[derive(Debug, Default, Clone, Copy)]
-struct Tabs {
-    /// An element in Lyres drives it.
-    moving: bool,
-    /// An element in Fixes drives it.
-    fixed: bool,
-}
+/// The plan's fixtures that drive each fixture of the patch, by its
+/// number.
+type OnPlan = HashMap<u32, Vec<usize>>;
 
-impl Tabs {
-    /// The « Canevas » column's text, without allocating.
-    const fn label(self) -> &'static str {
-        match (self.moving, self.fixed) {
-            (true, true) => "Lyres, Fixes",
-            (true, false) => kind_label(Kind::MovingHead),
-            (false, true) => kind_label(Kind::LedBar),
-            (false, false) => "—",
+/// `OnPlan` as the plan is now: one pass over the elements.
+fn on_plan(show: &Show) -> OnPlan {
+    let mut plan = OnPlan::new();
+    for (index, element) in show.elements.iter().enumerate() {
+        if let Some(number) = element.fixture {
+            plan.entry(number).or_default().push(index);
         }
     }
+    plan
 }
 
-/// For each patch fixture number, the canvas tabs driving it: one pass
-/// over the elements.
-fn tabs_by_number(show: &Show) -> HashMap<u32, Tabs> {
-    let mut tabs: HashMap<u32, Tabs> = HashMap::new();
-    for element in &show.elements {
-        let Some(number) = element.fixture else { continue };
-        let entry = tabs.entry(number).or_default();
-        match element.kind {
-            Kind::MovingHead => entry.moving = true,
-            Kind::LedBar => entry.fixed = true,
-        }
+/// The tabs where these fixtures of the plan are, for « Canevas ».
+fn tabs(show: &Show, fixtures: &[usize]) -> &'static str {
+    let has = |kind| fixtures.iter().any(|i| show.elements.get(*i).is_some_and(|e| e.kind == kind));
+    match (has(Kind::MovingHead), has(Kind::LedBar)) {
+        (true, true) => "Lyres, Fixes",
+        (true, false) => kind_label(Kind::MovingHead),
+        (false, true) => kind_label(Kind::LedBar),
+        (false, false) => "—",
     }
-    tabs
 }
 
 /// The view: toolbar, last message, then the table (or a hint while the
-/// patch is empty) and the plan's fixtures « hors patch ». `show` is only
-/// read: the Live lock, the canvas column and the fixtures off the patch.
-pub fn patch_view(ui: &mut Ui, show: &Show, patch: &mut sl_show::Show, state: &mut PatchViewState) {
-    state.selection.retain(|id| patch.patch().fixture(*id).is_some());
+/// patch is empty) and the plan's fixtures « hors patch ».
+pub fn patch_view(ui: &mut Ui, show: &mut Show, patch: &mut sl_show::Show, state: &mut PatchViewState) {
     let editable = show.patch_editable();
-    egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
+    // Sideways too: on a small screen the last columns are past the edge.
+    egui::ScrollArea::both().auto_shrink([false, false]).show(ui, |ui| {
         ui.add_space(theme::UNIT * 2.0);
         ui.horizontal(|ui| {
             ui.add_space(theme::UNIT * 3.0);
             ui.vertical(|ui| {
-                toolbar(ui, patch, state, editable);
+                toolbar(ui, show, patch, state, editable);
                 if !editable {
                     ui.label(RichText::new(PATCH_LOCKED).small().color(theme::TEXT_FAINT));
                 }
@@ -124,7 +123,10 @@ pub fn patch_view(ui: &mut Ui, show: &Show, patch: &mut sl_show::Show, state: &m
                 if patch.patch().fixtures.is_empty() {
                     ui.label(RichText::new("Aucun projecteur dans le patch. « Ajouter » : un type intégré ou le fichier GDTF du fabricant ; ils apparaissent aussi sur le canevas, dans l'onglet choisi.").color(theme::TEXT_FAINT));
                 } else {
-                    table(ui, show, patch, state, editable);
+                    let plan = on_plan(show);
+                    map::universe_map(ui, show, patch.patch(), &plan, &mut state.map);
+                    ui.add_space(theme::UNIT);
+                    table(ui, show, patch, state, (&plan, editable));
                 }
                 off_patch::section(ui, show, patch.patch(), editable);
             });
@@ -134,9 +136,10 @@ pub fn patch_view(ui: &mut Ui, show: &Show, patch: &mut sl_show::Show, state: &m
 
 /// Title and count, Ajouter (the add dialog, on a « Lyre basique »; its
 /// canvas tab follows the type chosen), Supprimer (the selection, from the
-/// patch and the plan; the Delete key too). Undo and redo are the show's
-/// (Ctrl+Z, Ctrl+Y, ☰ menu). Greyed while the patch is locked.
-fn toolbar(ui: &mut Ui, patch: &sl_show::Show, state: &mut PatchViewState, editable: bool) {
+/// patch and the plan, as the Delete key: `keys::deletes_fixtures`). Undo
+/// and redo are the show's (Ctrl+Z, Ctrl+Y, ☰ menu). Greyed while the
+/// patch is locked.
+fn toolbar(ui: &mut Ui, show: &Show, patch: &sl_show::Show, state: &mut PatchViewState, editable: bool) {
     ui.horizontal(|ui| {
         ui.label(RichText::new(format!("{}  Patch · {} projecteur(s)", icon::PLUGS_CONNECTED, patch.patch().fixtures.len())).heading());
         ui.add_space(theme::UNIT * 2.0);
@@ -154,17 +157,16 @@ fn toolbar(ui: &mut Ui, patch: &sl_show::Show, state: &mut PatchViewState, edita
         if ui.add_enabled(editable, egui::Button::new("4 Pars")).on_hover_text("Ouvre l'ajout avec 4 projecteurs LED RGB déjà choisis").clicked() {
             state.add = Some(AddDialog::quick(patch, Kind::LedBar, 4));
         }
-        let remove = egui::Button::new(format!("{} Supprimer", icon::TRASH)).shortcut_text("Suppr");
+        let selected = crate::keys::deletes_fixtures(show);
+        let count = if selected { format!(" ({})", show.selection.len()) } else { String::new() };
+        let remove = egui::Button::new(format!("{} Supprimer{count}", icon::TRASH)).shortcut_text("Suppr");
         let clicked = ui
-            .add_enabled(editable && !state.selection.is_empty(), remove)
+            .add_enabled(editable && selected, remove)
             .on_hover_text("Supprime la sélection du patch et du plan, comme « Supprimer » sur le plan : même question, Ctrl+Z les remet. Pour garder un projecteur sur le plan sans adresse : « Dépatcher » sur sa ligne.")
             .on_disabled_hover_text(if editable { "Sélectionne d'abord des projecteurs (clic sur leur numéro ou leur nom ; Ctrl ou Maj pour en ajouter)" } else { PATCH_LOCKED })
             .clicked();
-        // The Delete key, unless a field or a question has the keyboard.
-        let free = !ui.ctx().egui_wants_keyboard_input() && ui.ctx().memory(|m| m.top_modal_layer().is_none());
-        let key = editable && free && crate::keys::delete_key_pressed(ui.ctx());
-        if (clicked || key) && !state.selection.is_empty() {
-            crate::fixture_delete::request_from_patch(ui.ctx(), state.selection.iter().copied());
+        if clicked {
+            crate::fixture_delete::request(ui.ctx(), show.selection.iter().copied());
         }
     });
 }
@@ -172,8 +174,7 @@ fn toolbar(ui: &mut Ui, patch: &sl_show::Show, state: &mut PatchViewState, edita
 /// The table, read from the patch in place, under its column titles; the
 /// change a row asked for (an address, patch or unpatch) is applied after
 /// it.
-fn table(ui: &mut Ui, show: &Show, patch: &mut sl_show::Show, state: &mut PatchViewState, editable: bool) {
-    let tabs = tabs_by_number(show);
+fn table(ui: &mut Ui, show: &mut Show, patch: &mut sl_show::Show, state: &mut PatchViewState, (plan, editable): (&OnPlan, bool)) {
     // Taken out while the rows borrow the state.
     let mut cache = std::mem::take(&mut state.warnings);
     let warnings = cache.of(patch);
@@ -185,14 +186,14 @@ fn table(ui: &mut Ui, show: &Show, patch: &mut sl_show::Show, state: &mut PatchV
         ui.end_row();
         let read = patch.patch();
         for fixture in &read.fixtures {
-            select_cells(ui, state, fixture);
+            let driving = plan.get(&fixture.id.0).map_or(&[][..], Vec::as_slice);
+            select_cells(ui, show, fixture, driving);
             let footprint = type_cells(ui, read, fixture, show.real_types.drives_laser(fixture.id.0));
             let row = Row { fixture, footprint, editable, warning: warnings.get(&fixture.id).map(String::as_str) };
             if let Some(change) = address_cells(ui, read, state, &row) {
                 asked = Some(change);
             }
-            let on_canvas = tabs.get(&fixture.id.0).copied().unwrap_or_default();
-            ui.label(if on_canvas.moving || on_canvas.fixed { RichText::new(on_canvas.label()) } else { RichText::new(on_canvas.label()).color(theme::TEXT_FAINT) });
+            plan_cell(ui, show, &row, driving);
             warning_cell(ui, state, &row);
             ui.end_row();
         }
@@ -203,20 +204,56 @@ fn table(ui: &mut Ui, show: &Show, patch: &mut sl_show::Show, state: &mut PatchV
     }
 }
 
-/// Number and name, each a cell: a click selects the fixture alone; Ctrl
-/// or Shift adds or removes it.
-fn select_cells(ui: &mut Ui, state: &mut PatchViewState, fixture: &sl_show::Fixture) {
-    let selected = state.selection.contains(&fixture.id);
-    let number = ui.selectable_label(selected, format!("{:>4}", fixture.id.0));
-    let name = ui.selectable_label(selected, &fixture.name);
-    if number.clicked() || name.clicked() {
-        let modifiers = ui.input(|i| i.modifiers);
-        match (modifiers.command || modifiers.shift, selected) {
-            (true, true) => state.selection.retain(|s| *s != fixture.id),
-            (true, false) => state.selection.push(fixture.id),
-            (false, _) => state.selection = vec![fixture.id],
+/// Number and name, each a cell that selects the plan's fixtures `driving`
+/// this one. On no plan, there is nothing to select: greyed.
+fn select_cells(ui: &mut Ui, show: &mut Show, fixture: &sl_show::Fixture, driving: &[usize]) {
+    let number = format!("{:>4}", fixture.id.0);
+    for text in [&number, &fixture.name] {
+        if driving.is_empty() {
+            ui.add_enabled(false, egui::Button::selectable(false, text)).on_disabled_hover_text("Dans le patch, mais pas sur le plan : rien ne le pilote");
+        } else {
+            selecting_text(ui, show, driving, text);
         }
     }
+}
+
+/// A text that selects these fixtures of the plan.
+fn selecting_text(ui: &mut Ui, show: &mut Show, fixtures: &[usize], text: &str) {
+    let selected = fixtures.iter().any(|i| show.is_selected(*i));
+    if ui.selectable_label(selected, text).clicked() {
+        show.click_fixtures(fixtures, adding(ui));
+    }
+}
+
+/// Whether a click adds to the selection, or takes out of it: Ctrl or
+/// Shift held, as on the plan.
+fn adding(ui: &Ui) -> bool {
+    ui.input(|i| i.modifiers.command || i.modifiers.shift)
+}
+
+/// A row's « Localiser », which makes these fixtures of the plan flash.
+fn locate_button(ui: &mut Ui, show: &mut Show, fixtures: &[usize]) {
+    if crate::widgets::icon_button(ui, icon::CROSSHAIR, "Localiser : le faire clignoter sur le plan", false).clicked() {
+        show.select_unless_selected(fixtures);
+        crate::fixture_menu::locate(ui.ctx(), show, fixtures.iter().copied());
+    }
+}
+
+/// « Canevas »: « Localiser » and the tab where the fixture is; for one on
+/// no plan, « Supprimer ».
+fn plan_cell(ui: &mut Ui, show: &mut Show, row: &Row<'_>, driving: &[usize]) {
+    ui.horizontal(|ui| {
+        if !driving.is_empty() {
+            locate_button(ui, show, driving);
+            ui.label(tabs(show, driving));
+            return;
+        }
+        ui.label(RichText::new("—").color(theme::TEXT_FAINT));
+        let delete = egui::Button::new(RichText::new("Supprimer").small());
+        if ui.add_enabled(row.editable, delete).on_hover_text("Le retirer du patch : il n'est pas sur le plan, rien ne le pilote").on_disabled_hover_text(PATCH_LOCKED).clicked() {
+            crate::fixture_delete::request_from_patch(ui.ctx(), [row.fixture.id]);
+        }
+    });
 }
 
 /// Type and mode (warned when its light cannot be set; a laser's is, by
@@ -232,7 +269,7 @@ fn type_cells(ui: &mut Ui, patch: &sl_show::Patch, fixture: &sl_show::Fixture, l
         }
         Some(mode) if !crate::patch_bridge::light_controllable(mode) => {
             ui.label(RichText::new(format!("{} {}", icon::WARNING, mode.name)).color(theme::WARN))
-                .on_hover_text("Ni gradateur, ni couleur, ni blanc dans ce mode : softlight ne peut pas régler sa lumière (ni le master ni le noir n'agissent). Choisis un autre mode si le projecteur en a un.");
+                .on_hover_text("Ni gradateur, ni couleur, ni blanc dans ce mode : softlight ne peut pas régler sa lumière (ni le master ni le noir n'agissent). Choisis un autre mode dans sa fiche, à droite, s'il en a un.");
             mode.footprint()
         }
         Some(mode) => {
@@ -268,18 +305,19 @@ fn address_cells(ui: &mut Ui, patch: &sl_show::Patch, state: &mut PatchViewState
         ui.label(RichText::new("—").color(theme::TEXT_FAINT));
         ui.label(RichText::new("—").color(theme::TEXT_FAINT));
         ui.label(RichText::new(span_text(None, row.footprint)).color(theme::TEXT_MUTED));
-        if ui.add_enabled(row.editable, small("Patcher")).on_hover_text("Lui donner la première adresse libre de l'univers 1").on_disabled_hover_text(PATCH_LOCKED).clicked() {
-            match patch.first_free(1, row.footprint) {
-                Some(free) => return Some(Command::SetAddress(id, Some(free))),
-                None => state.refused = Some((id, "Plus de place dans l'univers 1 : choisis l'adresse à la main".to_owned())),
-            }
-        }
-        return None;
+        let patched = ui.add_enabled(row.editable, small("Patcher")).on_hover_text("Lui donner la première place libre").on_disabled_hover_text(PATCH_LOCKED).clicked();
+        let free = patched.then(|| crate::fixture_change::first_place(patch, &[id], 1)).flatten();
+        return free.map(|at| Command::SetAddress(id, Some(at)));
     };
-    let (shown, asked) = address::address_fields(ui, row.fixture, address, row.footprint, row.editable);
-    let preview = (shown != address).then(|| address::problem(patch, row.fixture, shown)).flatten();
+    let hint = format!("Adresse de départ dans l'univers, de 1 à 512 : le projecteur prend ses {} canaux à partir d'elle", row.footprint);
+    let (shown, asked) = address::address_fields(ui, ui.id().with(("adresse", id)), address, &hint, false, row.editable);
+    let moved = (shown != address).then(|| address::problem(patch, row.fixture, shown));
     let span = RichText::new(span_text(Some(shown), row.footprint));
-    ui.label(if preview.is_some() { span.color(theme::WARN) } else { span });
+    // Said here too: on a small screen the warnings are past the edge.
+    match moved.as_ref().map_or(row.warning, Option::as_deref) {
+        Some(why) => ui.label(span.color(theme::WARN)).on_hover_text(why),
+        None => ui.label(span),
+    };
     let (spared, unpatch) = ui
         .horizontal(|ui| {
             let spared = dip::dip_button(ui, patch, row.fixture, address, &mut state.broken, row.editable);
@@ -332,53 +370,4 @@ fn apply(patch: &mut sl_show::Show, command: Command, state: &mut PatchViewState
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use std::path::Path;
-
-    #[test]
-    fn the_canvas_column_is_worked_out_in_one_pass() {
-        let mut show = Show::demo(Path::new("pas-de-medias"), Path::new("pas-de-materiaux"));
-        let head = show.kind_members(Kind::MovingHead).next().unwrap();
-        let bar = show.kind_members(Kind::LedBar).next().unwrap();
-        show.elements[head].fixture = Some(7);
-        show.elements[bar].fixture = Some(7);
-        let other = show.kind_members(Kind::LedBar).nth(1).unwrap();
-        show.elements[other].fixture = Some(8);
-        let tabs = tabs_by_number(&show);
-        assert_eq!(tabs.get(&7).map(|t| t.label()), Some("Lyres, Fixes"));
-        assert_eq!(tabs.get(&8).map(|t| t.label()), Some("Fixes"));
-        assert_eq!(tabs.get(&9).copied().unwrap_or_default().label(), "—");
-    }
-
-    /// One frame of the view, then the deletion served as the window does.
-    fn frame(ctx: &egui::Context, show: &mut Show, patch: &mut sl_show::Show, state: &mut PatchViewState, events: Vec<egui::Event>) {
-        let input = egui::RawInput { events, screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1400.0, 800.0))), ..Default::default() };
-        let mut output = ctx.run_ui(input, |ui| {
-            patch_view(ui, show, patch, state);
-            crate::fixture_delete::serve(ui.ctx(), show, patch, true);
-        });
-        output.textures_delta.clear();
-    }
-
-    #[test]
-    fn the_delete_key_asks_the_same_question_then_deletes_from_the_patch_and_the_plan() {
-        let mut show = Show::demo(Path::new("pas-de-medias"), Path::new("pas-de-materiaux"));
-        let mut patch = sl_show::Show::new();
-        let at = |channel| Some(Address { universe: 1, channel });
-        let bar = |id: u32, channel| sl_show::Fixture { id: FixtureId(id), name: format!("Barre {id}"), fixture_type: sl_show::builtin::RGB, mode: 0, address: at(channel), position: sl_show::Position::default() };
-        crate::patch_bridge::add(&mut show, &mut patch, vec![bar(1, 1), bar(2, 4)], Kind::LedBar, &crate::patch_bridge::GroupChoice::Without).unwrap();
-        let count = show.elements.len();
-        let ctx = egui::Context::default();
-        let mut state = PatchViewState { selection: vec![FixtureId(2)], ..PatchViewState::default() };
-        let tap = |key: egui::Key, pressed: bool| egui::Event::Key { key, physical_key: Some(key), pressed, repeat: false, modifiers: egui::Modifiers::NONE };
-        frame(&ctx, &mut show, &mut patch, &mut state, vec![tap(egui::Key::Delete, true), tap(egui::Key::Delete, false)]);
-        assert!(crate::fixture_delete::asking(&ctx), "the question first");
-        assert_eq!(show.elements.len(), count);
-        frame(&ctx, &mut show, &mut patch, &mut state, vec![tap(egui::Key::Enter, true), tap(egui::Key::Enter, false)]);
-        assert_eq!(show.elements.len(), count - 1, "off the plan");
-        assert!(patch.patch().fixture(FixtureId(2)).is_none() && patch.patch().fixture(FixtureId(1)).is_some());
-        frame(&ctx, &mut show, &mut patch, &mut state, Vec::new());
-        assert!(state.selection.is_empty(), "the selection followed");
-    }
-}
+mod tests;

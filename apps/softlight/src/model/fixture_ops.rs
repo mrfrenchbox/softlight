@@ -40,21 +40,13 @@ impl Show {
         });
         // The live state, the output, the fade, the holds, the selection.
         self.renumber_playing(&places);
-        let setting = |s: Setting| places.setting(s);
-        for state in self.scenes.iter_mut().map(|s| &mut s.state).chain(self.cues.iter_mut().map(|c| &mut c.state)) {
-            *state = state.rebound(setting);
-        }
-        for lanes in self.all_lanes_mut() {
-            lanes.retain_mut(|lane| setting(lane.setting).map(|to| lane.setting = to).is_some());
-        }
+        self.rebind_stored(|s| places.setting(s));
         for group in &mut self.groups {
             group.members.retain_mut(|member| match member {
                 Member::Fixture(i) => places.fixtures.place(*i).map(|to| *i = to).is_some(),
                 Member::Surface(_) => true,
             });
         }
-        self.midi_map.rebind_settings(setting);
-        self.midi_map.fixtures_renumbered(|i| places.fixtures.place(i));
         self.real_types.outdated();
         gone
     }

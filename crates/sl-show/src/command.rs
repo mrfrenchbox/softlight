@@ -2,9 +2,9 @@
 //! its exact opposite, which puts everything back when a later one of the
 //! same `Batch` is refused.
 //!
-//! The window builds commands on user actions (patch view, add dialog,
-//! GDTF import, Interfaces view's destinations) and gives them to
-//! `Show::apply`. All on the window's thread.
+//! The window builds commands on user actions (patch view, a fixture's
+//! card, add dialog, GDTF import, Interfaces view's destinations) and
+//! gives them to `Show::apply`. All on the window's thread.
 
 use crate::fixture_type::{Attribute, FixtureType};
 use crate::outputs::OutputSettings;
@@ -27,6 +27,11 @@ pub enum Command {
     /// Patches a fixture at an address (checked as for `AddFixture`), or
     /// unpatches it (`None`).
     SetAddress(FixtureId, Option<Address>),
+    /// Puts a fixture in another mode of its type (an index), where it is:
+    /// refused when its channels no longer fit there (checked as for
+    /// `AddFixture`). Its values stay; those the mode has no channel for
+    /// do nothing.
+    SetMode(FixtureId, usize),
     /// Gives a fixture a new name.
     Rename(FixtureId, String),
     /// Moves a fixture on the plan (anything not a number becomes 0).
@@ -77,6 +82,14 @@ impl Show {
                 let previous = current.address;
                 self.replace(moved);
                 Ok(Command::SetAddress(id, previous))
+            }
+            Command::SetMode(id, mode) => {
+                let current = self.fixture(id)?;
+                let changed = Fixture { mode, ..current.clone() };
+                self.patch.check(&changed)?;
+                let previous = current.mode;
+                self.replace(changed);
+                Ok(Command::SetMode(id, previous))
             }
             Command::Rename(id, name) => {
                 let current = self.fixture(id)?;

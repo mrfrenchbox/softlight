@@ -20,7 +20,7 @@ use crate::media::{Category, Media, Source};
 use crate::media_marks::MediaMarks;
 use crate::model::Show;
 use crate::sidebar::category_icon;
-use crate::state::{Setting, Value};
+use crate::state::Setting;
 use crate::surface_id::SurfaceId;
 use crate::theme;
 use crate::widgets::choice_button;
@@ -130,6 +130,13 @@ impl MediaGrid {
         }
     }
 
+    /// Media were added (`media_add.rs`): nothing hides them any more.
+    pub fn show_everything(&mut self) {
+        self.query.clear();
+        self.shelf = Shelf::All;
+        self.folder = None;
+    }
+
     /// Adds a surface to those that receive the media, or takes it out.
     fn toggle(&mut self, surface: SurfaceId) {
         if self.targets.contains(&surface) {
@@ -173,7 +180,8 @@ fn folders(library: &[Media]) -> Vec<&Path> {
     list
 }
 
-fn folder_name(folder: &Path) -> String {
+/// A folder as it is named to the user: its own name, or a whole disk's.
+pub fn folder_name(folder: &Path) -> String {
     folder.file_name().unwrap_or(folder.as_os_str()).to_string_lossy().into_owned()
 }
 
@@ -181,7 +189,7 @@ fn folder_name(folder: &Path) -> String {
 fn play(show: &mut Show, surfaces: &[usize], media: Option<usize>) {
     show.stop_trying(surfaces);
     for surface in surfaces {
-        show.live.set(Setting::SurfaceMedia(*surface), Value::Media(media));
+        show.play_on(*surface, media);
     }
     if let Some(played) = media.filter(|_| !surfaces.is_empty()).and_then(|m| show.library.get(m)) {
         show.media_marks.note_played(played);
@@ -212,6 +220,10 @@ pub fn media_grid(ctx: &egui::Context, show: &mut Show, layers: &Layers) {
         ui.set_height(size.y);
         close |= header(ui, show, &mut grid);
         close |= filters(ui, show, &mut grid);
+        // At the bottom, before the pictures take the height left.
+        if show.media_added.is_some() {
+            egui::Panel::bottom("media-added").frame(egui::Frame::new().inner_margin(egui::Margin { top: 8, ..Default::default() })).show(ui, |ui| crate::media_add::told_line(ui, show));
+        }
         ui.add_space(theme::UNIT);
         ui.horizontal_top(|ui| {
             folder_column(ui, show, &mut grid);
@@ -223,7 +235,8 @@ pub fn media_grid(ctx: &egui::Context, show: &mut Show, layers: &Layers) {
     show.media_grid = (!close).then_some(grid);
 }
 
-/// « Média pour… », the search field, « Fermer »; whether to close.
+/// « Média pour… », the search field, « Ajouter », « Fermer »; whether to
+/// close.
 fn header(ui: &mut Ui, show: &Show, grid: &mut MediaGrid) -> bool {
     let targets = show.media_targets();
     let names = match targets.as_slice() {
@@ -238,6 +251,7 @@ fn header(ui: &mut Ui, show: &Show, grid: &mut MediaGrid) -> bool {
         egui::containers::menu::MenuButton::new(RichText::new(format!("{names}  {}", icon::CARET_DOWN)).color(theme::ACCENT)).config(menu).ui(ui, |ui| surface_list(ui, show, grid));
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
             close = ui.button(format!("{}  Fermer", icon::X)).clicked();
+            crate::media_add::button(ui, show);
             let search = ui.add(egui::TextEdit::singleline(&mut grid.query).hint_text(format!("{}  Rechercher", icon::MAGNIFYING_GLASS)).desired_width(240.0));
             if !grid.focused {
                 search.request_focus();
@@ -329,7 +343,13 @@ fn tiles(ui: &mut Ui, show: &mut Show, grid: &mut MediaGrid, layers: &Layers) ->
     let mut close = false;
     let mut hovered = None;
     ui.spacing_mut().item_spacing = Vec2::splat(GAP);
-    egui::ScrollArea::vertical().id_salt("media-tiles").auto_shrink(false).show_rows(ui, tile.y, entries.len().div_ceil(columns), |ui, rows| {
+    let mut area = egui::ScrollArea::vertical().id_salt("media-tiles").auto_shrink(false);
+    if let Some(row) = row_of_the_new(show, &entries, columns) {
+        #[allow(clippy::cast_precision_loss)] // a few hundred rows
+        let above = row as f32 * (tile.y + GAP);
+        area = area.vertical_scroll_offset(above);
+    }
+    area.show_rows(ui, tile.y, entries.len().div_ceil(columns), |ui, rows| {
         for row in entries.chunks(columns).skip(rows.start).take(rows.len()) {
             ui.horizontal(|ui| {
                 for entry in row {
@@ -340,7 +360,8 @@ fn tiles(ui: &mut Ui, show: &mut Show, grid: &mut MediaGrid, layers: &Layers) ->
                     let media = entry.and_then(|i| show.library.get(i));
                     let texture = entry.and_then(|i| layers.thumbnail(i));
                     let favourite = media.map(|m| show.media_marks.is_favourite(m));
-                    let (response, starred) = draw_tile(ui, media, texture, playing, favourite);
+                    let new = entry.is_some_and(|i| show.just_added(i));
+                    let (response, starred) = draw_tile(ui, media, texture, (playing, new), favourite);
                     if response.contains_pointer() {
                         hovered = *entry;
                     }
@@ -360,6 +381,13 @@ fn tiles(ui: &mut Ui, show: &mut Show, grid: &mut MediaGrid, layers: &Layers) ->
     close
 }
 
+/// Once after media were added, the row of the first new one: the pictures
+/// scroll to it, for the new ones come after those of their category.
+fn row_of_the_new(show: &mut Show, entries: &[Option<usize>], columns: usize) -> Option<usize> {
+    let shown = show.take_unseen_media();
+    entries.iter().position(|e| shown && e.is_some_and(|i| show.just_added(i))).map(|place| place / columns)
+}
+
 /// How many tiles fit side by side.
 #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)] // a window's width
 fn columns_in(width: f32) -> usize {
@@ -367,8 +395,9 @@ fn columns_in(width: f32) -> usize {
 }
 
 /// One tile, a button with a star in its corner (`favourite`; `None`: no
-/// star). Its answer, and whether the star was clicked.
-fn draw_tile(ui: &mut Ui, media: Option<&Media>, texture: Option<egui::TextureId>, playing: bool, favourite: Option<bool>) -> (egui::Response, bool) {
+/// star), outlined while it plays, marked « Nouveau » when just added. Its
+/// answer, and whether the star was clicked.
+fn draw_tile(ui: &mut Ui, media: Option<&Media>, texture: Option<egui::TextureId>, (playing, new): (bool, bool), favourite: Option<bool>) -> (egui::Response, bool) {
     let (rect, response) = ui.allocate_exact_size(PICTURE + Vec2::new(0.0, NAME_HEIGHT), Sense::click());
     let picture = Rect::from_min_size(rect.min, PICTURE);
     let corners = CornerRadius::same(4);
@@ -390,6 +419,12 @@ fn draw_tile(ui: &mut Ui, media: Option<&Media>, texture: Option<egui::TextureId
         (false, false) => Stroke::new(1.0, theme::BORDER),
     };
     painter.rect_stroke(picture, corners, border, StrokeKind::Outside);
+    if new {
+        let text = painter.layout_no_wrap("Nouveau".to_owned(), theme::small_font(), theme::ACCENT);
+        let tag = Rect::from_min_size(picture.left_top(), text.size() + Vec2::new(10.0, 4.0));
+        painter.rect_filled(tag, corners, Color32::from_black_alpha(200));
+        painter.galley(tag.min + Vec2::new(5.0, 2.0), text, theme::ACCENT);
+    }
     let name = media.map_or("Aucun", |m| m.name.as_str());
     let color = if playing { theme::ACCENT } else { theme::TEXT };
     let mut job = egui::text::LayoutJob::simple_singleline(name.to_owned(), theme::small_font(), color);
@@ -554,6 +589,23 @@ mod tests {
         frame(ctx, show, time + 0.02, Vec::new());
         frame(ctx, show, time + 0.04, vec![button(true)]);
         frame(ctx, show, time + 0.06, vec![button(false)]);
+    }
+
+    #[test]
+    fn only_the_pictures_on_screen_are_asked_for() {
+        let mut show = show();
+        show.library = (0..500).map(|n| file(&format!("/v/{n:03}.mp4"))).collect();
+        show.choose_media(&[0]);
+        let ctx = egui::Context::default();
+        let screen = Rect::from_min_size(Pos2::ZERO, Vec2::new(1200.0, 800.0));
+        let mut layers = Layers::default();
+        for time in 0..3 {
+            layers = Layers::default();
+            let input = egui::RawInput { time: Some(f64::from(time)), screen_rect: Some(screen), ..Default::default() };
+            ctx.run_ui(input, |ui| media_grid(ui.ctx(), &mut show, &layers)).textures_delta.clear();
+        }
+        let asked = layers.asked();
+        assert!(asked.contains(&0) && (5..80).contains(&asked.len()), "{asked:?}");
     }
 
     #[test]

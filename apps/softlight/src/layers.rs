@@ -1,7 +1,7 @@
 //! Per-frame pictures, computed on the graphics card: what each surface
 //! plays (its media, then its effects in order, then its picture frame and
-//! colour correction), library thumbnails (only while the Media tab is
-//! open), and the large preview of the media shown in the inspector (both
+//! colour correction), the library's thumbnails (only those on screen), and
+//! the large preview of the media shown in the inspector (both
 //! 16:9; an image or a video shows whole inside, with its own shape). A
 //! small copy of each surface's picture is read back (one frame late,
 //! without waiting) and published (`pixel_map::Sampled`) so pixel-mapped
@@ -17,16 +17,8 @@
 //! a clock-free material; videos, shaders that follow TIME or BEAT, and
 //! effects (shown on a moving rainbow) are drawn at every frame, as
 //! before, and a camera at each picture it gives. One exception: a video's
-//! *thumbnail* is one picture of it, the first that comes. The video is then not asked for again, so its player
-//! stops by itself (`Assets::retire_idle`) unless a surface or the preview
-//! plays it; the thumbnail stays that picture for as long as the show is
-//! open (a file replaced on disk is not looked at again, as for an image).
-//! A video that cannot be read is not asked for either, but once every ten
-//! seconds (`still::asks_video`): its failed player is forgotten meanwhile,
-//! and a file that has finished copying ends up with its thumbnail. A
-//! camera's thumbnail is its last picture while something else reads it: a
-//! thumbnail never turns a camera on. `work` says what the last frame did
-//! with the surfaces.
+//! *thumbnail* is one picture of it, its first (`layers/thumbs.rs`). `work`
+//! says what the last frame did with the surfaces.
 //!
 //! `DesignApp::frame` (main.rs) calls `Layers::update` once per frame, on
 //! the window's thread, before anything is drawn; while the window is
@@ -39,8 +31,9 @@
 //! decoded in the background (`assets`): a surface shows what it had until
 //! then, as with a video that starts.
 //!
-//! The one video of the media grid that moves, under the pointer, is in
-//! `layers/hovered.rs`. The passes themselves are in `layers/passes.rs`, the
+//! The library's thumbnails are in `layers/thumbs.rs`, the one video of the
+//! media grid that moves, under the pointer, in `layers/hovered.rs`. The
+//! passes themselves are in `layers/passes.rs`, the
 //! fingerprints and the keep-or-draw rules in `layers/still.rs`, the copies
 //! for pixel mapping in `layers/read_back.rs`.
 
@@ -56,10 +49,12 @@ mod read_back;
 #[cfg(test)]
 mod sample_tests;
 mod still;
+mod thumbs;
 mod trial;
 mod video;
 
-use std::collections::HashMap;
+use std::cell::RefCell;
+use std::collections::{BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
 
 use eframe::egui_wgpu::{RenderState, Renderer};
@@ -72,27 +67,23 @@ use crate::camera::CameraInput;
 use crate::gpu_programs::{Clock, Pass, Programs, Target};
 use crate::media::{Category, Media, Params, Source};
 use crate::mesh_cache::MeshCache;
-use crate::model::{Focus, Show, Tab};
+use crate::model::{Focus, Show};
 use crate::pixel_map::{self, Sampled};
 use crate::surface_id::SurfaceId;
 use crate::state::{Setting, Value};
 use passes::{Internal, Painted, Sources, aspect_of, draw_whole, record_picture};
 use read_back::Copies;
-use video::{Shot, media_shot, seen_shot, thumbnail_shot};
+use thumbs::Thumb;
+use video::{Shot, media_shot};
 use crate::video_play::Viewer;
-use still::{Done, Fingerprint, ImageState, asks_video, keeps, kept_after_draw, surface_fingerprint, thumbnail_fingerprint, video_file, whole_fingerprint};
+use still::{Done, Fingerprint, ImageState, keeps, kept_after_draw, surface_fingerprint, whole_fingerprint};
 
 pub use still::Work;
 
 /// Library thumbnails and the inspector preview, in pixels.
 const THUMB: (u32, u32) = (192, 108);
 const PREVIEW: (u32, u32) = (480, 270);
-/// The thumbnails are gone through every this many frames, to save work
-/// (the still ones already drawn are then left as they are).
-const THUMB_EVERY: u64 = 3;
-/// Videos started at once for their thumbnail: each is a program decoding
-/// (ffmpeg), and the library may be opened during a show.
-const THUMB_VIDEOS: usize = 4;
+
 /// Everything one surface needs on the graphics card.
 #[derive(Debug)]
 struct SurfaceChain {
@@ -118,23 +109,6 @@ struct SurfaceChain {
     kept: Option<Fingerprint>,
 }
 
-/// A library entry's thumbnail.
-#[derive(Debug)]
-struct Thumb {
-    /// The picture, `THUMB` pixels.
-    target: Target,
-    /// `target` as registered with egui.
-    id: TextureId,
-    /// The fingerprint of the still picture in `target`, if it is one:
-    /// not drawn again while the entry asks for that very picture. A
-    /// video's thumbnail is one picture of it, kept the same way.
-    kept: Option<Fingerprint>,
-    /// For a video still waiting for its first picture: when it was last
-    /// seen unable to play, in seconds (`None`: it starts, plays, or was
-    /// never tried). It is then left alone for a while (`asks_video`).
-    failed_at: Option<f64>,
-}
-
 /// The inspector's large preview of the media in focus.
 #[derive(Debug)]
 struct Preview {
@@ -145,7 +119,7 @@ struct Preview {
     /// Where the media is drawn first: stretched, or the rainbow an effect
     /// is shown on (as `Gpu::thumb_work`).
     work: Target,
-    /// As `Thumb::kept`.
+    /// The fingerprint of the still picture in `target` (`Thumb::kept`).
     kept: Option<Fingerprint>,
 }
 
@@ -202,6 +176,9 @@ pub struct Layers {
     smooth: sl_video::SmoothClock,
     /// The surfaces cut into triangles, for every view that draws them.
     meshes: MeshCache,
+    /// The library entries whose thumbnail a view asked for since the last
+    /// `update`: those on screen.
+    asked: RefCell<BTreeSet<usize>>,
 }
 
 /// What a pass needs from the frame, borrowed once.
@@ -210,8 +187,6 @@ struct Frame<'a> {
     queue: &'a wgpu::Queue,
     /// The time values every pass's shader receives.
     clock: Clock,
-    /// The frame's time, in seconds (egui's clock).
-    now: f64,
     /// Frames computed so far.
     serial: u64,
     /// Seconds ahead of its playhead a video picture is taken.
@@ -254,8 +229,8 @@ impl Layers {
         if show.video_on {
             assets.cameras.keep_ready(&show.library);
         }
-        assets.videos.set_blocks(rs.device.features().contains(wgpu::Features::TEXTURE_COMPRESSION_BC));
-        let frame = Frame { device: &rs.device, queue: &rs.queue, clock, now, serial: self.frame, lead };
+        assets.set_blocks(rs.device.features().contains(wgpu::Features::TEXTURE_COMPRESSION_BC));
+        let frame = Frame { device: &rs.device, queue: &rs.queue, clock, serial: self.frame, lead };
         gpu.programs.begin_frame();
         let mut encoder = rs.device.create_command_encoder(&wgpu::CommandEncoderDescriptor { label: Some("pictures") });
         gpu.fit_chains(rs, show.surfaces.len(), show.render_quality.size());
@@ -264,11 +239,7 @@ impl Layers {
             work.note(gpu.draw_surface(&frame, &mut encoder, show, assets, index));
         }
         self.work = work;
-        if thumbnails_due(show, self.frame) {
-            gpu.draw_thumbnails(rs, &frame, &mut encoder, show, assets);
-        } else if thumbnails_shown(show) {
-            gpu.keep_videos_coming(show, assets);
-        }
+        gpu.draw_thumbnails(rs, &frame, &mut encoder, show, assets, &self.asked.take());
         gpu.draw_preview(rs, &frame, &mut encoder, show, assets);
         gpu.draw_trials(rs, &frame, &mut encoder, show, assets);
         gpu.draw_hovered(rs, &frame, &mut encoder, show, assets);
@@ -383,13 +354,20 @@ impl Layers {
         gpu.chains.iter().find(|chain| chain.drawn && chain.id == texture).map(|chain| chain.picture.view.clone()).or_else(|| gpu.trial_view(texture))
     }
 
-    /// Texture of a library entry's thumbnail, once drawn (refreshed only
-    /// while the Media tab or the media grid is open); the moving one when it
-    /// is under the grid's pointer.
+    /// Texture of a library entry's thumbnail, once drawn; the moving one
+    /// when it is under the grid's pointer. Asking for it is what gets it
+    /// drawn (`thumbs.rs`): call it for the entries on screen only.
     #[must_use]
     pub fn thumbnail(&self, media: usize) -> Option<TextureId> {
+        self.asked.borrow_mut().insert(media);
         let gpu = self.pictures()?;
         gpu.hovered.texture(media).or_else(|| gpu.thumbs.get(&media).map(|thumb| thumb.id))
+    }
+
+    /// The entries whose thumbnail was asked for, for the tests of the views.
+    #[cfg(test)]
+    pub fn asked(&self) -> BTreeSet<usize> {
+        self.asked.borrow().clone()
     }
 
     /// Texture of the inspector's large preview of the media in focus.
@@ -417,19 +395,6 @@ impl Layers {
         let Source::Shader(source) = &media.source else { return None };
         self.gpu.as_ref()?.programs.error_of(&source.origin)
     }
-
-}
-
-/// Whether the library thumbnails are drawn this frame: only while the
-/// Media tab or the media grid shows them, and every few frames to save work. Elsewhere, no
-/// shader runs and no video decodes for a thumbnail nobody sees.
-fn thumbnails_due(show: &Show, frame: u64) -> bool {
-    thumbnails_shown(show) && frame % THUMB_EVERY == 1
-}
-
-/// Whether the library's thumbnails are on screen.
-fn thumbnails_shown(show: &Show) -> bool {
-    show.tab == Tab::Media || show.media_grid.is_some()
 }
 
 impl Gpu {
@@ -564,82 +529,6 @@ impl Gpu {
         true
     }
 
-    /// The library's thumbnails, when they are due. A still one already
-    /// drawn is left as it is: an image, a material that does not read the
-    /// clock, and a video, whose thumbnail is one picture of it. A video
-    /// is asked for its picture only until one came: the player started for
-    /// it is then stopped; a surface or the preview that plays the video
-    /// has its own. A video that cannot be read is not asked for either, so
-    /// its failed player is forgotten the same way, and no work is spent on
-    /// it; it is tried again every `still::VIDEO_RETRY_EVERY` seconds. No
-    /// more than `THUMB_VIDEOS` are asked for at once, in the library's
-    /// order: the next ones wait for their turn. A camera's follows its
-    /// pictures while something else reads it.
-    fn draw_thumbnails(&mut self, rs: &RenderState, frame: &Frame<'_>, encoder: &mut wgpu::CommandEncoder, show: &Show, assets: &mut Assets) {
-        let mut videos = 0;
-        for (index, media) in show.library.iter().enumerate() {
-            let camera = media.camera().map(|input| seen_shot(assets, input));
-            if matches!(camera, Some(None)) {
-                // Not being read: its last thumbnail stays, or its icon.
-                continue;
-            }
-            let camera = camera.flatten();
-            let thumb = self.thumbs.entry(index).or_insert_with(|| {
-                let target = Target::new(&rs.device, "thumbnail", THUMB);
-                let id = rs.renderer.write().register_native_texture(&rs.device, &target.view, wgpu::FilterMode::Linear);
-                Thumb { target, id, kept: None, failed_at: None }
-            });
-            let params = show.media_params(index);
-            let seen = camera.as_ref().map(Shot::state);
-            let wanted = thumbnail_fingerprint(media, &params, THUMB, &self.internal, &mut |path| seen.unwrap_or_else(|| assets.image_thumbnail(path).map(image_state_of)));
-            if keeps(wanted, thumb.kept) {
-                continue;
-            }
-            if wanted.is_none() && image_file(media).is_some_and(|path| !assets.image_failed(path)) {
-                // Its file waits its turn or is being read. One that cannot
-                // be read turns the thumbnail black below.
-                continue;
-            }
-            let video = video_file(media);
-            if video.is_some() && !asks_video(thumb.failed_at, frame.now) {
-                continue;
-            }
-            if video.is_some() {
-                videos += 1;
-                if videos > THUMB_VIDEOS {
-                    continue;
-                }
-            }
-            let shot = camera.or_else(|| video.map(|path| thumbnail_shot(assets, path)));
-            let drawn = draw_whole(&mut self.programs, &mut self.sources, &self.internal, frame, encoder, assets, (media, shot.as_ref()), &params, &self.thumb_work, &thumb.target);
-            thumb.kept = kept_after_draw(wanted, drawn && !self.programs.ran_out(), true);
-            if let Some(path) = video {
-                // Just asked for: whether it failed is known.
-                thumb.failed_at = assets.video_failed(path).then_some(frame.now);
-                if thumb.kept.is_some() {
-                    assets.videos.thumbnail_taken(path);
-                }
-            }
-        }
-    }
-
-    /// Between two thumbnail passes, while the Media tab is open: asks
-    /// again for each video whose thumbnail still waits for its first
-    /// picture. On a slow computer (a frame per second or so) two passes
-    /// are further apart than the pause after which a video nobody asks
-    /// for is stopped (`Assets::retire_idle`): without this, such a video
-    /// would be started again at every pass and never give a picture. A
-    /// video seen unable to play is not asked for (`asks_video`): only a
-    /// thumbnail pass tries it again. As many at once as in a pass.
-    fn keep_videos_coming(&self, show: &Show, assets: &mut Assets) {
-        let waiting = |index: usize| self.thumbs.get(&index).is_some_and(|thumb| thumb.kept.is_none() && thumb.failed_at.is_none());
-        let videos = show.library.iter().enumerate().filter(|(index, _)| waiting(*index)).filter_map(|(_, media)| video_file(media));
-        for path in videos.take(THUMB_VIDEOS) {
-            // Only the request counts here; the next pass draws it.
-            let _ = assets.videos.thumbnail(path);
-        }
-    }
-
     /// The large preview of the media in focus: drawn every frame (a video
     /// plays in it), but a still picture already there, which is kept.
     fn draw_preview(&mut self, rs: &RenderState, frame: &Frame<'_>, encoder: &mut wgpu::CommandEncoder, show: &Show, assets: &mut Assets) {
@@ -709,22 +598,4 @@ fn image_file(media: &Media) -> Option<&Path> {
 #[must_use]
 pub fn surface_visible(show: &Show, index: usize) -> bool {
     show.output.get(Setting::SurfaceVisible(index)) != Some(&Value::Flag(false))
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use std::path::Path;
-
-    #[test]
-    fn thumbnails_are_drawn_only_while_the_media_tab_or_the_grid_is_open() {
-        let mut show = Show::empty(Path::new("pas-de-materiaux"));
-        show.tab = Tab::Surfaces;
-        assert!(!(1..=THUMB_EVERY).any(|frame| thumbnails_due(&show, frame)));
-        show.choose_media(&[]);
-        assert!((1..=THUMB_EVERY).any(|frame| thumbnails_due(&show, frame)));
-        show.media_grid = None;
-        show.tab = Tab::Media;
-        assert!((1..=THUMB_EVERY).any(|frame| thumbnails_due(&show, frame)));
-    }
 }

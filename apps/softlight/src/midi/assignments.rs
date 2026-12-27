@@ -25,6 +25,8 @@ use sl_midi::learn::Shape;
 use sl_midi::profile::Role;
 
 use super::targets::{Drives, MidiTarget};
+use crate::fixtures::Attribute;
+use crate::model::{attr_setting, attribute_of};
 use crate::state::Setting;
 
 /// The most assignments read from a show file (a damaged file could hold
@@ -164,56 +166,22 @@ impl MidiMap {
         self.assignments.retain(|a| a.target.key != key);
     }
 
-    /// A surface layer moved (or went): the assignments of its settings
-    /// follow; `rebound` gives the new setting, or `None` to drop it.
+    /// Settings changed places or went (a layer moved, fixtures deleted, a
+    /// fixture's mode changed): what each assignment drives follows;
+    /// `rebound` gives a setting's new place, `None` drops it. An attribute
+    /// driven on several fixtures follows on each (`attribute_moved`). An
+    /// assignment left with nothing goes. Two left driving the same target
+    /// are one: the one made last stays, as when a target is assigned again.
     pub fn rebind_settings(&mut self, rebound: impl Fn(Setting) -> Option<Setting>) {
-        self.pads.retarget(|t| match t.drives {
-            Drives::Setting(setting) => Some(t.clone().with(Drives::Setting(rebound(setting)?))),
-            _ => Some(t.clone()),
-        });
-        self.assignments = self
-            .assignments
-            .drain(..)
-            .filter_map(|mut a| {
-                if let Drives::Setting(setting) = a.target.drives {
-                    a.target = a.target.with(Drives::Setting(rebound(setting)?));
-                }
-                Some(a)
-            })
-            .collect();
-    }
-
-    /// Canvas fixtures changed places (some deleted): an attribute driven
-    /// on several fixtures follows them, `place` giving each one's new
-    /// number (`None`: gone); an assignment left with no fixture goes.
-    /// Two left driving the same fixtures are one target: the one made
-    /// last stays, as when a target is assigned again. Settings of one
-    /// fixture follow through `rebind_settings`.
-    pub fn fixtures_renumbered(&mut self, place: impl Fn(usize) -> Option<usize>) {
-        self.pads.retarget(|t| match &t.drives {
-            Drives::Attribute { attribute, fixtures } => {
-                let moved: Vec<usize> = fixtures.iter().filter_map(|f| place(*f)).collect();
-                (!moved.is_empty()).then(|| t.clone().with(Drives::Attribute { attribute: *attribute, fixtures: moved }))
-            }
-            _ => Some(t.clone()),
-        });
-        let moved: Vec<Assignment> = self
-            .assignments
-            .drain(..)
-            .filter_map(|mut a| {
-                if let Drives::Attribute { attribute, fixtures } = &a.target.drives {
-                    let moved: Vec<usize> = fixtures.iter().filter_map(|f| place(*f)).collect();
-                    if moved.is_empty() {
-                        return None;
-                    }
-                    let drives = Drives::Attribute { attribute: *attribute, fixtures: moved };
-                    a.target = a.target.with(drives);
-                }
-                Some(a)
-            })
-            .collect();
+        let moved = |target: &MidiTarget| match &target.drives {
+            Drives::Setting(setting) => Some(target.clone().with(Drives::Setting(rebound(*setting)?))),
+            Drives::Attribute { attribute, fixtures } => Some(target.clone().with(attribute_moved(*attribute, fixtures, &rebound)?)),
+            _ => Some(target.clone()),
+        };
+        self.pads.retarget(moved);
         let mut seen = std::collections::HashSet::new();
-        let mut kept: Vec<Assignment> = moved.into_iter().rev().filter(|a| seen.insert(a.target.key.clone())).collect();
+        let latest_first = self.assignments.drain(..).rev().filter_map(|a| Some(Assignment { target: moved(&a.target)?, ..a }));
+        let mut kept: Vec<Assignment> = latest_first.filter(|a| seen.insert(a.target.key.clone())).collect();
         kept.reverse();
         self.assignments = kept;
     }
@@ -317,6 +285,17 @@ impl MidiMap {
         }
         (taken, left)
     }
+}
+
+/// One attribute driven on several fixtures, once `rebound` moved their
+/// settings: the fixtures that still have it, under their new numbers. An
+/// « autre canal » that changed rank with the fixtures' mode is followed when
+/// it did on all of them; else only those where it stayed keep it. `None`:
+/// no fixture is left.
+fn attribute_moved(attribute: Attribute, fixtures: &[usize], rebound: impl Fn(Setting) -> Option<Setting>) -> Option<Drives> {
+    let moved: Vec<(usize, Attribute)> = fixtures.iter().filter_map(|f| attribute_of(rebound(attr_setting(*f, attribute))?)).collect();
+    let kept = if moved.iter().any(|(_, to)| *to == attribute) { attribute } else { moved.first()?.1 };
+    Some(Drives::Attribute { attribute: kept, fixtures: moved.into_iter().filter(|(_, to)| *to == kept).map(|(fixture, _)| fixture).collect() })
 }
 
 /// The behaviour a learned control takes for a target, as the spec asks:
@@ -474,19 +453,40 @@ mod tests {
 
     #[test]
     fn two_assignments_that_become_the_same_target_keep_the_latest() {
-        use crate::fixtures::Attribute;
         let mut map = MidiMap::default();
         map.assign(MidiTarget::attribute(Attribute::Pan, vec![0, 1], "Pan"), cc("X-Touch", 1), Behaviour::Pickup, name);
         map.assign(MidiTarget::attribute(Attribute::Pan, vec![0, 2], "Pan"), cc("X-Touch", 2), Behaviour::Pickup, name);
         map.assign(MidiTarget::attribute(Attribute::Tilt, vec![3, 4], "Tilt"), cc("X-Touch", 3), Behaviour::Pickup, name);
         // Fixtures 1 and 2 deleted: both pans drive fixture 0 alone now.
-        map.fixtures_renumbered(|i| match i {
-            0 => Some(0),
-            1 | 2 => None,
-            other => Some(other - 2),
+        map.rebind_settings(|s| match s {
+            Setting::Attr(1 | 2, _) => None,
+            Setting::Attr(i, a) if i > 2 => Some(Setting::Attr(i - 2, a)),
+            other => Some(other),
         });
         let keys: Vec<&str> = map.assignments.iter().map(|a| a.target.key.as_str()).collect();
         assert_eq!(keys, ["Pan:[0]", "Tilt:[1, 2]"], "one assignment per target");
         assert_eq!(map.for_target("Pan:[0]").map(|a| a.control.number), Some(2), "the one made last");
+    }
+
+    #[test]
+    fn an_attribute_driven_on_several_fixtures_follows_its_new_rank() {
+        let mut map = MidiMap::default();
+        map.assign(MidiTarget::attribute(Attribute::Extra2, vec![0, 1, 2], "Lame"), cc("X-Touch", 1), Behaviour::Pickup, name);
+        map.assign(MidiTarget::attribute(Attribute::Dimmer, vec![0, 1], "Intensité"), cc("X-Touch", 2), Behaviour::Pickup, name);
+        let to = |changed: std::ops::Range<usize>, rank: Option<Attribute>| {
+            move |s: Setting| match s {
+                Setting::Attr(i, Attribute::Extra2) if changed.contains(&i) => rank.map(|a| Setting::Attr(i, a)),
+                other => Some(other),
+            }
+        };
+        let keys = |map: &MidiMap| map.assignments.iter().map(|a| a.target.key.clone()).collect::<Vec<_>>();
+        let mut one = map.clone();
+        one.rebind_settings(to(0..1, Some(Attribute::Extra1)));
+        assert_eq!(keys(&one), ["Extra2:[1, 2]", "Dimmer:[0, 1]"], "another channel on the first one now: it leaves");
+        let mut all = map.clone();
+        all.rebind_settings(to(0..3, Some(Attribute::Extra1)));
+        assert_eq!(keys(&all), ["Extra1:[0, 1, 2]", "Dimmer:[0, 1]"]);
+        map.rebind_settings(to(0..3, None));
+        assert_eq!(keys(&map), ["Dimmer:[0, 1]"]);
     }
 }

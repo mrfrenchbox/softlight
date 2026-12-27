@@ -1,6 +1,6 @@
 //! Built-in fixture types for fixtures without a GDTF file: a dimmer,
 //! colour fixtures, a basic moving head, LED bars driven pixel by pixel
-//! and party lasers (`laser.rs`). Real fixtures come from their GDTF files (`sl-gdtf`, the add
+//! and lasers (`laser.rs`, `shownet.rs`). Real fixtures come from their GDTF files (`sl-gdtf`, the add
 //! dialog's GDTF button).
 //!
 //! `Show::new` puts these types first in every new show, so the constants
@@ -34,15 +34,19 @@ pub const LED_BAR_RGBW_32: usize = 9;
 
 /// "Laser DMX générique": party lasers, one mode per table of channels.
 pub const LASER: usize = 10;
+/// "Laser ShowNET": the lasers with Laserworld's ShowNET mainboard.
+pub const SHOWNET: usize = 11;
 
 /// « Laser DMX générique ».
 mod laser;
+/// « Laser ShowNET ».
+mod shownet;
 
 /// The pixel counts of the built-in LED bars, in the order of the
 /// constants above (RGB bars, then RGBW bars).
 const BAR_PIXELS: [u16; 3] = [8, 16, 32];
 
-/// The manufacturer of every built-in type.
+/// The manufacturer of every built-in type but « Laser ShowNET ».
 const GENERIC: &str = "Générique";
 
 /// The built-in types, in the order of the constants above.
@@ -84,6 +88,7 @@ pub fn types() -> Vec<FixtureType> {
         types.extend(BAR_PIXELS.map(|pixels| led_bar(pixels, white)));
     }
     types.push(laser::generic());
+    types.push(shownet::shownet());
     types
 }
 
@@ -143,6 +148,7 @@ mod tests {
         assert_eq!(t[RGB].modes[0].footprint(), 3);
         assert_eq!(t[RGBW].modes[1].footprint(), 5);
         assert_eq!(t[MOVING_HEAD].modes[0].footprint(), 11);
-        assert_eq!((t[LASER].name.as_str(), t.len()), ("Laser DMX générique", LASER + 1));
+        assert_eq!(t[LASER].name, "Laser DMX générique");
+        assert_eq!((t[SHOWNET].name.as_str(), t.len()), ("Laser ShowNET", SHOWNET + 1));
     }
 }

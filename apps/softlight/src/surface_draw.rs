@@ -118,7 +118,7 @@ fn picture_mesh(scene: &Scene<'_>, index: usize, picture: Option<TextureId>, lev
         tint = Color32::from_rgba_premultiplied(tint.r(), tint.g(), tint.b(), 0);
     }
     let mut shape_mesh = if !detailed(surface) && matches!(surface.shape, Shape::Quad(_)) {
-        quad_mesh(&surface.shape, scene.t, texture, tint)
+        quad_mesh(surface, scene.t, texture, tint)
     } else {
         scene.layers.meshes().mesh(surface, stage_mesh).on_screen(scene.t, texture, tint)
     };
@@ -162,17 +162,17 @@ fn detailed(surface: &Surface) -> bool {
 /// The surface cut into triangles on stage: slow with many points, so
 /// asked through `mesh_cache`.
 pub fn stage_mesh(surface: &Surface) -> StageMesh {
-    if detailed(surface) { crate::fine_mesh::build(surface) } else { outline_mesh(&surface.shape.outline()) }
+    if detailed(surface) { crate::fine_mesh::build(surface) } else { outline_mesh(surface) }
 }
 
 /// A quad as a fine grid laid in perspective, so the picture follows the
 /// angle of the wall.
-fn quad_mesh(shape: &Shape, t: Transform, texture: TextureId, tint: Color32) -> Mesh {
+fn quad_mesh(surface: &Surface, t: Transform, texture: TextureId, tint: Color32) -> Mesh {
     let mut mesh = Mesh::with_texture(texture);
     for row in 0..=QUAD_GRID {
         for col in 0..=QUAD_GRID {
             let uv = Pos2::new(fraction(col), fraction(row));
-            mesh.vertices.push(egui::epaint::Vertex { pos: t.to_screen(shape.local_to_stage(uv)), uv, color: tint });
+            mesh.vertices.push(egui::epaint::Vertex { pos: t.to_screen(surface.flat_to_stage(uv)), uv, color: tint });
         }
     }
     let stride = u32::try_from(QUAD_GRID + 1).unwrap_or(1);
@@ -188,16 +188,12 @@ fn quad_mesh(shape: &Shape, t: Transform, texture: TextureId, tint: Color32) -> 
 }
 
 /// Triangulates any outline (also concave ones from SVG files), picture
-/// stretched over its bounds.
-fn outline_mesh(points: &[Pos2]) -> StageMesh {
-    let mut mesh = StageMesh::default();
-    let bounds = Rect::from_points(points);
-    let size = bounds.size().max(egui::Vec2::splat(1e-3));
-    for p in points {
-        let uv = Pos2::new((p.x - bounds.left()) / size.x, (p.y - bounds.top()) / size.y);
-        mesh.points.push(StagePoint { pos: *p, uv, fade: 1.0 });
-    }
+/// stretched over the rectangle around it, turned with it.
+fn outline_mesh(surface: &Surface) -> StageMesh {
+    let points = surface.shape.outline();
     let flat: Vec<f32> = points.iter().flat_map(|p| [p.x, p.y]).collect();
+    let points = points.into_iter().zip(surface.local_outline()).map(|(pos, uv)| StagePoint { pos, uv, fade: 1.0 }).collect();
+    let mut mesh = StageMesh { points, indices: Vec::new() };
     let triangles = earcutr::earcut(&flat, &[], 2).unwrap_or_default();
     for tri in triangles.as_chunks::<3>().0 {
         if let (Ok(a), Ok(b), Ok(c)) = (u32::try_from(tri[0]), u32::try_from(tri[1]), u32::try_from(tri[2])) {

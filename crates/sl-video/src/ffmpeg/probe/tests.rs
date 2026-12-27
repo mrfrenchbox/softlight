@@ -51,6 +51,24 @@ fn an_h264_file_is_understood() {
 }
 
 #[test]
+fn a_track_shown_inside_a_group_is_found() {
+    // A loop with a time code track, as ffmpeg 9 describes it: its tracks
+    // are two spaces further in, under their group.
+    let file = described(
+        "Input #0, mov,mp4,m4a,3gp,3g2,mj2, from 'file:boucle.mov':
+  Duration: 00:00:10.00, start: 0.000000, bitrate: 236239 kb/s
+  Stream group #0:0[0x2]: Track Reference:
+    Stream #0:0[0x1](eng): Video: mjpeg (Baseline) (jpeg / 0x6765706A), yuvj422p(pc, bt709), 1920x1080 [SAR 72:72 DAR 16:9], 236230 kb/s, 30 fps, 30 tbr, 30 tbn (default)
+      Metadata:
+        encoder         : Photo - JPEG
+        timecode        : 00:00:00:00
+    Stream #0:1[0x2](eng): Data: none (tmcd / 0x64636D74), 0 kb/s (default)
+At least one output file must be specified",
+    );
+    assert_eq!((file.clip.codec.as_str(), file.clip.size, file.clip.frames), ("MJPEG", (1920, 1080), Some(300)));
+}
+
+#[test]
 fn a_file_that_says_nothing_of_its_colours_gets_ffmpeg_s_own() {
     let file = with_track("h264 (High) (avc1 / 0x31637661), yuv420p(progressive), 384x216 [SAR 1:1 DAR 16:9], 925 kb/s, 25 fps, 25 tbr, 12800 tbn (default)");
     assert_eq!(file.colors.matrix, Matrix::Bt601);

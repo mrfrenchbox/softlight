@@ -145,6 +145,23 @@ impl History {
         found
     }
 
+    /// Makes `change` a step of its own: what is pending is noted before
+    /// it, and what it changed at once.
+    pub fn one_step<T>(&mut self, show: &mut Show, patch: &mut sl_show::Show, monitors: &[Monitor], change: impl FnOnce(&mut Show) -> T) -> T {
+        self.look(show, patch, monitors);
+        let done = change(show);
+        self.look(show, patch, monitors);
+        done
+    }
+
+    /// The library entries the next undo takes away, if it takes some away
+    /// (« Annuler l'ajout », `media_add.rs`).
+    #[must_use]
+    pub fn next_undo_adds(&self) -> Option<std::ops::Range<usize>> {
+        let edit = self.steps.next_undo()?.library.as_ref().filter(|l| !l.stayed)?;
+        Some(edit.at..edit.at + edit.added.len())
+    }
+
     /// Keeps the show as it is aside: a press begins a gesture while a
     /// field is typed in (`gesture::Start::KeepAside`).
     pub fn keep_aside(&mut self, show: &mut Show, patch: &mut sl_show::Show, monitors: &[Monitor]) {

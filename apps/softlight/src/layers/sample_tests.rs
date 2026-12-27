@@ -324,7 +324,7 @@ fn shrink_cost(rs: &RenderState, source: &crate::media::ShaderSource) -> Duratio
 fn averaging_the_shrink_stays_cheap() {
     let Some((_card, rs)) = off_screen() else { return };
     let internal = Internal::new();
-    let (copy, reduce) = (shrink_cost(&rs, &internal.copy), shrink_cost(&rs, &internal.reduce));
+    let (copy, reduce) = (shrink_cost(&rs, &internal.video.rgba), shrink_cost(&rs, &internal.reduce));
     eprintln!("réduction 1920 × 1080 → {SAMPLE_W} × {SAMPLE_H} : copie {copy:?}, moyenne {reduce:?} par surface");
     // Generous, as above: per surface that moves and per frame.
     assert!(reduce < Duration::from_millis(1), "{reduce:?}");

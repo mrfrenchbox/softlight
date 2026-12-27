@@ -153,7 +153,12 @@ mod tests {
         add(quad([(2.0, 2.0), (7.0, 2.0), (2.0, 7.0), (7.0, 7.0)])); // twisted
         add(quad([(8.0, 0.0), (10.0, 0.0), (8.5, 0.5), (8.0, 3.0)])); // concave
         add(Shape::Triangle([Pos2::new(0.0, 5.0), Pos2::new(3.0, 5.0), Pos2::new(1.5, 8.0)]));
-        add(Shape::Ellipse { center: Pos2::new(9.0, 6.0), radius: Vec2::new(2.0, 1.0) });
+        add(Shape::Ellipse { center: Pos2::new(9.0, 6.0), radius: Vec2::new(2.0, 1.0), turn: 0.0 });
+        let turned = [
+            add(Shape::Triangle([Pos2::new(0.0, 6.0), Pos2::new(4.0, 6.0), Pos2::new(1.0, 8.5)])),
+            add(Shape::Ellipse { center: Pos2::new(9.5, 3.0), radius: Vec2::new(2.0, 0.6), turn: 0.0 }),
+            add(quad([(5.0, 7.0), (7.0, 7.0), (7.0, 8.0), (5.0, 8.0)])),
+        ];
         let warped = add(quad([(4.0, 3.0), (8.0, 3.4), (8.2, 6.0), (3.8, 5.5)]));
         let cut = add(quad([(1.0, 1.0), (4.0, 1.0), (4.0, 3.0), (1.0, 3.0)]));
         let mask = add(quad([(5.0, 5.0), (6.0, 5.0), (6.0, 6.0), (5.0, 6.0)]));
@@ -162,8 +167,14 @@ mod tests {
         for (offset, (x, y)) in grid.offsets.iter_mut().zip([(-0.3, 0.1), (0.4, -0.1), (0.0, 0.25), (0.15, 0.0)].into_iter().cycle()) {
             *offset = Vec2::new(x, y);
         }
+        show.surfaces[turned[0]].warp = Some(grid.clone());
         show.surfaces[warped].warp = Some(grid);
-        show.surfaces[cut].cutouts.push(Cutout::centered());
+        for index in [cut, turned[1], turned[2]] {
+            show.surfaces[index].cutouts.push(Cutout::centered());
+        }
+        for (index, degrees) in turned.into_iter().zip([40.0, -110.0, 15.0]) {
+            show.surfaces[index] = show.surfaces[index].turned_to(degrees);
+        }
         show.surfaces[mask].mask = true;
         show.output.set(Setting::SurfaceVisible(hidden), Value::Flag(false));
         show

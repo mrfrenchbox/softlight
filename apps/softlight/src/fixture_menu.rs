@@ -7,6 +7,8 @@
 //!
 //! Built only while a menu is open, on the window's thread.
 
+use std::collections::BTreeSet;
+
 use egui::Ui;
 use egui_phosphor::regular as icon;
 
@@ -17,9 +19,16 @@ fn locate_id() -> egui::Id {
     egui::Id::new("softlight-localiser")
 }
 
-/// The fixture a « Localiser » asked to flash, taken once by the plan.
-pub fn take_locate(ctx: &egui::Context) -> Option<usize> {
-    ctx.data_mut(|d| d.remove_temp::<usize>(locate_id()))
+/// « Localiser »: shows the plan, which makes these `fixtures` flash.
+pub fn locate(ctx: &egui::Context, show: &mut Show, fixtures: impl IntoIterator<Item = usize>) {
+    let fixtures: BTreeSet<usize> = fixtures.into_iter().collect();
+    ctx.data_mut(|d| d.insert_temp(locate_id(), fixtures));
+    show.view = View::Canvas;
+}
+
+/// The fixtures a « Localiser » asked to flash, taken once by the plan.
+pub fn take_locate(ctx: &egui::Context) -> Option<BTreeSet<usize>> {
+    ctx.data_mut(|d| d.remove_temp::<BTreeSet<usize>>(locate_id()))
 }
 
 /// The group a fixture stands for: its own while it is still in it,
@@ -40,16 +49,7 @@ pub fn group_of(show: &Show, fixture: usize) -> Option<usize> {
 /// selection when it holds it, otherwise that fixture alone.
 #[must_use]
 pub fn deleted_by_menu(show: &Show, index: usize) -> Vec<usize> {
-    if show.focus == Focus::Fixtures && show.selection.contains(&index) { show.selection.iter().copied().collect() } else { vec![index] }
-}
-
-/// The selection a right press on fixture `index` leaves: the fixture
-/// alone, unless it is already selected (the menu then acts on all).
-pub fn select_for_menu(show: &mut Show, index: usize) {
-    if show.focus != Focus::Fixtures || !show.selection.contains(&index) {
-        show.selection = std::iter::once(index).collect();
-        show.focus = Focus::Fixtures;
-    }
+    if show.is_selected(index) { show.selection.iter().copied().collect() } else { vec![index] }
 }
 
 /// The menu's entries for fixture `index`.
@@ -72,8 +72,7 @@ pub fn fixture_menu(ui: &mut Ui, show: &mut Show, index: usize) {
         ui.close();
     }
     if ui.button(format!("{}  Localiser (faire clignoter)", icon::CROSSHAIR)).clicked() {
-        ui.ctx().data_mut(|d| d.insert_temp(locate_id(), index));
-        show.view = View::Canvas;
+        locate(ui.ctx(), show, [index]);
         ui.close();
     }
     if ui.button(format!("{}  Revenir à la scène", icon::ARROWS_CLOCKWISE)).clicked() {
@@ -147,9 +146,9 @@ mod tests {
         show.selection = [0, 2].into_iter().collect();
         assert_eq!(deleted_by_menu(&show, 2), [0, 2]);
         assert_eq!(deleted_by_menu(&show, 1), [1]);
-        select_for_menu(&mut show, 2);
+        show.select_unless_selected(&[2]);
         assert_eq!(show.selection.len(), 2, "a right press on a selected fixture keeps the selection");
-        select_for_menu(&mut show, 1);
+        show.select_unless_selected(&[1]);
         assert_eq!(show.selection.iter().copied().collect::<Vec<_>>(), [1]);
     }
 }

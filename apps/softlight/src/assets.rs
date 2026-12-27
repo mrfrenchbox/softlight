@@ -3,7 +3,8 @@
 //! the graphics card. A video is played by `sl-video` (softlight itself for
 //! HAP, `ffmpeg` for the rest), one player per playhead (`video_play`):
 //! `videos.rs` keeps them, stops those nobody asked for lately, and learns
-//! what each file is. A camera is read once for all (`cameras.rs`).
+//! what each file is. A camera is read once for all (`cameras.rs`). The
+//! library's thumbnails have small pictures of their own (`thumbnails.rs`).
 //!
 //! Asked by `layers` inside `Layers::update`, on the window's thread, for
 //! each picture it draws every frame. Neither blocks it: an image comes
@@ -14,12 +15,15 @@
 
 pub mod cameras;
 mod images;
+mod reads;
+mod thumbnails;
 mod videos;
 
 use std::path::{Path, PathBuf};
 
 use cameras::Cameras;
 use images::Images;
+use thumbnails::Thumbnails;
 pub use videos::{Stream, Videos};
 
 /// One picture to upload: its pixels and a number that changes when they do.
@@ -39,6 +43,8 @@ pub struct Frame<'a> {
 pub struct Assets {
     /// The image files.
     images: Images,
+    /// The library's small pictures.
+    pub thumbnails: Thumbnails,
     /// The video players.
     pub videos: Videos,
     /// The cameras being read.
@@ -52,20 +58,16 @@ impl Assets {
         self.images.picture(path)
     }
 
-    /// The decoded picture of an image file for its thumbnail, which waits
-    /// its turn (`Images::thumbnail`).
-    pub fn image_thumbnail(&mut self, path: &Path) -> Option<Frame<'_>> {
-        self.images.thumbnail(path)
-    }
-
     /// Asks for an image file, and says whether it is still being read.
     pub fn image_waits(&mut self, path: &Path) -> bool {
         self.image(path).is_none() && self.images.is_reading(path)
     }
 
-    /// Whether an image file, asked for, could not be read.
-    pub fn image_failed(&self, path: &Path) -> bool {
-        self.images.has_failed(path)
+    /// Says whether the graphics card takes HAP's compressed textures: the
+    /// videos opened from now on hand them over as they are.
+    pub const fn set_blocks(&mut self, blocks: bool) {
+        self.videos.set_blocks(blocks);
+        self.thumbnails.set_blocks(blocks);
     }
 
     /// Notes this frame's time, takes the images read since the last call
@@ -74,14 +76,16 @@ impl Assets {
     /// frame, before asking for any picture.
     pub fn retire_idle(&mut self, now: f64) {
         self.images.collect(now);
+        self.thumbnails.collect(now);
         self.videos.retire_idle(now);
         self.cameras.retire_idle(now);
     }
 
-    /// Video players and cameras running now, for the Performances window.
+    /// Video players and cameras running now, and thumbnails being made,
+    /// for the Performances window.
     #[must_use]
     pub fn players(&self) -> usize {
-        self.videos.players() + self.cameras.count()
+        self.videos.players() + self.cameras.count() + self.thumbnails.making()
     }
 
     /// Why a video asked for lately cannot play, in a few French words

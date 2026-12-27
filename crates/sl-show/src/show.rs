@@ -122,6 +122,11 @@ mod tests {
         Fixture { id: FixtureId(id), name: format!("LED {id}"), fixture_type: builtin::RGB, mode: 0, address: Some(Address { universe: 1, channel }), position: Position::default() }
     }
 
+    /// « LED RGBW »: 4 channels in its first mode, 5 in its second.
+    fn rgbw(id: u32, channel: u16) -> Fixture {
+        Fixture { fixture_type: builtin::RGBW, ..rgb(id, channel) }
+    }
+
     fn red(show: &Show, id: u32) -> Option<f32> {
         show.values.get(FixtureId(id), &Attribute::Red)
     }
@@ -140,6 +145,26 @@ mod tests {
     }
 
     #[test]
+    fn a_mode_changes_where_the_fixture_is_or_not_at_all() {
+        let mut show = Show::new();
+        for fixture in [rgbw(1, 1), rgbw(2, 5), rgbw(3, 509)] {
+            show.apply(Command::AddFixture(fixture)).unwrap();
+        }
+        show.apply(set_red(2, 0.7)).unwrap();
+        let (before, revision) = (show.data(), show.revision());
+        let address = Address { universe: 1, channel: 509 };
+        assert_eq!(show.apply(Command::SetMode(FixtureId(1), 1)), Err(PatchError::Overlap { id: FixtureId(1), with: FixtureId(2) }), "5 channels do not fit before 5");
+        assert_eq!(show.apply(Command::SetMode(FixtureId(3), 1)), Err(PatchError::OutOfUniverse { id: FixtureId(3), address, footprint: 5 }));
+        assert_eq!(show.apply(Command::SetMode(FixtureId(2), 2)), Err(PatchError::UnknownMode { fixture_type: builtin::RGBW, mode: 2 }));
+        assert_eq!(show.apply(Command::SetMode(FixtureId(9), 0)), Err(PatchError::UnknownFixture(FixtureId(9))));
+        assert_eq!((show.data(), show.revision()), (before, revision));
+        // Where there is room, only the mode changes.
+        show.apply(Command::SetMode(FixtureId(2), 1)).unwrap();
+        assert_eq!(show.patch.fixture(FixtureId(2)), Some(&Fixture { mode: 1, ..rgbw(2, 5) }));
+        assert_eq!(red(&show, 2), Some(0.7));
+    }
+
+    #[test]
     fn a_batch_applies_everything_or_nothing() {
         let mut show = Show::new();
         let clash = Command::Batch(vec![Command::AddFixture(rgb(1, 1)), set_red(1, 0.5), Command::AddFixture(rgb(2, 2))]);
@@ -152,7 +177,7 @@ mod tests {
     fn a_refused_batch_puts_everything_back() {
         let mut show = Show::new();
         let (types, target) = (show.patch.types.len(), sl_engine::Target::ArtNet { node: std::net::Ipv4Addr::new(2, 0, 0, 10), port: sl_dmx::artnet::PortAddress::new(0).unwrap() });
-        for command in [Command::AddFixture(rgb(1, 1)), Command::AddFixture(rgb(2, 4)), set_red(1, 0.7)] {
+        for command in [Command::AddFixture(rgb(1, 1)), Command::AddFixture(rgb(2, 4)), Command::AddFixture(rgbw(3, 10)), set_red(1, 0.7)] {
             show.apply(command).unwrap();
         }
         let (before, revision) = (show.data(), show.revision());
@@ -161,6 +186,7 @@ mod tests {
             Command::Rename(FixtureId(1), "Face".to_owned()),
             Command::Move(FixtureId(1), Position { x: 1.0, y: 2.0 }),
             Command::SetAddress(FixtureId(1), Some(Address { universe: 2, channel: 5 })),
+            Command::SetMode(FixtureId(3), 1),
             Command::SetMaster(0.3),
             Command::AddType(builtin::types().remove(builtin::RGB)),
             Command::RemoveLastType,

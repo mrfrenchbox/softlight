@@ -16,7 +16,7 @@ type Line = WebSocket<TcpStream>;
 impl Bench {
     /// On a port the system chooses.
     fn new(phones: Vec<Phone>) -> Self {
-        let server = Server::start(0, phones).unwrap();
+        let server = Server::start(0, phones, None).unwrap();
         let port = until(|| server.port());
         Self { server, port }
     }
@@ -187,12 +187,12 @@ fn a_flood_is_cut_down_but_a_finger_lifted_always_passes() {
 fn turned_off_the_port_is_free_again_and_a_taken_port_is_said() {
     let bench = Bench::new(Vec::new());
     let port = bench.port;
-    let second = Server::start(port, Vec::new()).unwrap();
+    let second = Server::start(port, Vec::new(), None).unwrap();
     let why = until(|| second.error());
     assert!(why.contains("un autre programme"), "{why}");
     drop(second);
     drop(bench);
     // At once: the first one's thread is still leaving.
-    let again = Server::start(port, Vec::new()).unwrap();
+    let again = Server::start(port, Vec::new(), None).unwrap();
     assert_eq!(until(|| again.port()), port);
 }

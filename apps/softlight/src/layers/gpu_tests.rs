@@ -33,6 +33,9 @@ pub(super) struct Bench {
     now: f64,
     /// Seconds of the show's clock between two frames.
     step: f64,
+    /// The library entries on screen: their thumbnails are asked for at
+    /// each frame, as the views do.
+    pub(super) on_screen: Vec<usize>,
     /// The card, until the test ends.
     _card: Lent,
 }
@@ -60,7 +63,7 @@ impl Bench {
         show.add_surface(Surface::new("Écran", quad));
         let media = pick(&mut show);
         show.set_surface_media(0, media);
-        Some(Self { rs, layers: Layers::default(), assets: Assets::default(), show, now: 0.0, step: 1.0 / 60.0, _card: card })
+        Some(Self { rs, layers: Layers::default(), assets: Assets::default(), show, now: 0.0, step: 1.0 / 60.0, on_screen: Vec::new(), _card: card })
     }
 
     /// One frame: the show's output, then its pictures, with no complaint
@@ -76,7 +79,20 @@ impl Bench {
         self.layers.update(&self.rs, &self.show, &mut self.assets, self.now);
         let error = pollster::block_on(scope.pop());
         assert!(error.is_none(), "{error:?}");
+        for entry in &self.on_screen {
+            let _ = self.layers.thumbnail(*entry);
+        }
         self.layers.work()
+    }
+
+    /// Runs frames, a little real time apart, until `done`.
+    fn until(&mut self, what: &str, done: impl Fn(&Self) -> bool) {
+        let give_up = std::time::Instant::now() + std::time::Duration::from_secs(30);
+        while !done(self) {
+            assert!(std::time::Instant::now() < give_up, "never: {what}");
+            self.frame();
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
     }
 
     /// Waits until the image file at `path` is read.
@@ -116,6 +132,15 @@ impl Bench {
     /// The pixels of an RGBA texture drawn on this bench's card.
     pub(super) fn read_back(&self, texture: &wgpu::Texture) -> Vec<[u8; 4]> {
         self._card.read_back(texture)
+    }
+
+    /// What the plan's surfaces show, one metre drawn as `zoom` points.
+    fn surfaces_drawn(&self, size: egui::Vec2, zoom: f32) -> crate::off_screen::Drawn {
+        let t = crate::canvas_draw::Transform { origin: Pos2::ZERO, zoom };
+        crate::off_screen::drawn(&self._card, &self.rs, size, &[], |ui| {
+            let scene = crate::canvas_draw::Scene { show: &self.show, layers: &self.layers, t, time: self.now };
+            crate::surface_draw::draw_surfaces(ui.painter(), &scene, None, false);
+        })
     }
 }
 
@@ -228,9 +253,9 @@ fn thumbnail_kept(bench: &Bench, media: usize) -> bool {
     bench.layers.gpu.as_ref().and_then(|gpu| gpu.thumbs.get(&media)).is_some_and(|thumb| thumb.kept.is_some())
 }
 
-/// A bench whose library ends with the video file `clip`, the Media tab
-/// open, and that video's index. `None` (`skip`) without `ffmpeg`, that
-/// file or a graphics card; `ffmpeg` runs without a window.
+/// A bench whose library ends with the video file `clip`, on screen, and
+/// that video's index. `None` (`skip`) without `ffmpeg`, that file or a
+/// graphics card; `ffmpeg` runs without a window.
 fn bench_with(clip: &Path) -> Option<(Bench, usize)> {
     if crate::assets::ffmpeg_missing() || !clip.is_file() {
         skip("pas de ffmpeg ou pas de vidéo de démo");
@@ -238,8 +263,8 @@ fn bench_with(clip: &Path) -> Option<(Bench, usize)> {
     }
     let mut bench = Bench::playing(built_in("Couleur unie"))?;
     bench.show.library.push(crate::media::from_file(clip).unwrap());
-    bench.show.tab = Tab::Media;
     let video = bench.show.library.len() - 1;
+    bench.on_screen = vec![video];
     Some((bench, video))
 }
 
@@ -248,23 +273,29 @@ fn bench_with_video() -> Option<(Bench, usize)> {
     bench_with(&Path::new(env!("CARGO_MANIFEST_DIR")).join("demo").join("Cellules.mp4"))
 }
 
-/// Runs frames, a little real time apart, until the thumbnail of `video`
-/// has its picture.
-fn wait_for_thumbnail(bench: &mut Bench, video: usize) {
-    let give_up = std::time::Instant::now() + std::time::Duration::from_secs(20);
-    while !thumbnail_kept(bench, video) {
-        assert!(std::time::Instant::now() < give_up, "no picture came from ffmpeg");
-        bench.frame();
-        std::thread::sleep(std::time::Duration::from_millis(5));
-    }
+/// Runs frames until the thumbnail of library entry `media` has its
+/// picture.
+fn wait_for_thumbnail(bench: &mut Bench, media: usize) {
+    bench.until("a thumbnail", |bench| thumbnail_kept(bench, media));
+}
+
+/// Image files of one colour each, in a new folder.
+fn colours<const N: usize>(colours: [[u8; 3]; N]) -> (tempfile::TempDir, [std::path::PathBuf; N]) {
+    let dir = tempfile::tempdir().unwrap();
+    let paths = std::array::from_fn(|n| {
+        let path = dir.path().join(format!("{n}.png"));
+        let [r, g, b] = colours[n];
+        image::RgbaImage::from_pixel(8, 6, image::Rgba([r, g, b, 255])).save(&path).unwrap();
+        path
+    });
+    (dir, paths)
 }
 
 #[test]
 fn a_slow_window_still_gets_its_video_thumbnails() {
     let Some((mut bench, video)) = bench_with_video() else { return };
     // About one frame per second, as on a computer without a graphics
-    // card: two thumbnail passes are further apart than the pause after
-    // which a video nobody asks for is stopped.
+    // card.
     bench.step = 0.9;
     wait_for_thumbnail(&mut bench, video);
 }
@@ -272,12 +303,9 @@ fn a_slow_window_still_gets_its_video_thumbnails() {
 #[test]
 fn a_video_s_thumbnail_takes_one_picture_then_lets_the_video_stop() {
     let Some((mut bench, video)) = bench_with_video() else { return };
-    // Asked for until a first picture came.
     wait_for_thumbnail(&mut bench, video);
     assert_eq!(bench.assets.players(), 0, "its player is stopped at once");
-    // Not asked for any more: the player is retired, and never started
-    // again by a thumbnail pass. (The frame that comes after a long gap
-    // retires nothing: for all it knows, frames are that far apart.)
+    // Still on screen, but its file is never read again.
     bench.now += 3.0;
     bench.frame();
     for _ in 0..9 {
@@ -339,7 +367,7 @@ fn the_video_under_the_grid_s_pointer_moves_then_stops_with_it() {
 }
 
 #[test]
-fn a_library_full_of_videos_starts_only_a_few_at_once() {
+fn only_the_videos_on_screen_get_a_thumbnail_a_few_at_once() {
     let Some((mut bench, first)) = bench_with_video() else { return };
     let clip = Path::new(env!("CARGO_MANIFEST_DIR")).join("demo").join("Cellules.mp4");
     let dir = tempfile::tempdir().unwrap();
@@ -348,59 +376,66 @@ fn a_library_full_of_videos_starts_only_a_few_at_once() {
         std::fs::copy(&clip, &copy).unwrap();
         bench.show.library.push(crate::media::from_file(&copy).unwrap());
     }
-    let videos = first..bench.show.library.len();
-    let give_up = std::time::Instant::now() + std::time::Duration::from_secs(30);
-    let mut most = 0;
-    while !videos.clone().all(|video| thumbnail_kept(&bench, video)) {
-        assert!(std::time::Instant::now() < give_up, "every video ends up with its picture");
-        bench.frame();
-        most = most.max(bench.assets.players());
-        std::thread::sleep(std::time::Duration::from_millis(5));
-    }
-    assert!((1..=THUMB_VIDEOS).contains(&most), "{most} at once");
+    let last = bench.show.library.len() - 1;
+    bench.on_screen = (first..last).collect();
+    let most = std::cell::Cell::new(0);
+    bench.until("every video on screen ends up with its picture", |bench| {
+        most.set(most.get().max(bench.assets.players()));
+        (first..last).all(|video| thumbnail_kept(bench, video))
+    });
+    assert!((1..=4).contains(&most.get()), "{} at once", most.get());
+    assert_eq!(bench.layers.thumbnail(last), None, "nobody sees it: never read");
+    // Its tile comes on screen, then leaves it at once: the picture begun is
+    // drawn all the same.
+    bench.on_screen = vec![last];
+    bench.until("begun", |bench| bench.assets.players() == 1);
+    bench.on_screen = vec![first];
+    wait_for_thumbnail(&mut bench, last);
 }
 
 #[test]
-fn a_video_that_cannot_be_read_is_left_alone_then_tried_again() {
+fn a_thumbnail_never_shows_the_entry_that_had_its_place() {
+    let Some(mut bench) = Bench::playing(built_in("Couleur unie")) else { return };
+    let (dir, [green, red]) = colours([[20, 200, 60], [200, 20, 60]]);
+    let first = bench.show.library.len();
+    bench.show.library.extend([&green, &red].map(|path| crate::media::from_file(path).unwrap()));
+    bench.on_screen = vec![first, first + 1];
+    wait_for_thumbnail(&mut bench, first);
+    wait_for_thumbnail(&mut bench, first + 1);
+    // The addition is undone, another file takes the first place: its icon
+    // shows, not the picture of the one before.
+    bench.show.library.truncate(first);
+    bench.show.library.push(crate::media::from_file(&dir.path().join("absente.png")).unwrap());
+    for _ in 0..thumbs::EVERY {
+        bench.frame();
+    }
+    assert_eq!(bench.layers.thumbnail(first), None);
+    assert_eq!(bench.layers.gpu.as_ref().unwrap().thumbs.len(), 0, "and nothing is kept for the entry that is gone");
+}
+
+#[test]
+fn a_video_that_cannot_be_read_keeps_its_icon_and_is_tried_again_now_and_then() {
     // A file that is no video: `ffmpeg` starts, then gives up.
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("cassée.mp4");
     std::fs::write(&path, b"pas une video").unwrap();
     let Some((mut bench, video)) = bench_with(&path) else { return };
-    // Asked for until `ffmpeg` has said it cannot read it.
-    let give_up = std::time::Instant::now() + std::time::Duration::from_secs(20);
-    while !bench.assets.video_failed(&path) {
-        assert!(std::time::Instant::now() < give_up, "ffmpeg never said the file is unreadable");
-        bench.frame();
-        std::thread::sleep(std::time::Duration::from_millis(5));
-    }
-    // A thumbnail pass sees it: from then on the video is left alone.
-    for _ in 0..THUMB_EVERY {
-        bench.frame();
-    }
-    assert_eq!(bench.assets.players(), 1, "the failed player is forgotten only after the pause");
-    // Forgotten (the frame after a long gap retires nothing), and not
-    // started again by the passes that follow.
-    bench.now += 3.0;
-    bench.frame();
+    bench.until("tried", |bench| bench.assets.players() == 1);
+    // The clock stands still meanwhile: it is not time to try again.
+    bench.step = 0.0;
+    bench.until("ffmpeg gives up", |bench| bench.assets.players() == 0);
     for _ in 0..9 {
         bench.frame();
-        assert_eq!(bench.assets.players(), 0, "no thumbnail keeps it, none restarts it");
+        assert_eq!(bench.assets.players(), 0, "left alone");
     }
-    // Ten seconds after it was seen failing: tried once more.
-    bench.now += still::VIDEO_RETRY_EVERY;
-    for _ in 0..THUMB_EVERY {
-        bench.frame();
-    }
-    assert_eq!(bench.assets.players(), 1, "tried again");
-    assert!(!thumbnail_kept(&bench, video));
+    assert_eq!(bench.layers.thumbnail(video), None);
+    bench.now += 6.0;
+    bench.until("tried again", |bench| bench.assets.players() == 1);
 }
 
 #[test]
 fn an_image_file_is_drawn_once_and_its_thumbnail_and_preview_too() {
-    let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("vert.png");
-    image::RgbaImage::from_pixel(8, 6, image::Rgba([20, 200, 60, 255])).save(&path).unwrap();
+    let (_dir, [path]) = colours([[20, 200, 60]]);
     let pick = |show: &mut Show| {
         show.library.push(crate::media::from_file(&path).unwrap());
         show.library.len() - 1
@@ -408,16 +443,13 @@ fn an_image_file_is_drawn_once_and_its_thumbnail_and_preview_too() {
     let Some(mut bench) = Bench::playing(pick) else { return };
     let image = bench.show.library.len() - 1;
     let (solid, plasma, invert) = (built_in("Couleur unie")(&mut bench.show), built_in("Plasma")(&mut bench.show), built_in("Inverser")(&mut bench.show));
-    bench.show.tab = Tab::Media;
+    bench.on_screen = vec![image, solid, plasma, invert];
     bench.show.focus = Focus::Media(image);
     assert_eq!(bench.frame(), NOTHING, "its file is being read: nothing waits for it");
     bench.read_image(&path);
     assert_eq!(bench.frame(), DRAWN);
     bench.kept_until_colour([20, 200, 60]);
-    // The next thumbnail pass takes the image read meanwhile.
-    for _ in 0..THUMB_EVERY {
-        assert_eq!(bench.frame(), KEPT);
-    }
+    wait_for_thumbnail(&mut bench, image);
     let gpu = bench.layers.gpu.as_ref().unwrap();
     assert!(gpu.thumbs[&image].kept.is_some(), "an image's thumbnail is drawn once");
     assert!(gpu.thumbs[&solid].kept.is_some(), "a clock-free material's too");
@@ -429,6 +461,99 @@ fn an_image_file_is_drawn_once_and_its_thumbnail_and_preview_too() {
     bench.show.focus = Focus::Media(plasma);
     bench.frame();
     assert!(bench.layers.gpu.as_ref().unwrap().preview.as_ref().unwrap().kept.is_none());
+}
+
+#[test]
+fn an_image_nobody_plays_leaves_only_its_small_thumbnail() {
+    let Some(mut bench) = Bench::playing(built_in("Couleur unie")) else { return };
+    let (_dir, [photo]) = colours([[20, 200, 60]]);
+    let image = bench.show.library.len();
+    bench.show.library.push(crate::media::from_file(&photo).unwrap());
+    bench.on_screen = vec![image];
+    wait_for_thumbnail(&mut bench, image);
+    let gpu = bench.layers.gpu.as_ref().unwrap();
+    assert!(gpu.sources.images.is_empty(), "the whole file is on the card for a surface or the preview only");
+    let thumb = &gpu.thumbs[&image];
+    let pixels = bench.read_back(thumb.picture());
+    let at = |x: usize| pixels[54 * 192 + x];
+    assert_eq!((at(96), at(2)), ([20, 200, 60, 255], [0, 0, 0, 255]), "whole, with black bars");
+    assert!((bench.layers.media_aspect(&bench.show.library[image]) - 8.0 / 6.0).abs() < 1e-6, "its shape is known");
+}
+
+#[test]
+fn a_transparent_image_lets_what_is_below_show() {
+    // Most logos are saved white where they are transparent.
+    for (pixel, shown) in [([255, 255, 255, 0], [0, 0, 0, 0]), ([200, 100, 50, 128], [100, 50, 25, 128])] {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("logo.png");
+        image::RgbaImage::from_pixel(16, 9, image::Rgba(pixel)).save(&path).unwrap();
+        let pick = |show: &mut Show| {
+            show.library.push(crate::media::from_file(&path).unwrap());
+            show.library.len() - 1
+        };
+        let Some(mut bench) = Bench::playing(pick) else { return };
+        bench.read_image(&path);
+        assert_eq!(bench.frame(), DRAWN);
+        let picture = &bench.layers.gpu.as_ref().unwrap().chains[0].picture;
+        let middle = bench.read_back(&picture.texture)[(picture.size.0 * (picture.size.1 / 2) + picture.size.0 / 2) as usize];
+        assert!(middle.iter().zip(shown).all(|(got, want)| got.abs_diff(want) <= 1), "{pixel:?} shown as {middle:?}");
+    }
+}
+
+#[test]
+fn what_is_below_shows_around_a_picture_shown_whole() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("bandeau.png");
+    image::RgbaImage::from_pixel(64, 4, image::Rgba([200, 100, 50, 255])).save(&path).unwrap();
+    let pick = |show: &mut Show| {
+        show.library.push(crate::media::from_file(&path).unwrap());
+        show.library.len() - 1
+    };
+    let Some(mut bench) = Bench::playing(pick) else { return };
+    bench.show.surfaces[0].frame.fit = crate::surfaces::Fit::Contain;
+    bench.read_image(&path);
+    assert_eq!(bench.frame(), DRAWN);
+    let picture = &bench.layers.gpu.as_ref().unwrap().chains[0].picture;
+    let (width, height) = picture.size;
+    let pixels = bench.read_back(&picture.texture);
+    assert_eq!(pixels[(width * (height / 2) + width / 2) as usize][3], 255, "the picture itself");
+    assert_eq!(pixels[(width / 2) as usize], [0, 0, 0, 0], "above it");
+}
+
+#[test]
+fn the_picture_played_turns_with_a_surface_of_any_shape() {
+    const COLOURS: [[u8; 3]; 4] = [[220, 30, 30], [30, 200, 60], [40, 60, 220], [230, 230, 230]];
+    // Red and green above, blue and white below.
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("quatre.png");
+    image::RgbImage::from_fn(80, 60, |x, y| image::Rgb(COLOURS[usize::from(x >= 40) + 2 * usize::from(y >= 30)])).save(&path).unwrap();
+    let pick = |show: &mut Show| {
+        show.library.push(crate::media::from_file(&path).unwrap());
+        show.library.len() - 1
+    };
+    let Some(mut bench) = Bench::playing(pick) else { return };
+    bench.read_image(&path);
+    let at = |x: f32, y: f32| MIDDLE + egui::Vec2::new(x, y);
+    let shapes = [
+        Shape::Quad([at(-1.2, -0.9), at(1.2, -0.9), at(1.2, 0.9), at(-1.2, 0.9)]),
+        Shape::Triangle([at(0.0, -1.2), at(1.4, 1.2), at(-1.4, 1.2)]),
+        Shape::Ellipse { center: MIDDLE, radius: egui::Vec2::new(1.4, 1.0), turn: 0.0 },
+        Shape::Polygon(vec![at(-1.0, -1.0), at(1.0, -1.0), at(1.3, 0.0), at(1.0, 1.0), at(-1.0, 1.0)]),
+    ];
+    let (size, zoom) = (egui::Vec2::new(400.0, 300.0), 100.0);
+    for shape in shapes {
+        for degrees in [0.0, 90.0, 180.0, -90.0, 33.0] {
+            bench.show.surfaces[0] = Surface { id: bench.show.surfaces[0].id, ..Surface::new("S", shape.clone()).turned_to(degrees) };
+            bench.frame();
+            let drawn = bench.surfaces_drawn(size, zoom);
+            let (surface, middle) = (&bench.show.surfaces[0], bench.show.surfaces[0].around().middle());
+            for (corner, wanted) in [(-0.3, -0.3), (0.3, -0.3), (-0.3, 0.3), (0.3, 0.3)].into_iter().zip(COLOURS) {
+                let place = middle + egui::Vec2::angled(degrees.to_radians()) * corner.0 + egui::Vec2::angled((degrees + 90.0).to_radians()) * corner.1;
+                let shown = drawn.at((place.to_vec2() * zoom).to_pos2());
+                assert!(shown.iter().zip(wanted).all(|(got, want)| got.abs_diff(want) <= 3), "{} at {degrees}°, {corner:?}: {shown:?} instead of {wanted:?}", surface.shape.kind_label());
+            }
+        }
+    }
 }
 
 #[test]
