@@ -5,7 +5,8 @@
 //!
 //! This crate knows nothing of the show. It answers browsers (`http`),
 //! remembers who may enter (`pairing`), reads and checks what phones ask
-//! (`messages`), and runs the threads (`server`). Whoever owns the show
+//! (`messages`), runs the threads (`server`) and tells the local network
+//! it is there (`announce`). Whoever owns the show
 //! takes the `Event`s when it suits (softlight: at each tick of the light)
 //! and publishes, as a text, what the phones must display. Neither side
 //! ever waits for the other: queues are bounded and a slow phone is cut.
@@ -16,6 +17,7 @@
 //! browser would refuse a home-made certificate): on a network shared with
 //! strangers, keep the remote off.
 
+mod announce;
 mod http;
 mod messages;
 mod pairing;

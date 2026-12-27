@@ -16,6 +16,7 @@ eframe = "0.36"
 egui = { version = "0.36", features = ["serde"] }
 egui-phosphor = "0.14.0"
 geo = { version = "0.33.1", default-features = false }
+gethostname = "1.1.0"
 if-addrs = "0.15.0"
 image = { version = "0.25.10", default-features = false, features = ["jpeg", "png"] }
 naga = { version = "30.0.2", features = ["glsl-in", "wgsl-in"] }

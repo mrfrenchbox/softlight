@@ -10,7 +10,7 @@ use std::time::Duration;
 use sl_remote::{Event, Order, Server};
 
 fn main() -> Result<(), String> {
-    let server = Server::start(sl_remote::DEFAULT_PORT, Vec::new())?;
+    let server = Server::start(sl_remote::DEFAULT_PORT, Vec::new(), None)?;
     println!("http://127.0.0.1:{}", sl_remote::DEFAULT_PORT);
     println!("code {}", server.code());
     let (mut scene, mut blackout, mut auto, mut master, mut laser) = (1, false, false, 0.8, true);

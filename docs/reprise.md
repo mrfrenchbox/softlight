@@ -30,6 +30,8 @@
 - Le bouton « Auto » du haut demande avant de démarrer.
 - Contrôle complet : 2 248 tests réussis, 0 échec, `clippy` sans avertissement, la version Windows compile.
 
+**Commencé le 27 décembre, à sa demande** : l'appli Android (lot C1), sur la branche locale `suite/annonce-reseau`, partie de `suite/quatre-defauts` (copie `~/softlight-wt/android`). Fait : softlight s'annonce sur le réseau local quand la télécommande est allumée (`crates/sl-remote/src/announce.rs`). Reste : l'appli elle-même (chercher softlight, afficher la page, garder l'appairage et l'écran allumé), sa fabrication par GitHub et sa clé de signature.
+
 **Prochain travail** : l'essai avec lui (`docs/vagues/essai-suite-2026-12-26.md`), les corrections, puis la fusion s'il est d'accord. Ensuite `docs/roadmap.md`, section 5 « Ce qui manque » ; croquis, pièges et questions dans `docs/vagues/suite-2026-12-26.md`. Rien de nouveau ne se code sans l'accord de l'utilisateur (`CLAUDE.md`).
 
 **Attend l'utilisateur** :

@@ -115,7 +115,7 @@ sl-hap            + snap, bcdec_rs : lecture des vidéos HAP, sans lien avec les
 apps/sl-test    → sl-dmx, sl-engine, sl-gdtf, sl-show, sl-usbdmx (+ clap, ctrlc, if-addrs)
 sl-midi           + midir (ports MIDI), serde, serde_json : les contrôleurs, sans interface ni moteur
 sl-gamepad        + gilrs (manettes du système), hidapi (manettes Sony en direct), serde : les manettes, sans interface ni moteur
-sl-remote         + tungstenite (WebSocket), getrandom, serde, serde_json : la télécommande sur téléphone, sans interface ni moteur
+sl-remote         + tungstenite (WebSocket), mdns-sd (annonce sur le réseau local), getrandom, serde, serde_json : la télécommande sur téléphone, sans interface ni moteur
 sl-audio          + cpal (sorties son), rtrb (file sans attente), sl-video (pour trouver ffmpeg) : le son des vidéos, sans interface ni moteur
 sl-beat           + cpal, sl-timecode : écoute le son, pour le tempo et pour le timecode
 sl-timecode       aucune dépendance : lit un timecode (MIDI, son) et le suit, calcul pur ; pris par sl-midi, sl-beat et l'application
@@ -606,6 +606,7 @@ Un petit serveur web pour le réseau local. Ne sait rien du show : il rend des `
 | Fichier | Rôle | Appelé par / quand |
 |---|---|---|
 | `messages.rs` | `Order`, `Target`, `read` : le texte JSON d'un téléphone, lu et vérifié (bornes, taille, nombres finis) ; ce qui n'est pas compris est refusé ici. `Order::LaserCut` coupe les lasers ; aucun ordre ne les allume. | Le fil de chaque téléphone. |
+| `announce.rs` | `Announcement` : softlight s'annonce sur le réseau local (mDNS, `_softlight._tcp`) avec le nom de l'ordinateur et le port, et dit au revoir en partant. Ni le code ni rien du show. Un échec n'empêche pas la télécommande. | Le fil « softlight télécommande ». |
 | `pairing.rs` | `Desk` : code à 6 chiffres à usage unique, 5 erreurs = porte fermée 30 s, jetons de 128 bits, 32 téléphones au plus, « Invité ». | `server.rs`, sous son verrou. |
 | `http.rs` | Adresses locales seulement, en-têtes `Host` et `Origin` vérifiés, les trois fichiers de la page, règles de sécurité du navigateur (rien d'extérieur, aucun script dans la page HTML). | Le fil de chaque navigateur. |
 | `server.rs` | `Server` (`start`, `drain`, `publish`, `phones`, `code`…) et ses fils ; `server/tests.rs` : essais avec de vraies connexions. | `remote.rs`. |

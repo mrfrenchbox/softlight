@@ -633,6 +633,8 @@ Si la page ne s'ouvre pas du tout, le pare-feu de l'ordinateur bloque sans doute
 - Un téléphone qui part (écran éteint, Wi-Fi perdu) lâche ses cues tenues en 4 secondes au plus. Il se reconnecte tout seul.
 - **Invité** : coche-la pour un téléphone prêté. Il joue les scènes, les cues et les lumières, mais n'a ni le noir, ni le master, ni l'enchaînement auto, ni la coupure des lasers ; l'auto reprend après le délai du mode invité.
 
+Tant que la télécommande est allumée, softlight annonce le nom de l'ordinateur sur le réseau local (jamais le code), pour que la future appli Android le trouve toute seule. Rien ne change pour le navigateur.
+
 La liaison n'est pas chiffrée et softlight ne répond qu'aux adresses d'un réseau local. Sur un Wi-Fi ouvert au public, éteins la télécommande ou utilise un réseau à toi (le partage de connexion d'un téléphone suffit).
 
 ## Lien OSC : MadMapper et autres ordinateurs

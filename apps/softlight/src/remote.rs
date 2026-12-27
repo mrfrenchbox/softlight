@@ -79,7 +79,7 @@ impl Remote {
     /// Opens the server on `port`; one already open is closed first.
     pub fn open(&mut self, port: u16, phones: Vec<Phone>) {
         self.server = None;
-        match Server::start(port, phones) {
+        match Server::start(port, phones, Some(gethostname::gethostname().to_string_lossy().into_owned())) {
             Ok(server) => (self.server, self.failed) = (Some(server), None),
             Err(why) => self.failed = Some(why),
         }
