@@ -1,6 +1,6 @@
 # Reprendre le projet
 
-État au 26 décembre 2026. À lire au début d'une nouvelle discussion, après `CLAUDE.md`. À mettre à jour (ou à effacer) quand ce n'est plus vrai.
+État au 27 décembre 2026. À lire au début d'une nouvelle discussion, après `CLAUDE.md`. À mettre à jour (ou à effacer) quand ce n'est plus vrai.
 
 ## Où on en est
 
@@ -12,13 +12,13 @@
 - **Bêta en ligne depuis le 26 décembre**, avec son accord : [beta-2026-12-26](https://github.com/mrfrenchbox/softlight/releases/tag/beta-2026-12-26), Windows et Mac, fabriquée par GitHub depuis `main` (`ef0b059`). Pas encore lancée sur un vrai PC ni un vrai Mac. Pour la prochaine : `docs/vagues/suite-2026-12-26.md`, lot E.
 - **Programme** : `cd ~/softlight && cargo build --release -p softlight -p sl-mcp -p sl-test`, puis `target/release/softlight` lancé depuis `~/softlight`. Il y trouve tout seul les matériaux de l'utilisateur (`~/softlight/materiaux`), sans le lien posé dans la copie `nuit`.
 
-**Codé le 26 décembre, pas encore dans `main`** : la branche `suite/lumieres-et-patch`, partie de `main`, qui contient aussi `suite/ajouter-et-tourner`. L'utilisateur a validé les croquis le même jour. Rien n'a été vu dans la fenêtre, seulement en images dessinées hors écran.
+**Codé le 26 décembre, dans `main` depuis le 27** : la branche `suite/lumieres-et-patch`, partie de `main`, qui contient aussi `suite/ajouter-et-tourner`. L'utilisateur a validé les croquis le même jour. Rien n'a été vu dans la fenêtre, seulement en images dessinées hors écran.
 
 - Lot A : « Ajouter » des médias (fichiers, dossier), le rond pour tourner une surface, les listes lisibles.
 - Lot B : la fiche d'un projecteur, une seule sélection pour le plan et le patch, la carte d'un univers.
 - Corrigé en chemin : 34 de ses vidéos refusées avec ffmpeg 9 ; les images transparentes cachaient ce qui est dessous ; « Reset » et « Lampe » ne partaient jamais, et une palette ne se renommait pas (la bêta en ligne a ces défauts).
 - Contrôle complet : 2 234 tests réussis, 0 échec, `clippy` sans avertissement, la version Windows compile.
-- **À la fusion : canevas au format 8** (angle des surfaces, `suite-2026-12-26.md`, A2). La bêta en ligne ne doit pas ouvrir ces shows.
+- Canevas au format 8 (angle des surfaces, `suite-2026-12-26.md`, A2) : la bêta du 26 décembre n'ouvre pas ces shows.
 
 **Codé le 26 décembre au soir, avec son accord** : la branche locale `suite/shownet-dmx`, partie de `suite/lumieres-et-patch`. Le type intégré « Laser ShowNET » (DJ, 19 canaux ; professionnel, 34), d'après les tableaux de Laserworld. Son laser : Laserworld DS-1000RGB MK5, ShowNET intégré. Jamais essayé sur le laser : comparer d'abord les canaux, faisceau vers un mur. Contrôle complet : 2 240 tests réussis, 0 échec, `clippy` sans avertissement.
 
@@ -32,9 +32,11 @@
 
 **Commencé le 27 décembre, à sa demande** : l'appli Android (lot C1), sur la branche locale `suite/annonce-reseau`, partie de `suite/quatre-defauts` (copie `~/softlight-wt/android`). Fait : softlight s'annonce sur le réseau local quand la télécommande est allumée (`crates/sl-remote/src/announce.rs`). L'appli est écrite aussi (`android/`, voir la carte du code) et se fabrique ; jamais lancée sur un téléphone. Reste : la fabriquer par GitHub (`android.yml`, à l'envoi de la branche), l'essayer, puis sa clé de signature (secrets `ANDROID_CLE_B64` et `ANDROID_CLE_MDP`). Sans la clé, chaque version demande de désinstaller la précédente.
 
-**Sur GitHub et `commun` depuis le 27 décembre**, à sa demande : `suite/lumieres-et-patch`, `suite/shownet-dmx`, `suite/quatre-defauts` et `suite/annonce-reseau`, chacune contenant la précédente. Pas dans `main` : la fusion attend son essai (format 8).
+**Tout est dans `main` depuis le 27 décembre 2026**, à la demande de l'utilisateur (« que le GitHub soit la dernière version »), avant son essai : les branches `suite/lumieres-et-patch`, `suite/shownet-dmx`, `suite/quatre-defauts` et `suite/annonce-reseau`, en une seule fusion. `main` d'avant : `e312e62`. Canevas au **format 8**. Contrôle complet : 2 252 tests réussis, 0 échec, `clippy` sans avertissement, la version Windows compile.
 
-**Prochain travail** : l'essai avec lui (`docs/vagues/essai-suite-2026-12-26.md`), les corrections, puis la fusion s'il est d'accord. Ensuite `docs/roadmap.md`, section 5 « Ce qui manque » ; croquis, pièges et questions dans `docs/vagues/suite-2026-12-26.md`. Rien de nouveau ne se code sans l'accord de l'utilisateur (`CLAUDE.md`).
+**Bêta du 27 décembre** : étiquette `beta-2026-12-27`, Windows, Mac et Linux (`packaging/linux/`, `.github/workflows/linux.yml`), fabriquées par GitHub depuis `main`.
+
+**Prochain travail** : l'essai avec lui (`docs/vagues/essai-suite-2026-12-26.md`), puis les corrections. Ensuite `docs/roadmap.md`, section 5 « Ce qui manque » ; croquis, pièges et questions dans `docs/vagues/suite-2026-12-26.md`. Rien de nouveau ne se code sans l'accord de l'utilisateur (`CLAUDE.md`).
 
 **Attend l'utilisateur** :
 
@@ -114,7 +116,7 @@ Dans `commun`, à ne pas fusionner ni effacer sans lui demander :
 
 ## Bon à savoir
 
-- Format du canevas : 7 (`document::FORMAT` dit ce que chaque numéro a changé).
+- Format du canevas : 8 (`document::FORMAT` dit ce que chaque numéro a changé).
 - Un ancien show peut encore avoir deux univers sur la même sortie réseau : softlight ne le corrige pas, il faut retirer celui en trop.
 - Une vidéo non HAP placée à l'arrêt puis lancée a 0,07 à 0,13 s de retard (démarrage de ffmpeg). Pour un départ sur un top : HAP.
 - Le test `a_big_ping_pong_is_played_backwards_by_runs` peut échouer si le PC est très chargé (6 séries de tests à la fois) : le relancer seul avant de chercher un défaut.

@@ -79,7 +79,10 @@ pub const PART: &str = "canevas";
 /// (`laser`), cameras (`camera`), the sound of videos (`VideoKey::Volume`)
 /// and the big timelines (`timelines`). The versions of December wrote them
 /// under format 6: their shows open with everything.
-pub const FORMAT: u32 = 7;
+/// 8 (27 December 2026): the angle of a surface turned by hand
+/// (`Surface::turn`). An older softlight would show its picture straight,
+/// then drop the angle on its next save.
+pub const FORMAT: u32 = 8;
 
 /// The canvas as read back.
 #[derive(Debug, Deserialize)]

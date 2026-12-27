@@ -12,7 +12,7 @@ Décidée avec l'utilisateur le 24 décembre 2026, après la soirée du 20 déce
 | 2 | Tempo qui ne saute plus au double ni à la moitié | Fluidité | dans `main` le 24 décembre, à essayer avec de la musique |
 | 3 | Choix des médias : grande grille d'images | Ergonomie | dans `main` le 24 décembre, à essayer à l'écran |
 | 4 | Scènes et cues : banques à la MadMapper | Ergonomie | dans `main` le 24 décembre, essayé et validé par l'utilisateur |
-| 5 | Dessin et calage, panneau de réglages, lumières et patch | Ergonomie | dessin et calage, et panneau de réglages (croquis B) dans `main` le 26 décembre, à essayer ; lumières et patch codé le 26 décembre sur une branche, à essayer (`vagues/suite-2026-12-26.md`, lot B) |
+| 5 | Dessin et calage, panneau de réglages, lumières et patch | Ergonomie | dessin et calage, et panneau de réglages (croquis B) dans `main` le 26 décembre, à essayer ; lumières et patch codé le 26 décembre, dans `main` le 27, à essayer (`vagues/suite-2026-12-26.md`, lot B) |
 | 6 | Entrées vidéo (caméra, NDI), laser, visualiseur 3D | Nouveautés | caméras et laser DMX dans `main` le 26 décembre, à essayer ; **NDI, laser de dessin et 3D : pas commencés** (`plan-vague3.md` 4.6 à 4.10) |
 | 7 | Télécommande téléphone, son des vidéos, grande timeline | Nouveautés | dans `main` le 26 décembre, à essayer ; **appli Android : pas commencée** (`plan-vague3.md` 4.8) |
 

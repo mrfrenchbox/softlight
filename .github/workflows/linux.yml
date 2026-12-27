@@ -1,0 +1,44 @@
+# Fabrique softlight pour Linux (PC 64 bits) sur un PC de GitHub : à la main
+# (onglet Actions, « Run workflow ») ou à chaque étiquette v* (une version),
+# qui met aussi l'archive dans la Release.
+name: Version Linux
+
+on:
+  workflow_dispatch:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  linux:
+    # La plus ancienne proposée : le programme ne marche pas sur une
+    # distribution plus vieille que celle où il est compilé.
+    runs-on: ubuntu-22.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - name: Bibliothèques du système
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libasound2-dev libudev-dev libxcb1-dev libxkbcommon-dev libclang-dev pkg-config
+      - name: Rust (version de rust-toolchain.toml)
+        run: rustup toolchain install "$(sed -n 's/^channel *= *"\(.*\)"/\1/p' rust-toolchain.toml)" --profile minimal
+      - uses: Swatinem/rust-cache@v2
+      - name: Compilation
+        env:
+          RUSTFLAGS: --remap-path-prefix=/home/runner=~
+        run: cargo build --release -p softlight -p sl-test -p sl-mcp
+      - name: Archive
+        run: |
+          packaging/linux/fabriquer-archive.sh target/release dist
+          ! ldd target/release/softlight | grep 'not found'
+      - uses: actions/upload-artifact@v4
+        with:
+          name: softlight-linux
+          path: dist/softlight-linux-*.tar.gz
+          retention-days: 30
+      - name: Release (étiquette v* seulement)
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release upload "$GITHUB_REF_NAME" dist/softlight-linux-*.tar.gz --clobber || gh release create "$GITHUB_REF_NAME" dist/softlight-linux-*.tar.gz --title "softlight $GITHUB_REF_NAME" --notes "Lire LISEZ-MOI.txt dans l'archive."

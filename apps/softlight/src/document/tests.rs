@@ -68,6 +68,20 @@ fn a_big_timeline_is_refused_by_older_softlights_and_kept_from_the_trial_version
     assert_eq!(back.timelines, show.timelines);
 }
 
+/// The beta of 26 December 2026 reads format 7 and knows no angle.
+#[test]
+fn a_turned_surface_is_refused_by_the_first_beta_and_kept_here() {
+    const READ_WITHOUT_ANGLES: u32 = 7;
+    let mut show = Show::demo(Path::new("pas-de-medias"), Path::new("pas-de-materiaux"));
+    show.surfaces[0].turn = 0.5;
+    let text = to_text(&show, &[]).unwrap();
+    let canvas: serde_json::Value = serde_json::from_str(&text).unwrap();
+    assert!(canvas["format"].as_u64().unwrap() > u64::from(READ_WITHOUT_ANGLES), "the beta would drop the angle on its next save");
+    let (back, warnings) = from_text(&text, Path::new("pas-de-materiaux"), &[]).unwrap();
+    assert!(warnings.is_empty(), "{warnings:?}");
+    assert!((back.surfaces[0].turn - 0.5).abs() < 1e-6);
+}
+
 /// The demo canvas as a format `format` softlight wrote it: spots and
 /// washes under their old kinds, `Spot` and `Wash`, in the elements and
 /// in their groups.

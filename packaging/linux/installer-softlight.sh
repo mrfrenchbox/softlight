@@ -1,12 +1,13 @@
 #!/bin/bash
-# Installe softlight sur ce PC Linux (CachyOS, Arch, etc.).
+# Installe softlight sur ce PC Linux, pour ce compte seulement.
 #
-# Pose le dossier "softlight" (à côté de ce fichier) dans
-# ~/.local/Programs/softlight, crée un lanceur d'applications et un lien
-# sur le bureau. Pas besoin d'être administrateur.
+# Pose le dossier « softlight » (à côté de ce fichier) dans
+# ~/.local/Programs/softlight, avec un lanceur dans le menu des
+# applications et la commande « softlight ». Relancé avec une version plus
+# récente, il met à jour ; le dossier « materiaux » n'est pas touché.
 #
-# ffmpeg est utilisé pour les vidéos H.264 / ProRes (le HAP n'en a pas
-# besoin). Il est installé si possible, sinon softlight marche quand même.
+# Seul l'accès au boîtier Sunlite demande le mot de passe administrateur
+# (une règle dans /etc/udev/rules.d), et seulement si on répond oui.
 
 set -Eeuo pipefail
 
@@ -15,68 +16,51 @@ SOURCE="$HERE/softlight"
 TARGET="$HOME/.local/Programs/softlight"
 BIN="$HOME/.local/bin/softlight"
 DESKTOP="$HOME/.local/share/applications/softlight.desktop"
-ICON="$TARGET/softlight.png"
+RULE=/etc/udev/rules.d/70-softlight.rules
+OLD_RULE=/etc/udev/rules.d/99-softlight.rules
 
-finish() {
-    echo
-    read -r -p "Appuie sur Entrée pour fermer cette fenêtre. " _ || true
-}
+trap 'echo; echo "ÉCHEC : une commande a échoué (ligne $LINENO)."; exit 1' ERR
 
-fail() {
-    echo
-    echo "ÉCHEC : $1"
-    finish
+if [ ! -x "$SOURCE/softlight" ]; then
+    echo "ÉCHEC : le dossier « softlight » est introuvable à côté de ce fichier."
     exit 1
-}
-
-trap 'fail "une commande a échoué (ligne $LINENO)."' ERR
-
-echo "Installation de softlight"
-
-# 1. Vérifier que le dossier source est là
-[ -x "$SOURCE/softlight" ] || fail "le dossier 'softlight' (avec softlight à l'intérieur) est introuvable à côté de ce fichier."
-
-# 2. Copier le programme
-mkdir -p "$TARGET"
-cp -r "$SOURCE/"* "$TARGET/"
-chmod +x "$TARGET/softlight" "$TARGET/sl-test" 2>/dev/null || true
-
-# 3. Lien dans ~/.local/bin
-mkdir -p "$HOME/.local/bin"
-ln -sf "$TARGET/softlight" "$BIN"
-
-# 4. Lanceur d'applications
-cat > "$DESKTOP" << DESKTOP
-[Desktop Entry]
-Name=softlight
-GenericName=Régie lumière et pixel mapping
-Comment=Logiciel de régie : lumière DMX, pixel mapping, vidéo projetée
-Exec=$BIN %F
-Icon=softlight
-Terminal=false
-Type=Application
-Categories=AudioVideo;Audio;
-MimeType=application/x-softlight;
-Desktop Entry
-DESKTOP
-
-# 5. Icône (si fournie)
-if [ -f "$SOURCE/softlight.png" ]; then
-    cp "$SOURCE/softlight.png" "$ICON"
 fi
 
-# 6. ffmpeg (optionnel)
-if command -v ffmpeg >/dev/null 2>&1; then
-    echo "ffmpeg déjà présent : $(command -v ffmpeg)"
-else
-    echo "ffmpeg manque : softlight marche, mais ne lit que les vidéos HAP."
-    echo "Pour ajouter ffmpeg plus tard : sudo pacman -S ffmpeg (CachyOS/Arch)"
+echo "Installation de softlight dans $TARGET"
+mkdir -p "$TARGET" "$(dirname "$BIN")" "$(dirname "$DESKTOP")"
+# Remplacé, jamais réécrit sur place : une version ouverte continue.
+cp -r --remove-destination "$SOURCE/." "$TARGET/"
+ln -sfn "$TARGET/softlight" "$BIN"
+
+cat > "$DESKTOP" <<ENTRY
+[Desktop Entry]
+Type=Application
+Name=softlight
+GenericName=Régie lumière et vidéo
+Comment=Lumière DMX, pixel mapping, vidéo projetée
+Exec="$TARGET/softlight"
+Icon=applications-multimedia
+Terminal=false
+Categories=AudioVideo;
+ENTRY
+
+if ! command -v ffmpeg >/dev/null 2>&1; then
+    echo
+    echo "ffmpeg manque : seules les vidéos HAP seront lues. Pour l'ajouter :"
+    echo "  Arch, CachyOS : sudo pacman -S ffmpeg      Debian, Ubuntu : sudo apt install ffmpeg"
+fi
+
+if [ ! -e "$RULE" ] && [ -t 0 ]; then
+    echo
+    read -r -p "As-tu un boîtier Sunlite SIUDI-DMX OUT ? Autoriser son accès demande ton mot de passe. [o/N] " answer
+    if [[ "$answer" == [oOyY]* ]]; then
+        sudo install -m 644 "$TARGET/70-softlight.rules" "$RULE"
+        # L'ancien nom passait trop tard : sans effet.
+        sudo rm -f "$OLD_RULE"
+        sudo udevadm control --reload
+        echo "Fait. Débranche puis rebranche le boîtier."
+    fi
 fi
 
 echo
-echo "softlight est installé : $TARGET"
-echo "Lanceur : $BIN (dans ton PATH)"
-echo "Menu d'applications : softlight (catégorie AudioVidéo)"
-echo "Dossier des matériaux : ~/coffre/materiaux (ou celui de ton choix)"
-
-finish
+echo "softlight est installé : cherche « softlight » dans le menu des applications."
