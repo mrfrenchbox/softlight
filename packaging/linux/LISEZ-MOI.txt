@@ -45,5 +45,7 @@ ATTENTION AUX VERSIONS
 LICENCE
 - Logiciel libre et gratuit, même pour les prestations payées : GNU GPL,
   version 3 ou plus récente (LICENSE.txt). Crédits : THIRD_PARTY.md.
-- Code source, nouvelles versions, et où signaler un problème :
+- Code source, nouvelles versions :
   https://github.com/mrfrenchbox/softlight
+- Une idée, un problème, un essai avec ton matériel (une phrase suffit) :
+  https://github.com/mrfrenchbox/softlight/issues/new/choose

@@ -1,6 +1,6 @@
 //! « Choisir un média »: a large grid of pictures over the plan, to choose
 //! what one or several surfaces play. Decided with the user on 24 December
-//! 2026, in place of a menu of names (`docs/roadmap.md`, 2.1).
+//! 2026, in place of a menu of names (`docs/vagues/roadmap-2026-12-24.md`, 2.1).
 //!
 //! `Show::choose_media` opens it (the inspector of a surface or of a
 //! group, the right-click menu of a surface); `media_grid` draws it, every

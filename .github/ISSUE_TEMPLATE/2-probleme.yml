@@ -1,0 +1,37 @@
+name: "🐞 Un problème / A problem"
+description: "Quelque chose plante, se bloque ou ne fait pas ce qu'il faut. / Something is broken."
+title: "Problème : "
+labels: ["bug"]
+body:
+  - type: textarea
+    id: probleme
+    attributes:
+      label: "Que s'est-il passé ? / What happened?"
+      description: "Tu peux glisser une photo ou une vidéo ici. / You can drop a picture or a video here."
+    validations:
+      required: true
+  - type: dropdown
+    id: systeme
+    attributes:
+      label: "Ton ordinateur / Your computer"
+      options:
+        - Windows
+        - Mac
+        - Linux
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: "Version (facultatif / optional)"
+      description: "La date dans le nom du fichier téléchargé. / The date in the name of the file you downloaded."
+      placeholder: "2026-12-27"
+  - type: textarea
+    id: refaire
+    attributes:
+      label: "Comment le refaire ? / How to make it happen again? (facultatif / optional)"
+  - type: textarea
+    id: erreurs
+    attributes:
+      label: "Journal d'erreurs / Error log (facultatif / optional)"
+      description: "Le fichier softlight-erreur.txt, dans le dossier temporaire de l'ordinateur (Windows : tape %TEMP% dans l'explorateur). Relis-le avant : ce ticket est public. / Read it first: this issue is public."

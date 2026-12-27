@@ -36,7 +36,7 @@
 
 **Bêta du 27 décembre** : étiquette `beta-2026-12-27`, Windows, Mac et Linux (`packaging/linux/`, `.github/workflows/linux.yml`), fabriquées par GitHub depuis `main`.
 
-**Prochain travail** : l'essai avec lui (`docs/vagues/essai-suite-2026-12-26.md`), puis les corrections. Ensuite `docs/roadmap.md`, section 5 « Ce qui manque » ; croquis, pièges et questions dans `docs/vagues/suite-2026-12-26.md`. Rien de nouveau ne se code sans l'accord de l'utilisateur (`CLAUDE.md`).
+**Prochain travail** : étape 1 de `docs/roadmap.md` (réécrite le 27 décembre), l'essai avec lui puis les corrections. Étape 2, les testeurs : trois formulaires GitHub écrits (`.github/ISSUE_TEMPLATE/`) ; la fenêtre « Donner mon avis » est un croquis (2.2) qui attend son oui. Rien de nouveau ne se code sans l'accord de l'utilisateur (`CLAUDE.md`).
 
 **Attend l'utilisateur** :
 

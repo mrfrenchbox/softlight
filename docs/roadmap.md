@@ -1,157 +1,123 @@
 # Roadmap de softlight
 
-Décidée avec l'utilisateur le 24 décembre 2026, après la soirée du 20 décembre. **Ce fichier fait foi pour l'ordre du travail et les priorités.** Le détail des nouveautés déjà discutées (télécommande, son, timeline, entrées vidéo, laser, 3D) reste dans `plan-vague3.md`, section 4.
+Écrite le 27 décembre 2026, à la demande de l'utilisateur. **Ce fichier fait foi pour l'ordre du travail.** L'ordre des étapes 2 à 6 est une proposition, à valider par lui. Ce qui a été décidé et fait avant : `vagues/roadmap-2026-12-24.md`. Croquis et pièges dans le code : `vagues/suite-2026-12-26.md`.
 
-**Qui fait quoi** : Claude code tout, une branche par sujet. L'utilisateur décide de l'usage, valide les croquis et essaie à l'écran. (Avant le 24 décembre : Némotron codait, Claude relisait.)
+**Le constat** : presque tout est codé, presque rien n'est essayé. Au 27 décembre : 2 252 tests réussis, mais aucun compte rendu à l'écran, aucun retour de testeur, et plusieurs fonctions jamais essayées sur du vrai matériel. La suite commence donc par essayer et écouter, pas par ajouter.
 
-## L'ordre
+## En un coup d'œil
 
-| # | Travail | Bloc | État |
+| Étape | But | Fini quand | Attend l'utilisateur |
 |---|---|---|---|
-| 1 | Découpes gardées en mémoire | Fluidité | dans `main` le 24 décembre, à essayer à l'écran |
-| 2 | Tempo qui ne saute plus au double ni à la moitié | Fluidité | dans `main` le 24 décembre, à essayer avec de la musique |
-| 3 | Choix des médias : grande grille d'images | Ergonomie | dans `main` le 24 décembre, à essayer à l'écran |
-| 4 | Scènes et cues : banques à la MadMapper | Ergonomie | dans `main` le 24 décembre, essayé et validé par l'utilisateur |
-| 5 | Dessin et calage, panneau de réglages, lumières et patch | Ergonomie | dessin et calage, et panneau de réglages (croquis B) dans `main` le 26 décembre, à essayer ; lumières et patch codé le 26 décembre, dans `main` le 27, à essayer (`vagues/suite-2026-12-26.md`, lot B) |
-| 6 | Entrées vidéo (caméra, NDI), laser, visualiseur 3D | Nouveautés | caméras et laser DMX dans `main` le 26 décembre, à essayer ; **NDI, laser de dessin et 3D : pas commencés** (`plan-vague3.md` 4.6 à 4.10) |
-| 7 | Télécommande téléphone, son des vidéos, grande timeline | Nouveautés | dans `main` le 26 décembre, à essayer ; **appli Android : pas commencée** (`plan-vague3.md` 4.8) |
+| **1. Essayer et corriger** | Ce qui est codé marche en vrai | Le guide d'essai est coché, les problèmes bloquants sont corrigés | Une séance devant l'écran |
+| **2. Ouvrir aux testeurs** | Donner son avis en une minute | Trois personnes ont essayé et répondu | Son choix pour ceux sans compte GitHub, des photos de soirée |
+| **3. Laser** | Le laser comme une sortie de projection, à la MadMapper | Un dessin calé sur la déco, coupé net par le noir | Le modèle du boîtier ILDA, son avis sur un croquis |
+| **4. Téléphone et contrôleur** | Jouer sans la souris | Un show joué au téléphone et au contrôleur MIDI | Une clé de signature, le modèle du contrôleur |
+| **5. Autres sources vidéo** | NDI, Spout, caméra réseau | Sa source à lui joue sur une surface | Laquelle il a vraiment |
+| **6. Voir le show en 3D** | Préparer sans les projecteurs | Le plan s'ouvre dans BlenderDMX | À quoi elle servira d'abord |
 
-Tout ce qui a été écrit le 25 décembre est dans `main` depuis le 26 : `vagues/nuit-2026-12-25.md` et `vagues/suite-2026-12-25.md`. Essai pas à pas avec l'utilisateur, encore à faire : `vagues/essai-nuit-2026-12-25.md`.
+Une étape à la fois pour le code. Le croquis d'une étape peut se préparer pendant la précédente.
 
-**La suite** : section 5, « Ce qui manque ».
+## 1. Essayer et corriger
 
-## 1. Fluidité
+1. Le show démo et son guide à cocher, avec l'utilisateur.
+2. Les vraies lumières : PAR, lyre, tubes, puis le boîtier Sunlite rebranché plusieurs fois sous Linux.
+3. La bêta lancée sur un vrai PC Windows et un vrai Mac : jamais fait.
+4. Corriger dans cet ordre : plantage ou noir, show abîmé, fonction qui ne marche pas, gêne.
+5. Publier une bêta corrigée, avec son accord.
 
-### 1.1 Découpes gardées en mémoire
+Rien de nouveau ne se code pendant cette étape, sauf la fenêtre « Donner mon avis » (étape 2) s'il dit oui.
 
-- **Vu à la soirée** : 22 images par seconde avec des masques d'environ 2 600 points ; 60 après simplification des contours à la main.
-- **Cause, lue dans le code** : `fine_mesh::build` refait le maillage de chaque surface découpée, déformée ou aux bords adoucis à chaque image et pour chaque vue (plan, aperçu, chaque sortie).
-- **Fait** : `mesh_cache.rs` garde le maillage tant que la surface n'a pas changé, pour les surfaces découpées, déformées ou aux bords adoucis, et aussi pour les formes libres sans découpe, retriangulées elles aussi à chaque image.
-- **Mesuré** (PC Linux, release, par surface et par vue, contour de 2 600 points ; `mesh_cache::tests::a_detailed_mask_measured`) : découpe 15,7 ms avant, 0,003 ms après ; forme libre 0,23 ms avant, 0,003 ms après. 282 maillages comparés à l'ancien calcul : identiques.
-- **Limite** : pendant qu'on déplace ou qu'on modifie une telle surface, elle est encore recalculée à chaque changement.
+## 2. Ouvrir aux testeurs
 
-### 1.2 Tempo stable
+**Avant** : il fallait trouver le dépôt, avoir un compte GitHub et savoir quoi écrire. Résultat : aucun ticket.
 
-- **Vu à la soirée** : le tempo est passé de 92,7 à 185,4 BPM, puis est revenu.
-- **Cause probable** : `sl-beat` cherche entre 85 et 205 BPM (`ears.rs`), une plage de plus d'une octave : un tempo et son double y tiennent tous les deux.
-- **Décidé par l'utilisateur et fait** : le tempo tenu ne passe jamais seul à son double ni à sa moitié ; boutons ÷2 et ×2 à côté du BPM pour corriger à la main (`ears.rs`, `Ears::as_held` et `hold` ; `Listen::scale_tempo`).
-- **Règle** : un tempo entendu au double ou à la moitié, à 4 % près, est ramené au tempo tenu. Au-delà, c'est un autre morceau : il est suivi. Un vrai passage au double (par exemple 87 puis 174) demande donc un clic sur ×2.
+### 2.1 Trois formulaires sur GitHub (écrits)
 
-## 2. Ergonomie
-
-Pour chaque écran : l'utilisateur dit ce qui le gêne, Claude propose un croquis, l'utilisateur valide, puis on code.
-
-### 2.1 Choix des médias (croquis choisi)
-
-**Avant** : dans l'inspecteur d'une surface, un menu déroulant de noms, sans image ni recherche (`inspector.rs`, `media_picker`). L'onglet Médias a de petites vignettes, en une seule liste (`sidebar.rs`, `library`).
-
-**Décidé** : un clic sur l'image du quad ouvre une grande grille de vignettes par-dessus le plan.
-
-```
-+--------------------------------------------+
-| Média pour : Étoile        [ rechercher ]  |
-| Tout  Favoris  Récents  Vidéos  Matériaux  |
-+----------+---------------------------------+
-| Dossiers | [img]   [img]   [img]   [img]   |
-|  Tribal  | Totem   Lave    Tunnel  Onde    |
-|  Néon    |                                 |
-|  SSD     | [img]   [img]   [img]   [img]   |
-|          | Feu     Étoile  Glitch  Briques |
-+----------+---------------------------------+
-| Clic : jouer     Échap : fermer            |
-+--------------------------------------------+
-```
-
-- **Un clic joue le média tout de suite.**
-- **Bouton « Essayer »** : une fois activé, le média choisi ne se voit que sur le plan. Il part au public avec « Envoyer ».
-- **Aperçu animé** au passage de la souris.
-- **Recherche, dossiers, favoris, récents.**
-- **Plusieurs quads à la fois** : la sélection reçoit le même média.
-
-**Fait le 24 décembre** (`media_grid.rs`) : la grille, la recherche, les sortes de médias, les dossiers du disque, plusieurs surfaces à la fois. Au passage : ouvrir les médias lançait un ffmpeg par vidéo, tous ensemble ; pas plus de 4 maintenant.
-
-**Fait ensuite** : favoris et récents (`media_marks.rs`), aperçu animé des vidéos (`layers/hovered.rs`), Essayer et Envoyer (`media_trial.rs`).
-
-**Décidé par l'utilisateur** : les dossiers sont ceux du disque ; les favoris sont gardés sur l'ordinateur.
-
-**Choisi en codant, à confirmer à l'écran** : en mode « Essayer », un clic ferme la grille pour laisser voir le plan. L'aperçu animé ne décode qu'une vidéo à la fois, sur un seul cœur, et reste fixe si softlight est déjà ralenti.
-
-### 2.2 Scènes et cues
-
-Premier écran après les médias.
-
-**Fait** : dans `main` depuis le 24 décembre, essayé à l'écran par l'utilisateur (« c'est mieux, je préfère »).
-
-**Avant** : une colonne de 330 points de large, une carte par ligne, scènes puis cues dans la même liste à faire défiler (`scenes_ui.rs`). Aucune notion de banque dans le code.
-
-**Demandé par l'utilisateur (24 décembre)** : de vraies banques toujours disponibles, à la MadMapper, au lieu d'une liste à faire défiler.
-
-**Décidé par l'utilisateur le 24 décembre** (photo de MadMapper, puis maquette cliquable ; remplace le croquis de 16 cases) :
-
-- Un seul grand tableau de cases de couleur, 10 colonnes et autant de lignes que voulu, où **scènes et cues se mélangent** (choisi après le premier essai à l'écran, à la place d'une colonne de scènes à part). Une seule scène joue à la fois, où qu'elle soit.
-- **Dans une colonne, une seule cue joue** : celle qu'on lance remplace celle qui jouait. Des colonnes différentes jouent ensemble.
-- Pas de bouton qui lance toute une ligne : case par case.
-- Une case montre son nom et sa couleur, pas d'image.
-- Un bouton passe du tableau à la **timeline** : l'un ou l'autre.
-
-```
-+----------------------------------------------------------------+
-| Banque [ Intro v ] [+]   [ Banques | Timeline ]           [GO] |
-| 1          2          3          4         ...      10         |
-| [S Intro ] [Lyres A ] [S Drop  ] [Flash   ]                    |
-| [Strobe  ] [S Final ] [Lyres B ] [        ]                    |
-| [S Tribal] [Vidéo A ] [        ] [Blinder ]                    |
-+----------------------------------------------------------------+
-```
-
-Règles : GO et l'enchaînement auto restent dans la banque de la scène qui joue, ligne par ligne ; changer de banque ne lance et ne coupe rien ; un clic sur une case lance ; les cases se rangent à la souris, avec des trous si on veut. Un ancien show s'ouvre avec tout dans une première banque, les scènes dans la première colonne, chaque cue dans sa propre colonne (quitte à dépasser 10 colonnes) : il joue comme avant.
-
-### 2.3 Les autres écrans
-
-Tous retenus par l'utilisateur. **Dessin et calage d'abord** (choisi le 24 décembre), l'ordre des deux autres reste à fixer :
-
-- **Dessin et calage** : placer, déformer et découper les surfaces, caler sur la déco. Choisi par l'utilisateur sur maquette (24 décembre), dans `main` depuis le 26 décembre, à essayer :
-  - double-clic sur un bord : ajouter un point ; clic droit sur un point : l'enlever (découpes comprises) ;
-  - loupe à côté du point pendant qu'il bouge ;
-  - sur le vrai mur, avec « Curseur sur les sorties » (C) : la croix sur le point et le contour de la forme.
-- **Panneau de réglages** : la colonne de droite. Croquis B choisi le 25 décembre (les réglages épinglés en haut, le reste replié, MIDI et tempo dans le clic droit) ; dans `main` depuis le 26 décembre, à essayer (`vagues/suite-2026-12-25.md`, étape 9).
-- **Lumières et patch** : ajouter, adresser et régler les projecteurs, faire bouger les lyres. Croquis validé le 26 décembre, puis codé sur une branche, à essayer : la fiche dans la colonne de droite, une seule sélection, la carte de l'univers (`vagues/suite-2026-12-26.md`, lot B).
-
-## 3. Autres corrections venues de la soirée du 20 décembre
-
-| Sujet | Ce qu'on sait | À décider ou vérifier |
+| Formulaire | Obligatoire | Facultatif |
 |---|---|---|
-| ~~Surface sans média~~ | Vue noire en fusion Normal : elle cachait ce qui est dessous | **Fait le 25 décembre** : transparente partout (plan, sorties, pixel mapping) ; seul un masque cache |
-| ~~Vidéos 4K~~ | Une 4K occupait 1,5 à 3,4 cœurs, une copie 720p 0,2 à 0,4 | **Fait le 25 décembre** : la carte graphique décode ce qui dépasse le Full HD (travail du processeur divisé par trois environ), avec retour automatique au processeur. À vérifier pendant un vrai show, sur chaque ordinateur |
-| Ouvrir un projet coupe la vidéo | Voulu : rien ne sort à l'ouverture d'un show | Garder la règle, ou une exception demandée à l'écran ? |
-| « Autoriser l'IA » se décoche | Voulu : décoché à chaque lancement (`ai_bridge.rs`) | Le retenir ou non |
-| ~~Pont IA limité~~ | Ne pouvait ni déplacer une forme, ni enregistrer, ni régler la fusion | **Fait le 25 décembre** : déplacer surfaces et projecteurs, tourner les tubes (en Édition, jamais ce qui est verrouillé), enregistrer dans le fichier du show, fusion, volume, grandes timelines, enchaînement auto, source du tempo, son, couper les lasers, régler le lien OSC |
-| App Mac bloquée | Pas signée : « Ouvrir quand même » sur chaque nouveau Mac | Compte développeur Apple payant, ou rester ainsi |
-| ~~Import SVG~~ | Un trou devenait une surface pleine ; chaque fichier était recadré à 8 m de large | **Fait le 25 décembre** : trous en découpes ; la page du fichier est posée, plus le dessin seul |
+| **Une idée** | l'idée, en une phrase | à quoi elle servirait |
+| **Un problème** | ce qui s'est passé, Windows, Mac ou Linux | version, comment le refaire, journal d'erreurs |
+| **J'ai essayé avec mon matériel** | le matériel, si ça marche | des détails |
 
-## 4. À essayer à l'écran
+En français et en anglais, dans `.github/ISSUE_TEMPLATE/`. Ils n'apparaissent qu'une fois dans `main`, sur GitHub.
 
-Aucun compte rendu ne parle de : tubes et barres tournés sur le plan, mode invité, cue tenue, contrôleur MIDI, et les quatre points de `reprise.md`. Tous sont dans `vagues/essai-nuit-2026-12-25.md`, avec ce qui a été écrit le 25 décembre, dont le lien OSC avec MadMapper.
+### 2.2 « Donner mon avis », dans softlight (croquis, pas codé)
 
-## 5. Ce qui manque
+Dans le menu ☰ :
 
-Préparé le 26 décembre 2026, à la demande de l'utilisateur. **Rien n'est codé avant son oui** : le même jour, il a validé les croquis des lots 1, 2 et 4. Croquis, détail et pièges trouvés dans le code : `vagues/suite-2026-12-26.md`.
+```
++--------------------------------------------------+
+| Donner mon avis                              [x] |
+|  (o) Une idée   ( ) Un problème   ( ) Un essai   |
+|  +--------------------------------------------+  |
+|  | J'aimerais pouvoir…                        |  |
+|  +--------------------------------------------+  |
+|  Joint : softlight 0.1.0, Linux    [voir tout]   |
+|                                                  |
+|  [ Copier le texte ]     [ Ouvrir sur GitHub ]   |
++--------------------------------------------------+
+```
 
-| Ordre | Lot | Pourquoi | Taille | Attend |
-|---|---|---|---|---|
-| 1 | **A1. Ajouter des médias par un bouton** (fichiers, dossier entier) | Sur son PC Linux, aucun moyen d'ajouter une vidéo soi-même ; 471 boucles à y mettre | petit | codé, à essayer avec lui |
-| 2 | **A2. Tourner une surface à la main** ; A3, la liste des surfaces lisible | Demandé le 25 décembre pour le masque du vidéoprojecteur | petit à moyen | codés, à essayer avec lui |
-| 3 | **Essai pas à pas** avec lui, puis corrections | Rien de ce qui a été écrit les 25 et 26 décembre n'a de compte rendu (`vagues/essai-nuit-2026-12-25.md`, `vagues/essai-suite-2026-12-26.md`) | selon ce qu'on trouve | un moment ensemble |
-| 4 | **B. Lumières et patch** : une seule sélection, nom et mode changés sans supprimer, carte de l'univers | Dernier écran de l'ergonomie (2.3) | moyen | codé, à essayer avec lui |
-| 5 | **C1. Appli Android** pour ses téléphones | Choisie le 25 décembre | moyen | commencée le 27 décembre : l'annonce de softlight et l'appli sont codées (branche `suite/annonce-reseau`), jamais essayées sur un téléphone ; sa clé de signature |
-| 6 | **C2. Voir le show en 3D** avec BlenderDMX | Choisi le 25 décembre | gros | à quoi il servira d'abord |
-| 7 | **C3, C4. NDI et autres sources, laser de dessin** | Il a un laser ILDA en USB, une caméra réseau ou NDI, Spout | moyen à gros | lesquels exactement, puis un croquis |
-| 8 | **D. Petites idées** | Section 7 des propositions | petit | son choix |
+- **Copier le texte** : pour ceux sans compte. Le testeur le colle dans le message qu'il envoie d'habitude.
+- **Ouvrir sur GitHub** : le bon formulaire, déjà rempli (les champs ont des noms fixes pour ça).
+- Pour un problème : la carte graphique et les dernières erreurs sont proposées en plus, montrées avant de partir. Jamais le show, ni le nom des fichiers sans que le testeur les voie.
+- softlight n'envoie rien tout seul. Refusé en Live : ouvrir un navigateur pendant un show est un risque.
+- Dans le code : `perf_window::report` et `error_report::file` donnent déjà ces informations ; `inspector_library.rs` sait déjà ouvrir un fichier avec le programme du système.
 
-À part : **E. la bêta** Windows et Mac, [publiée le 26 décembre](https://github.com/mrfrenchbox/softlight/releases/tag/beta-2026-12-26). Et plus tard, ce que le cahier des charges prévoit encore (lot F).
+### 2.3 Ce que devient une demande
 
-## 6. Sources
+1. **Reçue** : un ticket. Un avis reçu par message est recopié en ticket, sans le nom de la personne.
+2. **Triée** à chaque séance de travail : Claude regroupe les doublons et résume ; l'utilisateur répond oui, plus tard ou non.
+3. **Répondue** : le testeur sait toujours laquelle des trois, et pourquoi si c'est non.
+4. **Livrée** : la page de la bêta dit ce qui vient des testeurs, et le ticket se ferme.
 
-- Comptes rendus de la soirée du 20 décembre, gardés hors du dépôt.
-- Vérifié dans le code le 24 décembre : découpes, plage de tempo, menu des médias, case de l'IA. Le reste vient des comptes rendus.
-- Vérifié dans le code le 26 décembre : la section 5 (glisser de fichiers sous Wayland, forme des surfaces, commandes du patch, lecture des GDTF).
+Un plantage ou un noir passe devant tout le reste. Une idée demandée par plusieurs personnes passe devant une idée seule.
+
+### 2.4 Le reste de l'accueil
+
+- Une image à jour de l'interface et des photos ou vidéos de soirée sur la page d'accueil.
+- Un petit show livré avec softlight, pour voir quelque chose bouger sans projecteur, en deux minutes.
+- L'interface en anglais : gros travail, seulement si des testeurs le demandent.
+
+Ensuite, avec de vrais utilisateurs : la candidature à Claude for Open Source.
+
+## 3. Laser
+
+**Décidé le 27 décembre** : une sortie de projection comme un autre écran, à travers laquelle on crée, pas un projecteur DMX de plus. Une session y est consacrée, qui commence par un croquis.
+
+1. Réfléchir ensemble : quoi projeter d'abord, ce que devient une image une fois tracée en lignes.
+2. La sortie et la sécurité : interrupteur coupé au départ, coupure au noir et à toute erreur, jamais de point immobile à pleine puissance, zones interdites au-dessus du public.
+3. Les surfaces laser sur le plan, avec leur calage.
+4. Les fichiers ILDA, les textes, les effets au tempo.
+
+Point de départ : `vagues/propositions-2026-12-25.md`, section 2. Le laser DMX déjà codé reste à essayer ; le garder ou non se décide là.
+
+## 4. Téléphone et contrôleur
+
+- **Appli Android** : codée, jamais lancée sur un téléphone. L'essayer, puis la signer.
+- **Contrôleur MIDI** : codé, jamais essayé avec un vrai contrôleur.
+- **Lien OSC avec MadMapper** : codé, jamais essayé avec MadMapper.
+
+## 5. Autres sources vidéo
+
+NDI, Spout (Windows), Syphon (Mac), caméra réseau. Coder d'abord celle que l'utilisateur a, une seule. En attendant, une caméra virtuelle (OBS par exemple) les fait déjà entrer. Détail : `vagues/propositions-2026-12-25.md`, section 5.
+
+## 6. Voir le show en 3D
+
+Envoyer le plan à BlenderDMX, choisi le 25 décembre. Gros : softlight devra garder les fichiers GDTF d'origine et connaître la hauteur de chaque projecteur (`vagues/suite-2026-12-26.md`, C2).
+
+## Quand dire « version 1.0 »
+
+Proposition, à valider :
+
+- trois soirées entières sans plantage ni noir, dont une sur un autre ordinateur que ceux de l'utilisateur ;
+- lancé pour de vrai sous Windows, Mac et Linux ;
+- un show enregistré s'ouvre dans toutes les versions suivantes ;
+- la page d'accueil dit clairement quel matériel a été essayé.
+
+## Plus tard, ou si des testeurs le demandent
+
+- Petites idées en attente d'un oui : retard du son, alerte de batterie, schéma de la manette, limite de flashs, test canal par canal (`vagues/propositions-2026-12-25.md`, section 7).
+- Import d'Open Fixture Library, de QLC+ et de plans MVR ; éditeur de projecteurs.
+- Éditeur de matériaux, commandes au clavier, blocs qui réagissent à la caméra, lyres qui suivent une personne, contrôleur sur mesure, éditeur de nœuds.
+- App Mac signée : demande un compte développeur Apple payant.

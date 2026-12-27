@@ -45,5 +45,7 @@ LICENCE
 - softlight est un logiciel libre et gratuit, meme pour les prestations
   payees : GNU GPL, version 3 ou plus recente (LICENSE.txt). Credits :
   THIRD_PARTY.md.
-- Code source, nouvelles versions, et ou signaler un probleme :
+- Code source, nouvelles versions :
   https://github.com/mrfrenchbox/softlight
+- Une idee, un probleme, un essai avec ton materiel (une phrase suffit) :
+  https://github.com/mrfrenchbox/softlight/issues/new/choose

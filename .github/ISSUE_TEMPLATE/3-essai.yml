@@ -1,0 +1,25 @@
+name: "🔌 J'ai essayé avec mon matériel / I tried it with my gear"
+description: "Même si tout marche : ça dit aux autres ce qui fonctionne. / Even if it all works."
+title: "Essai : "
+body:
+  - type: input
+    id: materiel
+    attributes:
+      label: "Quel matériel ? / Which gear?"
+      description: "Marque et modèle : projecteur, boîtier DMX, contrôleur, laser… / Brand and model."
+    validations:
+      required: true
+  - type: dropdown
+    id: resultat
+    attributes:
+      label: "Ça marche ? / Does it work?"
+      options:
+        - "Oui / Yes"
+        - "En partie / Partly"
+        - "Non / No"
+    validations:
+      required: true
+  - type: textarea
+    id: details
+    attributes:
+      label: "Des détails ? / Any details? (facultatif / optional)"
