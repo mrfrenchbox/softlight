@@ -159,6 +159,8 @@ mod scenes_ui;
 mod session;
 mod shell;
 mod show_timeline;
+#[cfg(test)]
+mod show_trial;
 mod sidebar;
 mod sound;
 mod sound_menu;

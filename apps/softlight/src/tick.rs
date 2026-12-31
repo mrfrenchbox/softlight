@@ -109,7 +109,7 @@ impl Ticking<'_> {
 
     /// What the canvas gives every patched fixture, as DMX, to the output
     /// (when it is on) and to the monitor.
-    fn send(&mut self, show: &mut Show) {
+    pub(crate) fn send(&mut self, show: &mut Show) {
         // The patch may have changed during the frame (the add dialog, the
         // patch view): the mirror the DMX reads follows first (cheap when
         // nothing changed).

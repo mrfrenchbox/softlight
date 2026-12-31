@@ -118,7 +118,8 @@ fn drawn(output: &egui::FullOutput, text: &str) -> bool {
     output.shapes.iter().any(|s| matches!(&s.shape, egui::Shape::Text(t) if t.galley.text().contains(text)))
 }
 
-/// Pictures to look at (`off_screen.rs`): an idea in Live, a problem.
+/// Pictures to look at (`off_screen.rs`): an idea in Live, a problem, a
+/// gear trial just copied.
 #[test]
 fn images_of_the_window() {
     let mut idea = view(Kind::Idea, "");
@@ -129,5 +130,11 @@ fn images_of_the_window() {
     problem.details = Some(details(Some("NVIDIA GeForce RTX 3090 (dédiée, Vulkan)"), "--- softlight 0.1.0 (linux x86_64) ---\n/home/x/boucle.mp4 : illisible", Some("/home/x")));
     crate::off_screen::picture("avis-probleme", egui::vec2(480.0, 360.0), &[], |ui| {
         let _ = window_body(ui, &mut problem, true);
+    });
+    let mut gear = view(Kind::Gear, "Les couleurs marchent, le strobe non.");
+    gear.gear = "PAR LED 7x18 W".to_owned();
+    gear.done = Some("Copié : colle-le dans un message.");
+    crate::off_screen::picture("avis-essai", egui::vec2(480.0, 290.0), &[], |ui| {
+        let _ = window_body(ui, &mut gear, true);
     });
 }

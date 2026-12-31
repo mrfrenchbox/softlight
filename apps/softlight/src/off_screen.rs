@@ -72,10 +72,17 @@ pub fn drawn(card: &Card, rs: &RenderState, size: Vec2, events: &[Vec<egui::Even
     }
     let output = shown.expect("a frame at least");
     let jobs = ctx.tessellate(output.shapes, output.pixels_per_point);
-    let pixels = (size * SHARP).ceil();
+    let texture = render(rs, &jobs, size, output.pixels_per_point);
+    Drawn { pixels: card.read_back(&texture), size: (texture.width(), texture.height()) }
+}
+
+/// Draws `jobs`, a frame of `size` points, into a new picture on the
+/// graphics card, which may still be at it when this returns.
+pub fn render(rs: &RenderState, jobs: &[egui::ClippedPrimitive], size: Vec2, pixels_per_point: f32) -> wgpu::Texture {
+    let pixels = (size * pixels_per_point).ceil();
     #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)] // a picture's size
     let (width, height) = (pixels.x as u32, pixels.y as u32);
-    let screen = eframe::egui_wgpu::ScreenDescriptor { size_in_pixels: [width, height], pixels_per_point: output.pixels_per_point };
+    let screen = eframe::egui_wgpu::ScreenDescriptor { size_in_pixels: [width, height], pixels_per_point };
     let texture = rs.device.create_texture(&wgpu::TextureDescriptor {
         label: Some("panel picture"),
         size: wgpu::Extent3d { width, height, depth_or_array_layers: 1 },
@@ -89,15 +96,15 @@ pub fn drawn(card: &Card, rs: &RenderState, size: Vec2, events: &[Vec<egui::Even
     let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
     let mut encoder = rs.device.create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
     let mut renderer = rs.renderer.write();
-    let before = renderer.update_buffers(&rs.device, &rs.queue, &mut encoder, &jobs, &screen);
+    let before = renderer.update_buffers(&rs.device, &rs.queue, &mut encoder, jobs, &screen);
     {
         let attachment = wgpu::RenderPassColorAttachment { view: &view, depth_slice: None, resolve_target: None, ops: wgpu::Operations { load: wgpu::LoadOp::Clear(wgpu::Color::BLACK), store: wgpu::StoreOp::Store } };
         let pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor { label: Some("panel picture"), color_attachments: &[Some(attachment)], ..Default::default() });
-        renderer.render(&mut pass.forget_lifetime(), &jobs, &screen);
+        renderer.render(&mut pass.forget_lifetime(), jobs, &screen);
     }
     drop(renderer);
     rs.queue.submit(before.into_iter().chain([encoder.finish()]));
-    Drawn { pixels: card.read_back(&texture), size: (width, height) }
+    texture
 }
 
 /// Where a text holding `text` is drawn when `draw` fills a panel of
