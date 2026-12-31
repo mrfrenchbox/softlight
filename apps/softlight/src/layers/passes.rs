@@ -115,6 +115,8 @@ pub(super) fn draw_media(
             let pass = Pass { source: &internal.video.rgba, params: &Params::default(), images: &[&entry.0.view], target, mix: 1.0 };
             drawn(programs.record(frame.device, encoder, &pass, &frame.clock), aspect)
         }
+        // Lines: the views draw them themselves (`laser_draw`).
+        Source::Laser(_) => None,
         Source::File(_) | Source::Camera(_) => {
             let drawn = shot.and_then(|shot| sources.videos.draw(programs, &internal.video, frame, encoder, shot, target));
             if drawn.is_none() {

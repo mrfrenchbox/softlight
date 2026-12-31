@@ -9,6 +9,7 @@ use sl_show::{Address, Fixture, FixtureId, Position, builtin};
 use super::{Bench, canvas_text, checks, open, saved_and_opened};
 use crate::fixtures::{Attribute, AttributeEffect, Wave};
 use crate::model::{Kind, Show, attr_setting};
+use crate::outputs::{LaserBox, Output, Zone};
 use crate::patch_bridge::{GroupChoice, add};
 use crate::pixel_map::Sampled;
 use crate::show_timeline::{Clock, Plays};
@@ -39,6 +40,18 @@ fn bench() -> Bench {
     show.timelines[timeline].add_block(0.0, 3.0, 0, Plays::Scene(1));
     show.timelines[timeline].add_block(3.0, 3.0, 0, Plays::Scene(2));
     show.timelines[timeline].add_block(2.0, 2.0, 1, Plays::Cue(0));
+    // A laser over the whole stage, that draws the edge of a surface in
+    // every scene and never goes low.
+    crate::laser_media::add_built_ins(&mut show.library);
+    let outline = show.library.iter().position(|m| m.laser().is_some_and(crate::laser_media::LaserDrawing::is_outline));
+    for scene in &mut show.scenes {
+        scene.state.set(Setting::SurfaceMedia(0), Value::Media(outline));
+        scene.state.set(Setting::SurfaceVisible(0), Value::Flag(true));
+        scene.state.set(Setting::SurfaceOpacity(0), Value::Number(1.0));
+    }
+    let mut laser = Output::new_laser("Laser", show.surfaces[0].reach_bounds().center());
+    laser.laser = Some(LaserBox { zones: vec![Zone::LOW], ..LaserBox::default() });
+    show.outputs.push(laser);
     show.laser_on = true;
     bench
 }
@@ -48,7 +61,7 @@ fn play(bench: &mut Bench, what: &str, ticks: usize) {
     for tick in 0..ticks {
         bench.tick(&Sampled::default());
         let Bench { show, patch, frames, .. } = &*bench;
-        let wrong = [checks::values(show), checks::dmx(patch, frames), checks::still_lit(show, patch, frames), checks::moved_by_blackout(patch, frames)].concat();
+        let wrong = [checks::values(show), checks::dmx(patch, frames), checks::still_lit(show, patch, frames), checks::moved_by_blackout(patch, frames), checks::lasers(show)].concat();
         assert!(wrong.is_empty(), "{what}, tic {tick} : {wrong:#?}");
     }
 }
@@ -61,6 +74,8 @@ fn every_scene_and_cue_plays_within_bounds_and_goes_dark() {
         play(&mut bench, &format!("scène {index}"), TICKS);
         let lit = bench.frames.universe(1).unwrap().levels.get(1).unwrap();
         assert_eq!(lit, 255, "scène {index} : le projecteur est allumé");
+        let traced = crate::laser_draw::sent(&bench.show, bench.show.outputs.last().unwrap());
+        assert!(traced.points.iter().any(sl_laser::Point::is_lit), "scène {index} : le laser trace");
     }
     for index in 0..bench.show.cues.len() {
         bench.show.start_cue(index);

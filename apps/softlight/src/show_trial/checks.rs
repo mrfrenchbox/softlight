@@ -9,6 +9,7 @@ use sl_show::fixture_type::Channel;
 use sl_show::{Attribute, Fixture, Mode};
 
 use crate::model::{Show, fixture_of, surface_of};
+use crate::outputs::OutputKind;
 use crate::state::{Setting, Value};
 
 /// Rounding allowed around 0 and 1.
@@ -131,6 +132,24 @@ pub fn unlit(show: &Show, patch: &sl_show::Show, frames: &Frames) -> (usize, Vec
         }
     }
     (asked, wrong)
+}
+
+/// What the « Laser » outputs would send against their own rules: a lit
+/// point out of the field or in a forbidden zone, or in a blackout.
+pub fn lasers(show: &Show) -> Vec<String> {
+    let mut wrong = Vec::new();
+    for output in show.outputs.iter().filter(|o| o.kind == OutputKind::Laser) {
+        let zones: Vec<_> = output.laser_box().zones.iter().map(|z| z.in_field()).collect();
+        let sent = crate::laser_draw::sent(show, output);
+        let lit = || sent.points.iter().filter(|p| p.is_lit());
+        if lit().any(|p| !sl_laser::guard::allowed(p.at, &zones)) {
+            wrong.push(format!("« {} » : le laser éclaire une zone interdite", output.name));
+        }
+        if show.blackout && lit().next().is_some() {
+            wrong.push(format!("« {} » : le laser trace pendant le noir", output.name));
+        }
+    }
+    wrong
 }
 
 /// The heads that a blackout would move: pan or tilt not the same with it.

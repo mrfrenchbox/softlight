@@ -35,13 +35,15 @@ pub enum Category {
     /// Pictures that come from outside: a camera or a capture card. Also
     /// an ISF shader whose header says "live", which imitates one.
     Live,
+    /// Lines for a laser (`laser_media`).
+    Laser,
     /// An ISF filter laid over a surface's media.
     Effect,
 }
 
 impl Category {
     /// Every category, in the side bar's order.
-    pub const ALL: [Self; 5] = [Self::Image, Self::Video, Self::Material, Self::Live, Self::Effect];
+    pub const ALL: [Self; 6] = [Self::Image, Self::Video, Self::Material, Self::Live, Self::Laser, Self::Effect];
 
     /// The section's name in the side bar.
     #[must_use]
@@ -51,6 +53,7 @@ impl Category {
             Self::Video => "Vidéos",
             Self::Material => "Matériaux",
             Self::Live => "Flux live",
+            Self::Laser => "Dessins laser",
             Self::Effect => "Effets",
         }
     }
@@ -68,6 +71,7 @@ impl Category {
             Self::Live => {
                 "Une image qui arrive en direct : webcam, carte de capture (HDMI, SDI), caméra virtuelle d'un autre logiciel ou d'un téléphone. « Ajouter une caméra » la met dans la médiathèque ; elle se joue ensuite comme une vidéo."
             }
+            Self::Laser => "Des traits pour un laser : contours, formes, textes, fichiers .ild. Ils se posent sur une surface comme une image ; seule une sortie « Laser » les envoie, un vidéoprojecteur ne les montre pas.",
             Self::Effect => {
                 "Un traitement posé par-dessus un média (format ISF) : couleur, miroir, kaléidoscope, stroboscope… On les empile sur une surface, dans l'ordre."
             }
@@ -155,6 +159,8 @@ pub enum Source {
     File(PathBuf),
     /// A camera or a capture card, read by `assets/cameras.rs`.
     Camera(crate::camera::CameraInput),
+    /// Lines for a laser.
+    Laser(Arc<crate::laser_media::LaserDrawing>),
 }
 
 /// The values of a media's settings, one per input of its shader, in the
@@ -226,6 +232,7 @@ impl Media {
     pub fn inputs(&self) -> &[Input] {
         match &self.source {
             Source::Shader(s) => s.parsed.as_ref().map_or(&[][..], |p| p.inputs.as_slice()),
+            Source::Laser(laser) => laser.inputs(),
             Source::File(_) | Source::Camera(_) => &[],
         }
     }
@@ -238,6 +245,7 @@ impl Media {
                 Ok(p) if !p.description.is_empty() => &p.description,
                 _ => self.category.explanation(),
             },
+            Source::Laser(laser) => laser.explanation(),
             Source::File(_) | Source::Camera(_) => self.category.explanation(),
         }
     }
@@ -247,7 +255,7 @@ impl Media {
     pub fn warning(&self) -> Option<&str> {
         match &self.source {
             Source::Shader(s) => s.parsed.as_ref().ok().and_then(|p| p.warning.as_deref()),
-            Source::File(_) | Source::Camera(_) => None,
+            Source::File(_) | Source::Camera(_) | Source::Laser(_) => None,
         }
     }
 
@@ -256,6 +264,7 @@ impl Media {
     pub fn error(&self) -> Option<&str> {
         match &self.source {
             Source::Shader(s) => s.parsed.as_ref().err().map(String::as_str),
+            Source::Laser(laser) => laser.error(),
             Source::File(_) | Source::Camera(_) => None,
         }
     }
@@ -274,7 +283,7 @@ impl Media {
                 Origin::File(path) => Some(path),
                 Origin::BuiltIn(_) => None,
             },
-            Source::File(_) | Source::Camera(_) => None,
+            Source::File(_) | Source::Camera(_) | Source::Laser(_) => None,
         }
     }
 
@@ -397,7 +406,7 @@ pub fn loaded_user_shaders(library: &[Media], dir: &Path) -> LoadedShaders {
         .iter()
         .filter_map(|media| match &media.source {
             Source::Shader(source) => media.user_file().map(|path| (path.to_path_buf(), source.modified, source.version)),
-            Source::File(_) | Source::Camera(_) => None,
+            Source::File(_) | Source::Camera(_) | Source::Laser(_) => None,
         })
         .collect();
     LoadedShaders { dir: dir.to_path_buf(), entries }
@@ -487,19 +496,33 @@ fn media(name: &str, category: Category, source: Source) -> Media {
 pub const IMAGE_FILES: [&str; 3] = ["png", "jpg", "jpeg"];
 pub const VIDEO_FILES: [&str; 6] = ["mp4", "mov", "avi", "mkv", "webm", "m4v"];
 
-/// Classifies a file by extension, for the library and for added files.
+/// What a file is by its extension, for the library and for added files;
+/// the file is not read.
 #[must_use]
-pub fn from_file(path: &Path) -> Option<Media> {
+pub fn category_of(path: &Path) -> Option<Category> {
     let ext = path.extension()?.to_str()?;
     let is_one = |of: &[&str]| of.iter().any(|e| ext.eq_ignore_ascii_case(e));
     let category = if is_one(&IMAGE_FILES) {
         Category::Image
     } else if is_one(&VIDEO_FILES) {
         Category::Video
+    } else if is_one(&crate::laser_media::LASER_FILES) {
+        Category::Laser
     } else {
         return None;
     };
+    Some(category)
+}
+
+/// The file as a library entry, if the library takes it. An ILDA file is
+/// read whole here.
+#[must_use]
+pub fn from_file(path: &Path) -> Option<Media> {
+    let category = category_of(path)?;
     let name = path.file_stem()?.to_string_lossy().into_owned();
+    if category == Category::Laser {
+        return Some(crate::laser_media::media_of(&name, crate::laser_media::Drawing::File(path.to_path_buf())));
+    }
     Some(media(&name, category, Source::File(path.to_path_buf())))
 }
 
@@ -605,7 +628,7 @@ mod tests {
     fn shader_of(show: &crate::model::Show, index: usize) -> Arc<ShaderSource> {
         match &show.library[index].source {
             Source::Shader(s) => Arc::clone(s),
-            Source::File(_) | Source::Camera(_) => panic!("entry {index} is not a shader"),
+            _ => panic!("entry {index} is not a shader"),
         }
     }
 

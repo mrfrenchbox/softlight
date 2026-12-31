@@ -14,8 +14,10 @@
 use std::collections::HashMap;
 use std::io::Write;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use crate::folder_walk::{MAX_ENTRIES, files_under};
+use crate::laser_media::{Drawing, LaserDrawing};
 use crate::media::Source;
 use crate::model::Show;
 use crate::show_timeline::Clock;
@@ -113,10 +115,12 @@ pub fn apply(show: &mut Show, found: &Found) {
         }
     }
     for entry in &mut show.library {
-        let Source::File(path) = &entry.source else { continue };
-        if let Some((_, there)) = found.media.iter().find(|(old, _)| old == path) {
-            entry.source = Source::File(there.clone());
-        }
+        let Some((_, there)) = entry.file().and_then(|path| found.media.iter().find(|(old, _)| old == path)) else { continue };
+        // The file alone changes: its name and its settings stay.
+        entry.source = match &entry.source {
+            Source::Laser(_) => Source::Laser(Arc::new(LaserDrawing::new(Drawing::File(there.clone())))),
+            _ => Source::File(there.clone()),
+        };
     }
 }
 

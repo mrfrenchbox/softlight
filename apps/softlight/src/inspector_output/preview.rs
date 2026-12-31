@@ -1,7 +1,7 @@
 //! The output inspector's preview: exactly what is sent, in the screen's
 //! proportions (or the processor's whole picture, for an LED wall sent
 //! pixel for pixel, with its outline). A projector's keystone corners are
-//! dragged there; the same coloured handles show on the real projection
+//! dragged there, a laser's too; the same coloured handles show on the real projection
 //! while the cursor is on it (C), so a corner on the wall is found here.
 //!
 //! Drawn by `output_panel` every frame, on the window's thread.
@@ -21,7 +21,7 @@ const GRAB: f32 = HANDLE_RADIUS * 2.0;
 /// The output's picture at the panel's width, with its keystone handles.
 pub(super) fn preview(ui: &mut Ui, show: &mut Show, layers: &Layers, index: usize) {
     let Some(output) = show.outputs.get(index).cloned() else { return };
-    let movable = show.layout_editable() && output.kind == OutputKind::Projector;
+    let movable = show.layout_editable() && matches!(output.kind, OutputKind::Projector | OutputKind::Laser);
     let width = ui.available_width();
     let size = Vec2::new(width, width / output.preview_aspect().max(0.1));
     let (rect, response) = ui.allocate_exact_size(size, if movable { Sense::click_and_drag() } else { Sense::hover() });

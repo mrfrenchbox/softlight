@@ -58,7 +58,11 @@ fn media_panel(ui: &mut Ui, show: &mut Show, index: usize, layers: &Layers) {
     };
     ui.label(RichText::new(format!("{}  {}", category_icon(media.category), media.name)).heading());
     chip(ui, media.category.label(), theme::TEXT_MUTED);
-    preview(ui, layers.preview());
+    if media.laser().is_some() {
+        crate::laser_media_ui::preview(ui, show, index);
+    } else {
+        preview(ui, layers.preview());
+    }
     if let Some(error) = media.error().or_else(|| layers.shader_error(&media)) {
         ui.label(RichText::new(format!("{}  {error}", icon::WARNING)).color(theme::DANGER));
     }
@@ -68,7 +72,8 @@ fn media_panel(ui: &mut Ui, show: &mut Show, index: usize, layers: &Layers) {
     ui.label(RichText::new(media.explanation()).color(theme::TEXT_MUTED));
     crate::inspector_library::user_file_actions(ui, &media);
     crate::camera_ui::camera_section(ui, show, index, layers);
-    if !matches!(media.source, crate::media::Source::Shader(_)) {
+    crate::laser_media_ui::drawing_section(ui, show, index);
+    if matches!(media.source, crate::media::Source::File(_) | crate::media::Source::Camera(_)) {
         hint(ui, "Une image, une vidéo ou une caméra se règle sur la surface qui la joue : cadrage, couleur, fusion, effets.");
     }
     let hap = show.video_file(index).and_then(|path| show.videos.clip(path)).is_some_and(|clip| clip.reader == sl_video::Reader::Hap);
@@ -200,7 +205,7 @@ fn media_picker(ui: &mut Ui, show: &mut Show, index: usize, layers: &Layers) {
     let current = show.live.media(Setting::SurfaceMedia(index));
     let name = current.and_then(|m| show.library.get(m)).map_or("Aucun", |m| m.name.as_str()).to_owned();
     ui.horizontal(|ui| {
-        if crate::media_grid::picture_button(ui, layers.surface_texture(index)) {
+        if crate::media_grid::picture_button(ui, layers.surface_texture(index), show, current) {
             show.choose_media(&[index]);
         }
         ui.vertical(|ui| {

@@ -4650,6 +4650,7 @@ dependencies = [
  "sl-gamepad",
  "sl-gdtf",
  "sl-hap",
+ "sl-laser",
  "sl-mcp",
  "sl-midi",
  "sl-osc",

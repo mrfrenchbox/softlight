@@ -29,6 +29,7 @@ pub fn media_settings(ui: &mut Ui, show: &mut Show, index: usize) {
     section_header(ui, &format!("Réglages de « {name} » ici"), None);
     ui.label(RichText::new("Valables pour cette surface seulement : le même média peut tourner plus vite ailleurs.").small().color(theme::TEXT_FAINT));
     let defaults = show.media_params(media);
+    crate::laser_media_ui::surface_notes(ui, show, index, media);
     crate::inspector_inputs::input_rows(ui, show, media, &defaults, &|key| Setting::SurfaceParam(index, key));
     let overridden = show.live.iter().any(|(s, _)| matches!(s, Setting::SurfaceParam(i, _) | Setting::SurfaceParamFx(i, _) if *i == index));
     ui.horizontal(|ui| {

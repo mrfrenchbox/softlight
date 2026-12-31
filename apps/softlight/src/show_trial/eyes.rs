@@ -19,6 +19,7 @@ use crate::media::Source;
 use crate::model::Show;
 use crate::off_screen::{self, Drawn};
 use crate::output_view;
+use crate::outputs::OutputKind;
 use crate::state::Setting;
 
 /// Width of the outputs' pictures, in points: enough to tell light from
@@ -131,14 +132,19 @@ fn lit_pixels(drawn: &Drawn, place: Rect) -> usize {
 }
 
 /// The outputs that should show something now: one with a surface in its
-/// zone that is visible, not faint, and plays a media.
+/// zone that is visible, not faint, and plays a media it can show: a laser
+/// draws the laser drawings, the others all but those.
 pub fn expected_lit(show: &Show) -> Vec<usize> {
-    let plays = |i: usize| surface_visible(show, i) && show.output.number(Setting::SurfaceOpacity(i), 1.0) > FAINT && show.output.media(Setting::SurfaceMedia(i)).is_some();
+    let laser = |o: usize| show.outputs[o].kind == OutputKind::Laser;
+    let plays = |i: usize, laser: bool| {
+        let media = show.output.media(Setting::SurfaceMedia(i)).and_then(|m| show.library.get(m));
+        surface_visible(show, i) && show.output.number(Setting::SurfaceOpacity(i), 1.0) > FAINT && media.is_some_and(|m| m.laser().is_some() == laser)
+    };
     let in_zone = |i: usize, zone: Rect| show.surfaces[i].reach_bounds().intersect(zone).is_positive();
     if show.blackout || show.master <= 0.0 {
         return Vec::new();
     }
-    (0..show.outputs.len()).filter(|o| (0..show.surfaces.len()).any(|i| plays(i) && in_zone(i, show.outputs[*o].region))).collect()
+    (0..show.outputs.len()).filter(|o| (0..show.surfaces.len()).any(|i| plays(i, laser(*o)) && in_zone(i, show.outputs[*o].region))).collect()
 }
 
 /// Writes a picture as a PNG file.
@@ -155,7 +161,7 @@ mod tests {
 
     use super::*;
     use crate::camera::{CameraInput, WhenCut};
-    use crate::outputs::{Output, OutputKind};
+    use crate::outputs::Output;
     use crate::state::Value;
     use crate::surfaces::{Shape, Surface};
 

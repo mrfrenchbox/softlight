@@ -117,7 +117,7 @@ impl Media {
     pub const fn camera(&self) -> Option<&CameraInput> {
         match &self.source {
             Source::Camera(input) => Some(input),
-            Source::Shader(_) | Source::File(_) => None,
+            Source::Shader(_) | Source::File(_) | Source::Laser(_) => None,
         }
     }
 }

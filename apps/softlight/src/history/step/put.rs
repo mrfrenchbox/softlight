@@ -167,7 +167,12 @@ impl Step {
     fn put_library(&mut self, show: &mut Show, way: Way) -> Vec<String> {
         for change in &self.media {
             if let Some(media) = show.library.get_mut(change.index) {
-                // The shader as last read stays: only the show's settings change.
+                // The shader as last read stays: only the show's settings
+                // change. A laser text is the show's own: it goes back too.
+                if media.laser().is_some() {
+                    *media = change.media.to(way).clone();
+                    continue;
+                }
                 let (source, category) = (media.source.clone(), media.category);
                 *media = change.media.to(way).clone();
                 (media.source, media.category) = (source, category);

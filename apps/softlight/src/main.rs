@@ -109,6 +109,10 @@ mod isf;
 mod joystick;
 mod keys;
 mod laser;
+mod laser_draw;
+mod laser_media;
+mod laser_media_ui;
+mod laser_output;
 mod laser_ui;
 mod layers;
 mod listen;
@@ -254,6 +258,8 @@ struct DesignApp {
     sound: sound::Sound,
     /// The timecodes received, that a big timeline may follow.
     timecode: timecode::Timecodes,
+    /// The laser boxes of the « Laser » outputs.
+    lasers: laser_output::LaserLinks,
     /// The real patch: fixture types, fixtures, addresses, destinations.
     patch: sl_show::Show,
     /// The DMX output: off at launch and whenever another show is put in
@@ -418,6 +424,7 @@ impl DesignApp {
             listen,
             sound,
             timecode,
+            lasers: laser_output::LaserLinks::default(),
             patch,
             dmx: dmx_output::DmxOutput::default(),
             frames: sl_engine::Frames::default(),
@@ -451,6 +458,7 @@ impl DesignApp {
         // The output stops (light cut, heads in place): the new show is
         // sent only once the user switches it on again.
         self.dmx.stop();
+        self.lasers.cut();
         self.show = show;
         // Le mode invité et son délai sont des réglages de cet ordinateur,
         // pas du show : on les recopie des préférences à chaque ouverture
@@ -738,6 +746,7 @@ impl DesignApp {
     /// softlight ends (the playback thread is already stopped).
     fn exit(&mut self) {
         // Light cut, moving heads left in place, before the window goes.
+        self.lasers.stop();
         self.dmx.stop();
         // Ended without the close question (⌘Q, logout): changes kept.
         self.keep_changes_on_exit();

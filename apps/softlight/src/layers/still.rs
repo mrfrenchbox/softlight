@@ -163,10 +163,11 @@ fn media_piece(recipe: &mut Recipe, internal: &Internal, media: &Media, params: 
                 // The picture its playhead shows now: still while paused,
                 // over, or between two pictures of the video.
                 Category::Video => Piece::Video,
-                Category::Material | Category::Live | Category::Effect => return None,
+                Category::Material | Category::Live | Category::Laser | Category::Effect => return None,
             };
             picture_piece(recipe, internal, piece, path, image)
         }
+        Source::Laser(_) => None,
         // Its newest picture: still between two of them, and once it is cut.
         Source::Camera(input) => picture_piece(recipe, internal, Piece::Video, input.as_path(), image),
     }
@@ -263,6 +264,7 @@ pub(super) fn subject(media: &Media) -> Fingerprint {
         Source::File(path) => path.hash(&mut recipe.0),
         Source::Camera(input) => input.as_path().hash(&mut recipe.0),
         Source::Shader(shader) => shader.origin.hash(&mut recipe.0),
+        Source::Laser(_) => {}
     }
     recipe.finish()
 }
@@ -275,6 +277,7 @@ pub(super) fn subject(media: &Media) -> Fingerprint {
 pub(super) fn thumbnail_fingerprint(media: &Media, params: &Params, size: (u32, u32), internal: &Internal, seen: Option<ImageState>) -> Option<Fingerprint> {
     match &media.source {
         Source::File(_) => Some(subject(media)),
+        Source::Laser(_) => None,
         Source::Shader(_) | Source::Camera(_) => whole_fingerprint(media, params, size, internal, &mut |_| seen),
     }
 }

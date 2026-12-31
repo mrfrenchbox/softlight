@@ -26,7 +26,7 @@ use crate::theme;
 use crate::widgets::choice_button;
 
 /// What a surface plays: every category but the effects, laid over it.
-const PLAYED: [Category; 4] = [Category::Video, Category::Image, Category::Material, Category::Live];
+const PLAYED: [Category; 5] = [Category::Video, Category::Image, Category::Material, Category::Live, Category::Laser];
 /// A tile: its picture, and its name below.
 const PICTURE: Vec2 = Vec2::new(160.0, 90.0);
 const NAME_HEIGHT: f32 = 20.0;
@@ -168,7 +168,7 @@ impl Show {
 fn folder_of(media: &Media) -> Option<&Path> {
     match &media.source {
         Source::File(path) => path.parent(),
-        Source::Shader(_) | Source::Camera(_) => None,
+        Source::Shader(_) | Source::Camera(_) | Source::Laser(_) => None,
     }
 }
 
@@ -281,7 +281,8 @@ fn filters(ui: &mut Ui, show: &mut Show, grid: &mut MediaGrid) -> bool {
     let mut close = false;
     ui.horizontal(|ui| {
         let marked = [(Shelf::All, "Tout".to_owned()), (Shelf::Favourites, format!("{}  Favoris", icon::STAR)), (Shelf::Recent, format!("{}  Récents", icon::CLOCK_COUNTER_CLOCKWISE))];
-        let categories = PLAYED.map(|c| (Shelf::Of(c), format!("{}  {}", category_icon(c), c.label())));
+        let present = PLAYED.into_iter().filter(|c| *c != Category::Laser || show.library.iter().any(|m| m.category == *c));
+        let categories: Vec<_> = present.map(|c| (Shelf::Of(c), format!("{}  {}", category_icon(c), c.label()))).collect();
         for (shelf, label) in marked.into_iter().chain(categories) {
             if ui.add(choice_button(grid.shelf == shelf, &label)).clicked() {
                 grid.choose(shelf, show);
@@ -361,7 +362,7 @@ fn tiles(ui: &mut Ui, show: &mut Show, grid: &mut MediaGrid, layers: &Layers) ->
                     let texture = entry.and_then(|i| layers.thumbnail(i));
                     let favourite = media.map(|m| show.media_marks.is_favourite(m));
                     let new = entry.is_some_and(|i| show.just_added(i));
-                    let (response, starred) = draw_tile(ui, media, texture, (playing, new), favourite);
+                    let (response, starred) = draw_tile(ui, (show, *entry), texture, (playing, new), favourite);
                     if response.contains_pointer() {
                         hovered = *entry;
                     }
@@ -397,7 +398,8 @@ fn columns_in(width: f32) -> usize {
 /// One tile, a button with a star in its corner (`favourite`; `None`: no
 /// star), outlined while it plays, marked « Nouveau » when just added. Its
 /// answer, and whether the star was clicked.
-fn draw_tile(ui: &mut Ui, media: Option<&Media>, texture: Option<egui::TextureId>, (playing, new): (bool, bool), favourite: Option<bool>) -> (egui::Response, bool) {
+fn draw_tile(ui: &mut Ui, (show, entry): (&Show, Option<usize>), texture: Option<egui::TextureId>, (playing, new): (bool, bool), favourite: Option<bool>) -> (egui::Response, bool) {
+    let media = entry.and_then(|i| show.library.get(i));
     let (rect, response) = ui.allocate_exact_size(PICTURE + Vec2::new(0.0, NAME_HEIGHT), Sense::click());
     let picture = Rect::from_min_size(rect.min, PICTURE);
     let corners = CornerRadius::same(4);
@@ -409,6 +411,7 @@ fn draw_tile(ui: &mut Ui, media: Option<&Media>, texture: Option<egui::TextureId
             let whole = Rect::from_min_max(egui::Pos2::ZERO, egui::pos2(1.0, 1.0));
             painter.image(texture, picture, whole, Color32::WHITE);
         }
+        None if entry.is_some_and(|i| media.is_some_and(|m| m.error().is_none()) && crate::laser_draw::draw_media(&painter.with_clip_rect(picture), picture, show, i)) => {}
         None => {
             painter.text(picture.center(), Align2::CENTER_CENTER, glyph, egui::FontId::proportional(26.0), theme::TEXT_FAINT);
         }
@@ -451,9 +454,9 @@ fn star(ui: &Ui, picture: Rect, tile: &egui::Response, favourite: bool) -> bool 
     response.on_hover_text(if favourite { "Retirer des favoris" } else { "Ajouter aux favoris" }).clicked()
 }
 
-/// The inspector's button: the picture `texture` with « Choisir » on it.
-/// Whether it was clicked.
-pub fn picture_button(ui: &mut Ui, texture: Option<egui::TextureId>) -> bool {
+/// The inspector's button: the picture `texture`, or the laser drawing
+/// `playing`, with « Choisir » on it. Whether it was clicked.
+pub fn picture_button(ui: &mut Ui, texture: Option<egui::TextureId>, show: &Show, playing: Option<usize>) -> bool {
     let (rect, response) = ui.allocate_exact_size(PICTURE, Sense::click());
     let corners = CornerRadius::same(4);
     let painter = ui.painter_at(rect.expand(2.0));
@@ -461,7 +464,8 @@ pub fn picture_button(ui: &mut Ui, texture: Option<egui::TextureId>) -> bool {
     if let Some(texture) = texture {
         painter.image(texture, rect, Rect::from_min_max(egui::Pos2::ZERO, egui::pos2(1.0, 1.0)), Color32::WHITE);
     }
-    if texture.is_none() || response.hovered() {
+    let laser = playing.is_some_and(|i| crate::laser_draw::draw_media(&painter.with_clip_rect(rect), rect, show, i));
+    if (texture.is_none() && !laser) || response.hovered() {
         painter.rect_filled(rect, corners, Color32::from_black_alpha(140));
         painter.text(rect.center(), Align2::CENTER_CENTER, format!("{}  Choisir", icon::SQUARES_FOUR), theme::body_font(), theme::TEXT);
     }

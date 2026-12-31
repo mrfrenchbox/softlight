@@ -56,6 +56,34 @@ impl Path {
     }
 }
 
+/// The part of a drawing from `from` to `to` (0..1 of its whole length, one
+/// line after the other): to have it draw itself.
+#[must_use]
+pub fn part(paths: &[Path], from: f32, to: f32) -> Vec<Path> {
+    let length: f32 = paths.iter().flat_map(Path::segments).map(|(a, b)| distance(a.at, b.at)).sum();
+    let (from, to) = (from * length, to * length);
+    let (mut out, mut done) = (Vec::new(), 0.0);
+    for path in paths {
+        let mut vertices: Vec<Vertex> = Vec::new();
+        for (a, b) in path.segments() {
+            let long = distance(a.at, b.at);
+            let (start, end) = ((from - done).max(0.0), (to - done).min(long));
+            done += long;
+            if long <= 0.0 || start >= end {
+                continue;
+            }
+            if vertices.is_empty() {
+                vertices.push(between(a, b, start / long));
+            }
+            vertices.push(between(a, b, end / long));
+        }
+        if vertices.len() > 1 {
+            out.push(Path { vertices, closed: false });
+        }
+    }
+    out
+}
+
 /// How many pieces of `step` at most a length is cut into: one at least.
 #[must_use]
 pub(crate) fn parts_of(length: f32, step: f32) -> usize {
@@ -97,6 +125,18 @@ mod tests {
         assert!(square.vertices.iter().all(|v| fine.vertices.contains(v)));
         let line = Path::plain(&[[0.0, 0.0], [1.0, 0.0]], [1.0; 3], false).finer(0.3);
         assert_eq!((line.vertices.len(), line.vertices[4].at), (5, [1.0, 0.0]));
+    }
+
+    #[test]
+    fn a_drawing_can_be_drawn_little_by_little() {
+        let two = [Path::plain(&[[0.0, 0.0], [1.0, 0.0]], [1.0; 3], false), Path::plain(&[[0.0, 1.0], [1.0, 1.0]], [1.0; 3], false)];
+        let ends = |paths: &[Path]| paths.iter().map(|p| (p.vertices[0].at[0], p.vertices[p.vertices.len() - 1].at[0])).collect::<Vec<_>>();
+        assert_eq!(ends(&part(&two, 0.0, 0.25)), [(0.0, 0.5)]);
+        assert_eq!(ends(&part(&two, 0.25, 0.75)), [(0.5, 1.0), (0.0, 0.5)]);
+        assert_eq!(ends(&part(&two, 0.0, 1.0)), [(0.0, 1.0), (0.0, 1.0)]);
+        assert!(part(&two, 0.5, 0.5).is_empty() && part(&[], 0.0, 1.0).is_empty());
+        let ring = [Path::plain(&crate::shapes::polygon(4), [1.0; 3], true)];
+        assert_eq!(part(&ring, 0.75, 1.0)[0].vertices.last().unwrap().at, [0.0, 0.0], "the closing side too");
     }
 
     #[test]

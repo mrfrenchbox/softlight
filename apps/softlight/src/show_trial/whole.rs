@@ -79,7 +79,7 @@ impl Trial {
                 self.bench.tick(self.eyes.layers.sampled());
             }
             let Bench { show, patch, frames, .. } = &self.bench;
-            let wrong = [checks::values(show), checks::dmx(patch, frames), checks::still_lit(show, patch, frames), checks::moved_by_blackout(patch, frames)].concat();
+            let wrong = [checks::values(show), checks::dmx(patch, frames), checks::still_lit(show, patch, frames), checks::moved_by_blackout(patch, frames), checks::lasers(show)].concat();
             self.note(what, wrong);
         }
         crate::gpu_bench::finished(&self.eyes.rs.device);
@@ -109,7 +109,9 @@ impl Trial {
         self.bench.show.blackout = true;
         self.play(&format!("{what}, au noir"), 2.0 * STEP);
         let (_, lit) = self.eyes.outputs(&self.bench);
-        let lit = self.bench.show.outputs.iter().zip(lit).filter(|(_, lit)| *lit > 0).map(|(o, _)| format!("la sortie « {} » n'est pas noire", o.name)).collect();
+        // A laser's preview shows its forbidden zones even then: its points
+        // are looked at instead (`checks::lasers`).
+        let lit = self.bench.show.outputs.iter().zip(lit).filter(|(o, lit)| *lit > 0 && o.kind != OutputKind::Laser).map(|(o, _)| format!("la sortie « {} » n'est pas noire", o.name)).collect();
         self.note(&format!("{what}, au noir"), lit);
         self.bench.show.blackout = false;
         self.play(what, STEP);

@@ -11,6 +11,7 @@
 //! changing the type in `ops`.
 
 mod calibration;
+mod laser_box;
 mod led_wall;
 pub mod ops;
 
@@ -24,6 +25,7 @@ use egui_phosphor::regular as icon;
 pub use calibration::{CURVES, Edges, GAMMAS, Keystone, MAX_BLACK_LEVEL, MAX_EDGE, OutputSettings, Side, ramp_stops, sent_side};
 #[cfg(test)]
 pub use calibration::{Edge, multiplier};
+pub use laser_box::{BoxId, LaserBox, MAX_ZONES, SPEEDS, Zone};
 pub use led_wall::{CABINET_PIXELS, LedWall, MAX_CABINETS, MAX_SIDE, PITCHES, input_frame};
 
 use crate::canvas_draw::Transform;
@@ -87,6 +89,8 @@ impl Pattern {
     pub const fn offered(kind: OutputKind) -> &'static [Self] {
         match kind {
             OutputKind::Projector => &[Self::Off, Self::Grid, Self::White, Self::Bars],
+            // A frame to align it; a laser draws no full picture.
+            OutputKind::Laser => &[Self::Off, Self::Grid],
             OutputKind::LedScreen => &[Self::Off, Self::Grid, Self::White, Self::Bars, Self::Cabinets],
         }
     }
@@ -106,18 +110,21 @@ impl Pattern {
 
 /// What an output feeds: a projector has keystone, soft edges and black
 /// level; an LED wall has cabinets, a pitch and a place in its processor's
-/// picture.
+/// picture; a laser has a box, a speed and forbidden zones, and no screen.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum OutputKind {
     /// An LED wall, through its processor.
     LedScreen,
     /// A video projector.
     Projector,
+    /// A laser, through its box (`laser_output`): it draws the lines of the
+    /// laser media in the zone, and opens no window.
+    Laser,
 }
 
 impl OutputKind {
-    /// Both kinds, in the order offered.
-    pub const ALL: [Self; 2] = [Self::Projector, Self::LedScreen];
+    /// Every kind, in the order offered.
+    pub const ALL: [Self; 3] = [Self::Projector, Self::LedScreen, Self::Laser];
 
     /// Name shown to the user.
     #[must_use]
@@ -125,6 +132,7 @@ impl OutputKind {
         match self {
             Self::LedScreen => "Écran LED",
             Self::Projector => "Vidéoprojecteur",
+            Self::Laser => "Laser",
         }
     }
 
@@ -134,6 +142,7 @@ impl OutputKind {
         match self {
             Self::LedScreen => icon::MONITOR,
             Self::Projector => icon::PROJECTOR_SCREEN,
+            Self::Laser => icon::LINE_SEGMENTS,
         }
     }
 }
@@ -149,7 +158,7 @@ pub struct Output {
     pub id: u64,
     /// Name shown to the user and in the window's title.
     pub name: String,
-    /// LED screen or projector.
+    /// LED screen, projector or laser.
     pub kind: OutputKind,
     /// Zone of the canvas it broadcasts, in stage metres. Always the same
     /// shape as the output's picture (see `aspect`), so nothing is
@@ -183,6 +192,10 @@ pub struct Output {
     /// cabinet the size of the picture, scaled as before).
     #[serde(default)]
     pub led: Option<LedWall>,
+    /// A laser's box, speed and forbidden zones, kept while the output is
+    /// something else. `None` until it has been a laser.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub laser: Option<LaserBox>,
 }
 
 impl Output {
@@ -203,6 +216,7 @@ impl Output {
             locked: false,
             settings: OutputSettings::default(),
             led: None,
+            laser: None,
         };
         output.fit_region_to_aspect();
         output
@@ -215,6 +229,22 @@ impl Output {
         let mut output = Self::new(name, OutputKind::LedScreen, Rect::from_center_size(center, Vec2::splat(1.0)), (1920, 1080));
         output.set_wall(LedWall::new_default());
         output
+    }
+
+    /// A new laser, its zone centred on `center`, at a fifth of its light:
+    /// enough to align it, and nobody is dazzled by the first drawing.
+    #[must_use]
+    pub fn new_laser(name: &str, center: Pos2) -> Self {
+        let mut output = Self::new(name, OutputKind::Projector, Rect::from_center_size(center, Vec2::splat(laser_box::ZONE)), laser_box::FIELD);
+        output.set_kind(OutputKind::Laser);
+        output
+    }
+
+    /// The laser's settings, within bounds; the usual ones for an output
+    /// that never had any.
+    #[must_use]
+    pub fn laser_box(&self) -> LaserBox {
+        self.laser.clone().unwrap_or_default().repaired()
     }
 
     /// The LED wall this output feeds, its values within bounds: its own,
@@ -330,12 +360,25 @@ impl Output {
             return;
         }
         let zone = self.region;
+        if self.kind == OutputKind::Laser {
+            // A laser's square field is no screen's size.
+            self.set_resolution(RESOLUTIONS[0]);
+        }
         self.kind = kind;
         if kind == OutputKind::LedScreen {
             self.set_wall(self.led.unwrap_or(LedWall { pixel_exact: true, ..LedWall::from_picture(self.resolution) }));
             if let (Destination::Monitor(_), Some(screen)) = (self.destination, self.screen_pixels) {
                 self.screen_is(screen);
             }
+        }
+        if kind == OutputKind::Laser {
+            // Its field is a square, and no screen ever shows it.
+            if self.laser.is_none() {
+                self.settings.brightness = laser_box::FIRST_LIGHT;
+            }
+            self.laser = Some(self.laser_box());
+            self.set_resolution(laser_box::FIELD);
+            (self.destination, self.awaited_screen) = (Destination::Preview, None);
         }
         if !Pattern::offered(kind).contains(&self.settings.pattern) {
             self.settings.pattern = Pattern::Off;
@@ -351,17 +394,23 @@ impl Output {
     /// with no perspective (put flat: it could be neither drawn nor
     /// dragged). Returns what the user should know, if something changed.
     pub fn repair(&mut self) -> Option<String> {
-        let before = (self.resolution, self.led, self.settings.keystone);
+        let before = (self.resolution, self.led, self.settings.keystone, self.laser.clone());
         self.led = self.led.map(LedWall::repaired);
+        self.laser = self.laser.take().map(LaserBox::repaired);
+        if self.kind == OutputKind::Laser {
+            self.laser = Some(self.laser_box());
+            (self.destination, self.awaited_screen) = (Destination::Preview, None);
+        }
         self.resolution = match self.led {
             Some(wall) if self.kind == OutputKind::LedScreen => wall.size(),
+            _ if self.kind == OutputKind::Laser => laser_box::FIELD,
             _ => (self.resolution.0.clamp(1, MAX_SIDE), self.resolution.1.clamp(1, MAX_SIDE)),
         };
         if !self.settings.keystone.fits(self.pixels()) {
             self.settings.keystone = Keystone::default();
         }
-        let changed = before != (self.resolution, self.led, self.settings.keystone);
-        changed.then(|| format!("sortie « {} » : taille, mur LED ou trapèze impossible, ramené à une valeur correcte", self.name))
+        let changed = before != (self.resolution, self.led, self.settings.keystone, self.laser.clone());
+        changed.then(|| format!("sortie « {} » : taille, mur LED, trapèze ou réglage laser impossible, ramené à une valeur correcte", self.name))
     }
 
     /// The picture's size in pixels, as a vector.
@@ -536,12 +585,13 @@ pub fn output_list(ui: &mut Ui, show: &mut Show) {
     if !show.video_on && outputs_on_screens(show) > 0 {
         ui.label(RichText::new(format!("{}  Vidéo arrêtée : les sorties attendent le bouton « Vidéo » en haut pour s'afficher sur leurs écrans.", icon::PAUSE)).small().color(theme::WARN));
     }
-    let video_on = show.video_on;
+    let (video_on, laser_on) = (show.video_on, show.laser_on);
     let focus = show.focus;
     let mut chosen = None;
     let mut asked = None;
     for (index, output) in show.outputs.iter_mut().enumerate() {
-        let row = output_row(ui, output, focus == Focus::Output(index), video_on);
+        let on = if output.kind == OutputKind::Laser { laser_on } else { video_on };
+        let row = output_row(ui, output, focus == Focus::Output(index), on);
         if row.clicked() {
             chosen = Some(index);
         }
@@ -555,7 +605,7 @@ pub fn output_list(ui: &mut Ui, show: &mut Show) {
         ops::run(ui.ctx(), show, action);
     }
     let editable = show.layout_editable();
-    ui.add_enabled_ui(editable, |ui| ui.horizontal(|ui| {
+    ui.add_enabled_ui(editable, |ui| ui.horizontal_wrapped(|ui| {
         if ui.button(format!("{}  Écran LED", icon::PLUS)).clicked() {
             add_output(show, OutputKind::LedScreen);
         }
@@ -565,15 +615,21 @@ pub fn output_list(ui: &mut Ui, show: &mut Show) {
         {
             add_output(show, OutputKind::Projector);
         }
+        if ui.button(format!("{}  Laser", icon::PLUS)).on_hover_text("Un laser branché par un boîtier (ILDA) : il trace les dessins laser posés sur les surfaces de sa zone").clicked() {
+            add_output(show, OutputKind::Laser);
+        }
     }));
 }
 
 /// One output of the list: its name (a click chooses it; the button's
-/// answer is returned), its screen (highlighted while shown there), its
-/// switch and padlock.
-fn output_row(ui: &mut Ui, o: &mut Output, selected: bool, video_on: bool) -> egui::Response {
-    let sending = video_on && o.enabled && o.destination != Destination::Preview;
-    let (screen, color) = (o.destination.label(), if sending { FRAME } else { theme::TEXT_FAINT });
+/// answer is returned), its screen or its laser's box (highlighted while
+/// shown there), its switch and padlock. `on`: the « Vidéo » switch, or the
+/// « Laser » one.
+fn output_row(ui: &mut Ui, o: &mut Output, selected: bool, on: bool) -> egui::Response {
+    let device = o.laser.as_ref().filter(|_| o.kind == OutputKind::Laser).and_then(|l| l.device.as_ref());
+    let sending = on && o.enabled && (o.destination != Destination::Preview || device.is_some());
+    let screen = device.map_or_else(|| o.destination.label(), |b| b.name.clone());
+    let color = if sending { FRAME } else { theme::TEXT_FAINT };
     list_line(ui, selected, (o.kind.icon(), &o.name), (&screen, color), "Clic droit : dupliquer, supprimer, changer de type", |ui| {
         let glyph = if o.enabled { icon::TOGGLE_RIGHT } else { icon::TOGGLE_LEFT };
         if icon_button(ui, glyph, "Activer / couper la sortie", o.enabled).clicked() {
@@ -593,6 +649,10 @@ fn add_output(show: &mut Show, kind: OutputKind) {
     let mut output = match kind {
         OutputKind::LedScreen => Output::new_led_wall(&name, center),
         OutputKind::Projector => Output::new(&name, kind, Rect::from_center_size(center, Vec2::new(5.3, 3.0)), (1920, 1080)),
+        OutputKind::Laser => {
+            crate::laser_media::add_built_ins(&mut show.library);
+            Output::new_laser(&name, center)
+        }
     };
     output.id = fresh_id(&show.outputs);
     show.outputs.push(output);

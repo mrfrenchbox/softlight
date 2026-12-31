@@ -91,6 +91,7 @@ pub const fn category_icon(category: Category) -> &'static str {
         Category::Video => icon::FILM_STRIP,
         Category::Material => icon::SPARKLE,
         Category::Live => icon::VIDEO_CAMERA,
+        Category::Laser => icon::LINE_SEGMENTS,
         Category::Effect => icon::MAGIC_WAND,
     }
 }
@@ -173,6 +174,10 @@ fn library(ui: &mut Ui, show: &mut Show, state: &mut SidebarState, layers: &Laye
                 .iter()
                 .filter(|m| m.category == category)
                 .count();
+            // Only a show with a laser has any.
+            if category == Category::Laser && count == 0 {
+                continue;
+            }
             let label = format!("{} {}", category_icon(category), count);
             let selected = state.category == Some(category);
             if ui
@@ -243,7 +248,9 @@ fn media_row(ui: &mut Ui, show: &mut Show, index: usize, layers: &Layers) -> egu
             ui.painter().rect_filled(rect, CornerRadius::same(3), Color32::BLACK);
             // Asked for by the rows on screen only: that is what gets it made.
             let picture = ui.is_rect_visible(rect).then(|| layers.thumbnail(index)).flatten();
-            if let Some(texture) = picture {
+            if crate::laser_draw::draw_media(&ui.painter_at(rect), rect, show, index) {
+                // Lines: drawn here, nothing on the graphics card.
+            } else if let Some(texture) = picture {
                 let uv = egui::Rect::from_min_max(egui::Pos2::ZERO, egui::pos2(1.0, 1.0));
                 ui.painter().image(texture, rect, uv, Color32::WHITE);
             } else {

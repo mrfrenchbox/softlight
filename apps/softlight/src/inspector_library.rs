@@ -42,6 +42,7 @@ pub fn library_tools(ui: &mut Ui, show: &mut Show) {
             }
             open_folder(ui.ctx(), &show.materials_dir);
         }
+        crate::laser_media_ui::new_text_button(ui, show);
     });
     ui.label(
         RichText::new("Tes matériaux et effets sont des fichiers .fs au format ISF (comme MadMapper). Enregistre le fichier : softlight le recharge tout seul.")

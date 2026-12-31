@@ -24,6 +24,10 @@
 //! shutter closed where its file says (`sl_show::Lasers`, the last word
 //! before the DMX, whatever scenes, cues, timelines and hands ask).
 //!
+//! A « Laser » output (`outputs::OutputKind::Laser`, through its box) obeys
+//! the same switch: `laser_output.rs` sends the dark while the lasers may
+//! not light up.
+//!
 //! What a laser is offered (`offered`): its intensity whenever its shutter
 //! can open, even without a dimmer, and no Strobe row unless its shutter
 //! strobes. Its shutter then opens with the intensity and closes at 0
@@ -95,10 +99,11 @@ impl Show {
         }
     }
 
-    /// Whether the patch has a laser: the top bar then shows the switch.
+    /// Whether the patch has a laser, or an output is one: the top bar then
+    /// shows the switch.
     #[must_use]
     pub fn has_laser(&self) -> bool {
-        !self.real_types.lasers().is_empty()
+        !self.real_types.lasers().is_empty() || self.outputs.iter().any(|o| o.kind == crate::outputs::OutputKind::Laser)
     }
 
     /// Whether the lasers may light up now: the switch on, no blackout, the

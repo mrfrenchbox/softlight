@@ -78,10 +78,14 @@ pub fn top_button(ui: &mut Ui, show: &mut Show, short: bool) {
     crate::midi_list::assign_menu(&button, show, MidiTarget::laser_cut);
 }
 
-/// Shows « Allumer les lasers ? » while it waits; turns them on when
+/// Says why a laser box just cut the lasers (`laser_output`). Shows
+/// « Allumer les lasers ? » while it waits; turns them on when
 /// « Allumer les lasers » is clicked. Dropped by « Annuler », Escape, a
 /// click beside it, or a show that has no laser any more.
 pub fn serve(ctx: &egui::Context, show: &mut Show) {
+    if let Some(why) = show.laser_boxes.take_cut() {
+        crate::files::notify(ctx, why, true);
+    }
     if !asking(ctx) {
         return;
     }

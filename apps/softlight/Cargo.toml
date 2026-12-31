@@ -38,6 +38,7 @@ sl-beat = { path = "../../crates/sl-beat" }
 sl-gamepad = { path = "../../crates/sl-gamepad" }
 sl-gdtf = { path = "../../crates/sl-gdtf" }
 sl-hap = { path = "../../crates/sl-hap" }
+sl-laser = { path = "../../crates/sl-laser" }
 sl-midi = { path = "../../crates/sl-midi" }
 sl-mcp = { path = "../../crates/sl-mcp" }
 sl-osc = { path = "../../crates/sl-osc" }

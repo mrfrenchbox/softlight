@@ -26,7 +26,7 @@ use egui_phosphor::regular as icon;
 use crate::deferred::{self, Ask};
 use crate::folder_walk::{MAX_ENTRIES, files_under};
 use crate::history::{Answer, Way};
-use crate::media::{self, Media, Source};
+use crate::media::{self, Media};
 use crate::model::{Focus, Show, Tab};
 use crate::theme;
 
@@ -83,7 +83,7 @@ pub fn gather(paths: &[PathBuf], read_folders: bool) -> Gathered {
 }
 
 fn is_media(path: &Path) -> bool {
-    media::from_file(path).is_some()
+    media::category_of(path).is_some()
 }
 
 /// « 1 média », « 9 médias ».
@@ -164,7 +164,7 @@ impl Added {
 fn add(show: &mut Show, gathered: &Gathered) -> Added {
     let start = show.library.len();
     if gathered.refused.is_none() {
-        let file = |m: &Media| if let Source::File(path) = &m.source { Some(path.clone()) } else { None };
+        let file = |m: &Media| m.file().map(Path::to_path_buf);
         let mut known: HashSet<PathBuf> = show.library.iter().filter_map(file).collect();
         show.library.extend(gathered.files.iter().filter(|f| known.insert((*f).clone())).filter_map(|f| media::from_file(f)));
     }

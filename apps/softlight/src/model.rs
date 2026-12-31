@@ -479,6 +479,8 @@ pub struct Show {
     /// Off at launch, for every show opened and once the show has no laser
     /// left; only the top bar turns it on, after a question. Never saved.
     pub laser_on: bool,
+    /// How the boxes of the « Laser » outputs are doing. Never saved.
+    pub laser_boxes: crate::laser_output::LaserBoxes,
     /// Mode invité activé (préférences, onglet Manettes/Interfaces) : en
     /// mode invité, la manette ne peut pas lever le noir, changer de show,
     /// toucher au patch ni quitter. Quand l'invité lâche, le show reprend
@@ -602,6 +604,7 @@ impl Show {
             blackout: false,
             video_on: false,
             laser_on: false,
+            laser_boxes: crate::laser_output::LaserBoxes::default(),
             guest_mode: false,
             guest_auto_resume_seconds: 30.0,
             mode: Mode::Edit,

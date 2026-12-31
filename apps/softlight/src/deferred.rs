@@ -298,7 +298,7 @@ impl Deferred {
             }
             Self::Song => chooser.open("Fichier son", &crate::timelines_ui::songs::EXTENSIONS).map(Outcome::SongPicked),
             Self::AddFiles => {
-                let paths = chooser.open_several("Images et vidéos", &[&media::IMAGE_FILES[..], &media::VIDEO_FILES[..]].concat());
+                let paths = chooser.open_several("Images, vidéos et dessins laser", &[&media::IMAGE_FILES[..], &media::VIDEO_FILES[..], &crate::laser_media::LASER_FILES[..]].concat());
                 (!paths.is_empty()).then(|| Outcome::MediaGathered(gather(&paths, true)))
             }
             Self::AddFolder => chooser.folder("Dossier à ajouter, avec ses sous-dossiers").map(|folder| Outcome::MediaGathered(gather(&[folder], true))),
@@ -550,7 +550,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         std::fs::write(dir.path().join("Lave.MP4"), "").unwrap();
         let (app, asked, free) = served(App { deferred: vec![Deferred::AddFiles], applied: Vec::new() }, Some(dir.path().join("Lave.MP4")));
-        assert_eq!(asked, [r#"ouvrir Images et vidéos ["png", "jpg", "jpeg", "mp4", "mov", "avi", "mkv", "webm", "m4v"]"#]);
+        assert_eq!(asked, [r#"ouvrir Images, vidéos et dessins laser ["png", "jpg", "jpeg", "mp4", "mov", "avi", "mkv", "webm", "m4v", "ild"]"#]);
         assert!(app.applied[0].starts_with("MediaGathered(") && app.applied[0].contains("Lave.MP4"), "{:?}", app.applied);
         assert_eq!(free, [true]);
         let (app, asked, free) = served(App { deferred: vec![Deferred::AddFolder], applied: Vec::new() }, Some(dir.path().to_path_buf()));

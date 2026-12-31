@@ -411,3 +411,58 @@ fn a_timeline_too_long_to_draw_comes_back_bounded_with_a_warning() {
     assert_eq!(back.scenes[0].timeline.lanes[0].keys.len(), 1, "the key at no beat is dropped");
     assert_eq!(warnings.len(), 3, "{warnings:?}");
 }
+
+/// The beta of 27 December 2026 reads format 8 and knows no laser output.
+#[test]
+fn a_laser_output_and_its_drawings_come_back_and_older_softlights_refuse_them() {
+    use crate::laser_media::{Drawing, add_built_ins, media_of};
+    use crate::outputs::{BoxId, LaserBox, Output, Zone};
+    const READ_WITHOUT_LASERS: u64 = 8;
+    let mut show = Show::empty(Path::new("pas-de-materiaux"));
+    add_built_ins(&mut show.library);
+    let mut text = media_of("Mon texte", Drawing::Text("BONNE ANNÉE".to_owned()));
+    text.defaults.values[6][0] = 0.3;
+    show.library.push(text);
+    let mut laser = Output::new_laser("Laser", egui::Pos2::new(5.0, 5.0));
+    laser.laser = Some(LaserBox { device: Some(BoxId { id: "A1".to_owned(), name: "Boîtier".to_owned() }), speed: 20_000, zones: vec![Zone::LOW] });
+    show.outputs = crate::outputs::with_own_ids(vec![laser]);
+    show.laser_on = true;
+    let saved = to_text(&show, &[]).unwrap();
+    let canvas: serde_json::Value = serde_json::from_str(&saved).unwrap();
+    assert!(canvas["format"].as_u64().unwrap() > READ_WITHOUT_LASERS);
+    let (back, warnings) = from_text(&saved, Path::new("pas-de-materiaux"), &[]).unwrap();
+    assert!(warnings.is_empty(), "{warnings:?}");
+    assert_eq!(back.outputs, show.outputs);
+    assert!(!back.laser_on, "never lit by opening a show");
+    let drawings = |show: &Show| show.library.iter().filter_map(|m| Some((m.name.clone(), m.laser()?.drawing.clone(), m.defaults))).collect::<Vec<_>>();
+    assert_eq!(drawings(&back), drawings(&show));
+    assert_eq!(to_text(&back, &[]).unwrap(), saved, "nothing changed by opening it");
+}
+
+/// An output saved before lasers has no word about them.
+#[test]
+fn a_show_from_before_the_lasers_opens_as_it_was() {
+    let show = Show::demo(Path::new("pas-de-medias"), Path::new("pas-de-materiaux"));
+    let mut canvas: serde_json::Value = serde_json::from_str(&to_text(&show, &[]).unwrap()).unwrap();
+    canvas["format"] = 8.into();
+    assert!(!canvas.to_string().contains("laser\":{"), "no laser settings in a show without one");
+    let (back, warnings) = from_text(&canvas.to_string(), Path::new("pas-de-materiaux"), &[]).unwrap();
+    assert!(warnings.is_empty(), "{warnings:?}");
+    assert_eq!(back.outputs, show.outputs);
+}
+
+#[test]
+fn a_laser_file_that_moved_is_missing_then_found_again() {
+    use crate::laser_media::{Drawing, media_of};
+    let mut show = Show::empty(Path::new("pas-de-materiaux"));
+    show.library.push(media_of("Logo", Drawing::File(PathBuf::from("/disparu/logo.ild"))));
+    let last = show.library.len() - 1;
+    let mut opened = from_text_with(&to_text(&show, &[]).unwrap(), Path::new("pas-de-materiaux"), &[], None).unwrap();
+    assert!(!opened.missing.is_empty() && opened.warnings.iter().any(|w| w.contains("logo.ild")), "{:?}", opened.warnings);
+    let there = tempfile::tempdir().unwrap();
+    std::fs::write(there.path().join("logo.ild"), "").unwrap();
+    let found = crate::missing_files::search(&opened.missing, there.path(), Path::new("pas-de-materiaux"));
+    crate::missing_files::apply(&mut opened.show, &found);
+    assert_eq!(opened.show.library[last].file(), Some(there.path().join("logo.ild").as_path()));
+    assert_eq!(opened.show.library[last].name, "Logo");
+}
