@@ -16,6 +16,9 @@ const LOOK: Duration = Duration::from_millis(2);
 /// Between two looks for a sender that is not there, or at whether it still
 /// is.
 const SEARCH: Duration = Duration::from_millis(100);
+/// Between two tries at a picture that could not be opened: each one asks
+/// every graphics card.
+const AGAIN: Duration = Duration::from_secs(2);
 /// A picture that does not change is read again this often: a still image is
 /// not a source that went silent.
 const STILL: Duration = Duration::from_secs(1);
@@ -53,11 +56,13 @@ struct Sender {
     picture: Option<(Info, Read)>,
     /// Its counter when the picture was last read, and when that was.
     read: Option<(Option<i32>, Instant)>,
+    /// The picture that could not be opened, why, and when.
+    refused: Option<(Info, String, Instant)>,
 }
 
 impl Sender {
     fn open(name: Name) -> Option<Self> {
-        Some(Self { about: Memory::open(&name)?, lock: Lock::new(&name, "_SpoutAccessMutex")?, counter: Counter::new(&name)?, name, picture: None, read: None })
+        Some(Self { about: Memory::open(&name)?, lock: Lock::new(&name, "_SpoutAccessMutex")?, counter: Counter::new(&name)?, name, picture: None, read: None, refused: None })
     }
 
     /// Its picture if it is a new one, given to `take`.
@@ -65,9 +70,15 @@ impl Sender {
         let Some(info) = self.about.read(INFO).as_deref().and_then(Info::read) else { return Heard::Nothing };
         if self.picture.as_ref().is_none_or(|(of, _)| *of != info) {
             self.picture = None;
+            if let Some((_, why, _)) = self.refused.as_ref().filter(|(of, _, when)| *of == info && when.elapsed() < AGAIN) {
+                return Heard::Refused(why.clone());
+            }
             match Read::open(info) {
-                Ok(read) => (self.picture, self.read) = (Some((info, read)), None),
-                Err(why) => return Heard::Refused(why),
+                Ok(read) => (self.picture, self.read, self.refused) = (Some((info, read)), None, None),
+                Err(why) => {
+                    self.refused = Some((info, why.clone(), Instant::now()));
+                    return Heard::Refused(why);
+                }
             }
         }
         let count = self.counter.add(0);

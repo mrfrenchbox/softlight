@@ -25,11 +25,13 @@ pub struct Trying {
     address: Address,
     /// One level per channel of the mode.
     levels: Vec<u8>,
+    /// It was put in the show (`Show::channel_test`) at the last frame.
+    sent: bool,
 }
 
 impl Default for Trying {
     fn default() -> Self {
-        Self { on: false, fixture: None, address: Address { universe: 1, channel: 1 }, levels: Vec::new() }
+        Self { on: false, fixture: None, address: Address { universe: 1, channel: 1 }, levels: Vec::new(), sent: false }
     }
 }
 
@@ -42,6 +44,15 @@ impl Trying {
     /// Whether the faders are shown.
     pub const fn is_on(&self) -> bool {
         self.on
+    }
+
+    /// Ends the trial when the show no longer has the test it was given:
+    /// another panel was chosen, Live, another show. Asked before the
+    /// frame gives it again: it never starts by itself.
+    pub fn end_if_taken_away(&mut self, show: &Show) {
+        if self.sent && show.channel_test.is_none() {
+            *self = Self::default();
+        }
     }
 
     /// The level of a line of `mode`; the first pixel's for a pixel's.
@@ -63,7 +74,11 @@ impl Trying {
     /// rest again: its faders are not the same channels any more. A
     /// fixture that left the patch or its address ends the trial.
     pub fn test(&mut self, mode: Option<&DraftMode>, laser: bool, patch: &Patch) -> Option<ChannelTest> {
-        let mode = mode.filter(|_| self.on)?;
+        let Some(mode) = mode.filter(|_| self.on) else {
+            // Its mode is gone: over.
+            self.on = false;
+            return None;
+        };
         if let Some(id) = self.fixture {
             let Some(address) = patch.fixture(id).and_then(|f| f.address) else {
                 self.on = false;
@@ -74,6 +89,7 @@ impl Trying {
         if self.levels.len() != mode.count() {
             self.levels = mode.resting();
         }
+        self.sent = true;
         Some(ChannelTest { address: self.address, fixture: self.fixture, levels: self.levels.clone(), laser })
     }
 }

@@ -76,6 +76,7 @@ impl Bench {
             sound: &mut crate::sound::Sound::default(),
             timecode: &mut crate::timecode::Timecodes::default(),
             lasers: &mut crate::laser_output::LaserLinks::without_devices(),
+            shared: &mut crate::shared_output::SharedOutputs::default(),
             frame: Some((self.now, Instant::now())),
         };
         ticking.send(&mut self.show);

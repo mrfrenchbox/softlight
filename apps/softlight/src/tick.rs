@@ -75,6 +75,8 @@ pub(crate) struct Ticking<'a> {
     pub timecode: &'a mut crate::timecode::Timecodes,
     /// The laser boxes.
     pub lasers: &'a mut crate::laser_output::LaserLinks,
+    /// The outputs sent to other programs.
+    pub shared: &'a mut crate::shared_output::SharedOutputs,
     /// The last frame's time on egui's clock, and the real time it was
     /// read at: where the show's clock carries on from. `None` until the
     /// window's first frame.
@@ -120,7 +122,14 @@ impl Ticking<'_> {
         show.follow_lasers();
         // The laser boxes first: a dark beam waits for nothing.
         self.lasers.follow(show);
+        // Then the pictures other programs show: black does not wait for a
+        // window to be drawn.
+        self.shared.darken(show);
         *self.frames = patch_bridge::frames(show, self.patch, self.sampled, self.buffers);
+        if show.mode == crate::model::Mode::Live {
+            // Over for good: back in Édition, it is asked for again.
+            show.channel_test = None;
+        }
         crate::channel_test::apply(show, self.patch.patch(), self.frames);
         self.dmx.set_blackout(show.blackout);
         if self.dmx.is_on() {
@@ -158,7 +167,7 @@ impl crate::DesignApp {
     /// The show, and the other parts a tick uses.
     fn ticking(&mut self) -> (&mut Show, Ticking<'_>) {
         let frame = self.frame_start.map(|read_at| (self.last_frame, read_at));
-        let ticking = Ticking { patch: &self.patch, sampled: self.layers.sampled(), buffers: &mut self.buffers, dmx: &mut self.dmx, frames: &mut self.frames, ticks: &mut self.ticks, midi: &mut self.midi, pads: &mut self.pads, remote: &mut self.remote, osc: &mut self.osc, listen: &mut self.listen, sound: &mut self.sound, timecode: &mut self.timecode, lasers: &mut self.lasers, frame };
+        let ticking = Ticking { patch: &self.patch, sampled: self.layers.sampled(), buffers: &mut self.buffers, dmx: &mut self.dmx, frames: &mut self.frames, ticks: &mut self.ticks, midi: &mut self.midi, pads: &mut self.pads, remote: &mut self.remote, osc: &mut self.osc, listen: &mut self.listen, sound: &mut self.sound, timecode: &mut self.timecode, lasers: &mut self.lasers, shared: &mut self.shared, frame };
         (&mut self.show, ticking)
     }
 
@@ -254,11 +263,40 @@ mod tests {
         let mut listen = crate::listen::Listen::without_devices();
         // Two ticks far apart, no picture in between: the window is hidden.
         for seconds in [0, 600] {
-            let mut ticking = Ticking { patch: &patch, sampled: &sampled, buffers: &mut buffers, dmx: &mut dmx, frames: &mut frames, ticks: &mut ticks, midi: &mut midi, pads: &mut pads, remote: &mut crate::remote::Remote::default(), osc: &mut crate::osc::Osc::default(), listen: &mut listen, sound: &mut crate::sound::Sound::default(), timecode: &mut crate::timecode::Timecodes::default(), lasers: &mut crate::laser_output::LaserLinks::without_devices(), frame: Some((1.5, launched)) };
+            let mut ticking = Ticking { patch: &patch, sampled: &sampled, buffers: &mut buffers, dmx: &mut dmx, frames: &mut frames, ticks: &mut ticks, midi: &mut midi, pads: &mut pads, remote: &mut crate::remote::Remote::default(), osc: &mut crate::osc::Osc::default(), listen: &mut listen, sound: &mut crate::sound::Sound::default(), timecode: &mut crate::timecode::Timecodes::default(), lasers: &mut crate::laser_output::LaserLinks::without_devices(), shared: &mut crate::shared_output::SharedOutputs::default(), frame: Some((1.5, launched)) };
             ticking.tick(&mut show, launched + Duration::from_secs(seconds), Ticker::Thread);
             let universe = frames.universe(1).unwrap();
             assert_eq!([1, 2, 3].map(|c| universe.levels.get(c).unwrap()), [0, 200, 100], "{seconds} s");
         }
+    }
+
+    /// The emergency blackout reaches the programs that show an output
+    /// with softlight's windows hidden: the playback thread's ticks alone.
+    #[test]
+    fn a_tick_alone_blacks_out_and_ends_what_other_programs_show() {
+        use crate::outputs::{Output, OutputKind};
+        let mut show = Show::empty(Path::new("pas-de-materiaux"));
+        let mut output = Output::new("Face", OutputKind::Projector, egui::Rect::from_min_size(egui::Pos2::ZERO, egui::Vec2::new(16.0, 9.0)), (320, 180));
+        (output.id, output.ndi) = (7, true);
+        show.outputs.push(output);
+        show.video_on = true;
+        let patch = sl_show::Show::new();
+        let mut shared = crate::shared_output::SharedOutputs::sending(7);
+        let (mut dmx, mut frames, mut ticks) = (DmxOutput::default(), sl_engine::Frames::default(), TickLog::default());
+        let (mut buffers, launched) = (patch_bridge::Buffers::default(), Instant::now());
+        let (mut midi, mut pads, mut listen) = (crate::midi::Midi::without_devices(), crate::pads::Pads::without_devices(), crate::listen::Listen::without_devices());
+        let mut tick = |show: &mut Show, shared: &mut crate::shared_output::SharedOutputs, ms: u64| {
+            let mut ticking = Ticking { patch: &patch, sampled: &Sampled::default(), buffers: &mut buffers, dmx: &mut dmx, frames: &mut frames, ticks: &mut ticks, midi: &mut midi, pads: &mut pads, remote: &mut crate::remote::Remote::default(), osc: &mut crate::osc::Osc::default(), listen: &mut listen, sound: &mut crate::sound::Sound::default(), timecode: &mut crate::timecode::Timecodes::default(), lasers: &mut crate::laser_output::LaserLinks::without_devices(), shared, frame: Some((1.5, launched)) };
+            ticking.tick(show, launched + Duration::from_millis(ms), Ticker::Thread);
+        };
+        tick(&mut show, &mut shared, 0);
+        assert_eq!(shared.is_dark(7), Some(false));
+        show.blackout = true;
+        tick(&mut show, &mut shared, 20);
+        assert_eq!(shared.is_dark(7), Some(true));
+        show.video_on = false;
+        tick(&mut show, &mut shared, 40);
+        assert_eq!(shared.is_dark(7), None, "« Vidéo » off: ended");
     }
 
     #[test]
@@ -271,7 +309,7 @@ mod tests {
         let mut midi = crate::midi::Midi::without_devices();
         let mut pads = crate::pads::Pads::without_devices();
         let mut listen = crate::listen::Listen::without_devices();
-        let mut ticking = Ticking { patch: &patch, sampled: &sampled, buffers: &mut buffers, dmx: &mut dmx, frames: &mut frames, ticks: &mut ticks, midi: &mut midi, pads: &mut pads, remote: &mut crate::remote::Remote::default(), osc: &mut crate::osc::Osc::default(), listen: &mut listen, sound: &mut crate::sound::Sound::default(), timecode: &mut crate::timecode::Timecodes::default(), lasers: &mut crate::laser_output::LaserLinks::without_devices(), frame: None };
+        let mut ticking = Ticking { patch: &patch, sampled: &sampled, buffers: &mut buffers, dmx: &mut dmx, frames: &mut frames, ticks: &mut ticks, midi: &mut midi, pads: &mut pads, remote: &mut crate::remote::Remote::default(), osc: &mut crate::osc::Osc::default(), listen: &mut listen, sound: &mut crate::sound::Sound::default(), timecode: &mut crate::timecode::Timecodes::default(), lasers: &mut crate::laser_output::LaserLinks::without_devices(), shared: &mut crate::shared_output::SharedOutputs::default(), frame: None };
         let launched = Instant::now();
         let after = |ms: u64| launched + Duration::from_millis(ms);
         // The playback thread wakes while the window is still being made:

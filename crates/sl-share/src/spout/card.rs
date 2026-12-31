@@ -10,7 +10,7 @@
 use std::ffi::c_void;
 use std::time::{Duration, Instant};
 
-use windows::Win32::Foundation::{HANDLE, HMODULE};
+use windows::Win32::Foundation::{HANDLE, HMODULE, S_OK};
 use windows::Win32::Graphics::Direct3D::{D3D_DRIVER_TYPE, D3D_DRIVER_TYPE_HARDWARE, D3D_DRIVER_TYPE_UNKNOWN, D3D_DRIVER_TYPE_WARP};
 use windows::Win32::Graphics::Direct3D11::{
     D3D11_BIND_RENDER_TARGET, D3D11_BIND_SHADER_RESOURCE, D3D11_CPU_ACCESS_READ, D3D11_CREATE_DEVICE_BGRA_SUPPORT, D3D11_MAP_READ, D3D11_MAPPED_SUBRESOURCE, D3D11_QUERY_DESC, D3D11_QUERY_EVENT, D3D11_RESOURCE_MISC_SHARED, D3D11_RESOURCE_MISC_SHARED_KEYEDMUTEX, D3D11_SDK_VERSION, D3D11_TEXTURE2D_DESC,
@@ -148,15 +148,16 @@ impl Written {
     /// Writes a picture that `fits`, whole (`Sent::is_whole`); back once the
     /// card has done it: a program that reads it sooner would get the one
     /// before, and nothing would tell it to read again. Called with the
-    /// sender's lock held.
-    pub fn write<'a>(&mut self, lines: impl Iterator<Item = &'a [u8]>) {
+    /// sender's lock held. `false`: the card was started again or taken
+    /// away, and this picture with it.
+    pub fn write<'a>(&mut self, lines: impl Iterator<Item = &'a [u8]>) -> bool {
         self.opaque.clear();
         // The fourth byte means nothing in what is sent, and other programs
         // see through a picture that has a zero there.
         lines.for_each(|line| self.opaque.extend(line.as_chunks::<4>().0.iter().flat_map(|&[a, b, c, _]| [a, b, c, u8::MAX])));
         let line = self.info.size.0 * 4;
         if self.opaque.len() != line as usize * self.info.size.1 as usize {
-            return;
+            return false;
         }
         // SAFETY: the texture is `size` pixels of four bytes, and `opaque`
         // holds that many lines of `line` bytes; read during the call only.
@@ -171,6 +172,8 @@ impl Written {
         while !unsafe { is_done(&self.card.context, &self.done) } && Instant::now() < until {
             std::thread::sleep(Duration::from_micros(500));
         }
+        // SAFETY: a question to this device, without argument.
+        unsafe { self.card.device.GetDeviceRemovedReason() }.is_ok()
     }
 }
 
@@ -245,8 +248,13 @@ impl Read {
     /// program keeps it.
     pub fn copy(&self) -> bool {
         if let Some(keyed) = &self.keyed {
-            // SAFETY: the lock of the picture itself, given back below.
-            if unsafe { keyed.AcquireSync(0, PATIENCE_MS) }.is_err() {
+            // Asked without the crate's own reading of the answer: a lock
+            // not had in time is a « success » to it (WAIT_TIMEOUT is no
+            // error code), and only `S_OK` means it is held.
+            // SAFETY: the lock of the picture itself, alive, through its own
+            // table; given back below.
+            let held = unsafe { (Interface::vtable(keyed).AcquireSync)(Interface::as_raw(keyed), 0, PATIENCE_MS) };
+            if held != S_OK {
                 return false;
             }
         }

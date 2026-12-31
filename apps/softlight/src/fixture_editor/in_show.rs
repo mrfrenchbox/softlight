@@ -20,10 +20,12 @@ pub struct Put {
     pub add: Option<usize>,
 }
 
-/// The show's type the draft replaces, and whether it was opened from it.
+/// The show's type the draft replaces, and whether the draft still knows
+/// its modes by their places.
 fn replaced(open: &Open, made: &FixtureType, patch: &Patch) -> Option<(usize, bool)> {
     let opened = open.origin.in_show.as_ref().filter(|(index, maker, name)| patch.types.get(*index).is_some_and(|t| (&t.manufacturer, &t.name) == (maker, name)));
-    opened.map(|(index, ..)| (*index, true)).or_else(|| Some((patch.types.iter().position(|t| same(t, made))?, false)))
+    let counted = |index: usize| patch.types.get(index).is_some_and(|t| t.modes.iter().map(|m| &m.name).eq(&open.counted));
+    opened.map(|(index, ..)| (*index, counted(*index))).or_else(|| Some((patch.types.iter().position(|t| same(t, made))?, false)))
 }
 
 /// The mode each fixture of type `index` takes in the draft, for those
@@ -76,6 +78,7 @@ pub fn put(open: &mut Open, show: &mut Show, patch: &mut sl_show::Show) -> Resul
     for (i, mode) in open.draft.modes.iter_mut().enumerate() {
         mode.was = Some(i);
     }
+    open.counted = made.modes.iter().map(|m| m.name.clone()).collect();
     // Finding a mode again is no change to undo.
     open.settled = open.draft.clone();
     open.kept = open.draft.clone();

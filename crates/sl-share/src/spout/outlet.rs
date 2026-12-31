@@ -35,6 +35,7 @@ pub fn outlet(name: &str) -> Result<Box<dyn Outlet>, String> {
         list,
         program: std::env::current_exe().map(|path| path.display().to_string()).unwrap_or_default(),
         picture,
+        described: true,
         name,
     };
     // Its picture is described before its name is in the list: a program
@@ -57,6 +58,8 @@ struct Sender {
     lock: Lock,
     counter: Counter,
     picture: Written,
+    /// The others were told of the picture as it is.
+    described: bool,
     /// This program's path, for those that show it.
     program: String,
 }
@@ -112,12 +115,22 @@ impl Outlet for Sender {
         if !picture.is_whole() {
             return false;
         }
-        if !self.picture.fits(picture.size, picture.order) && (self.picture.resize(picture.size, picture.order).is_err() || !self.describe()) {
+        if !self.picture.fits(picture.size, picture.order) {
+            if self.picture.resize(picture.size, picture.order).is_err() {
+                return false;
+            }
+            self.described = false;
+        }
+        // Tried again with the next picture when it could not be told.
+        self.described = self.described || self.describe();
+        if !self.described {
             return false;
         }
         {
             let Some(_held) = self.lock.hold() else { return false };
-            self.picture.write(picture.lines());
+            if !self.picture.write(picture.lines()) {
+                return false;
+            }
         }
         self.counter.add(1);
         true

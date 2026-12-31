@@ -233,8 +233,7 @@ fn line(ui: &mut Ui, found: &Found) {
     ui.label(RichText::new(sl_library::summary(fixture_type)).small().color(theme::TEXT_MUTED));
     if let Some(card) = &found.pack {
         ui.label(RichText::new(format!("· {}", card.name)).small().color(theme::TEXT_FAINT));
-        if card.tested {
-            ui.label(RichText::new("essayé en vrai").small().color(theme::OK));
-        }
+        let (tried, color) = if card.tested { ("essayé en vrai", theme::OK) } else { ("pas tout essayé en vrai", theme::TEXT_FAINT) };
+        ui.label(RichText::new(tried).small().color(color));
     }
 }

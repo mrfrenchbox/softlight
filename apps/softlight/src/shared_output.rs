@@ -17,7 +17,11 @@
 //! `SharedOutputs::follow` runs once per frame after the output windows
 //! (`output_window::show_windows`), on the window's thread, under the
 //! application's lock. As for output windows, no frame is drawn while
-//! softlight's own windows are all hidden: the last picture stays then.
+//! softlight's own windows are all hidden, or while a file dialog holds
+//! the window: the last picture stays then. What cuts it does not wait for
+//! a frame: `darken`, at every tick of the show (`tick.rs`), sends the
+//! blackout and ends what is no longer sent. The picture comes back with
+//! the next frame drawn.
 //! How the sources are doing is left in `Show::shared_outputs` for the views.
 
 mod grab;
@@ -129,6 +133,18 @@ impl SharedOutputs {
         Self { streams: BTreeMap::new(), start: Box::new(start) }
     }
 
+    /// An output being sent, without a source, for the tests.
+    #[cfg(test)]
+    pub fn sending(id: u64) -> Self {
+        Self { streams: BTreeMap::from([(id, Stream::new("essai".to_owned()))]), ..Self::default() }
+    }
+
+    /// Whether `id` is sent, and in the dark, for the tests.
+    #[cfg(test)]
+    pub fn is_dark(&self, id: u64) -> Option<bool> {
+        self.streams.get(&id).map(|stream| stream.dark)
+    }
+
     /// One frame: the sources follow the outputs, and those received by
     /// some program get a picture. How they are doing.
     pub fn follow(&mut self, ctx: &egui::Context, rs: Option<&RenderState>, show: &Show, layers: &Layers) -> SharedStates {
@@ -147,6 +163,19 @@ impl SharedOutputs {
             }
         }
         self.streams.iter().flat_map(|(id, stream)| stream.sources.iter().map(|(way, source)| ((*id, *way), source.state()))).collect()
+    }
+
+    /// One tick, even with no window drawn: black during the blackout, and
+    /// the end, in black, of the sources of an output no longer sent.
+    /// Never uses the graphics card.
+    pub fn darken(&mut self, show: &Show) {
+        self.streams.retain(|id, stream| {
+            let Some(output) = show.outputs.iter().find(|o| o.id == *id && show.video_on && is_sent(o)) else { return false };
+            if show.blackout {
+                stream.black(show.now, sent_size(output));
+            }
+            true
+        });
     }
 
     /// Every source ends, in black: another show is in place, or softlight
@@ -197,16 +226,21 @@ impl Stream {
         }
     }
 
+    /// Black at once, then as often as a picture: a program that comes to
+    /// read meanwhile gets it too. What was on its way is dropped.
+    fn black(&mut self, now: f64, size: (u32, u32)) {
+        self.grabber.forget();
+        if !self.dark || now - self.made >= GAP {
+            self.sources.values().for_each(|source| source.black(size));
+            (self.made, self.dark) = (now, true);
+        }
+    }
+
     /// Sends what the card has finished, then has it draw this frame.
     fn send(&mut self, ctx: &egui::Context, rs: &RenderState, scene: &Scene<'_>, output: &Output) {
         let (now, size) = (scene.time, sent_size(output));
         if scene.show.blackout {
-            self.grabber.forget();
-            if !self.dark || now - self.made >= GAP {
-                self.sources.values().for_each(|source| source.black(size));
-                (self.made, self.dark) = (now, true);
-            }
-            return;
+            return self.black(now, size);
         }
         self.dark = false;
         if let Some(shot) = self.grabber.finished(&rs.device) {

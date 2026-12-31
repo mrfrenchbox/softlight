@@ -318,8 +318,10 @@ fn repeat_menu(ui: &mut Ui, mode: &mut DraftMode) {
     });
     ui.data_mut(|d| d.insert_temp(id, (from, to, count)));
     let mut tried = mode.clone();
-    let possible = from <= to && tried.repeat(from - 1, to - 1, count);
-    if ui.add_enabled(possible, egui::Button::new("Répéter")).on_disabled_hover_text("Un canal sur 16 bits doit garder son octet fin avec lui").clicked() {
+    let whole = from <= to && tried.repeat(from - 1, to - 1, count);
+    let fits = tried.count() <= sl_dmx::DMX_SLOTS;
+    let why = if whole && !fits { "Ça ferait plus de 512 canaux" } else { "Un canal sur 16 bits doit garder son octet fin avec lui" };
+    if ui.add_enabled(whole && fits, egui::Button::new("Répéter")).on_disabled_hover_text(why).clicked() {
         *mode = tried;
         ui.close();
     }

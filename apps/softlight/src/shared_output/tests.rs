@@ -153,6 +153,27 @@ fn an_output_is_received_as_its_screen_shows_it_and_the_blackout_too() {
     rig.show.blackout = false;
     rig.until("the picture again", |_| near(middle(&reader), 128));
 
+    // Every window hidden, or held by a file dialog: only ticks.
+    rig.show.now = rig.time;
+    rig.show.blackout = true;
+    rig.shared.darken(&rig.show);
+    let black = |what: &str| {
+        let limit = Instant::now() + Duration::from_secs(5);
+        while !near(middle(&reader), 0) {
+            assert!(Instant::now() < limit, "never came: {what}");
+            std::thread::sleep(Duration::from_millis(4));
+        }
+    };
+    black("the emergency black without a frame");
+    rig.show.blackout = false;
+    rig.until("the picture with the window", |_| near(middle(&reader), 128));
+    rig.show.video_on = false;
+    rig.shared.darken(&rig.show);
+    assert!(rig.shared.streams.is_empty());
+    black("« Vidéo » off without a frame");
+    rig.show.video_on = true;
+    rig.until("the picture of a new source", |_| near(middle(&reader), 128));
+
     rig.show.video_on = false;
     assert!(rig.frame().is_empty(), "« Vidéo » off: no source");
     rig.until("black, last", |_| near(middle(&reader), 0));

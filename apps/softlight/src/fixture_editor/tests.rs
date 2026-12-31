@@ -54,6 +54,29 @@ fn a_type_corrected_stays_under_its_fixtures() {
 }
 
 #[test]
+fn a_correction_undone_then_put_again_keeps_every_fixture_in_its_mode() {
+    let (mut show, mut patch, index) = stage();
+    let mut two = par();
+    two.modes = vec![sl_show::Mode { name: "Court".to_owned(), ..two.modes[0].clone() }, sl_show::Mode { name: "Long".to_owned(), ..two.modes[0].clone() }];
+    patch.apply(Command::ReplaceType { index, fixture_type: two, modes: Vec::new() }).unwrap();
+    let mut open = opened(&patch, index);
+    let before = patch.clone();
+    open.draft.modes.swap(0, 1);
+    in_show::put(&mut open, &mut show, &mut patch).unwrap();
+    let mode = |patch: &sl_show::Show| patch.patch().types[index].modes[patch.patch().fixture(FixtureId(1)).unwrap().mode].name.clone();
+    assert_eq!(mode(&patch), "Court");
+    // « Annuler », then the same correction again.
+    patch = before;
+    assert_eq!(mode(&patch), "Court");
+    in_show::put(&mut open, &mut show, &mut patch).unwrap();
+    assert_eq!(mode(&patch), "Court");
+    // And once more with nothing undone.
+    open.draft.modes.swap(0, 1);
+    in_show::put(&mut open, &mut show, &mut patch).unwrap();
+    assert_eq!(mode(&patch), "Court");
+}
+
+#[test]
 fn a_new_type_joins_the_show_and_is_offered_to_add() {
     let (mut show, mut patch, _) = stage();
     let mut open = Open::new(Draft::new(), Origin::default());
@@ -142,6 +165,27 @@ fn a_trial_starts_at_rest_and_follows_its_fixture() {
     patch.apply(Command::SetAddress(FixtureId(1), None)).unwrap();
     assert_eq!(sent(&mut open, &longer, &patch), None);
     assert!(!open.trying.is_on(), "it does not start again by itself");
+}
+
+#[test]
+fn a_trial_taken_away_never_starts_again_by_itself() {
+    let (mut show, mut patch, index) = stage();
+    let mut open = opened(&patch, index);
+    open.trying = trying::Trying::started(Some(FixtureId(1)));
+    let mut editor = FixtureEditor { open: Some(open), ..FixtureEditor::default() };
+    let ctx = egui::Context::default();
+    let mut frame = |editor: &mut FixtureEditor, show: &mut Show| {
+        let mut full = ctx.run_ui(egui::RawInput::default(), |ui| panel(ui, show, editor, &mut Around { patch: &mut patch, dmx_on: true }));
+        full.textures_delta.clear();
+    };
+    frame(&mut editor, &mut show);
+    frame(&mut editor, &mut show);
+    assert!(show.channel_test.is_some(), "it goes on while its panel is there");
+    // Another panel, Live or another show take it away.
+    show.channel_test = None;
+    frame(&mut editor, &mut show);
+    assert_eq!(show.channel_test, None);
+    assert!(!editor.open.as_ref().unwrap().trying.is_on());
 }
 
 /// A moving head as its manual describes it: a shutter in ranges, a colour

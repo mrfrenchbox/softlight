@@ -11,7 +11,8 @@
 //!
 //! The editor (`fixture_editor`) puts the test in `Show::channel_test` in
 //! every frame it is drawn; the bottom panel takes it away once another
-//! panel is chosen, and a new show has none. `apply` runs at the end of
+//! panel is chosen, the tick once in Live, and a new show has none: the
+//! editor then ends the trial, which never starts again by itself. `apply` runs at the end of
 //! every tick (`tick.rs`), under the application's lock, on the window's
 //! thread or the playback thread. Never saved.
 
@@ -74,7 +75,12 @@ pub fn apply(show: &Show, patch: &Patch, frames: &mut Frames) {
     let Some(frame) = frames.universes.iter_mut().find(|u| u.universe == universe) else { return };
     for (channel, level) in (test.address.channel..).zip(&test.levels) {
         if !taken.contains(channel) {
+            // Cut as if there was no test: many boxes repeat for ever the
+            // look sent, light cut, when the output stops.
+            let without = if frame.intensities.contains(channel) { frame.cut.get(channel) } else { frame.levels.get(channel) };
             // Past 512, there is nothing to set.
+            let _ = frame.cut.set(channel, without.unwrap_or(0));
+            frame.intensities.insert(channel);
             let _ = frame.levels.set(channel, *level);
         }
     }
@@ -119,6 +125,31 @@ mod tests {
         assert_eq!(frames.universe(1).unwrap().levels.get(512), Ok(30), "its universe is made, and ends at 512");
         show.channel_test = None;
         assert_eq!(sent(&show, &patch), [0; 8]);
+    }
+
+    #[test]
+    fn the_look_left_when_the_output_stops_has_nothing_of_a_test() {
+        let (show, patch) = stage();
+        // The show gives 1 a light, 2 a place, 3 a shutter that closes at 20.
+        let mut before = UniverseFrame::new(1);
+        [(1, 200), (2, 128), (3, 90)].into_iter().for_each(|(c, v)| before.levels.set(c, v).unwrap());
+        [1, 3].into_iter().for_each(|c| before.intensities.insert(c));
+        before.cut.set(3, 20).unwrap();
+        let mut frames = Frames { universes: vec![before.clone()] };
+        apply(&show, patch.patch(), &mut frames);
+        assert_ne!(frames.universes[0].levels, before.levels);
+        let dark = |frame: &UniverseFrame| {
+            let mut out = sl_dmx::DmxFrame::default();
+            frame.blacked_out_into(&mut out);
+            out
+        };
+        assert_eq!(dark(&frames.universes[0]), dark(&before));
+        // At an address where the show has nothing.
+        let mut show = show;
+        show.channel_test = Some(ChannelTest { address: Address { universe: 2, channel: 1 }, fixture: None, levels: vec![255; 4], laser: false });
+        let mut frames = Frames::default();
+        apply(&show, patch.patch(), &mut frames);
+        assert_eq!(dark(frames.universe(2).unwrap()), sl_dmx::DmxFrame::default());
     }
 
     #[test]

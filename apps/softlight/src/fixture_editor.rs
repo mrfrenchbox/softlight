@@ -74,6 +74,10 @@ struct Open {
     trying: trying::Trying,
     /// The draft as it was last saved, put in the show, or opened.
     kept: Draft,
+    /// The names of the modes `DraftMode::was` counts in, as the show's
+    /// type had them: another list (« Annuler » put the type of before
+    /// back) and those places mean nothing any more.
+    counted: Vec<String>,
     /// The draft given to the library, until it answers.
     saving: Option<Draft>,
     /// The states « Annuler » goes back to, and the last one it knows.
@@ -94,7 +98,8 @@ struct Origin {
 
 impl Open {
     fn new(draft: Draft, origin: Origin) -> Self {
-        Self { origin, mode: 0, chosen: None, trying: trying::Trying::default(), kept: draft.clone(), saving: None, steps: Vec::new(), settled: draft.clone(), leaving: false, draft }
+        let counted = draft.modes.iter().map(|m| m.name.clone()).collect();
+        Self { origin, counted, mode: 0, chosen: None, trying: trying::Trying::default(), kept: draft.clone(), saving: None, steps: Vec::new(), settled: draft.clone(), leaving: false, draft }
     }
 
     /// A sheet read from a file; one of the library when `file` says so.
@@ -167,6 +172,7 @@ pub fn panel(ui: &mut Ui, show: &mut Show, editor: &mut FixtureEditor, around: &
         editor.open = shelf::shelf(ui, show, around.patch.patch(), &mut editor.shelf, &mut editor.library);
         return;
     };
+    open.trying.end_if_taken_away(show);
     let asked = header(ui, show, open, around);
     ui.separator();
     ui.horizontal_top(|ui| {
