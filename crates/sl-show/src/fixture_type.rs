@@ -68,12 +68,22 @@ pub enum Attribute {
 /// blackout act on its dimmer.
 pub const CMY_FLAGS: [&str; 3] = ["ColorSub_C", "ColorSub_M", "ColorSub_Y"];
 
+/// How the GDTF names of the light sources softlight does not mix itself
+/// begin (UV, lime, cyan…), kept as `Attribute::Other`.
+const EMITTERS: [&str; 2] = ["ColorAdd_", "ColorRGB_"];
+
 impl Attribute {
     /// Whether this attribute is light output: the master scales it and
-    /// the emergency blackout cuts it.
+    /// the emergency blackout cuts it. A source softlight does not mix
+    /// (`EMITTERS`) is one: without a dimmer before it, nothing else would
+    /// put it out.
     #[must_use]
-    pub const fn is_intensity(&self) -> bool {
-        matches!(self, Self::Dimmer | Self::Red | Self::Green | Self::Blue | Self::White | Self::Amber)
+    pub fn is_intensity(&self) -> bool {
+        match self {
+            Self::Dimmer | Self::Red | Self::Green | Self::Blue | Self::White | Self::Amber => true,
+            Self::Other(name) => EMITTERS.iter().any(|start| name.starts_with(start)),
+            _ => false,
+        }
     }
 }
 
@@ -312,6 +322,8 @@ mod tests {
         assert!(Attribute::Dimmer.is_intensity());
         assert!(!Attribute::Pan.is_intensity());
         assert!(!Attribute::Shutter.is_intensity());
+        assert!(Attribute::Other("ColorAdd_UV".to_owned()).is_intensity(), "a source of its own");
+        assert!(!Attribute::Other(CMY_FLAGS[0].to_owned()).is_intensity(), "a filter");
     }
 
     #[test]
