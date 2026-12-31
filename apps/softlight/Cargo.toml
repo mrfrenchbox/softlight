@@ -40,7 +40,7 @@ sl-gdtf = { path = "../../crates/sl-gdtf" }
 sl-hap = { path = "../../crates/sl-hap" }
 sl-library = { path = "../../crates/sl-library" }
 sl-laser = { path = "../../crates/sl-laser" }
-sl-ndi = { path = "../../crates/sl-ndi" }
+sl-share = { path = "../../crates/sl-share" }
 sl-midi = { path = "../../crates/sl-midi" }
 sl-mcp = { path = "../../crates/sl-mcp" }
 sl-osc = { path = "../../crates/sl-osc" }
@@ -57,8 +57,8 @@ usvg = "0.50.0"
 wgpu = { version = "30.0.2", default-features = false, features = ["naga-ir", "wgsl", "std"] }
 
 [dev-dependencies]
-# With its made-up runtime (`sl_ndi::fake`).
-sl-ndi = { path = "../../crates/sl-ndi", features = ["fake"] }
+# With its made-up runtime (`sl_share::fake`).
+sl-share = { path = "../../crates/sl-share", features = ["fake"] }
 tempfile = "3.27.0"
 # Opens the MVR files written (`export_3d/tests.rs`), as `sl-gdtf` makes them.
 zip = { version = "9.5.1", default-features = false, features = ["deflate"] }

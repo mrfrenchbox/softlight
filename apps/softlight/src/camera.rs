@@ -1,5 +1,5 @@
-//! Cameras, capture cards and NDI sources of the network in the library:
-//! which one an entry shows
+//! Cameras, capture cards and sources of other programs (NDI, Spout,
+//! Syphon) in the library: which one an entry shows
 //! (`CameraInput`), what a surface shows once it is cut, and how a show file
 //! keeps it. Data only: `assets/cameras.rs` reads them, `camera_ui.rs`
 //! chooses them.
@@ -66,6 +66,7 @@ pub const fn kind(way: LiveWay) -> &'static str {
     match way {
         LiveWay::Plugged => "Caméra",
         LiveWay::Ndi => "Source NDI",
+        LiveWay::Local => "Source d'un autre logiciel",
     }
 }
 
@@ -75,8 +76,11 @@ pub const fn kind(way: LiveWay) -> &'static str {
 pub fn trouble(status: &LiveStatus, way: LiveWay) -> Option<String> {
     match status {
         LiveStatus::Starting | LiveStatus::Playing => None,
-        LiveStatus::Absent if way == LiveWay::Ndi => Some("introuvable sur le réseau".to_owned()),
-        LiveStatus::Absent => Some("pas branchée sur cet ordinateur".to_owned()),
+        LiveStatus::Absent => Some(match way {
+            LiveWay::Plugged => "pas branchée sur cet ordinateur".to_owned(),
+            LiveWay::Ndi => "introuvable sur le réseau".to_owned(),
+            LiveWay::Local => "aucun logiciel de cet ordinateur ne l'envoie".to_owned(),
+        }),
         LiveStatus::Failed(why) => Some(why.clone()),
         LiveStatus::NoFfmpeg => Some("le programme ffmpeg est introuvable".to_owned()),
     }
@@ -90,6 +94,10 @@ pub struct SavedCamera {
     /// older than NDI looks for a camera of that name, and finds none.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     ndi: bool,
+    /// The picture of another program of the computer (Spout or Syphon,
+    /// whichever it has), in the same way.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    local: bool,
     #[serde(default)]
     place: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -101,7 +109,7 @@ pub struct SavedCamera {
 impl From<&CameraInput> for SavedCamera {
     fn from(input: &CameraInput) -> Self {
         let WantedDevice { way, name, place, size } = input.device.as_ref().clone();
-        Self { name, ndi: way == LiveWay::Ndi, place, size, when_cut: input.when_cut }
+        Self { name, ndi: way == LiveWay::Ndi, local: way == LiveWay::Local, place, size, when_cut: input.when_cut }
     }
 }
 
@@ -109,7 +117,11 @@ impl From<SavedCamera> for CameraInput {
     fn from(saved: SavedCamera) -> Self {
         // A size nobody could have chosen is left to the device.
         let size = saved.size.filter(|size| SIZES.contains(size));
-        let way = if saved.ndi { LiveWay::Ndi } else { LiveWay::Plugged };
+        let way = match (saved.ndi, saved.local) {
+            (true, _) => LiveWay::Ndi,
+            (false, true) => LiveWay::Local,
+            (false, false) => LiveWay::Plugged,
+        };
         Self { device: Arc::new(WantedDevice { way, name: saved.name, place: saved.place, size }), when_cut: saved.when_cut }
     }
 }
@@ -215,17 +227,17 @@ mod tests {
     }
 
     #[test]
-    fn a_source_of_the_network_is_not_the_camera_of_the_same_name_and_comes_back() {
+    fn the_source_of_another_program_is_not_the_camera_of_the_same_name_and_comes_back() {
         let materials = Path::new("pas-de-materiaux");
         let mut show = Show::empty(materials);
         let name = "PC-REGIE (Scène)";
         let camera = show.add_camera(&LiveDevice::made_up(name, ""));
-        let source = show.add_camera(&LiveDevice::ndi(name.to_owned()));
-        assert_ne!(camera, source);
+        let [source, near] = [LiveWay::Ndi, LiveWay::Local].map(|way| show.add_camera(&LiveDevice::shared(way, name.to_owned())));
+        assert!(camera != source && source != near);
         let text = crate::document::to_text(&show, &[]).unwrap();
-        assert_eq!(text.matches("\"ndi\"").count(), 1, "a camera's entry is written as before");
+        assert_eq!(["\"ndi\"", "\"local\""].map(|key| text.matches(key).count()), [1, 1], "a camera's entry is written as before");
         let (opened, warnings) = crate::document::from_text(&text, materials, &[]).unwrap();
-        assert_eq!([camera, source].map(|i| opened.library[i].camera().unwrap().device.way), [LiveWay::Plugged, LiveWay::Ndi]);
+        assert_eq!([camera, source, near].map(|i| opened.library[i].camera().unwrap().device.way), [LiveWay::Plugged, LiveWay::Ndi, LiveWay::Local]);
         assert!(warnings.is_empty(), "{warnings:?}");
         assert_eq!(trouble(&LiveStatus::Absent, LiveWay::Ndi).unwrap(), "introuvable sur le réseau");
     }

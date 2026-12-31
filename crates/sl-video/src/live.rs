@@ -52,8 +52,11 @@ pub enum Way {
     /// A device of this computer, read here through `ffmpeg`.
     #[default]
     Plugged,
-    /// A source of the network, read by `sl-ndi`.
+    /// A source of the network, read by `sl-share`.
     Ndi,
+    /// A picture another program of this computer shares (Spout on Windows,
+    /// Syphon on a Mac), read by `sl-share`.
+    Local,
 }
 
 /// A device as a show names it.
@@ -363,7 +366,7 @@ impl<R: Reach> Reading<R> {
     }
 }
 
-/// Counts live pictures as they come; also those of NDI (`sl-ndi`).
+/// Counts live pictures as they come; also those of `sl-share`.
 #[derive(Debug, Default)]
 pub struct Count {
     since: Option<Instant>,

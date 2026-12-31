@@ -137,7 +137,7 @@ mod motion;
 mod moved;
 #[cfg(test)]
 mod off_screen;
-mod ndi_output;
+mod shared_output;
 mod only_one;
 mod output_delay;
 mod output_view;
@@ -324,7 +324,7 @@ struct DesignApp {
     /// The pictures kept for the outputs shown with a delay (« Retard »).
     delays: output_delay::Delays,
     /// The outputs sent over the network.
-    ndi: ndi_output::NdiOutputs,
+    shared: shared_output::SharedOutputs,
 }
 
 /// Pace of the work done while nothing is drawn (the window minimized or
@@ -454,7 +454,7 @@ impl DesignApp {
             standing: frame_pace::Standing::default(),
             ai: ai_bridge::Bridge::default(),
             delays: output_delay::Delays::default(),
-            ndi: ndi_output::NdiOutputs::default(),
+            shared: shared_output::SharedOutputs::default(),
         }
     }
 
@@ -484,7 +484,7 @@ impl DesignApp {
         self.assets = Assets::default();
         self.layers.forget_show();
         self.delays.forget();
-        self.ndi.cut();
+        self.shared.cut();
         self.midi.show_replaced();
         self.pads.show_replaced();
         self.remote.show_replaced();
@@ -758,7 +758,7 @@ impl DesignApp {
         // Light cut, moving heads left in place, before the window goes.
         self.lasers.stop();
         self.dmx.stop();
-        self.ndi.stop();
+        self.shared.stop();
         // Ended without the close question (⌘Q, logout): changes kept.
         self.keep_changes_on_exit();
     }

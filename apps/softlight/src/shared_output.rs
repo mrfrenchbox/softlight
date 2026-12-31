@@ -1,31 +1,34 @@
-//! Outputs sent over the network with NDI (« Envoyer aussi en NDI » in an
-//! output's inspector, `Output::ndi`): what the output's screen would show,
-//! calibration included, as a source any program of the network can read.
-//! Beside the output's screen, or without one.
+//! Outputs shared with other programs (« Envoyer aussi à d'autres
+//! logiciels » in an output's inspector): over the network with NDI
+//! (`Output::ndi`), or on this computer with Spout or Syphon
+//! (`Output::local`), or both. They get what the output's screen would show,
+//! calibration included, beside that screen or without one.
 //!
-//! A picture is made only while some program receives it, 72 times a second
-//! at most: drawn as an output window is, into a picture on the graphics
-//! card (`grab`), read back without waiting, a frame or two late, and sent
-//! by a thread of `sl_ndi::Broadcast`.
+//! A picture is made only while some program reads it (Spout does not tell:
+//! always then), 76 times a second at most: drawn once as an output window
+//! is, into a picture on the graphics card (`grab`), read back without
+//! waiting, a frame or two late, and sent by the thread of each
+//! `sl_share::Broadcast`.
 //!
 //! The emergency blackout does not wait for the card: black goes out at
 //! once, and what was on its way is dropped. Black is also sent when the
 //! « Vidéo » switch is turned off, and when softlight ends.
 //!
-//! `NdiOutputs::follow` runs once per frame after the output windows
+//! `SharedOutputs::follow` runs once per frame after the output windows
 //! (`output_window::show_windows`), on the window's thread, under the
 //! application's lock. As for output windows, no frame is drawn while
 //! softlight's own windows are all hidden: the last picture stays then.
-//! How the sources are doing is left in `Show::ndi_outputs` for the views.
+//! How the sources are doing is left in `Show::shared_outputs` for the views.
 
 mod grab;
 
 use std::collections::BTreeMap;
+use std::sync::Arc;
 use std::time::Duration;
 
 use eframe::egui_wgpu::RenderState;
 use egui::{Pos2, Rect, Vec2};
-use sl_ndi::{Broadcast, BroadcastState};
+use sl_share::{Broadcast, BroadcastState, Way};
 
 use crate::canvas_draw::{Scene, Transform};
 use crate::layers::Layers;
@@ -44,16 +47,17 @@ const LONGEST: u32 = 4096;
 /// How long softlight waits, when it ends, for black to go out.
 const PATIENCE: Duration = Duration::from_millis(300);
 
-/// How each output's source is doing, by output (`Output::id`).
-pub type NdiStates = BTreeMap<u64, BroadcastState>;
+/// How the sources of each output are doing, by output (`Output::id`).
+pub type SharedStates = BTreeMap<(u64, Way), BroadcastState>;
 
-/// Starts a source of that name.
-type Start = Box<dyn Fn(String) -> Broadcast + Send>;
+/// Starts a source of that name, that way.
+type Start = Box<dyn Fn(Way, String) -> Broadcast + Send>;
 
 /// One output being sent.
 struct Stream {
     name: String,
-    broadcast: Broadcast,
+    /// One source for each way it is sent.
+    sources: BTreeMap<Way, Broadcast>,
     grabber: Grabber,
     /// When the last picture was made, in seconds.
     made: f64,
@@ -64,22 +68,35 @@ struct Stream {
 }
 
 /// The outputs being sent.
-pub struct NdiOutputs {
+pub struct SharedOutputs {
     streams: BTreeMap<u64, Stream>,
     start: Start,
 }
 
-impl Default for NdiOutputs {
+impl Default for SharedOutputs {
     fn default() -> Self {
         Self::starting(Broadcast::start)
     }
 }
 
-/// Whether `output` is sent over the network while « Vidéo » is on. A laser
-/// has no picture.
+/// The ways `output` is sent to other programs while « Vidéo » is on: those
+/// asked for that this computer has. A laser has no picture.
+pub fn ways(output: &Output) -> impl Iterator<Item = Way> {
+    let sends = output.enabled && output.kind != OutputKind::Laser;
+    let (ndi, local) = (output.ndi, output.local);
+    Way::ALL.into_iter().filter(move |way| {
+        let asked = match way {
+            Way::Ndi => ndi,
+            Way::Local => local,
+        };
+        sends && asked && way.exists_here()
+    })
+}
+
+/// Whether some other program may get `output`'s picture.
 #[must_use]
 pub fn is_sent(output: &Output) -> bool {
-    output.ndi && output.enabled && output.kind != OutputKind::Laser
+    ways(output).next().is_some()
 }
 
 /// The names of the sources, by output: the output's own, with a number
@@ -107,14 +124,14 @@ fn sent_size(output: &Output) -> (u32, u32) {
     (shrunk(w), shrunk(h))
 }
 
-impl NdiOutputs {
-    fn starting(start: impl Fn(String) -> Broadcast + Send + 'static) -> Self {
+impl SharedOutputs {
+    fn starting(start: impl Fn(Way, String) -> Broadcast + Send + 'static) -> Self {
         Self { streams: BTreeMap::new(), start: Box::new(start) }
     }
 
     /// One frame: the sources follow the outputs, and those received by
     /// some program get a picture. How they are doing.
-    pub fn follow(&mut self, ctx: &egui::Context, rs: Option<&RenderState>, show: &Show, layers: &Layers) -> NdiStates {
+    pub fn follow(&mut self, ctx: &egui::Context, rs: Option<&RenderState>, show: &Show, layers: &Layers) -> SharedStates {
         let now = ctx.input(|i| i.time);
         let names = if show.video_on { names(show) } else { BTreeMap::new() };
         // Letting a source go sends black last.
@@ -122,13 +139,14 @@ impl NdiOutputs {
         for (id, name) in names {
             let Some(output) = show.outputs.iter().find(|o| o.id == id) else { continue };
             let start = &self.start;
-            let stream = self.streams.entry(id).or_insert_with(|| Stream::new(start, name.clone()));
-            stream.take_name(start, name, now);
+            let stream = self.streams.entry(id).or_insert_with(|| Stream::new(name.clone()));
+            stream.take_name(name, now);
+            stream.take_ways(start, &ways(output).collect::<Vec<_>>());
             if let Some(rs) = rs {
                 stream.send(ctx, rs, &Scene { show, layers, t: Transform { origin: Pos2::ZERO, zoom: 1.0 }, time: now }, output);
             }
         }
-        self.streams.iter().map(|(id, stream)| (*id, stream.broadcast.state())).collect()
+        self.streams.iter().flat_map(|(id, stream)| stream.sources.iter().map(|(way, source)| ((*id, *way), source.state()))).collect()
     }
 
     /// Every source ends, in black: another show is in place, or softlight
@@ -140,7 +158,7 @@ impl NdiOutputs {
     /// As `cut`, for the end of softlight.
     pub fn stop(&mut self) {
         let streams = std::mem::take(&mut self.streams);
-        let ends: Vec<_> = streams.into_values().map(|stream| stream.broadcast.end()).collect();
+        let ends: Vec<_> = streams.into_values().flat_map(|stream| stream.sources.into_values()).map(Broadcast::end).collect();
         let until = std::time::Instant::now() + PATIENCE;
         for end in ends {
             end.wait(until.saturating_duration_since(std::time::Instant::now()));
@@ -149,12 +167,22 @@ impl NdiOutputs {
 }
 
 impl Stream {
-    fn new(start: &Start, name: String) -> Self {
-        Self { broadcast: start(name.clone()), name, grabber: Grabber::default(), made: f64::NEG_INFINITY, dark: false, renamed: None }
+    fn new(name: String) -> Self {
+        Self { name, sources: BTreeMap::new(), grabber: Grabber::default(), made: f64::NEG_INFINITY, dark: false, renamed: None }
     }
 
-    /// Takes a new name once it has settled: a source cannot change its own.
-    fn take_name(&mut self, start: &Start, name: String, now: f64) {
+    /// Starts the sources that lack, and ends, in black, those no longer
+    /// asked for.
+    fn take_ways(&mut self, start: &Start, ways: &[Way]) {
+        self.sources.retain(|way, _| ways.contains(way));
+        for way in ways {
+            self.sources.entry(*way).or_insert_with(|| start(*way, self.name.clone()));
+        }
+    }
+
+    /// Takes a new name once it has settled: a source cannot change its own,
+    /// so all begin again.
+    fn take_name(&mut self, name: String, now: f64) {
         if name == self.name {
             self.renamed = None;
             return;
@@ -162,7 +190,7 @@ impl Stream {
         match &self.renamed {
             Some((wanted, since)) if *wanted == name => {
                 if now - since >= NAME_SETTLES {
-                    *self = Self::new(start, name);
+                    *self = Self::new(name);
                 }
             }
             _ => self.renamed = Some((name, now)),
@@ -175,17 +203,17 @@ impl Stream {
         if scene.show.blackout {
             self.grabber.forget();
             if !self.dark || now - self.made >= GAP {
-                self.broadcast.black(size);
+                self.sources.values().for_each(|source| source.black(size));
                 (self.made, self.dark) = (now, true);
             }
             return;
         }
         self.dark = false;
         if let Some(shot) = self.grabber.finished(&rs.device) {
-            self.broadcast.offer(shot);
+            self.sources.values().filter(|source| source.watched()).for_each(|source| source.offer(Arc::clone(&shot)));
         }
         // A clock set back (a new window) does not hold the pictures.
-        if !self.broadcast.watched() || (0.0..GAP).contains(&(now - self.made)) {
+        if !self.sources.values().any(Broadcast::watched) || (0.0..GAP).contains(&(now - self.made)) {
             return;
         }
         let ppp = ctx.pixels_per_point();

@@ -1,9 +1,10 @@
 //! Both ways through a runtime loaded like the real one
 //! (`tests/fake/runtime.rs`): what is sent is received, black included.
 
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use sl_ndi::{Broadcast, BroadcastState, Ndi, NdiReader, Order, Shot, sources_of};
+use sl_share::{Broadcast, BroadcastState, Ndi, ShareReader, Order, Shot, sources_of};
 use sl_video::{LiveStatus, Pixels};
 
 /// Lines longer than the picture, as the graphics card gives them.
@@ -18,12 +19,12 @@ struct Plain {
 impl Plain {
     /// The first pixel `first`, the last one `last`, and padding between
     /// the lines that must never be seen.
-    fn boxed(size: (u32, u32), order: Order, first: [u8; 4], last: [u8; 4]) -> Box<Self> {
+    fn boxed(size: (u32, u32), order: Order, first: [u8; 4], last: [u8; 4]) -> Arc<Self> {
         let mut data = vec![0x77; (STRIDE * size.1) as usize];
         data[..4].copy_from_slice(&first);
         let end = ((size.1 - 1) * STRIDE + (size.0 - 1) * 4) as usize;
         data[end..end + 4].copy_from_slice(&last);
-        Box::new(Self { size, order, data })
+        Arc::new(Self { size, order, data })
     }
 }
 
@@ -55,16 +56,16 @@ fn broadcast(ndi: &Ndi, name: &str) -> Broadcast {
     Broadcast::start_with(name.to_owned(), move || Ok(ndi.clone()))
 }
 
-fn reader(ndi: &Ndi, name: &str) -> NdiReader {
+fn reader(ndi: &Ndi, name: &str) -> ShareReader {
     let ndi = ndi.clone();
-    NdiReader::open_with(name.to_owned(), move || Ok(ndi.clone()))
+    ShareReader::open_with(name.to_owned(), move || Ok(ndi.clone()))
 }
 
 /// A picture: its size, its first pixel and its last one.
 type Seen = ((u32, u32), [u8; 3], [u8; 3]);
 
 /// The reader's picture.
-fn seen(reader: &NdiReader) -> Option<Seen> {
+fn seen(reader: &ShareReader) -> Option<Seen> {
     let picture = reader.latest()?;
     let Pixels::Rgba { data, opaque: true } = picture.pixels() else { return None };
     assert_eq!(data.len(), (picture.size().0 * picture.size().1 * 4) as usize, "lines one against the other");
@@ -74,10 +75,10 @@ fn seen(reader: &NdiReader) -> Option<Seen> {
 
 #[test]
 fn what_is_sent_is_received_and_ends_in_black() {
-    let ndi = sl_ndi::fake::runtime().expect("rustc builds the made-up runtime");
+    let ndi = sl_share::fake::runtime().expect("rustc builds the made-up runtime");
     let sending = broadcast(&ndi, "aller-retour");
     until("the source", || matches!(sending.state(), BroadcastState::Ready { .. }));
-    let BroadcastState::Ready { name, watchers: 0 } = sending.state() else { panic!("{:?}", sending.state()) };
+    let BroadcastState::Ready { name, watchers: Some(0) } = sending.state() else { panic!("{:?}", sending.state()) };
     assert_eq!(name, "PC-FAUX (aller-retour)");
     assert!(!sending.watched(), "nobody receives: no picture to make");
     assert!(sources_of(&ndi).unwrap().contains(&name));
@@ -100,7 +101,7 @@ fn what_is_sent_is_received_and_ends_in_black() {
 
 #[test]
 fn a_source_that_goes_is_said_absent_and_is_found_again() {
-    let ndi = sl_ndi::fake::runtime().expect("rustc builds the made-up runtime");
+    let ndi = sl_share::fake::runtime().expect("rustc builds the made-up runtime");
     let receiving = reader(&ndi, "PC-FAUX (revenante)");
     assert_eq!(receiving.status(), LiveStatus::Starting);
     until("absent", || receiving.status() == LiveStatus::Absent);
@@ -116,19 +117,19 @@ fn a_source_that_goes_is_said_absent_and_is_found_again() {
 
 #[test]
 fn a_shot_that_lies_about_its_size_is_not_sent() {
-    let ndi = sl_ndi::fake::runtime().expect("rustc builds the made-up runtime");
+    let ndi = sl_share::fake::runtime().expect("rustc builds the made-up runtime");
     let sending = broadcast(&ndi, "menteuse");
     until("the source", || matches!(sending.state(), BroadcastState::Ready { .. }));
     let receiving = reader(&ndi, "PC-FAUX (menteuse)");
     until("a receiver", || sending.watched());
-    sending.offer(Box::new(Plain { size: (60, 1000), order: Order::Rgbx, data: vec![0; 64] }));
+    sending.offer(Arc::new(Plain { size: (60, 1000), order: Order::Rgbx, data: vec![0; 64] }));
     std::thread::sleep(Duration::from_millis(100));
     assert!(receiving.latest().is_none());
 }
 
 #[test]
 fn two_broadcasts_of_the_same_name_say_so_and_the_second_takes_over() {
-    let ndi = sl_ndi::fake::runtime().expect("rustc builds the made-up runtime");
+    let ndi = sl_share::fake::runtime().expect("rustc builds the made-up runtime");
     let first = broadcast(&ndi, "double");
     until("the first", || matches!(first.state(), BroadcastState::Ready { .. }));
     let second = broadcast(&ndi, "double");
@@ -140,7 +141,7 @@ fn two_broadcasts_of_the_same_name_say_so_and_the_second_takes_over() {
 #[test]
 fn without_ndi_both_ways_say_so_and_nothing_breaks() {
     let missing = || Err::<Ndi, _>("NDI n'est pas installé".to_owned());
-    let (receiving, sending) = (NdiReader::open_with("PC (a)".into(), missing), Broadcast::start_with("a".into(), missing));
+    let (receiving, sending) = (ShareReader::open_with("PC (a)".into(), missing), Broadcast::start_with("a".into(), missing));
     until("words", || receiving.status() == LiveStatus::Failed("NDI n'est pas installé".into()));
     until("words", || sending.state() == BroadcastState::Failed("NDI n'est pas installé".into()));
     sending.offer(Plain::boxed((4, 4), Order::Rgbx, [5; 4], [5; 4]));

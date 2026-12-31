@@ -325,7 +325,7 @@ pub fn show_windows(ctx: &egui::Context, app: &Mutex<crate::DesignApp>) -> Durat
                 // Every output window of this frame is drawn: the pictures
                 // kept for the others are let go.
                 app.delays.sweep();
-                app.send_ndi(ctx);
+                app.share_outputs(ctx);
             }
             locked += since.elapsed();
             next
@@ -344,9 +344,9 @@ pub fn show_windows(ctx: &egui::Context, app: &Mutex<crate::DesignApp>) -> Durat
 }
 
 impl crate::DesignApp {
-    /// Sends the outputs that ask for it over the network.
-    fn send_ndi(&mut self, ctx: &egui::Context) {
-        self.show.ndi_outputs = self.ndi.follow(ctx, self.delays.card(), &self.show, &self.layers);
+    /// Sends the outputs that ask for it to other programs.
+    fn share_outputs(&mut self, ctx: &egui::Context) {
+        self.show.shared_outputs = self.shared.follow(ctx, self.delays.card(), &self.show, &self.layers);
     }
 
     /// Draws output `index` in its own window (`ui`), and answers its

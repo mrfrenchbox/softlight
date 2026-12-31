@@ -196,9 +196,15 @@ pub struct Output {
     /// something else. `None` until it has been a laser.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub laser: Option<LaserBox>,
-    /// Also sent over the network (`ndi_output`), whatever its destination.
+    /// Also sent over the network with NDI (`shared_output`), whatever its
+    /// destination.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub ndi: bool,
+    /// Also sent to the programs of this computer: Spout on Windows, Syphon
+    /// on a Mac, nothing elsewhere. Which one is not kept: a show made on a
+    /// Mac works on a PC.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub local: bool,
 }
 
 impl Output {
@@ -221,6 +227,7 @@ impl Output {
             led: None,
             laser: None,
             ndi: false,
+            local: false,
         };
         output.fit_region_to_aspect();
         output
@@ -462,12 +469,12 @@ pub fn with_own_ids(mut outputs: Vec<Output>) -> Vec<Output> {
     outputs
 }
 
-/// How many outputs would be on a screen (or a test window) or on the
-/// network when the video is on: enabled, and given a destination other
-/// than preview, or sent with NDI.
+/// How many outputs would be on a screen (or a test window) or in other
+/// programs when the video is on: enabled, and given a destination other
+/// than preview, or shared (`shared_output`).
 #[must_use]
 pub fn outputs_sent(show: &Show) -> usize {
-    show.outputs.iter().filter(|o| o.enabled && (o.destination != Destination::Preview || crate::ndi_output::is_sent(o))).count()
+    show.outputs.iter().filter(|o| o.enabled && (o.destination != Destination::Preview || crate::shared_output::is_sent(o))).count()
 }
 
 /// Demo outputs: the LED wall over the central surface (its own pixel
@@ -632,13 +639,13 @@ pub fn output_list(ui: &mut Ui, show: &mut Show) {
 /// « Laser » one.
 fn output_row(ui: &mut Ui, o: &mut Output, selected: bool, on: bool) -> egui::Response {
     let device = o.laser.as_ref().filter(|_| o.kind == OutputKind::Laser).and_then(|l| l.device.as_ref());
-    let network = crate::ndi_output::is_sent(o);
-    let sending = on && o.enabled && (o.destination != Destination::Preview || device.is_some() || network);
+    let shared = crate::shared_output::ways(o).map(sl_share::Way::name).collect::<Vec<_>>().join(" + ");
+    let sending = on && o.enabled && (o.destination != Destination::Preview || device.is_some() || !shared.is_empty());
     let screen = match (device, o.destination) {
         (Some(laser), _) => laser.name.clone(),
-        (None, Destination::Preview) if network => "NDI".to_owned(),
-        (None, screen) if network => format!("{} + NDI", screen.label()),
-        (None, screen) => screen.label(),
+        (None, screen) if shared.is_empty() => screen.label(),
+        (None, Destination::Preview) => shared,
+        (None, screen) => format!("{} + {shared}", screen.label()),
     };
     let color = if sending { FRAME } else { theme::TEXT_FAINT };
     list_line(ui, selected, (o.kind.icon(), &o.name), (&screen, color), "Clic droit : dupliquer, supprimer, changer de type", |ui| {

@@ -1,6 +1,6 @@
 //! The NDI runtime as softlight calls it: looked for, loaded, and the few
 //! functions used, each behind a type that cannot misuse it (`Finder`,
-//! `Receiver`, `Sender`). The only `unsafe` code of softlight.
+//! `Receiver`, `Sender`).
 //!
 //! The C types and signatures come from the headers of the NDI SDK, whose
 //! own licence (MIT, those files only) allows it: see `THIRD_PARTY.md`.
@@ -22,8 +22,8 @@ use std::time::Duration;
 
 use libloading::Library;
 
-/// Side of the largest picture taken, in pixels.
-const MAX_SIDE: u32 = 8192;
+use crate::port::{Heard, Inlet, Order, Outlet, Received, Sent, layout};
+
 /// Most sources listed.
 const MAX_SOURCES: u32 = 256;
 
@@ -38,13 +38,6 @@ const TIMECODE_BY_NDI: i64 = i64::MAX;
 
 const fn four(code: [u8; 4]) -> u32 {
     u32::from_le_bytes(code)
-}
-
-/// The order of a pixel's four bytes; the fourth means nothing.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Order {
-    Rgbx,
-    Bgrx,
 }
 
 #[repr(C)]
@@ -231,6 +224,18 @@ impl Ndi {
     }
 }
 
+/// Softlight as a source of the network named `name`.
+pub fn outlet(ndi: &Ndi, name: &str) -> Result<Box<dyn Outlet>, String> {
+    let sender = Sender::new(ndi, name).ok_or("NDI refuse ce nom : une autre source de cet ordinateur l'a peut-être déjà")?;
+    Ok(Box::new(sender))
+}
+
+/// What reads the source of the network of that name.
+pub fn inlet(ndi: &Ndi, source: &str) -> Result<Box<dyn Inlet>, String> {
+    let receiver = Receiver::new(ndi, source).ok_or("NDI refuse de lire cette source")?;
+    Ok(Box::new(receiver))
+}
+
 /// The text of a C string, whatever is in it; empty for none.
 ///
 /// # Safety
@@ -296,36 +301,14 @@ impl Drop for Finder {
     }
 }
 
-/// A picture just received: whole lines from the top, four bytes a pixel.
-#[derive(Debug)]
-pub struct Received<'a> {
-    pub size: (u32, u32),
-    /// Bytes from one line to the next.
-    pub stride: usize,
-    pub data: &'a [u8],
-    /// The fourth byte means nothing.
-    pub opaque: bool,
-}
-
-/// What came during a wait.
-#[derive(Debug, PartialEq, Eq)]
-pub enum Heard {
-    Nothing,
-    Picture,
-    /// A picture that cannot be shown: why, in French.
-    Refused(String),
-    /// The connection broke: another receiver is needed.
-    Broken,
-}
-
 /// Reads one source, found by its name and found again when it comes back.
-pub struct Receiver {
+struct Receiver {
     ndi: Ndi,
     instance: NonNull<c_void>,
 }
 
 impl Receiver {
-    pub fn new(ndi: &Ndi, source: &str) -> Option<Self> {
+    fn new(ndi: &Ndi, source: &str) -> Option<Self> {
         let (source, own) = (c_name(source), c_name("softlight"));
         let wish = RecvCreate {
             // No address: the runtime looks for the name by itself.
@@ -341,14 +324,15 @@ impl Receiver {
         Some(Self { ndi: ndi.clone(), instance })
     }
 
-    /// Whether the source is there.
-    pub fn connected(&self) -> bool {
+}
+
+impl Inlet for Receiver {
+    fn connected(&self) -> bool {
         // SAFETY: the instance lives as long as `self`.
         unsafe { (self.ndi.0.call.recv_connections)(self.instance.as_ptr()) > 0 }
     }
 
-    /// Waits for a picture, `time` at most, and gives it to `take`.
-    pub fn next(&self, time: Duration, take: impl FnOnce(&Received<'_>)) -> Heard {
+    fn next(&mut self, time: Duration, take: &mut dyn FnMut(&Received<'_>)) -> Heard {
         let mut video = Video::NONE;
         let none = std::ptr::null_mut();
         // SAFETY: the instance lives; `video` is written during the call;
@@ -395,7 +379,9 @@ impl Lent<'_> {
             code if code == four(*b"RGBA") => false,
             _ => return Err("l'image reçue a un format que softlight ne lit pas".to_owned()),
         };
-        let (size, stride, bytes) = layout((video.width, video.height), video.stride)?;
+        let size = size_of(video.width, video.height);
+        // A line length under zero makes no sense: refused by `layout`.
+        let (stride, bytes) = layout(size, usize::try_from(video.stride).unwrap_or(usize::MAX))?;
         if video.data.is_null() {
             return Err("l'image reçue est vide".to_owned());
         }
@@ -403,7 +389,7 @@ impl Lent<'_> {
         // the last one up to its last pixel at least (`layout`); they live
         // until the picture is given back, when `self` is dropped.
         let data = unsafe { std::slice::from_raw_parts(video.data, bytes) };
-        Ok(Received { size, stride, data, opaque })
+        Ok(Received { size, stride, order: Order::Rgbx, data, opaque, from_below: false })
     }
 }
 
@@ -415,35 +401,13 @@ impl Drop for Lent<'_> {
     }
 }
 
-/// The size of a picture of four bytes a pixel, the bytes of a line, and
-/// those of the whole up to its last pixel; refused when it makes no sense.
-fn layout((width, height): (c_int, c_int), stride: c_int) -> Result<((u32, u32), usize, usize), String> {
-    let odd = || format!("l'image reçue a une taille que softlight ne prend pas ({width} × {height})");
-    let side = |side: c_int| u32::try_from(side).ok().filter(|side| (1..=MAX_SIDE).contains(side)).ok_or_else(odd);
-    let size = (side(width)?, side(height)?);
-    let (line, lines) = (size.0 as usize * 4, size.1 as usize);
-    let stride = match usize::try_from(stride).map_err(|_| odd())? {
-        0 => line,
-        stride => stride,
-    };
-    if stride < line || stride > MAX_SIDE as usize * 16 {
-        return Err(odd());
-    }
-    Ok((size, stride, stride * (lines - 1) + line))
-}
-
-/// A picture to send: whole lines from the top, four bytes a pixel.
-#[derive(Debug)]
-pub struct Sent<'a> {
-    pub size: (u32, u32),
-    /// Bytes from one line to the next.
-    pub stride: u32,
-    pub order: Order,
-    pub data: &'a [u8],
+/// Two numbers of C as a picture's size; what is under zero makes no sense.
+fn size_of(width: c_int, height: c_int) -> (u32, u32) {
+    (u32::try_from(width).unwrap_or(0), u32::try_from(height).unwrap_or(0))
 }
 
 /// Softlight as a source of the network.
-pub struct Sender {
+struct Sender {
     ndi: Ndi,
     instance: NonNull<c_void>,
 }
@@ -451,7 +415,7 @@ pub struct Sender {
 impl Sender {
     /// A source named `name`; `None` when the runtime refuses (another one
     /// of this computer has that name, for instance).
-    pub fn new(ndi: &Ndi, name: &str) -> Option<Self> {
+    fn new(ndi: &Ndi, name: &str) -> Option<Self> {
         let name = c_name(name);
         // softlight keeps its own pace: a call must not wait for NDI's.
         let wish = SendCreate { name: name.as_ptr(), groups: null(), clock_video: false, clock_audio: false };
@@ -460,14 +424,14 @@ impl Sender {
         Some(Self { ndi: ndi.clone(), instance })
     }
 
-    /// Sends a picture; back once the runtime no longer needs it. `false`:
-    /// its size and its bytes do not agree, nothing was sent.
-    pub fn send(&self, picture: &Sent<'_>) -> bool {
+}
+
+impl Outlet for Sender {
+    fn send(&mut self, picture: &Sent<'_>) -> bool {
         let (Ok(width), Ok(height), Ok(stride)) = (c_int::try_from(picture.size.0), c_int::try_from(picture.size.1), c_int::try_from(picture.stride)) else { return false };
         // The whole last line too: how much of it the runtime reads is not
         // written anywhere.
-        let whole = layout((width, height), stride).is_ok_and(|(_, stride, _)| picture.data.len() >= stride * picture.size.1 as usize);
-        if !whole {
+        if !picture.is_whole() {
             return false;
         }
         let four_cc = match picture.order {
@@ -482,14 +446,13 @@ impl Sender {
         true
     }
 
-    /// How many programs receive it now.
-    pub fn watchers(&self) -> usize {
+    fn watchers(&self) -> Option<usize> {
         // SAFETY: the instance lives; 0: without waiting.
-        usize::try_from(unsafe { (self.ndi.0.call.send_connections)(self.instance.as_ptr(), 0) }).unwrap_or(0)
+        Some(usize::try_from(unsafe { (self.ndi.0.call.send_connections)(self.instance.as_ptr(), 0) }).unwrap_or(0))
     }
 
-    /// Its whole name on the network, with the computer's.
-    pub fn full_name(&self) -> String {
+    /// With the computer's name.
+    fn full_name(&self) -> String {
         // SAFETY: the instance lives.
         let source = unsafe { (self.ndi.0.call.send_source)(self.instance.as_ptr()) };
         if source.is_null() {
@@ -520,15 +483,6 @@ mod tests {
         assert!(found.iter().all(|path| path.is_absolute()));
         let relative = places(|_| Some("ici".into()));
         assert!(relative.iter().all(|path| path.is_absolute()), "a folder next to softlight does not count");
-    }
-
-    #[test]
-    fn a_picture_whose_size_makes_no_sense_is_refused_before_it_is_read() {
-        assert_eq!(layout((4, 2), 0), Ok(((4, 2), 16, 32)));
-        assert_eq!(layout((4, 2), 20), Ok(((4, 2), 20, 36)), "padded lines: the last one stops at its last pixel");
-        for (size, stride) in [((0, 2), 0), ((4, -2), 0), ((4, 2), 15), ((4, 2), -16), ((100_000, 2), 0), ((4, 2), c_int::MAX)] {
-            assert!(layout(size, stride).is_err(), "{size:?} {stride}");
-        }
     }
 
     #[test]

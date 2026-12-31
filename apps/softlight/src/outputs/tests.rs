@@ -306,11 +306,11 @@ fn a_locked_output_keeps_its_zone_when_its_type_changes() {
 }
 
 #[test]
-fn a_show_from_before_the_network_opens_and_one_that_does_not_use_it_is_written_as_before() {
+fn a_show_from_before_sharing_opens_and_one_that_does_not_use_it_is_written_as_before() {
     let mut output = Output::new("VP", OutputKind::Projector, Rect::from_min_size(Pos2::ZERO, Vec2::new(16.0, 9.0)), (1920, 1080));
     let text = serde_json::to_string(&output).unwrap();
-    assert!(!text.contains("ndi"));
+    assert!(!text.contains("ndi") && !text.contains("local"));
     assert_eq!(serde_json::from_str::<Output>(&text).unwrap(), output);
-    output.ndi = true;
-    assert!(serde_json::from_str::<Output>(&serde_json::to_string(&output).unwrap()).unwrap().ndi);
+    (output.ndi, output.local) = (true, true);
+    assert_eq!(serde_json::from_str::<Output>(&serde_json::to_string(&output).unwrap()).unwrap(), output);
 }

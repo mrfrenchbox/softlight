@@ -1,11 +1,11 @@
 //! Which outputs are sent, under which name and size; then the whole way on
-//! the graphics card, through a made-up NDI (`sl_ndi::fake`): drawn, read
+//! the graphics card, through a made-up NDI (`sl_share::fake`): drawn, read
 //! back, sent, received. The card is lent by `gpu_bench`.
 
 use std::path::Path;
 use std::time::{Duration, Instant};
 
-use sl_ndi::NdiReader;
+use sl_share::ShareReader;
 use sl_video::Pixels;
 
 use super::*;
@@ -49,14 +49,30 @@ fn the_picture_sent_has_the_screen_s_size_and_a_giant_one_is_shrunk() {
 
 #[test]
 fn a_name_being_typed_does_not_start_a_source_per_letter() {
-    let start: Start = Box::new(|name| Broadcast::start_with(name, || Err("pas de NDI".to_owned())));
-    let mut stream = Stream::new(&start, "a".into());
-    stream.take_name(&start, "ab".into(), 0.0);
-    stream.take_name(&start, "abc".into(), 0.9);
-    stream.take_name(&start, "abc".into(), 1.8);
+    let mut stream = Stream::new("a".into());
+    stream.take_name("ab".into(), 0.0);
+    stream.take_name("abc".into(), 0.9);
+    stream.take_name("abc".into(), 1.8);
     assert_eq!(stream.name, "a");
-    stream.take_name(&start, "abc".into(), 2.0);
+    stream.take_name("abc".into(), 2.0);
     assert_eq!(stream.name, "abc");
+}
+
+#[test]
+fn an_output_goes_each_way_it_asks_for_and_this_computer_has() {
+    let mut output = projector("Face", 1);
+    output.local = true;
+    let here: Vec<Way> = Way::ALL.into_iter().filter(|way| way.exists_here()).collect();
+    assert_eq!(ways(&output).collect::<Vec<_>>(), here);
+    output.ndi = false;
+    assert_eq!(is_sent(&output), Way::Local.exists_here(), "a show made on Windows or a Mac sends nothing on Linux");
+
+    let start: Start = Box::new(|_, name| Broadcast::start_with(name, || Err("pas de NDI".to_owned())));
+    let mut stream = Stream::new("a".into());
+    stream.take_ways(&start, &Way::ALL);
+    assert_eq!(stream.sources.keys().copied().collect::<Vec<_>>(), Way::ALL);
+    stream.take_ways(&start, &[Way::Local]);
+    assert_eq!(stream.sources.keys().copied().collect::<Vec<_>>(), [Way::Local]);
 }
 
 /// Softlight's window drawn without one, its outputs sent through the
@@ -65,7 +81,7 @@ struct Rig {
     card: gpu_bench::Lent,
     rs: RenderState,
     ctx: egui::Context,
-    ndi: NdiOutputs,
+    shared: SharedOutputs,
     show: Show,
     layers: Layers,
     time: f64,
@@ -73,21 +89,21 @@ struct Rig {
 
 impl Rig {
     fn new(show: Show) -> Option<Self> {
-        let card = gpu_bench::card("ndi_output::tests")?;
+        let card = gpu_bench::card("shared_output::tests")?;
         let rs = card.render_state();
-        let runtime = sl_ndi::fake::runtime().expect("rustc builds the made-up runtime");
-        let ndi = NdiOutputs::starting(move |name| {
+        let runtime = sl_share::fake::runtime().expect("rustc builds the made-up runtime");
+        let ndi = SharedOutputs::starting(move |_, name| {
             let runtime = runtime.clone();
             Broadcast::start_with(name, move || Ok(runtime.clone()))
         });
-        Some(Self { card, rs, ctx: egui::Context::default(), ndi, show, layers: Layers::default(), time: 0.0 })
+        Some(Self { card, rs, ctx: egui::Context::default(), shared: ndi, show, layers: Layers::default(), time: 0.0 })
     }
 
-    fn frame(&mut self) -> NdiStates {
+    fn frame(&mut self) -> SharedStates {
         self.time += 1.0 / 60.0;
         let input = egui::RawInput { time: Some(self.time), ..Default::default() };
-        let mut states = NdiStates::new();
-        let mut full = self.ctx.run_ui(input, |ui| states = self.ndi.follow(ui.ctx(), Some(&self.rs), &self.show, &self.layers));
+        let mut states = SharedStates::new();
+        let mut full = self.ctx.run_ui(input, |ui| states = self.shared.follow(ui.ctx(), Some(&self.rs), &self.show, &self.layers));
         let mut renderer = self.rs.renderer.write();
         for (id, deltas) in full.textures_delta.set.drain() {
             deltas.iter().for_each(|delta| renderer.update_texture(&self.rs.device, &self.rs.queue, id, delta));
@@ -99,7 +115,7 @@ impl Rig {
     }
 
     /// Frames until `done`, a few seconds at most.
-    fn until(&mut self, what: &str, mut done: impl FnMut(&NdiStates) -> bool) {
+    fn until(&mut self, what: &str, mut done: impl FnMut(&SharedStates) -> bool) {
         let limit = Instant::now() + Duration::from_secs(10);
         while !done(&self.frame()) {
             assert!(Instant::now() < limit, "never came: {what}");
@@ -109,7 +125,7 @@ impl Rig {
 }
 
 /// The colour in the middle of what is received, and its size.
-fn middle(reader: &NdiReader) -> Option<((u32, u32), [u8; 3])> {
+fn middle(reader: &ShareReader) -> Option<((u32, u32), [u8; 3])> {
     let picture = reader.latest()?;
     let Pixels::Rgba { data, .. } = picture.pixels() else { return None };
     let (w, h) = picture.size();
@@ -122,11 +138,11 @@ fn an_output_is_received_as_its_screen_shows_it_and_the_blackout_too() {
     let mut output = projector("Essai", 7);
     (output.settings.pattern, output.destination) = (Pattern::White, Destination::Preview);
     let Some(mut rig) = Rig::new(show_of(vec![output])) else { return };
-    let runtime = sl_ndi::fake::runtime().unwrap();
-    rig.until("the source", |states| matches!(&states[&7], BroadcastState::Ready { name, .. } if name == "PC-FAUX (softlight - Essai)"));
-    assert!(rig.ndi.streams[&7].made < 0.0, "nobody receives: nothing is drawn");
+    let runtime = sl_share::fake::runtime().unwrap();
+    rig.until("the source", |states| matches!(&states[&(7, Way::Ndi)], BroadcastState::Ready { name, .. } if name == "PC-FAUX (softlight - Essai)"));
+    assert!(rig.shared.streams[&7].made < 0.0, "nobody receives: nothing is drawn");
 
-    let reader = NdiReader::open_with("PC-FAUX (softlight - Essai)".into(), move || Ok(runtime.clone()));
+    let reader = ShareReader::open_with("PC-FAUX (softlight - Essai)".into(), move || Ok(runtime.clone()));
     let near = |seen: Option<((u32, u32), [u8; 3])>, wanted: u8| seen.is_some_and(|(size, c)| size == (320, 180) && c.iter().all(|v| v.abs_diff(wanted) <= 1));
     rig.until("the white pattern", |_| near(middle(&reader), 255));
     rig.show.outputs[0].settings.brightness = 0.5;
@@ -152,8 +168,8 @@ fn cost_of_an_output_sent_in_full_hd() {
     let mut output = projector("Mesure", 9);
     (output.settings.pattern, output.resolution) = (Pattern::Grid, (1920, 1080));
     let Some(mut rig) = Rig::new(show_of(vec![output])) else { return };
-    let runtime = sl_ndi::fake::runtime().unwrap();
-    let reader = NdiReader::open_with("PC-FAUX (softlight - Mesure)".into(), move || Ok(runtime.clone()));
+    let runtime = sl_share::fake::runtime().unwrap();
+    let reader = ShareReader::open_with("PC-FAUX (softlight - Mesure)".into(), move || Ok(runtime.clone()));
     rig.until("a picture", |_| reader.latest().is_some());
     let (mut spent, mut seen, mut last) = (Duration::ZERO, 0, 0);
     let began = Instant::now();
@@ -161,7 +177,7 @@ fn cost_of_an_output_sent_in_full_hd() {
         let since = Instant::now();
         rig.time += 1.0 / 60.0;
         let input = egui::RawInput { time: Some(rig.time), ..Default::default() };
-        let mut full = rig.ctx.run_ui(input, |ui| drop(rig.ndi.follow(ui.ctx(), Some(&rig.rs), &rig.show, &rig.layers)));
+        let mut full = rig.ctx.run_ui(input, |ui| drop(rig.shared.follow(ui.ctx(), Some(&rig.rs), &rig.show, &rig.layers)));
         full.textures_delta.clear();
         spent += since.elapsed();
         std::thread::sleep((began + (frame + 1) * Duration::from_micros(16_667)).saturating_duration_since(Instant::now()));

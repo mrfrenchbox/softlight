@@ -29,7 +29,7 @@ bypasses a maker's licence check: boxes that need one are listed, never driven.
 - **libusb**: <https://libusb.info>. GNU LGPL, version 2.1 or later. Built into
   softlight, through the crate `rusb`, for the USB boxes.
 
-## NDI (`crates/sl-ndi`)
+## NDI (`crates/sl-share`)
 
 softlight can receive and send pictures with NDI® when the user has installed
 the NDI runtime. **The runtime is not free software and is not part of
@@ -54,6 +54,71 @@ the headers of the NDI SDK, whose own MIT licence covers those files alone:
 > DEALINGS IN THE SOFTWARE.
 
 NDI® is a registered trademark of Vizrt NDI AB. <https://ndi.video>
+
+## Spout (`crates/sl-share`, Windows)
+
+softlight shares pictures with the other programs of a Windows computer the way
+Spout does. It speaks the same protocol with its own code, written after the
+sources of the Spout SDK 2.007 (<https://github.com/leadedge/Spout2>); nothing of
+the SDK is shipped. Its licence:
+
+> Copyright (c) 2020, Lynn Jarvis All rights reserved.
+>
+> Redistribution and use in source and binary forms, with or without
+> modification, are permitted provided that the following conditions are met:
+>
+> 1. Redistributions of source code must retain the above copyright notice,
+> this list of conditions and the following disclaimer.
+>
+> 2. Redistributions in binary form must reproduce the above copyright notice,
+> this list of conditions and the following disclaimer in the documentation
+> and/or other materials provided with the distribution.
+>
+> THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS"
+> AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
+> IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE
+> ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE
+> LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR
+> CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF
+> SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS
+> INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN
+> CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE)
+> ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
+> POSSIBILITY OF SUCH DAMAGE.
+
+## Syphon (`crates/sl-share`, Mac)
+
+The Mac application holds `Syphon.framework`, built unchanged from
+<https://github.com/Syphon/Syphon-Framework> by
+`packaging/macos/fabriquer-syphon.sh`, which says which version. Its licence:
+
+> Copyright 2010 bangnoise (Tom Butterworth) & vade (Anton Marini). All rights
+> reserved.
+>
+> Redistribution and use in source and binary forms, with or without
+> modification, are permitted provided that the following conditions are met:
+>
+> - Redistributions of source code must retain the above copyright notice,
+> this list of conditions and the following disclaimer.
+>
+> - Redistributions in binary form must reproduce the above copyright notice,
+> this list of conditions and the following disclaimer in the documentation
+> and/or other materials provided with the distribution.
+>
+> - Neither the name of the Syphon Project nor the names of its contributors
+> may be used to endorse or promote products derived from this software
+> without specific prior written permission.
+>
+> THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS"
+> AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
+> IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE
+> ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDERS BE LIABLE FOR ANY
+> DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES
+> (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES;
+> LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND
+> ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
+> (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF
+> THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 ## Fixture sheets (`crates/sl-library`)
 

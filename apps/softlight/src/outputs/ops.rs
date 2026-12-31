@@ -96,7 +96,7 @@ pub fn duplicate(show: &mut Show, index: usize) {
     copy.region = copy.region.translate(egui::Vec2::splat(COPY_SHIFT));
     copy.destination = Destination::Preview;
     copy.awaited_screen = None;
-    copy.ndi = false;
+    (copy.ndi, copy.local) = (false, false);
     copy.locked = false;
     // A box is driven by one output.
     if let Some(laser) = &mut copy.laser {

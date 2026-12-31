@@ -49,11 +49,11 @@ impl Device {
         Self { way: Way::Plugged, name: name.to_owned(), place: place.to_owned(), opened_by: String::new() }
     }
 
-    /// The NDI source `name`: known by its name alone, and never opened by
-    /// a `LiveReader`.
+    /// The source `name` of another program: known by its name alone, and
+    /// never opened by a `LiveReader`.
     #[must_use]
-    pub fn ndi(name: String) -> Self {
-        Self { way: Way::Ndi, name, place: String::new(), opened_by: String::new() }
+    pub fn shared(way: Way, name: String) -> Self {
+        Self { way, name, place: String::new(), opened_by: String::new() }
     }
 }
 

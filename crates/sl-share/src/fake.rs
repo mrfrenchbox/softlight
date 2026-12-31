@@ -6,7 +6,7 @@ use std::path::Path;
 use std::process::Command;
 use std::sync::OnceLock;
 
-use crate::raw::Ndi;
+use crate::ndi::Ndi;
 
 /// The made-up runtime; `None` when `rustc` cannot build it here.
 #[must_use]

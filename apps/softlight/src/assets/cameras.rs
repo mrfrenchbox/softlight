@@ -1,5 +1,5 @@
 //! The cameras and capture cards being read (`sl_video::LiveReader`), and
-//! the NDI sources of the network (`sl_ndi::NdiReader`), kept alike. A
+//! the sources of other programs (`sl_share::ShareReader`), kept alike. A
 //! device can only be read once at a time: one reader is shared by every
 //! surface, the preview and the thumbnails, whatever the number of library
 //! entries that name it.
@@ -20,8 +20,8 @@
 use std::path::Path;
 use std::sync::Arc;
 
-use sl_ndi::NdiReader;
-use sl_video::{LiveReader, LiveStatus, LiveWay, Picture, WantedDevice};
+use sl_share::{ShareReader, Way};
+use sl_video::{LiveReader, LiveStatus, Picture, WantedDevice};
 
 use crate::camera::{CameraInput, WhenCut, kind, trouble};
 use crate::media::Media;
@@ -36,7 +36,7 @@ const READY: usize = 4;
 /// size is given to it.
 const SIZE_HELD: f64 = 0.5;
 
-/// What reads a device: a `LiveReader`, an `NdiReader`, or a made-up one in
+/// What reads a device: a `LiveReader`, an `ShareReader`, or a made-up one in
 /// tests.
 pub trait Reads: std::fmt::Debug + Send {
     fn latest(&self) -> Option<Arc<Picture>>;
@@ -56,7 +56,7 @@ impl Reads for LiveReader {
     }
 }
 
-impl Reads for NdiReader {
+impl Reads for ShareReader {
     fn latest(&self) -> Option<Arc<Picture>> {
         Self::latest(self)
     }
@@ -75,9 +75,9 @@ struct Opener(fn(&WantedDevice) -> Box<dyn Reads>);
 
 impl Default for Opener {
     fn default() -> Self {
-        Self(|wanted| match wanted.way {
-            LiveWay::Plugged => Box::new(LiveReader::open(wanted.clone(), super::ffmpeg().map(Path::to_path_buf))),
-            LiveWay::Ndi => Box::new(NdiReader::open(wanted.name.clone())),
+        Self(|wanted| match Way::of(wanted.way) {
+            None => Box::new(LiveReader::open(wanted.clone(), super::ffmpeg().map(Path::to_path_buf))),
+            Some(way) => Box::new(ShareReader::open(way, wanted.name.clone())),
         })
     }
 }

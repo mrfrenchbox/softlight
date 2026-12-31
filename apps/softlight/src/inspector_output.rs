@@ -15,9 +15,9 @@
 
 mod laser;
 mod led;
-mod network;
 mod preview;
 mod projector;
+mod sharing;
 
 use egui::{RichText, Ui};
 use egui_phosphor::regular as icon;
@@ -54,7 +54,7 @@ pub fn output_panel(ui: &mut Ui, show: &mut Show, index: usize, layers: &Layers,
         laser::device(ui, show, index);
     } else {
         destination(ui, o, monitors, video_on, reshapable);
-        network::network(ui, o, video_on, show.ndi_outputs.get(&output.id));
+        sharing::sharing(ui, o, video_on, &show.shared_outputs);
     }
     let Some(o) = show.outputs.get_mut(index) else { return };
     // Sizes and calibration stay fixed during a show (Live mode).

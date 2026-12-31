@@ -69,7 +69,7 @@ impl Category {
                 "Un petit programme (format ISF, comme MadMapper) qui dessine l'image en direct sur la carte graphique. Chaque réglage change le résultat immédiatement et tout peut suivre le tempo. Tu peux écrire les tiens."
             }
             Self::Live => {
-                "Une image qui arrive en direct : webcam, carte de capture (HDMI, SDI), caméra virtuelle d'un autre logiciel ou d'un téléphone, source NDI du réseau. « Ajouter une caméra » la met dans la médiathèque ; elle se joue ensuite comme une vidéo."
+                "Une image qui arrive en direct : webcam, carte de capture (HDMI, SDI), caméra virtuelle d'un autre logiciel ou d'un téléphone, image d'un autre logiciel (NDI, Spout, Syphon). « Ajouter une caméra » la met dans la médiathèque ; elle se joue ensuite comme une vidéo."
             }
             Self::Laser => "Des traits pour un laser : contours, formes, textes, fichiers .ild. Ils se posent sur une surface comme une image ; seule une sortie « Laser » les envoie, un vidéoprojecteur ne les montre pas.",
             Self::Effect => {

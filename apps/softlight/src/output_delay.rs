@@ -151,7 +151,7 @@ fn in_pixels(rect: Rect, ppp: f32) -> (u32, u32) {
 /// What the output's window would show now, ready for egui's renderer,
 /// from the picture's top left corner: drawn on a layer of its own, then
 /// taken off it so the window does not show it too. Also for the network
-/// (`ndi_output`).
+/// (`shared_output`).
 pub(crate) fn drawn(ctx: &egui::Context, scene: &Scene<'_>, output: &Output, rect: Rect, ppp: f32) -> Vec<ClippedPrimitive> {
     let layer = egui::LayerId::new(egui::Order::Background, egui::Id::new(("softlight-retard", output.id)));
     let target = Rect::from_min_size(Pos2::ZERO, rect.size());

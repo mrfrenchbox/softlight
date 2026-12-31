@@ -1,21 +1,24 @@
-//! A source of the network, read like a camera: `NdiReader` keeps the
+//! A source of another program, read like a camera: `ShareReader` keeps the
 //! newest picture and says how the source is doing, as `sl_video`'s
-//! `LiveReader` does for a camera, and `sources` lists what there is.
+//! `LiveReader` does for a camera.
 //!
-//! A reader has a thread of its own until it is dropped. A source that goes
-//! is waited for: the runtime finds it again by its name. NDI missing, it
-//! is looked for again now and then: it may be installed meanwhile.
+//! A reader has a thread of its own, on an `Inlet`, until it is dropped. A
+//! source that goes is waited for: its `Inlet` finds it again by its name.
+//! NDI missing, it is looked for again now and then: it may be installed
+//! meanwhile.
 
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
 use sl_video::{LiveCount, LiveStatus, Picture, Pixels, Pool};
 
-use crate::raw::{Finder, Heard, Ndi, Received, Receiver};
+use crate::Way;
+use crate::ndi::{self, Finder, Ndi};
+use crate::port::{Heard, Inlet, Received};
 
 /// How long the network has to answer when its sources are listed.
 const LISTEN: Duration = Duration::from_millis(1500);
-/// Between two tries when NDI is missing or refuses.
+/// Between two tries when the way is missing or refuses.
 const RETRY: Duration = Duration::from_secs(2);
 /// The longest wait for one picture: how soon a dropped reader ends.
 const STEP: Duration = Duration::from_millis(200);
@@ -24,15 +27,8 @@ const SILENCE: Duration = Duration::from_secs(3);
 const NO_PICTURE: &str = "la source est là, mais n'envoie pas d'image";
 
 /// The sources of the network, by name, in order; else why there can be
-/// none. Waits for the network: never on the window's thread.
-///
-/// # Errors
-/// NDI is not installed, or cannot be used.
-pub fn sources() -> Result<Vec<String>, String> {
-    sources_of(&Ndi::here()?)
-}
-
-/// As `sources`, with a runtime already loaded.
+/// none, with a runtime already loaded. Waits for the network: never on the
+/// window's thread.
 ///
 /// # Errors
 /// NDI refuses to look.
@@ -60,7 +56,7 @@ pub fn sources_of(ndi: &Ndi) -> Result<Vec<String>, String> {
 
 /// A source being read.
 #[derive(Debug)]
-pub struct NdiReader {
+pub struct ShareReader {
     shared: Arc<Shared>,
 }
 
@@ -96,28 +92,32 @@ impl Shared {
     }
 }
 
-impl Drop for NdiReader {
+impl Drop for ShareReader {
     fn drop(&mut self) {
         self.shared.lock().stop = true;
         self.shared.stopped.notify_all();
     }
 }
 
-impl NdiReader {
+impl ShareReader {
     /// Starts reading the source of that name.
     #[must_use]
-    pub fn open(source: String) -> Self {
-        Self::open_with(source, Ndi::here)
+    pub fn open(way: Way, source: String) -> Self {
+        Self::opened_by(move || way.inlet(&source))
     }
 
-    /// As `open`, with the runtime `find` gives.
+    /// Reads a source of the network, with the NDI runtime `find` gives.
     #[doc(hidden)]
     #[must_use]
     pub fn open_with(source: String, find: impl Fn() -> Result<Ndi, String> + Send + 'static) -> Self {
+        Self::opened_by(move || ndi::inlet(&find()?, &source))
+    }
+
+    fn opened_by(open: impl Fn() -> Result<Box<dyn Inlet>, String> + Send + 'static) -> Self {
         let state = State { latest: None, status: LiveStatus::Starting, rate: 0.0, stop: false };
         let shared = Arc::new(Shared { state: Mutex::new(state), stopped: Condvar::new() });
-        let reading = Reading { source, shared: Arc::clone(&shared), pool: Arc::default() };
-        let started = std::thread::Builder::new().name("softlight NDI lu".to_owned()).spawn(move || reading.run(find));
+        let reading = Reading { shared: Arc::clone(&shared), pool: Arc::default() };
+        let started = std::thread::Builder::new().name("softlight image lue".to_owned()).spawn(move || reading.run(open));
         if let Err(e) = started {
             shared.trouble(LiveStatus::Failed(format!("la lecture n'a pas démarré ({e})")));
         }
@@ -146,17 +146,15 @@ impl NdiReader {
 
 /// The thread that receives the pictures.
 struct Reading {
-    source: String,
     shared: Arc<Shared>,
     pool: Arc<Pool>,
 }
 
 impl Reading {
-    fn run(self, find: impl Fn() -> Result<Ndi, String>) {
+    fn run(self, open: impl Fn() -> Result<Box<dyn Inlet>, String>) {
         loop {
-            let opened = find().and_then(|ndi| Receiver::new(&ndi, &self.source).ok_or_else(|| "NDI refuse de lire cette source".to_owned()));
-            match opened {
-                Ok(receiver) => self.receive(&receiver),
+            match open() {
+                Ok(mut inlet) => self.receive(inlet.as_mut()),
                 Err(why) => self.shared.trouble(LiveStatus::Failed(why)),
             }
             if self.shared.wait(RETRY) {
@@ -167,11 +165,11 @@ impl Reading {
 
     /// Takes the pictures of one connection, until it breaks or the reader
     /// is dropped.
-    fn receive(&self, receiver: &Receiver) {
+    fn receive(&self, receiver: &mut dyn Inlet) {
         let mut count = LiveCount::default();
         let mut last = Instant::now();
         while !self.shared.lock().stop {
-            match receiver.next(STEP, |picture| self.keep(picture, &mut count)) {
+            match receiver.next(STEP, &mut |picture| self.keep(picture, &mut count)) {
                 Heard::Picture => last = Instant::now(),
                 Heard::Refused(why) => {
                     last = Instant::now();
@@ -187,17 +185,11 @@ impl Reading {
         }
     }
 
-    /// Copies a picture, its lines one against the other, and shows it.
+    /// Copies a picture and shows it.
     fn keep(&self, picture: &Received<'_>, count: &mut LiveCount) {
-        let line = picture.size.0 as usize * 4;
         let mut data = self.pool.take_bytes();
-        data.clear();
-        if picture.stride == line {
-            data.extend_from_slice(picture.data);
-        } else {
-            picture.data.chunks(picture.stride).for_each(|row| data.extend_from_slice(&row[..line.min(row.len())]));
-        }
-        let picture = Picture::new(picture.size, Pixels::Rgba { data, opaque: picture.opaque }, &self.pool);
+        let opaque = picture.copy(&mut data);
+        let picture = Picture::new(picture.size, Pixels::Rgba { data, opaque }, &self.pool);
         count.add(Instant::now());
         let mut state = self.shared.lock();
         let before = state.latest.replace(Arc::new(picture));
