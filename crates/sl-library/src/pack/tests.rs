@@ -89,7 +89,34 @@ fn a_replaced_type_leaves_the_one_before_beside_it() {
     let first = save(dir.path(), "PAR.gdtf", b"un", Existing::Keep).unwrap();
     assert_eq!(save(dir.path(), "PAR.gdtf", b"deux", Existing::Keep).unwrap(), dir.path().join("PAR (2).gdtf"));
     assert_eq!(save(dir.path(), "PAR.gdtf", b"trois", Existing::Replace).unwrap(), first);
-    assert_eq!((std::fs::read(&first).unwrap(), std::fs::read(dir.path().join("PAR.gdtf.ancien")).unwrap()), (b"trois".to_vec(), b"un".to_vec()));
+    let kept = || std::fs::read(dir.path().join("PAR.gdtf.ancien")).unwrap();
+    assert_eq!((std::fs::read(&first).unwrap(), kept()), (b"trois".to_vec(), b"un".to_vec()));
+    save(dir.path(), "PAR.gdtf", b"quatre", Existing::Replace).unwrap();
+    assert_eq!(kept(), b"un", "the very first stays");
+    // Taken out of the library: beside them, under a free name.
+    assert_eq!(set_aside(&first).unwrap(), dir.path().join("PAR.gdtf.ancien2"));
+    assert_eq!(names(dir.path()), ["PAR (2).gdtf", "PAR.gdtf.ancien", "PAR.gdtf.ancien2"]);
+}
+
+#[test]
+fn packs_files_and_other_programs_sheets_join_the_library() {
+    let dir = tempfile::tempdir().unwrap();
+    let library = dir.path().join("projecteurs");
+    let one = dir.path().join("fabricant.gdtf");
+    std::fs::write(&one, file("PAR A")).unwrap();
+    assert_eq!(import(&library, &one).unwrap().names, ["Essai / Lumière PAR A"]);
+    let kept = library.join("Essai - Lumière@PAR A.gdtf");
+    assert_eq!(std::fs::read(&kept).unwrap(), file("PAR A"), "the maker's file as it is");
+    let sheet = dir.path().join("par.qxf");
+    std::fs::write(&sheet, r#"<FixtureDefinition><Manufacturer>Autre</Manufacturer><Model>PAR B</Model><Channel Name="Rouge" Preset="IntensityRed"/><Mode Name="1"><Channel Number="0">Rouge</Channel></Mode></FixtureDefinition>"#).unwrap();
+    assert_eq!(import(&library, &sheet).unwrap().names, ["Autre PAR B"]);
+    // Both sent to somebody, and put in another library.
+    let zip = dir.path().join("envoi.zip");
+    std::fs::write(&zip, gather(&my_card(), &[kept, library.join("Autre@PAR B.gdtf")]).unwrap()).unwrap();
+    let other = dir.path().join("ailleurs");
+    assert_eq!(import(&other, &zip).unwrap().names.len(), 2);
+    assert_eq!(import(&other, &library).unwrap().names.len(), 2, "a folder without a card is a pack too");
+    assert_eq!((list(&other).0.len(), names(&other)), (4, vec!["Mes PAR".to_owned(), "projecteurs".to_owned()]));
 }
 
 #[test]

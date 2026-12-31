@@ -19,8 +19,8 @@ use sl_show::functions::{Function, Functions, NamedRange, Range, Span, Unit};
 pub const UNUSED: &str = "NoFeature";
 /// Functions a channel can have, and named ranges a function can have, as
 /// many as a show file holds (`sl-store`).
-const MAX_FUNCTIONS: usize = 64;
-const MAX_SETS: usize = 256;
+pub const MAX_FUNCTIONS: usize = 64;
+pub const MAX_SETS: usize = 256;
 /// Characters kept of a name.
 pub const MAX_NAME: usize = 120;
 

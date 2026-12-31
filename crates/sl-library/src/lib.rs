@@ -17,12 +17,18 @@ use sl_show::FixtureType;
 
 /// What a channel does along its course.
 pub mod course;
+/// A type being made or corrected.
+pub mod draft;
+/// What channels are for, in French.
+pub mod names;
 /// The Open Fixture Library's sheets.
 pub mod open_fixture_library;
 /// Packs of types.
 pub mod pack;
 /// QLC+'s fixture definitions.
 pub mod qlc;
+/// Changing a channel's course.
+pub mod ranges;
 
 /// The maker's name when a sheet does not say.
 pub const UNKNOWN_MAKER: &str = "Inconnu";

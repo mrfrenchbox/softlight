@@ -224,13 +224,66 @@ pub fn install(library: &Path, pack: &Pack) -> Result<PathBuf, LibraryError> {
     Ok(folder)
 }
 
+/// What an import put in the library.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Imported {
+    /// The types, « Marque Modèle ».
+    pub names: Vec<String>,
+    /// What was skipped or changed, in French, one line each.
+    pub warnings: Vec<String>,
+}
+
+/// Puts a file or a folder in the library: a pack (folder or zip), or one
+/// type. A maker's GDTF file is kept as it is; a sheet of another program
+/// is written in GDTF.
+pub fn import(library: &Path, path: &Path) -> Result<Imported, LibraryError> {
+    let named = |t: &FixtureType| format!("{} {}", t.manufacturer, t.name);
+    if path.is_dir() || path.extension().is_some_and(|e| e.eq_ignore_ascii_case("zip")) {
+        let pack = read(path)?;
+        install(library, &pack)?;
+        let odd = pack.entries.iter().flat_map(|e| e.sheet.warnings.iter().map(|w| format!("{} : {w}", named(&e.sheet.fixture_type))));
+        return Ok(Imported { names: pack.entries.iter().map(|e| named(&e.sheet.fixture_type)).collect(), warnings: pack.warnings.iter().cloned().chain(odd).collect() });
+    }
+    let sheet = crate::read_file(path)?;
+    let bytes = if path.extension().is_some_and(|e| e.eq_ignore_ascii_case("gdtf")) {
+        std::fs::read(path).map_err(io)?
+    } else {
+        sl_gdtf::write::write(&sheet.fixture_type, &sl_gdtf::write::About { laser: sheet.laser, motion: sheet.motion, ..Default::default() })?
+    };
+    save(library, &file_name(&sheet.fixture_type), &bytes, Existing::Keep)?;
+    Ok(Imported { names: vec![named(&sheet.fixture_type)], warnings: sheet.warnings })
+}
+
+/// The zip of a pack made of files of the library.
+pub fn gather(card: &Card, paths: &[PathBuf]) -> Result<Vec<u8>, LibraryError> {
+    let named = |path: &PathBuf| Ok((path.file_name().and_then(|n| n.to_str()).unwrap_or("projecteur.gdtf").to_owned(), std::fs::read(path).map_err(io)?));
+    zip(card, &paths.iter().map(named).collect::<Result<Vec<_>, LibraryError>>()?)
+}
+
 /// What to do with a file already there.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Existing {
     /// Keep it: the new one gets a number (« Lyre (2).gdtf »).
     Keep,
-    /// Replace it; the one before stays beside it as « .ancien ».
+    /// Replace it; the first one there was stays beside it (`set_aside`).
     Replace,
+}
+
+/// The end of a file kept but no longer read.
+const ASIDE: &str = "ancien";
+
+/// Where a type's file is kept once replaced or taken out of the library.
+fn aside(path: &Path) -> PathBuf {
+    path.with_extension(format!("gdtf.{ASIDE}"))
+}
+
+/// Takes a type's file out of the library: it stays in its folder under
+/// another name, never read again. Returns where.
+pub fn set_aside(path: &Path) -> Result<PathBuf, LibraryError> {
+    let to = (1u32..).map(|n| if n == 1 { aside(path) } else { path.with_extension(format!("gdtf.{ASIDE}{n}")) }).find(|to| !to.exists());
+    let to = to.unwrap_or_else(|| aside(path));
+    std::fs::rename(path, &to).map_err(io)?;
+    Ok(to)
 }
 
 /// Writes a type's file in a folder of the library; returns its path.
@@ -240,8 +293,10 @@ pub fn save(folder: &Path, name: &str, bytes: &[u8], existing: Existing) -> Resu
         Existing::Keep => folder.join(free_name(name, |n| folder.join(n).exists())),
         Existing::Replace => folder.join(name),
     };
-    if path.exists() {
-        std::fs::copy(&path, path.with_extension("gdtf.ancien")).map_err(io)?;
+    // The first one alone: the maker's own file, often, which the next
+    // savings must not push out.
+    if path.exists() && !aside(&path).exists() {
+        std::fs::copy(&path, aside(&path)).map_err(io)?;
     }
     write_whole(&path, bytes)?;
     Ok(path)
