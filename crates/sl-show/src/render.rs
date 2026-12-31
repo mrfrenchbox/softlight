@@ -19,7 +19,7 @@ use sl_engine::{Frames, UniverseFrame};
 
 use crate::cell_lights::CellLights;
 use crate::dimmers::Dimmers;
-use crate::fixture_type::Attribute;
+use crate::fixture_type::{Attribute, Home};
 use crate::lasers::Lasers;
 use crate::patch::{FixtureId, Patch};
 
@@ -163,6 +163,11 @@ pub fn render_cells(patch: &Patch, values: &Values, cells: &CellLights, lasers: 
             if dimmers.dims(channel) {
                 value *= master;
             }
+            // Full is the top of its dimming, not the strobe above it; out
+            // stays out.
+            if let Some(range) = channel.dimming().filter(|_| value > 0.0) {
+                value = Home::exact(range.at(value)).unit();
+            }
             let cut = laser.and_then(|l| l.cut(&channel.attribute));
             if let Some(level) = cut {
                 // The blackout cuts a laser's channels too, each where it
@@ -245,6 +250,26 @@ mod tests {
         assert_eq!(u.levels.get(10), Ok(128), "pan rests in the middle (coarse)");
         assert_eq!(u.levels.get(14), Ok(0), "speed");
         assert_eq!(u.levels.get(16), Ok(255), "shutter rests open");
+    }
+
+    #[test]
+    fn a_dimmer_that_strobes_at_the_top_never_strobes_at_full() {
+        use crate::fixture_type::{Channel, FixtureType, Home, Mode};
+        use crate::functions::{Function, Functions, Range, Unit};
+        let part = |attribute: &str, from: u16, to: u16| Function { name: attribute.to_owned(), attribute: attribute.to_owned(), range: Range::new(from * 257, to * 257), default: from * 257, physical: None, unit: Unit::None, wheel: None, depends_on: None, sets: Vec::new() };
+        let level = |functions: Vec<Function>, value: f32, master: f32| {
+            let channel = Channel { functions: Functions::new(functions), ..Channel::plain(Attribute::Dimmer, 0, Resolution::Coarse, Home::ZERO, 0) };
+            let mut patch = patch();
+            patch.types[builtin::RGB] = FixtureType { modes: vec![Mode { name: "M".to_owned(), channels: vec![channel] }], ..FixtureType::default() };
+            let mut values = Values::default();
+            values.set(FixtureId(1), Attribute::Dimmer, Some(value));
+            render(&patch, &values, master).universe(1).unwrap().levels.get(1).unwrap()
+        };
+        let par = || vec![part("NoFeature", 0, 9), part("Dimmer", 10, 189), part("Shutter1Strobe", 190, 255)];
+        assert_eq!([0.0, 0.5, 1.0].map(|v| level(par(), v, 1.0)), [0, 100, 189]);
+        assert_eq!((level(par(), 1.0, 0.0), level(par(), 1.0, 0.5)), (0, 100), "the master dims along the same course");
+        assert_eq!(level(vec![part("Dimmer", 0, 255)], 1.0, 1.0), 255, "a plain dimmer as ever");
+        assert_eq!(level(vec![part("Dimmer", 0, 127), part("Dimmer", 128, 255)], 1.0, 1.0), 255, "one course said in two parts");
     }
 
     #[test]

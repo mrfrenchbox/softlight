@@ -9,7 +9,7 @@
 //! resolutions, resting values), by the patch's checks, and by the patch
 //! view and add dialog. `sl-store` saves types with the show.
 
-use crate::functions::{Functions, Wheel};
+use crate::functions::{Functions, Range, Wheel};
 
 /// What a channel controls, named after GDTF attribute families.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -144,6 +144,9 @@ pub struct Channel {
     pub functions: Functions,
 }
 
+/// The GDTF name of a function that dims.
+const DIMMER: &str = "Dimmer";
+
 impl Channel {
     /// A channel with no functions described: a built-in type's.
     #[must_use]
@@ -159,6 +162,20 @@ impl Channel {
             Resolution::Fine => Some(self.offset.saturating_add(1)),
             Resolution::Split(fine) => Some(fine),
         }
+    }
+
+    /// Where the light goes from out to full, on a dimmer that does
+    /// something else on the rest of its course (« 0 to 189: dimmer, 190
+    /// to 250: strobe », as cheap PARs often have). `None`: all along.
+    #[must_use]
+    pub fn dimming(&self) -> Option<Range> {
+        let functions = self.functions.all();
+        if self.attribute != Attribute::Dimmer || functions.len() < 2 {
+            return None;
+        }
+        let mut dimming = functions.iter().skip_while(|f| f.attribute != DIMMER).take_while(|f| f.attribute == DIMMER).map(|f| f.range);
+        let first = dimming.next()?;
+        Some(dimming.fold(first, |all, next| Range::new(all.from, all.to.max(next.to))))
     }
 
     /// The slots it takes, coarse then fine, counted like its offset.
