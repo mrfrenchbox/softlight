@@ -1,0 +1,40 @@
+[package]
+name = "sl-ndi"
+description = "Pictures over the network with NDI, when the NDI runtime is installed on the computer: softlight never ships it"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+# Loads the NDI runtime while softlight runs, if it is there.
+libloading = "0.8.9"
+sl-video = { path = "../sl-video" }
+
+[features]
+# A made-up runtime for the tests; never in softlight itself.
+fake = []
+
+[dev-dependencies]
+# Itself, with its made-up runtime.
+sl-ndi = { path = ".", features = ["fake"] }
+tempfile = "3.27.0"
+
+# The workspace's own lints, but for `unsafe`: a C library cannot be called
+# without it. Refused everywhere here too, except in `raw.rs`.
+[lints.rust]
+unsafe_code = "deny"
+missing_debug_implementations = "warn"
+
+[lints.clippy]
+unwrap_used = "deny"
+expect_used = "deny"
+panic = "deny"
+todo = "warn"
+dbg_macro = "warn"
+print_stdout = "warn"
+cast_possible_truncation = "warn"
+cast_sign_loss = "warn"
+undocumented_unsafe_blocks = "deny"

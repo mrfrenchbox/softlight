@@ -157,7 +157,7 @@ pub fn write(drawn: &Drawn, to: &Path) {
 mod tests {
     use std::sync::Arc;
 
-    use sl_video::WantedDevice;
+    use sl_video::{LiveWay, WantedDevice};
 
     use super::*;
     use crate::camera::{CameraInput, WhenCut};
@@ -189,7 +189,7 @@ mod tests {
         assert_eq!(eyes.outputs(&bench).1, [0, 0]);
         bench.show.blackout = false;
         // A camera shows what it films, a missing one shows nothing.
-        let filmed = |name: &str| Source::Camera(CameraInput { device: Arc::new(WantedDevice { name: name.into(), place: String::new(), size: None }), when_cut: WhenCut::Nothing });
+        let filmed = |name: &str| Source::Camera(CameraInput { device: Arc::new(WantedDevice { way: LiveWay::Plugged, name: name.into(), place: String::new(), size: None }), when_cut: WhenCut::Nothing });
         bench.show.library[material].source = filmed("Caméra");
         Eyes::plug_cameras(&bench.show);
         assert_eq!(eyes.never_lit(&mut bench, vec![0], Duration::from_millis(400)), Vec::<usize>::new());

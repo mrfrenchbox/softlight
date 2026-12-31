@@ -4431,6 +4431,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "sl-ndi"
+version = "0.1.0"
+dependencies = [
+ "libloading 0.8.9",
+ "sl-ndi",
+ "sl-video",
+ "tempfile",
+]
+
+[[package]]
 name = "sl-osc"
 version = "0.1.0"
 dependencies = [
@@ -4670,6 +4680,7 @@ dependencies = [
  "sl-library",
  "sl-mcp",
  "sl-midi",
+ "sl-ndi",
  "sl-osc",
  "sl-remote",
  "sl-show",

@@ -1,0 +1,194 @@
+//! Pictures of softlight sent as a source of the network: `Broadcast`. A
+//! thread of its own hands each picture to NDI; the window's thread only
+//! puts the newest one down (`offer`) and never waits. A picture that was
+//! not sent yet when the next one comes is dropped: late is worth nothing.
+//!
+//! `black` is the emergency way: what waits is dropped and black goes out at
+//! once, whatever the graphics card is doing. Black is also the last thing
+//! sent when a broadcast ends: a receiver would keep the last picture.
+
+use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
+use std::time::Duration;
+
+use crate::raw::{Ndi, Order, Sender, Sent};
+
+/// How often who receives is counted when no picture goes out.
+const COUNT: Duration = Duration::from_millis(200);
+/// Between two tries when NDI is missing or refuses.
+const RETRY: Duration = Duration::from_secs(2);
+
+/// A picture whose bytes are read on the broadcast's thread: they may still
+/// be in the graphics card's memory.
+pub trait Shot: Send {
+    fn size(&self) -> (u32, u32);
+    /// Bytes from one line to the next.
+    fn stride(&self) -> u32;
+    fn order(&self) -> Order;
+    /// Gives the bytes to `to`; not at all when they cannot be read.
+    fn read(&self, to: &mut dyn FnMut(&[u8]));
+}
+
+/// How a broadcast is doing.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum BroadcastState {
+    Starting,
+    /// Seen on the network under this name, received by that many programs.
+    Ready { name: String, watchers: usize },
+    /// Why not, in French; tried again by itself.
+    Failed(String),
+}
+
+/// What waits to be sent.
+enum Next {
+    Shot(Box<dyn Shot>),
+    Black((u32, u32)),
+}
+
+struct State {
+    next: Option<Next>,
+    state: BroadcastState,
+    stop: bool,
+}
+
+struct Shared {
+    state: Mutex<State>,
+    /// There is something to send, or `stop` was set.
+    news: Condvar,
+}
+
+impl Shared {
+    fn lock(&self) -> MutexGuard<'_, State> {
+        self.state.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// What there is to send, waiting `time` for it at most; whether to end.
+    fn take(&self, time: Duration) -> (Option<Next>, bool) {
+        let (mut state, _) = self.news.wait_timeout_while(self.lock(), time, |s| !s.stop && s.next.is_none()).unwrap_or_else(PoisonError::into_inner);
+        (state.next.take(), state.stop)
+    }
+
+    /// Waits, whatever there is to send; whether to end.
+    fn rest(&self, time: Duration) -> bool {
+        let (state, _) = self.news.wait_timeout_while(self.lock(), time, |s| !s.stop).unwrap_or_else(PoisonError::into_inner);
+        state.stop
+    }
+}
+
+/// A source of the network, until it is dropped.
+pub struct Broadcast {
+    shared: Arc<Shared>,
+}
+
+impl std::fmt::Debug for Broadcast {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Broadcast").field("state", &self.state()).finish_non_exhaustive()
+    }
+}
+
+impl Drop for Broadcast {
+    fn drop(&mut self) {
+        self.shared.lock().stop = true;
+        self.shared.news.notify_all();
+    }
+}
+
+impl Broadcast {
+    /// Starts a source named `name` on this computer.
+    #[must_use]
+    pub fn start(name: String) -> Self {
+        Self::start_with(name, Ndi::here)
+    }
+
+    /// As `start`, with the runtime `find` gives.
+    #[doc(hidden)]
+    #[must_use]
+    pub fn start_with(name: String, find: impl Fn() -> Result<Ndi, String> + Send + 'static) -> Self {
+        let state = State { next: None, state: BroadcastState::Starting, stop: false };
+        let shared = Arc::new(Shared { state: Mutex::new(state), news: Condvar::new() });
+        let sending = Arc::clone(&shared);
+        let started = std::thread::Builder::new().name("softlight NDI envoyé".to_owned()).spawn(move || run(&sending, &name, find));
+        if let Err(e) = started {
+            shared.lock().state = BroadcastState::Failed(format!("l'envoi n'a pas démarré ({e})"));
+        }
+        Self { shared }
+    }
+
+    #[must_use]
+    pub fn state(&self) -> BroadcastState {
+        self.shared.lock().state.clone()
+    }
+
+    /// Whether some program receives it: no need to make pictures otherwise.
+    #[must_use]
+    pub fn watched(&self) -> bool {
+        matches!(self.shared.lock().state, BroadcastState::Ready { watchers: 1.., .. })
+    }
+
+    /// The newest picture, sent as soon as the one before is.
+    pub fn offer(&self, shot: Box<dyn Shot>) {
+        self.put(Next::Shot(shot));
+    }
+
+    /// Black, at once, instead of whatever waited.
+    pub fn black(&self, size: (u32, u32)) {
+        self.put(Next::Black(size));
+    }
+
+    fn put(&self, next: Next) {
+        // Dropped once the lock is let go: it may give memory back to the
+        // graphics card.
+        let before = self.shared.lock().next.replace(next);
+        self.shared.news.notify_all();
+        drop(before);
+    }
+}
+
+/// The broadcast's thread.
+fn run(shared: &Shared, name: &str, find: impl Fn() -> Result<Ndi, String>) {
+    loop {
+        let opened = find().and_then(|ndi| Sender::new(&ndi, name).ok_or_else(|| "NDI refuse ce nom : une autre source de cet ordinateur l'a peut-être déjà".to_owned()));
+        match opened {
+            Ok(sender) => return send(shared, &sender),
+            Err(why) => shared.lock().state = BroadcastState::Failed(why),
+        }
+        if shared.rest(RETRY) {
+            return;
+        }
+    }
+}
+
+/// Sends what comes, until the broadcast is dropped.
+fn send(shared: &Shared, sender: &Sender) {
+    let name = sender.full_name();
+    let mut size = None;
+    let mut black = Vec::new();
+    loop {
+        shared.lock().state = BroadcastState::Ready { name: name.clone(), watchers: sender.watchers() };
+        let (next, stop) = shared.take(COUNT);
+        if stop {
+            break;
+        }
+        match next {
+            Some(Next::Shot(shot)) => {
+                size = Some(shot.size());
+                shot.read(&mut |data| {
+                    sender.send(&Sent { size: shot.size(), stride: shot.stride(), order: shot.order(), data });
+                });
+            }
+            Some(Next::Black(wanted)) => {
+                size = Some(wanted);
+                send_black(sender, wanted, &mut black);
+            }
+            None => {}
+        }
+    }
+    if let Some(size) = size {
+        send_black(sender, size, &mut black);
+    }
+}
+
+fn send_black(sender: &Sender, size: (u32, u32), black: &mut Vec<u8>) {
+    let Some(stride) = size.0.checked_mul(4) else { return };
+    black.resize(stride as usize * size.1 as usize, 0);
+    sender.send(&Sent { size, stride, order: Order::Rgbx, data: black });
+}

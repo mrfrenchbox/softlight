@@ -8,11 +8,11 @@ fn lines(text: &str) -> Vec<String> {
 }
 
 fn device(name: &str, place: &str, opened_by: &str) -> Device {
-    Device { name: name.to_owned(), place: place.to_owned(), opened_by: opened_by.to_owned() }
+    Device { way: Way::Plugged, name: name.to_owned(), place: place.to_owned(), opened_by: opened_by.to_owned() }
 }
 
 fn wanted(name: &str, place: &str) -> Wanted {
-    Wanted { name: name.to_owned(), place: place.to_owned(), size: None }
+    Wanted { way: Way::Plugged, name: name.to_owned(), place: place.to_owned(), size: None }
 }
 
 #[test]

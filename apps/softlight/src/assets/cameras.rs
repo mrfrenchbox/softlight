@@ -1,4 +1,5 @@
-//! The cameras and capture cards being read (`sl_video::LiveReader`). A
+//! The cameras and capture cards being read (`sl_video::LiveReader`), and
+//! the NDI sources of the network (`sl_ndi::NdiReader`), kept alike. A
 //! device can only be read once at a time: one reader is shared by every
 //! surface, the preview and the thumbnails, whatever the number of library
 //! entries that name it.
@@ -19,9 +20,10 @@
 use std::path::Path;
 use std::sync::Arc;
 
-use sl_video::{LiveReader, LiveStatus, Picture, WantedDevice};
+use sl_ndi::NdiReader;
+use sl_video::{LiveReader, LiveStatus, LiveWay, Picture, WantedDevice};
 
-use crate::camera::{CameraInput, WhenCut, trouble};
+use crate::camera::{CameraInput, WhenCut, kind, trouble};
 use crate::media::Media;
 
 /// Seconds a camera is read once nobody asks for its pictures: more than a
@@ -34,7 +36,8 @@ const READY: usize = 4;
 /// size is given to it.
 const SIZE_HELD: f64 = 0.5;
 
-/// What reads a device: a `LiveReader`, or a made-up one in tests.
+/// What reads a device: a `LiveReader`, an `NdiReader`, or a made-up one in
+/// tests.
 pub trait Reads: std::fmt::Debug + Send {
     fn latest(&self) -> Option<Arc<Picture>>;
     fn status(&self) -> LiveStatus;
@@ -53,13 +56,29 @@ impl Reads for LiveReader {
     }
 }
 
-/// How a device is opened: `LiveReader::open`, or a made-up reader in tests.
+impl Reads for NdiReader {
+    fn latest(&self) -> Option<Arc<Picture>> {
+        Self::latest(self)
+    }
+    fn status(&self) -> LiveStatus {
+        Self::status(self)
+    }
+    fn rate(&self) -> f32 {
+        Self::rate(self)
+    }
+}
+
+/// How a device is opened: by the reader of its way, or a made-up one in
+/// tests.
 #[derive(Debug, Clone, Copy)]
 struct Opener(fn(&WantedDevice) -> Box<dyn Reads>);
 
 impl Default for Opener {
     fn default() -> Self {
-        Self(|wanted| Box::new(LiveReader::open(wanted.clone(), super::ffmpeg().map(Path::to_path_buf))))
+        Self(|wanted| match wanted.way {
+            LiveWay::Plugged => Box::new(LiveReader::open(wanted.clone(), super::ffmpeg().map(Path::to_path_buf))),
+            LiveWay::Ndi => Box::new(NdiReader::open(wanted.name.clone())),
+        })
     }
 }
 
@@ -114,7 +133,7 @@ pub struct Cameras {
 
 /// Whether two wishes are for the same device, whatever its size.
 fn same_device(a: &WantedDevice, b: &WantedDevice) -> bool {
-    a.name == b.name && a.place == b.place
+    a.way == b.way && a.name == b.name && a.place == b.place
 }
 
 impl Cameras {
@@ -202,15 +221,15 @@ impl Reading {
     /// trouble, then once it is back.
     fn look(&mut self) -> Option<(String, bool)> {
         let status = self.reader.status();
-        let name = &self.wanted.name;
+        let (name, kind) = (&self.wanted.name, kind(self.wanted.way));
         if status == LiveStatus::Playing {
             self.played = true;
-            return std::mem::take(&mut self.told).then(|| (format!("Caméra « {name} » : ses images arrivent"), false));
+            return std::mem::take(&mut self.told).then(|| (format!("{kind} « {name} » : ses images arrivent"), false));
         }
-        let why = trouble(&status).filter(|_| !self.told)?;
+        let why = trouble(&status, self.wanted.way).filter(|_| !self.told)?;
         self.told = true;
         let cut = if self.played { "coupée, " } else { "" };
-        Some((format!("Caméra « {name} » : {cut}{why}"), true))
+        Some((format!("{kind} « {name} » : {cut}{why}"), true))
     }
 }
 

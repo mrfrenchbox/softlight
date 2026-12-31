@@ -65,7 +65,7 @@ pub use decoder::{Decoder, Failure, Options, Player, Status, Want};
 pub use ffmpeg::can_ping_pong;
 pub use ffmpeg::convert;
 pub use ffmpeg::program::{self, find_ffmpeg};
-pub use live::{Device as LiveDevice, LiveReader, LiveStatus, Wanted as WantedDevice, devices as live_devices};
+pub use live::{Count as LiveCount, Device as LiveDevice, LiveReader, LiveStatus, Wanted as WantedDevice, Way as LiveWay, devices as live_devices};
 pub use picture::{Picture, Pixels, Pool, yuv420_bytes};
 pub use playhead::{MAX_SPEED, Mode, Pace, Playhead, Span};
 pub use prober::{Found, Prober};

@@ -46,9 +46,20 @@ const COLORS: YuvColors = YuvColors { matrix: Matrix::Bt709, full_range: false, 
 /// What is said of a device that opens and shows nothing.
 const NO_PICTURE: &str = "aucune image reçue : est-elle allumée, et quelque chose est-il branché dessus ?";
 
+/// How live pictures reach softlight.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+pub enum Way {
+    /// A device of this computer, read here through `ffmpeg`.
+    #[default]
+    Plugged,
+    /// A source of the network, read by `sl-ndi`.
+    Ndi,
+}
+
 /// A device as a show names it.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct Wanted {
+    pub way: Way,
     /// Its name, as the system gives it.
     pub name: String,
     /// Where it is plugged in, as the system says it (`Device::place`): it
@@ -352,17 +363,19 @@ impl<R: Reach> Reading<R> {
     }
 }
 
-/// Counts pictures as they come.
+/// Counts live pictures as they come; also those of NDI (`sl-ndi`).
 #[derive(Debug, Default)]
-struct Count {
+pub struct Count {
     since: Option<Instant>,
     pictures: u16,
-    rate: f32,
+    /// Pictures per second, as counted lately.
+    pub rate: f32,
     any: bool,
 }
 
 impl Count {
-    fn add(&mut self, now: Instant) {
+    /// One more picture, at `now`.
+    pub fn add(&mut self, now: Instant) {
         self.any = true;
         let Some(since) = self.since else {
             self.since = Some(now);
