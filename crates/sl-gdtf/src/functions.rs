@@ -26,8 +26,6 @@ use crate::description::parse_dmx_value;
 const MAX_FUNCTIONS: usize = 64;
 /// Named ranges read per function at most.
 const MAX_SETS: usize = 256;
-/// One DMX step of an 8-bit channel on the 16-bit scale (255 × 257 = 65535).
-const COARSE_STEP: u16 = 257;
 
 /// What reading functions needs beyond one channel: the physical unit of
 /// each attribute the file defines, and the wheels by name.
@@ -93,10 +91,7 @@ struct Read {
 /// The functions of one `DMXChannel`, in DMX order; empty when it has
 /// none. `resolution` gives the size of one DMX step.
 pub fn read(channel: Node<'_, '_>, resolution: Resolution, context: &Context<'_>, mode: &str, warnings: &mut Vec<String>) -> Functions {
-    let step = match resolution {
-        Resolution::Coarse => COARSE_STEP,
-        Resolution::Fine => 1,
-    };
+    let step = resolution.step();
     let mut read: Vec<Read> = Vec::new();
     let mut dropped = 0usize;
     for logical in channel.children().filter(|n| n.has_tag_name("LogicalChannel")) {

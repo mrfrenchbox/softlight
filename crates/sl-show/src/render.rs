@@ -19,7 +19,7 @@ use sl_engine::{Frames, UniverseFrame};
 
 use crate::cell_lights::CellLights;
 use crate::dimmers::Dimmers;
-use crate::fixture_type::{Attribute, Resolution};
+use crate::fixture_type::Attribute;
 use crate::lasers::Lasers;
 use crate::patch::{FixtureId, Patch};
 
@@ -154,7 +154,7 @@ pub fn render_cells(patch: &Patch, values: &Values, cells: &CellLights, lasers: 
             // `patch` is public, so the checks made at patch time cannot
             // be relied on here: compute without any chance of wrapping.
             let Some(first) = address.channel.checked_add(channel.offset) else { continue };
-            let Some(end) = first.checked_add(channel.resolution.width()) else { continue };
+            let slots = Slots { coarse: first, fine: channel.fine_slot().and_then(|slot| address.channel.checked_add(slot)) };
             let light = channel.cell.checked_sub(1).and_then(|cell| lights.get(usize::from(cell)));
             let own = || value_of(set, channel.cell, &channel.attribute);
             let whole = || if channel.cell == 0 { None } else { value_of(set, 0, &channel.attribute) };
@@ -167,15 +167,15 @@ pub fn render_cells(patch: &Patch, values: &Values, cells: &CellLights, lasers: 
             if let Some(level) = cut {
                 // The blackout cuts a laser's channels too, each where it
                 // is cut, in the output itself.
-                write_value(&mut universe.cut, first, channel.resolution, level);
+                write_value(&mut universe.cut, slots, level);
                 if laser.is_some_and(|l| !l.armed) {
                     value = level;
                 }
             }
-            write_value(&mut universe.levels, first, channel.resolution, value);
+            write_value(&mut universe.levels, slots, value);
             if cut.is_some() || channel.attribute.is_intensity() {
-                for c in first..end {
-                    universe.intensities.insert(c);
+                for slot in std::iter::once(slots.coarse).chain(slots.fine) {
+                    universe.intensities.insert(slot);
                 }
             }
         }
@@ -183,20 +183,27 @@ pub fn render_cells(patch: &Patch, values: &Values, cells: &CellLights, lasers: 
     Frames { universes: universes.into_values().collect() }
 }
 
+/// Where a channel's bytes go in its universe (1..=512).
+#[derive(Clone, Copy)]
+struct Slots {
+    coarse: u16,
+    /// On 16 bits.
+    fine: Option<u16>,
+}
+
 /// Writes a 0..1 value at 8 bits, or at 16 bits as coarse then fine.
-/// `channel + 1` cannot wrap: the caller checked `channel + width`.
-fn write_value(levels: &mut DmxFrame, channel: u16, resolution: Resolution, value: f32) {
+fn write_value(levels: &mut DmxFrame, slots: Slots, value: f32) {
     let value = unit(value);
     // A channel past 512 is refused by `set`: the value is dropped, never
     // written elsewhere.
-    match resolution {
-        Resolution::Coarse => {
-            let _ = levels.set(channel, to_u8(value));
+    match slots.fine {
+        None => {
+            let _ = levels.set(slots.coarse, to_u8(value));
         }
-        Resolution::Fine => {
+        Some(place) => {
             let [coarse, fine] = to_u16(value).to_be_bytes();
-            let _ = levels.set(channel, coarse);
-            let _ = levels.set(channel.saturating_add(1), fine);
+            let _ = levels.set(slots.coarse, coarse);
+            let _ = levels.set(place, fine);
         }
     }
 }
@@ -219,6 +226,7 @@ fn to_u16(v: f32) -> u16 {
 mod tests {
     use super::*;
     use crate::builtin;
+    use crate::fixture_type::Resolution;
     use crate::patch::{Address, Fixture, Position};
 
     fn patch() -> Patch {
@@ -237,6 +245,22 @@ mod tests {
         assert_eq!(u.levels.get(10), Ok(128), "pan rests in the middle (coarse)");
         assert_eq!(u.levels.get(14), Ok(0), "speed");
         assert_eq!(u.levels.get(16), Ok(255), "shutter rests open");
+    }
+
+    #[test]
+    fn a_fine_byte_apart_from_its_coarse_one_is_sent_where_it_sits() {
+        use crate::fixture_type::{Channel, FixtureType, Home, Mode, Resolution};
+        let split = |attribute, offset, fine| Channel::plain(attribute, offset, Resolution::Split(fine), Home::ZERO, 0);
+        let mode = Mode { name: "M".to_owned(), channels: vec![split(Attribute::Pan, 0, 2), split(Attribute::Dimmer, 1, 3)] };
+        let mut patch = patch();
+        patch.types[builtin::RGB] = FixtureType { modes: vec![mode], ..FixtureType::default() };
+        let mut values = Values::default();
+        values.set(FixtureId(1), Attribute::Pan, Some(f32::from(0x1234_u16) / 65535.0));
+        values.set(FixtureId(1), Attribute::Dimmer, Some(1.0));
+        let frames = render(&patch, &values, 1.0);
+        let u = frames.universe(1).unwrap();
+        assert_eq!((1..=4).map(|c| u.levels.get(c).unwrap()).collect::<Vec<_>>(), [0x12, 255, 0x34, 255]);
+        assert_eq!((1..=4).filter(|c| u.intensities.contains(*c)).collect::<Vec<_>>(), [2, 4], "the blackout cuts both bytes of the dimmer only");
     }
 
     #[test]

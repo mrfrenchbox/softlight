@@ -31,8 +31,9 @@ const MODELS: [(&str, [f32; 3], &str); 5] = [
 #[derive(Debug)]
 pub struct Placed<'a> {
     pub channel: &'a Channel,
-    /// From the fixture's address, or from its cell's first channel.
-    pub offset: u16,
+    /// Its slots, coarse then fine, from the fixture's address or from
+    /// its cell's first channel (0 is the first).
+    pub slots: Vec<u16>,
     pub geometry: String,
     pub in_cell: bool,
 }
@@ -62,20 +63,20 @@ pub struct Tree {
 
 /// The first channel of a cell.
 fn start(mode: &Mode, cell: u16) -> u16 {
-    mode.channels.iter().filter(|c| c.cell == cell).map(|c| c.offset).min().unwrap_or(0)
+    mode.channels.iter().filter(|c| c.cell == cell).flat_map(Channel::slots).min().unwrap_or(0)
 }
 
-/// A cell's channels, their place counted from its first one.
-fn layout(mode: &Mode, cell: u16) -> Vec<(u16, &Channel)> {
+/// A cell's channels, their slots counted from its first one.
+fn layout(mode: &Mode, cell: u16) -> Vec<(Vec<u16>, &Channel)> {
     let start = start(mode, cell);
-    let mut channels: Vec<(u16, &Channel)> = mode.channels.iter().filter(|c| c.cell == cell).map(|c| (c.offset - start, c)).collect();
-    channels.sort_by_key(|(offset, _)| *offset);
+    let mut channels: Vec<(Vec<u16>, &Channel)> = mode.channels.iter().filter(|c| c.cell == cell).map(|c| (c.slots().map(|slot| slot - start).collect(), c)).collect();
+    channels.sort_by(|(a, _), (b, _)| a.cmp(b));
     channels
 }
 
 /// Whether two cells have the same channels at the same places.
-fn alike(a: &[(u16, &Channel)], b: &[(u16, &Channel)]) -> bool {
-    a.len() == b.len() && a.iter().zip(b).all(|((x, a), (y, b))| x == y && a.attribute == b.attribute && a.resolution == b.resolution && a.home == b.home && a.functions == b.functions)
+fn alike(a: &[(Vec<u16>, &Channel)], b: &[(Vec<u16>, &Channel)]) -> bool {
+    a.len() == b.len() && a.iter().zip(b).all(|((x, a), (y, b))| x == y && a.attribute == b.attribute && a.home == b.home && a.functions == b.functions)
 }
 
 impl Tree {
@@ -125,9 +126,9 @@ impl Tree {
     /// The mode's channels as they are written: the whole fixture's, then
     /// each kind of cell once.
     pub fn channels<'a>(&self, mode: &'a Mode) -> Vec<Placed<'a>> {
-        let mut placed: Vec<Placed<'a>> = layout(mode, 0).into_iter().map(|(offset, channel)| Placed { channel, offset: offset + start(mode, 0), geometry: self.shape(&channel.attribute), in_cell: false }).collect();
+        let mut placed: Vec<Placed<'a>> = layout(mode, 0).into_iter().map(|(_, channel)| Placed { channel, slots: channel.slots().collect(), geometry: self.shape(&channel.attribute), in_cell: false }).collect();
         for (k, kind) in self.cells.iter().enumerate() {
-            placed.extend(layout(mode, kind.model).into_iter().map(|(offset, channel)| Placed { channel, offset, geometry: self.cell_name(k), in_cell: true }));
+            placed.extend(layout(mode, kind.model).into_iter().map(|(slots, channel)| Placed { channel, slots, geometry: self.cell_name(k), in_cell: true }));
         }
         let mut seen: HashMap<(String, &Attribute), usize> = HashMap::new();
         for place in &mut placed {

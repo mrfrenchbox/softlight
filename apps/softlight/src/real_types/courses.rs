@@ -60,19 +60,13 @@ impl Course {
     /// for a 16-bit channel.
     #[must_use]
     pub fn dmx(&self, value: f32) -> u16 {
-        match self.resolution {
-            Resolution::Coarse => raw(value) / 257,
-            Resolution::Fine => raw(value),
-        }
+        raw(value) / self.resolution.step()
     }
 
     /// One DMX step on the 16-bit scale.
     #[must_use]
     pub const fn step(&self) -> u16 {
-        match self.resolution {
-            Resolution::Coarse => 257,
-            Resolution::Fine => 1,
-        }
+        self.resolution.step()
     }
 
     /// The wheel a function turns.

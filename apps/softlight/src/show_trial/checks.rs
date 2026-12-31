@@ -51,9 +51,8 @@ fn fault(show: &Show, setting: Setting, value: &Value) -> Option<&'static str> {
 fn channels<'a>(fixture: &Fixture, mode: &'a Mode, level: impl Fn(u16) -> u8 + 'a) -> impl Iterator<Item = (&'a Channel, u16, u8)> + 'a {
     let start = fixture.address.map_or(0, |a| a.channel);
     mode.channels.iter().map(move |channel| {
-        let first = start + channel.offset;
-        let highest = (first..first + channel.resolution.width()).map(&level).max().unwrap_or(0);
-        (channel, first, highest)
+        let highest = channel.slots().map(|slot| level(start + slot)).max().unwrap_or(0);
+        (channel, start + channel.offset, highest)
     })
 }
 
@@ -75,8 +74,7 @@ pub fn dmx(patch: &sl_show::Show, frames: &Frames) -> Vec<String> {
             wrong.push(format!("« {} » : univers {} absent", fixture.name, address.universe));
         }
         for channel in &mode.channels {
-            let first = address.channel + channel.offset;
-            owned.extend((first..first + channel.resolution.width()).map(|c| (address.universe, c)));
+            owned.extend(channel.slots().map(|slot| (address.universe, address.channel + slot)));
         }
     }
     for universe in &frames.universes {

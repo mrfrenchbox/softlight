@@ -13,7 +13,7 @@ use sl_show::fixture_type::{Channel, Home, MAX_CELLS, Mode, Resolution};
 use sl_show::{Address, Fixture, FixtureId, FixtureType, Patch, Position, ShowData, Values};
 
 use crate::names::parse_attribute;
-use crate::{APPLICATION_ID, CELLS_SINCE, DETAILS_SINCE, SCHEMA_VERSION, ShowFile, StoreError};
+use crate::{APPLICATION_ID, CELLS_SINCE, DETAILS_SINCE, FINE_SLOTS_SINCE, SCHEMA_VERSION, ShowFile, StoreError};
 
 /// Opens a show file.
 pub fn load(path: &Path) -> Result<ShowFile, StoreError> {
@@ -71,7 +71,7 @@ fn read_show(db: &Connection, version: i64) -> Result<ShowFile, StoreError> {
     let master = read_master(db)?;
     // Before format 3, every channel and value is the whole fixture's.
     let cells = version >= CELLS_SINCE;
-    let mut types = read_types(db, cells)?;
+    let mut types = read_types(db, version)?;
     // Before format 4, no type has its functions and wheels.
     if version >= DETAILS_SINCE {
         crate::details::read(db, &mut types)?;
@@ -94,9 +94,9 @@ fn read_master(db: &Connection) -> Result<f32, StoreError> {
     }
 }
 
-/// Fixture types with their modes and channels (with their cells when the
-/// format has them), each mode checked by the rule `Mode::check`.
-fn read_types(db: &Connection, cells: bool) -> Result<Vec<FixtureType>, StoreError> {
+/// Fixture types with their modes and channels (with their cells when
+/// format `version` has them), each mode checked by the rule `Mode::check`.
+fn read_types(db: &Connection, version: i64) -> Result<Vec<FixtureType>, StoreError> {
     let mut types = Vec::new();
     let mut statement = db.prepare("SELECT id, manufacturer, name FROM fixture_types ORDER BY id")?;
     for row in statement.query_map([], |row| Ok((row.get::<_, i64>(0)?, row.get::<_, String>(1)?, row.get::<_, String>(2)?)))? {
@@ -116,7 +116,7 @@ fn read_types(db: &Connection, cells: bool) -> Result<Vec<FixtureType>, StoreErr
         }
         fixture_type.modes.push(Mode { name, channels: Vec::new() });
     }
-    read_channels(db, &mut types, cells)?;
+    read_channels(db, &mut types, version)?;
     for mode in types.iter().flat_map(|t| &t.modes) {
         check_mode(mode)?;
     }
@@ -131,21 +131,26 @@ const fn cell_column(cells: bool) -> &'static str {
 
 /// Fills the modes of `types` with their channels, in stored order; a
 /// channel of an unknown mode, or a gap in the numbering, is refused.
-fn read_channels(db: &Connection, types: &mut [FixtureType], cells: bool) -> Result<(), StoreError> {
-    let query = format!("SELECT type_id, mode, position, attribute, offset, fine, home, {} FROM channels ORDER BY type_id, mode, position", cell_column(cells));
+fn read_channels(db: &Connection, types: &mut [FixtureType], version: i64) -> Result<(), StoreError> {
+    let query = format!("SELECT type_id, mode, position, attribute, offset, fine, home, {}, {} FROM channels ORDER BY type_id, mode, position", cell_column(version >= CELLS_SINCE), if version >= FINE_SLOTS_SINCE { "fine_slot" } else { "NULL" });
     let mut statement = db.prepare(&query)?;
     let rows = statement.query_map([], |row| {
-        let stored = (row.get::<_, u16>(4)?, row.get::<_, bool>(5)?, row.get::<_, u16>(6)?, row.get::<_, u16>(7)?);
+        let stored = (row.get::<_, u16>(4)?, row.get::<_, bool>(5)?, row.get::<_, u16>(6)?, row.get::<_, u16>(7)?, row.get::<_, Option<u16>>(8)?);
         Ok((row.get::<_, i64>(0)?, row.get::<_, i64>(1)?, row.get::<_, i64>(2)?, row.get::<_, String>(3)?, stored))
     })?;
     for row in rows {
-        let (type_id, mode, position, attribute, (offset, fine, home, cell)) = row?;
+        let (type_id, mode, position, attribute, (offset, fine, home, cell, fine_slot)) = row?;
         let (type_id, mode) = (from_sql(type_id)?, from_sql(mode)?);
         let mode = types.get_mut(type_id).and_then(|t| t.modes.get_mut(mode)).ok_or_else(|| invalid("canal d'un mode inconnu"))?;
         if from_sql(position)? != mode.channels.len() {
             return Err(invalid(format!("canaux mal numérotés dans le mode « {} »", mode.name)));
         }
-        let resolution = if fine { Resolution::Fine } else { Resolution::Coarse };
+        let resolution = match (fine, fine_slot) {
+            (false, None) => Resolution::Coarse,
+            (true, None) => Resolution::Fine,
+            (true, Some(slot)) => Resolution::Split(slot),
+            (false, Some(_)) => return Err(invalid(format!("canal fin sans canal principal dans le mode « {} »", mode.name))),
+        };
         mode.channels.push(Channel::plain(parse_attribute(&attribute), offset, resolution, Home::exact(home), cell));
     }
     Ok(())

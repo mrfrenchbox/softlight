@@ -208,11 +208,8 @@ fn mode_text(xml: &mut String, mode: &Mode, tree: &Tree, name: &str, wheels: &[S
     // Channels others may depend on, by attribute, on their shape.
     let on: HashMap<&str, &str> = placed.iter().map(|p| (attribute_name(p.channel), p.geometry.as_str())).collect();
     for place in &placed {
-        let (offset, on_break) = (place.offset + 1, if place.in_cell { "Overwrite" } else { "1" });
-        let offsets = match place.channel.resolution {
-            Resolution::Coarse => offset.to_string(),
-            Resolution::Fine => format!("{offset},{}", offset + 1),
-        };
+        let on_break = if place.in_cell { "Overwrite" } else { "1" };
+        let offsets = place.slots.iter().map(|slot| (slot + 1).to_string()).collect::<Vec<_>>().join(",");
         let attribute = escaped(attribute_name(place.channel));
         let functions = functions_of(place.channel);
         let initial = functions.iter().position(|f| f.default == place.channel.home.raw()).unwrap_or(0);
@@ -242,7 +239,7 @@ fn functions_of(channel: &Channel) -> Vec<Function> {
     if known.is_empty() {
         return vec![Function { default: home, ..plain(attribute_name(channel), 0) }];
     }
-    let step = step(channel.resolution);
+    let step = channel.resolution.step();
     let mut functions: Vec<Function> = Vec::with_capacity(known.len());
     let mut next_free = Some(0u16);
     for function in known {
@@ -262,14 +259,6 @@ fn functions_of(channel: &Channel) -> Vec<Function> {
         }
     }
     functions
-}
-
-/// One DMX step of a channel on the 16-bit scale.
-const fn step(resolution: Resolution) -> u16 {
-    match resolution {
-        Resolution::Coarse => 257,
-        Resolution::Fine => 1,
-    }
 }
 
 /// The value one step after `raw`, if the course goes that far.
@@ -296,7 +285,7 @@ fn function_text(xml: &mut String, function: &Function, name: &str, resolution: 
         let _ = writeln!(xml, "<ChannelSet Name=\"{}\" DMXFrom=\"{}\"{}{slot}/>", escaped(&set.name), dmx(set.range.from, resolution), physical(set.physical));
         // A range without a name where nothing is named.
         let next = sets.get(i + 1).map(|n| n.range.from);
-        if let Some(end) = after(set.range.to, step(resolution)).filter(|end| next.map_or(*end <= function.range.to, |n| *end < n)) {
+        if let Some(end) = after(set.range.to, resolution.step()).filter(|end| next.map_or(*end <= function.range.to, |n| *end < n)) {
             let _ = writeln!(xml, "<ChannelSet Name=\"\" DMXFrom=\"{}\"/>", dmx(end, resolution));
         }
     }

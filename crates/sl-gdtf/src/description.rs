@@ -162,7 +162,11 @@ fn offsets(text: Option<&str>, mode: &str, warnings: &mut Vec<String>) -> Option
 fn read_channel(channel: Node<'_, '_>, offsets: &[u16], (mode, context): (&str, &Context<'_>), warnings: &mut Vec<String>) -> Channel {
     let logical = channel.children().find(|n| n.has_tag_name("LogicalChannel"));
     let gdtf_attribute = logical.and_then(|l| l.attribute("Attribute")).unwrap_or("NoFeature");
-    let resolution = if offsets.len() >= 2 { Resolution::Fine } else { Resolution::Coarse };
+    let resolution = match offsets {
+        [coarse, fine, ..] if coarse.checked_add(1) == Some(*fine) => Resolution::Fine,
+        [_, fine, ..] => Resolution::Split(fine.saturating_sub(1)),
+        _ => Resolution::Coarse,
+    };
     if offsets.len() > 2 {
         warnings.push(format!("mode « {mode} » : « {gdtf_attribute} » sur {} octets est lu sur 16 bits", offsets.len()));
     }
@@ -424,13 +428,23 @@ mod tests {
     }
 
     #[test]
+    fn fine_channels_apart_from_their_coarse_ones_are_read_where_they_are() {
+        let xml = r#"<GDTF><FixtureType Name="X"><DMXModes><DMXMode Name="M"><DMXChannels>
+              <DMXChannel DMXBreak="1" Offset="1,3"><LogicalChannel Attribute="Pan"/></DMXChannel>
+              <DMXChannel DMXBreak="1" Offset="2,4"><LogicalChannel Attribute="Tilt"/></DMXChannel>
+        </DMXChannels></DMXMode></DMXModes></FixtureType></GDTF>"#;
+        let d = parse(xml).unwrap();
+        let slots: Vec<Vec<u16>> = d.fixture_type.modes[0].channels.iter().map(|c| c.slots().collect()).collect();
+        assert_eq!((slots, d.warnings.len()), (vec![vec![0, 2], vec![1, 3]], 0));
+    }
+
+    #[test]
     fn a_mode_whose_channels_overlap_is_not_offered() {
-        // A 16-bit pan whose fine byte sits on channel 3 while the tilt
-        // uses channel 2: read the usual way, two channels share a slot,
-        // and a show using it could never be opened again.
+        // Two channels share a slot: a show using this mode could never be
+        // opened again.
         let xml = r#"<GDTF><FixtureType Name="X"><DMXModes>
             <DMXMode Name="Ecarte"><DMXChannels>
-              <DMXChannel DMXBreak="1" Offset="1,3"><LogicalChannel Attribute="Pan"/></DMXChannel>
+              <DMXChannel DMXBreak="1" Offset="1,2"><LogicalChannel Attribute="Pan"/></DMXChannel>
               <DMXChannel DMXBreak="1" Offset="2"><LogicalChannel Attribute="Tilt"/></DMXChannel>
             </DMXChannels></DMXMode>
             <DMXMode Name="Simple"><DMXChannels>

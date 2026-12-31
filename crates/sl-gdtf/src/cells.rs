@@ -7,7 +7,7 @@
 //! Made and filled by `description::read_mode`, once per mode, on the
 //! caller's thread.
 
-use sl_show::fixture_type::Channel;
+use sl_show::fixture_type::{Channel, Resolution};
 
 use crate::geometry::Reference;
 
@@ -49,7 +49,7 @@ struct Cell {
 impl Cell {
     /// The first DMX slot of its channels.
     fn first_offset(&self) -> u16 {
-        self.channels.iter().map(|c| c.offset).min().unwrap_or(u16::MAX)
+        self.channels.iter().flat_map(Channel::slots).min().unwrap_or(u16::MAX)
     }
 }
 
@@ -162,7 +162,7 @@ impl Cells {
 
 /// Whether a channel stays within the 512 of a universe.
 fn fits(channel: &Channel) -> bool {
-    u32::from(channel.offset) + u32::from(channel.resolution.width()) <= u32::from(sl_dmx::DMX_SLOT_COUNT)
+    channel.slots().all(|slot| slot < sl_dmx::DMX_SLOT_COUNT)
 }
 
 /// The channel placed in a cell starting at `start` (1-based): `None` when
@@ -170,6 +170,10 @@ fn fits(channel: &Channel) -> bool {
 fn moved(channel: &Channel, start: u32) -> Option<Channel> {
     let shift = u16::try_from(start.checked_sub(1)?).ok()?;
     let offset = channel.offset.checked_add(shift)?;
-    let channel = Channel { offset, ..channel.clone() };
+    let resolution = match channel.resolution {
+        Resolution::Split(fine) => Resolution::Split(fine.checked_add(shift)?),
+        side_by_side => side_by_side,
+    };
+    let channel = Channel { offset, resolution, ..channel.clone() };
     fits(&channel).then_some(channel)
 }

@@ -75,6 +75,18 @@ fn cells_that_are_not_alike_keep_their_own_channels() {
 }
 
 #[test]
+fn a_fine_channel_apart_from_its_coarse_one_is_written_where_it_sits() {
+    let split = |attribute, offset, fine, cell| Channel::plain(attribute, offset, Resolution::Split(fine), Home::HALF, cell);
+    // Two heads: pan, tilt, then their fine bytes, each.
+    let head = |cell: u16| [split(Attribute::Pan, 4 * cell - 4, 4 * cell - 2, cell), split(Attribute::Tilt, 4 * cell - 3, 4 * cell - 1, cell)];
+    let made = Mode { name: "M".to_owned(), channels: head(1).into_iter().chain(head(2)).collect() };
+    let xml = description(&one_mode(made.clone()), &About::default());
+    assert!(xml.contains("Offset=\"1,3\"") && xml.contains("Offset=\"2,4\""), "{xml}");
+    let back = again(&one_mode(made.clone())).fixture_type;
+    assert_eq!(back.modes[0].channels.iter().map(bare).collect::<Vec<_>>(), made.channels);
+}
+
+#[test]
 fn channels_doing_the_same_thing_and_unused_places_are_kept() {
     let other = |name: &str| Attribute::Other(name.to_owned());
     let mut made = mode("M", &[(Attribute::Dimmer, Resolution::Coarse, Home::ZERO), (other(NO_FEATURE), Resolution::Coarse, Home::ZERO), (other(NO_FEATURE), Resolution::Coarse, Home::HALF), (Attribute::Dimmer, Resolution::Coarse, Home::FULL)]);

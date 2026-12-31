@@ -50,7 +50,7 @@ pub struct ShowFile {
 /// names, colours and pictures (`details.rs`). Formats 1 to 3 still open,
 /// their types without them (they work as before); an older softlight
 /// refuses format 4 files instead of dropping them on the next save.
-pub const SCHEMA_VERSION: i64 = 4;
+pub const SCHEMA_VERSION: i64 = 5;
 
 /// The first format with USB destinations.
 pub(crate) const USB_ROUTES_SINCE: i64 = 2;
@@ -60,6 +60,9 @@ pub(crate) const CELLS_SINCE: i64 = 3;
 
 /// The first format with channel functions and wheels.
 pub(crate) const DETAILS_SINCE: i64 = 4;
+
+/// The first format where a fine channel may sit apart from its coarse one.
+pub(crate) const FINE_SLOTS_SINCE: i64 = 5;
 
 /// Marks a SQLite file as a softlight show ("SLSH").
 pub const APPLICATION_ID: i32 = 0x534C_5348;
@@ -247,6 +250,8 @@ mod tests {
             "DROP TABLE usb_routes",
             "UPDATE channels SET cell = 600 WHERE type_id = 4 AND mode = 0 AND position = 0",
             "UPDATE channels SET cell = -1 WHERE type_id = 4 AND mode = 0 AND position = 0",
+            "UPDATE channels SET fine_slot = 9 WHERE fine = 0 AND type_id = 3 AND position = (SELECT MIN(position) FROM channels WHERE fine = 0 AND type_id = 3)",
+            "UPDATE channels SET fine_slot = 70000 WHERE fine = 1 AND type_id = 3",
             "UPDATE fixture_values SET cell = 600 WHERE fixture_id = 301",
             "UPDATE fixture_values SET cell = 'trois' WHERE fixture_id = 301",
         ] {
@@ -268,6 +273,7 @@ mod tests {
     /// before pixel cells: no `cell` column, values of whole fixtures only.
     const BACK_TO_FORMAT_2: &str = "
         ALTER TABLE channels DROP COLUMN cell;
+        ALTER TABLE channels DROP COLUMN fine_slot;
         CREATE TABLE old_values (fixture_id INTEGER NOT NULL, attribute TEXT NOT NULL, value REAL NOT NULL, PRIMARY KEY (fixture_id, attribute));
         INSERT INTO old_values SELECT fixture_id, attribute, value FROM fixture_values WHERE cell = 0;
         DROP TABLE fixture_values;
@@ -334,12 +340,34 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("format3.softlight");
         save(&path, &detailed()).unwrap();
-        Connection::open(&path).unwrap().execute_batch("DROP TABLE wheels; DROP TABLE wheel_slots; DROP TABLE channel_functions; DROP TABLE channel_sets; PRAGMA user_version = 3;").unwrap();
+        Connection::open(&path).unwrap().execute_batch("DROP TABLE wheels; DROP TABLE wheel_slots; DROP TABLE channel_functions; DROP TABLE channel_sets; ALTER TABLE channels DROP COLUMN fine_slot; PRAGMA user_version = 3;").unwrap();
         let loaded = load(&path).unwrap();
         let hero = loaded.data.patch.types.last().unwrap();
         assert!(hero.wheels.is_empty() && hero.modes.iter().flat_map(|m| &m.channels).all(|c| c.functions.is_empty()));
         let render = |data: &ShowData| sl_show::render::render(&data.patch, &data.values, data.master);
         assert_eq!(render(&loaded.data), render(&detailed().data), "the same DMX");
+    }
+
+    #[test]
+    fn a_fine_channel_apart_from_its_coarse_one_comes_back_where_it_was() {
+        use sl_show::fixture_type::{Channel, FixtureType, Home, Mode, Resolution};
+        let split = |attribute, offset, fine| Channel::plain(attribute, offset, Resolution::Split(fine), Home::HALF, 0);
+        let mode = Mode { name: "M".to_owned(), channels: vec![split(Attribute::Pan, 0, 2), split(Attribute::Tilt, 1, 3)] };
+        let mut file = show();
+        file.data.patch.types.push(FixtureType { manufacturer: "Essai".to_owned(), name: "Lyre".to_owned(), modes: vec![mode], wheels: Vec::new() });
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("lyre.softlight");
+        save(&path, &file).unwrap();
+        assert_eq!(load(&path).unwrap(), file);
+    }
+
+    #[test]
+    fn a_format_4_show_opens_and_sends_exactly_as_before() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("format4.softlight");
+        save(&path, &detailed()).unwrap();
+        Connection::open(&path).unwrap().execute_batch("ALTER TABLE channels DROP COLUMN fine_slot; PRAGMA user_version = 4;").unwrap();
+        assert_eq!(load(&path).unwrap(), detailed());
     }
 
     #[test]
