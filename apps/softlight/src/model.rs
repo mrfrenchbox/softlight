@@ -481,6 +481,8 @@ pub struct Show {
     pub laser_on: bool,
     /// How the boxes of the « Laser » outputs are doing. Never saved.
     pub laser_boxes: crate::laser_output::LaserBoxes,
+    /// How the outputs sent over the network are doing. Never saved.
+    pub ndi_outputs: crate::ndi_output::NdiStates,
     /// The channels tried from the fixture editor (never saved).
     pub channel_test: Option<crate::channel_test::ChannelTest>,
     /// Mode invité activé (préférences, onglet Manettes/Interfaces) : en
@@ -607,6 +609,7 @@ impl Show {
             video_on: false,
             laser_on: false,
             laser_boxes: crate::laser_output::LaserBoxes::default(),
+            ndi_outputs: crate::ndi_output::NdiStates::new(),
             channel_test: None,
             guest_mode: false,
             guest_auto_resume_seconds: 30.0,

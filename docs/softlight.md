@@ -579,7 +579,19 @@ Une webcam, une carte de capture (HDMI, SDI), ou la caméra virtuelle d'un tél�
 - Le show garde le **nom** de la caméra : sur un autre ordinateur, choisis « Appareil » si le nom n'est pas le même. Un softlight d'avant cette version ouvre quand même le show et dit que ce média manque.
 - Il faut `ffmpeg`. Le son de la caméra n'est pas repris. Une caméra déjà prise par un autre logiciel est refusée, avec le message.
 - Sur Mac, le système demande une fois l'autorisation d'utiliser la caméra.
-- « Caméra USB », « NDI · Caméra scène », « Spout · TouchDesigner » et « Silhouette caméra », marqués « simulée », sont des dessins qui imitent une caméra, pour préparer un show sans elle. NDI, Spout, Syphon et les caméras réseau par adresse ne sont pas encore lus ; en attendant, un logiciel qui en fait une caméra virtuelle (OBS par exemple) les met dans la liste.
+- « Caméra USB », « NDI · Caméra scène », « Spout · TouchDesigner » et « Silhouette caméra », marqués « simulée », sont des dessins qui imitent une caméra, pour préparer un show sans elle. Spout, Syphon et les caméras réseau par adresse ne sont pas lus ; un logiciel qui en fait une caméra virtuelle (OBS par exemple) les met dans la liste.
+
+### NDI : des images par le réseau
+
+NDI fait passer une image d'un logiciel à un autre, sur un autre ordinateur du réseau ou sur le même : MadMapper, Resolume, OBS, une caméra NDI, une appli de téléphone. **softlight ne contient pas NDI** : installe-le depuis ndi.video sur chaque ordinateur. Sans lui, tout le reste marche, et softlight dit qu'il manque. Installé pendant que softlight tourne, il est trouvé sans relancer. Pas encore essayé avec le vrai NDI.
+
+- **Recevoir** : bouton « Ajouter une caméra », partie « Sur le réseau (NDI) ». La source se joue ensuite comme une caméra, transparence comprise. Elle est cherchée par son nom ; coupée, elle revient toute seule.
+- **Envoyer** : dans l'inspecteur d'une sortie, coche « Envoyer aussi en NDI », puis allume « Vidéo ». L'autre logiciel la voit sous le nom « ordinateur (softlight - nom de la sortie) ». C'est l'image de l'écran, avec son calage, sans le retard. Pas besoin de choisir un écran.
+- La ligne sous la case dit combien de logiciels la lisent. Tant que personne ne la lit, elle ne coûte rien.
+- Le noir d'urgence part tout de suite. « Vidéo » éteinte, ou softlight fermé : une image noire part en dernier.
+- **Garde une fenêtre de softlight visible.** Toutes réduites ou cachées, softlight ne dessine plus et l'image envoyée se fige. La lumière, elle, continue.
+- Tout le réseau voit ce qui est envoyé, sans mot de passe. Un câble plutôt que le Wi-Fi : une image en Full HD prend autour de 100 à 150 Mbit/s.
+- Au-delà de 4096 pixels de côté, l'image est envoyée plus petite. Le son ne passe pas.
 
 ## Contrôleurs MIDI
 

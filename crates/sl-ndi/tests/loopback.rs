@@ -94,7 +94,7 @@ fn what_is_sent_is_received_and_ends_in_black() {
     until("the emergency black", || seen(&receiving) == Some(((10, 2), [0; 3], [0; 3])));
     sending.offer(Plain::boxed((10, 2), Order::Rgbx, [9; 4], [9; 4]));
     until("the picture again", || seen(&receiving) == Some(((10, 2), [9; 3], [9; 3])));
-    drop(sending);
+    assert!(sending.end().wait(Duration::from_secs(5)));
     until("black at the end", || seen(&receiving) == Some(((10, 2), [0; 3], [0; 3])));
 }
 

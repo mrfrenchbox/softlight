@@ -42,6 +42,13 @@ Menu ☰, **Lien OSC : MadMapper, autres PC…**
 | « Qui mène : l'autre », puis change de scène dans MadMapper | softlight lance la scène du même numéro ; « Dernier suivi » le dit |
 | « les deux », puis lance une scène d'un côté | elle ne part qu'une fois de chaque côté |
 
+## L'image aussi, avec NDI
+
+NDI installé sur les deux ordinateurs (ndi.video) :
+
+- **softlight vers MadMapper** : inspecteur d'une sortie, « Envoyer aussi en NDI », puis « Vidéo ». Dans MadMapper, la source est « ordinateur (softlight - nom de la sortie) ».
+- **MadMapper vers softlight** : une sortie NDI dans MadMapper, puis dans softlight « Ajouter une caméra », « Sur le réseau (NDI) ».
+
 ## Si rien n'arrive
 
 - **« reçu(s) » reste à 0** : le pare-feu, le plus souvent. CachyOS : `sudo ufw allow 8011/udp`. Windows : « Autoriser » pour les réseaux privés.

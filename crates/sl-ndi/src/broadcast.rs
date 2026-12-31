@@ -48,11 +48,13 @@ struct State {
     next: Option<Next>,
     state: BroadcastState,
     stop: bool,
+    /// The thread is over: black went out, the source is gone.
+    over: bool,
 }
 
 struct Shared {
     state: Mutex<State>,
-    /// There is something to send, or `stop` was set.
+    /// There is something to send, `stop` was set, or `over`.
     news: Condvar,
 }
 
@@ -103,14 +105,25 @@ impl Broadcast {
     #[doc(hidden)]
     #[must_use]
     pub fn start_with(name: String, find: impl Fn() -> Result<Ndi, String> + Send + 'static) -> Self {
-        let state = State { next: None, state: BroadcastState::Starting, stop: false };
+        let state = State { next: None, state: BroadcastState::Starting, stop: false, over: false };
         let shared = Arc::new(Shared { state: Mutex::new(state), news: Condvar::new() });
         let sending = Arc::clone(&shared);
-        let started = std::thread::Builder::new().name("softlight NDI envoyé".to_owned()).spawn(move || run(&sending, &name, find));
+        let started = std::thread::Builder::new().name("softlight NDI envoyé".to_owned()).spawn(move || {
+            run(&sending, &name, find);
+            sending.lock().over = true;
+            sending.news.notify_all();
+        });
         if let Err(e) = started {
-            shared.lock().state = BroadcastState::Failed(format!("l'envoi n'a pas démarré ({e})"));
+            let mut state = shared.lock();
+            (state.state, state.over) = (BroadcastState::Failed(format!("l'envoi n'a pas démarré ({e})")), true);
         }
         Self { shared }
+    }
+
+    /// Ends it, and gives what tells when it is over.
+    #[must_use]
+    pub fn end(self) -> Ending {
+        Ending(Arc::clone(&self.shared))
     }
 
     #[must_use]
@@ -140,6 +153,24 @@ impl Broadcast {
         let before = self.shared.lock().next.replace(next);
         self.shared.news.notify_all();
         drop(before);
+    }
+}
+
+/// A broadcast that ends, black last.
+pub struct Ending(Arc<Shared>);
+
+impl std::fmt::Debug for Ending {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Ending")
+    }
+}
+
+impl Ending {
+    /// Waits for it to be over, `time` at most; whether it is.
+    #[allow(clippy::must_use_candidate)] // softlight ends either way
+    pub fn wait(self, time: Duration) -> bool {
+        let (state, _) = self.0.news.wait_timeout_while(self.0.lock(), time, |s| !s.over).unwrap_or_else(PoisonError::into_inner);
+        state.over
     }
 }
 

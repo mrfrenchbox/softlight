@@ -57,6 +57,8 @@ usvg = "0.50.0"
 wgpu = { version = "30.0.2", default-features = false, features = ["naga-ir", "wgsl", "std"] }
 
 [dev-dependencies]
+# With its made-up runtime (`sl_ndi::fake`).
+sl-ndi = { path = "../../crates/sl-ndi", features = ["fake"] }
 tempfile = "3.27.0"
 # A stand-in for MadMapper (`osc/tests/madmapper.rs`).
 rosc = "0.11.4"

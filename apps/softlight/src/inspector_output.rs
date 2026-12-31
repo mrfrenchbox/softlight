@@ -15,6 +15,7 @@
 
 mod laser;
 mod led;
+mod network;
 mod preview;
 mod projector;
 
@@ -53,6 +54,7 @@ pub fn output_panel(ui: &mut Ui, show: &mut Show, index: usize, layers: &Layers,
         laser::device(ui, show, index);
     } else {
         destination(ui, o, monitors, video_on, reshapable);
+        network::network(ui, o, video_on, show.ndi_outputs.get(&output.id));
     }
     let Some(o) = show.outputs.get_mut(index) else { return };
     // Sizes and calibration stay fixed during a show (Live mode).
@@ -220,7 +222,8 @@ fn choose_destination(o: &mut Output, chosen: Destination, monitors: &[Monitor],
 }
 
 /// What the output does now, and its colour: shown on its screen, ready
-/// but waiting for the "Vidéo" button, or not assigned to a screen.
+/// but waiting for the "Vidéo" button, or not assigned to a screen (the
+/// network then says how it is doing, `network`).
 fn sending_state(o: &Output, video_on: bool) -> (String, egui::Color32) {
     let assigned = o.enabled && o.destination != Destination::Preview;
     match (assigned, video_on) {

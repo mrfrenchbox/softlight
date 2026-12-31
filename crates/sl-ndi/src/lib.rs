@@ -22,7 +22,7 @@ pub mod fake;
 mod raw;
 mod reader;
 
-pub use broadcast::{Broadcast, BroadcastState, Shot};
+pub use broadcast::{Broadcast, BroadcastState, Ending, Shot};
 pub use raw::{Ndi, Order};
 pub use reader::{NdiReader, sources, sources_of};
 

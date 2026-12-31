@@ -21,7 +21,7 @@ fn build() -> Result<Ndi, String> {
     std::fs::create_dir_all(&folder).map_err(|e| e.to_string())?;
     let file = folder.join(format!("{}faux_ndi{}", std::env::consts::DLL_PREFIX, std::env::consts::DLL_SUFFIX));
     let rustc = std::env::var_os("RUSTC").unwrap_or_else(|| "rustc".into());
-    let built = Command::new(rustc).args(["--edition", "2024", "--crate-type", "cdylib", "--crate-name", "faux_ndi", "-C", "debug-assertions=on", "-o"]).arg(&file).arg(&source).output();
+    let built = Command::new(rustc).args(["--edition", "2024", "--crate-type", "cdylib", "--crate-name", "faux_ndi", "-O", "-C", "debug-assertions=on", "-o"]).arg(&file).arg(&source).output();
     let built = built.map_err(|e| e.to_string())?;
     let loaded = if built.status.success() { Ndi::load(&file) } else { Err(String::from_utf8_lossy(&built.stderr).into_owned()) };
     // Loaded, it no longer needs its file (Windows keeps it: left there).

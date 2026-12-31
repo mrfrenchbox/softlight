@@ -122,6 +122,11 @@ impl Delays {
         true
     }
 
+    /// The graphics card the outputs are drawn on.
+    pub const fn card(&self) -> Option<&RenderState> {
+        self.rs.as_ref()
+    }
+
     /// Lets go of the rings of the outputs not shown since the last call:
     /// once per frame, after the output windows.
     pub fn sweep(&mut self) {
@@ -145,8 +150,9 @@ fn in_pixels(rect: Rect, ppp: f32) -> (u32, u32) {
 
 /// What the output's window would show now, ready for egui's renderer,
 /// from the picture's top left corner: drawn on a layer of its own, then
-/// taken off it so the window does not show it too.
-fn drawn(ctx: &egui::Context, scene: &Scene<'_>, output: &Output, rect: Rect, ppp: f32) -> Vec<ClippedPrimitive> {
+/// taken off it so the window does not show it too. Also for the network
+/// (`ndi_output`).
+pub(crate) fn drawn(ctx: &egui::Context, scene: &Scene<'_>, output: &Output, rect: Rect, ppp: f32) -> Vec<ClippedPrimitive> {
     let layer = egui::LayerId::new(egui::Order::Background, egui::Id::new(("softlight-retard", output.id)));
     let target = Rect::from_min_size(Pos2::ZERO, rect.size());
     let local = Scene { t: Transform { origin: scene.t.origin - rect.min.to_vec2(), zoom: scene.t.zoom }, ..*scene };
@@ -173,7 +179,7 @@ fn new_picture(rs: &RenderState, size: (u32, u32)) -> wgpu::TextureView {
 
 /// Draws `primitives` into `picture`, cleared to black first, as egui's
 /// renderer draws a window.
-fn draw_picture(rs: &RenderState, picture: &wgpu::TextureView, primitives: &[ClippedPrimitive], screen: &ScreenDescriptor) {
+pub(crate) fn draw_picture(rs: &RenderState, picture: &wgpu::TextureView, primitives: &[ClippedPrimitive], screen: &ScreenDescriptor) {
     let mut encoder = rs.device.create_command_encoder(&wgpu::CommandEncoderDescriptor { label: Some("retard d'une sortie") });
     let mut renderer = rs.renderer.write();
     let prepared = renderer.update_buffers(&rs.device, &rs.queue, &mut encoder, primitives, screen);

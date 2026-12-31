@@ -363,12 +363,12 @@ fn dmx_button(ui: &mut Ui, state: DmxState, short: bool) -> bool {
 /// on their screens, orange when on but no output has a screen yet.
 /// `short`: « Vidéo » alone, its icon and colour saying the state.
 fn video_button(ui: &mut Ui, show: &mut Show, short: bool) {
-    let shown = crate::outputs::outputs_on_screens(show);
+    let shown = crate::outputs::outputs_sent(show);
     let said = |full: &str| if short { "Vidéo".to_owned() } else { full.to_owned() };
     let (text, fill, color, hint) = match (show.video_on, shown) {
         (false, _) => (format!("{} {}", icon::PAUSE, said("Vidéo arrêtée")), theme::BG_CARD, theme::TEXT, "Aucune sortie n'est affichée sur les écrans. Cliquer pour envoyer chaque sortie sur son écran (écran choisi dans l'inspecteur de la sortie, onglet Sorties)."),
-        (true, 0) => (format!("{} {}", icon::WARNING, said("Vidéo : aucun écran")), theme::WARN, theme::BG_CANVAS, "La vidéo est envoyée, mais aucune sortie n'a d'écran : choisis-en un dans l'inspecteur d'une sortie (onglet Sorties). Cliquer pour arrêter."),
-        (true, _) => (format!("{} {}", icon::PROJECTOR_SCREEN, said("Vidéo envoyée")), theme::OK, theme::BG_CANVAS, "Les sorties sont affichées sur leurs écrans. Cliquer pour les retirer des écrans (Échap sur une sortie retire celle-ci seulement)."),
+        (true, 0) => (format!("{} {}", icon::WARNING, said("Vidéo : aucun écran")), theme::WARN, theme::BG_CANVAS, "La vidéo est envoyée, mais aucune sortie n'a d'écran : choisis-en un dans l'inspecteur d'une sortie (onglet Sorties), ou envoie-la en NDI. Cliquer pour arrêter."),
+        (true, _) => (format!("{} {}", icon::PROJECTOR_SCREEN, said("Vidéo envoyée")), theme::OK, theme::BG_CANVAS, "Les sorties sont affichées sur leurs écrans, ou envoyées en NDI. Cliquer pour les arrêter (Échap sur une sortie retire celle-ci seulement)."),
     };
     let hint = if show.video_on && shown > 0 { format!("{hint}\n{shown} sortie(s) affichée(s).") } else { hint.to_owned() };
     let button = ui.add(egui::Button::new(RichText::new(text).color(color)).fill(fill)).on_hover_text(hint);

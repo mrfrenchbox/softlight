@@ -196,6 +196,9 @@ pub struct Output {
     /// something else. `None` until it has been a laser.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub laser: Option<LaserBox>,
+    /// Also sent over the network (`ndi_output`), whatever its destination.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub ndi: bool,
 }
 
 impl Output {
@@ -217,6 +220,7 @@ impl Output {
             settings: OutputSettings::default(),
             led: None,
             laser: None,
+            ndi: false,
         };
         output.fit_region_to_aspect();
         output
@@ -458,11 +462,12 @@ pub fn with_own_ids(mut outputs: Vec<Output>) -> Vec<Output> {
     outputs
 }
 
-/// How many outputs would be on a screen (or a test window) when the
-/// video is on: enabled, and given a destination other than preview.
+/// How many outputs would be on a screen (or a test window) or on the
+/// network when the video is on: enabled, and given a destination other
+/// than preview, or sent with NDI.
 #[must_use]
-pub fn outputs_on_screens(show: &Show) -> usize {
-    show.outputs.iter().filter(|o| o.enabled && o.destination != Destination::Preview).count()
+pub fn outputs_sent(show: &Show) -> usize {
+    show.outputs.iter().filter(|o| o.enabled && (o.destination != Destination::Preview || crate::ndi_output::is_sent(o))).count()
 }
 
 /// Demo outputs: the LED wall over the central surface (its own pixel
@@ -582,7 +587,7 @@ pub fn drag_corner(output: &mut Output, corner: usize, to: Pos2) {
 pub fn output_list(ui: &mut Ui, show: &mut Show) {
     section_header(ui, "Sorties", Some(show.outputs.len()));
     ui.label(RichText::new("Une sortie diffuse une zone du plan. Elle montre les surfaces qui s'y trouvent ; le média se choisit sur les surfaces.").small().color(theme::TEXT_FAINT));
-    if !show.video_on && outputs_on_screens(show) > 0 {
+    if !show.video_on && outputs_sent(show) > 0 {
         ui.label(RichText::new(format!("{}  Vidéo arrêtée : les sorties attendent le bouton « Vidéo » en haut pour s'afficher sur leurs écrans.", icon::PAUSE)).small().color(theme::WARN));
     }
     let (video_on, laser_on) = (show.video_on, show.laser_on);
@@ -627,8 +632,14 @@ pub fn output_list(ui: &mut Ui, show: &mut Show) {
 /// « Laser » one.
 fn output_row(ui: &mut Ui, o: &mut Output, selected: bool, on: bool) -> egui::Response {
     let device = o.laser.as_ref().filter(|_| o.kind == OutputKind::Laser).and_then(|l| l.device.as_ref());
-    let sending = on && o.enabled && (o.destination != Destination::Preview || device.is_some());
-    let screen = device.map_or_else(|| o.destination.label(), |b| b.name.clone());
+    let network = crate::ndi_output::is_sent(o);
+    let sending = on && o.enabled && (o.destination != Destination::Preview || device.is_some() || network);
+    let screen = match (device, o.destination) {
+        (Some(laser), _) => laser.name.clone(),
+        (None, Destination::Preview) if network => "NDI".to_owned(),
+        (None, screen) if network => format!("{} + NDI", screen.label()),
+        (None, screen) => screen.label(),
+    };
     let color = if sending { FRAME } else { theme::TEXT_FAINT };
     list_line(ui, selected, (o.kind.icon(), &o.name), (&screen, color), "Clic droit : dupliquer, supprimer, changer de type", |ui| {
         let glyph = if o.enabled { icon::TOGGLE_RIGHT } else { icon::TOGGLE_LEFT };
