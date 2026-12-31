@@ -596,7 +596,7 @@ Trois façons, au choix, et plusieurs à la fois si tu veux :
 - **Spout** (Windows) et **Syphon** (Mac) : entre deux logiciels du **même** ordinateur, sans perte. Rien à installer.
 - **NDI** : entre **deux ordinateurs**, par le réseau, sous Windows, Mac et Linux. À installer.
 
-**Envoyer** : dans l'inspecteur d'une sortie, « Envoyer aussi à d'autres logiciels ». **Recevoir** : « Ajouter une caméra ». Essayé : Spout sur un Windows virtuel. Syphon sur un Mac virtuel : l'image est juste, mais lente (19 images par seconde), à essayer sur un vrai Mac.
+**Envoyer** : dans l'inspecteur d'une sortie, « Envoyer aussi à d'autres logiciels ». **Recevoir** : « Ajouter une caméra ». Essayé : Spout sur un Windows virtuel. Syphon sur un Mac virtuel : l'image est juste ; vitesse à mesurer sur un vrai Mac.
 
 ### NDI : des images par le réseau
 

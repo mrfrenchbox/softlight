@@ -8,7 +8,11 @@
 
 **Tout est dans `main` depuis le 31 décembre au soir**, à la demande de l'utilisateur, en une seule fusion (`e2fa867`). `main` d'avant : `ec4cca8`. Relu deux fois par une autre session, plus rien de bloquant. Contrôle avant la fusion : 2 503 tests réussis, 0 échec, 14 à la demande, `clippy` sans avertissement, la version Windows compile et s'ouvre sur un Windows virtuel.
 
-**Pas encore fait** : la version publiée (Windows, Mac, Linux) attend un oui à part de l'utilisateur. L'essai Syphon de `mac.yml` doit passer : le 31 décembre, seule la vitesse manquait (19 images par seconde), et n'est plus qu'un avertissement sur GitHub ; lire les durées qu'il affiche (`docs/vagues/spout-et-syphon.md`). Avant une version par étiquette `v*`, la faire dépendre de `verifications.yml`.
+**Bêta du 31 décembre en ligne** : étiquette `beta-2026-12-31` sur `b4d7f09`, Windows, Mac et Linux, fabriquées par GitHub depuis `main`. Pas encore lancée sur un vrai PC Windows ni un vrai Mac.
+
+**À faire** :
+- faire dépendre une version par étiquette `v*` de `verifications.yml` ;
+- rendre `a_big_ping_pong_is_played_backwards_by_runs` (`crates/sl-video/tests/ffmpeg_play.rs`) moins sensible à une machine lente : il a échoué une fois sur GitHub, puis réussi sans changement.
 
 - **Lot 1**, `suite/essai-automatique` (copie `~/softlight-wt/essai-automatique`) : fait, voir `docs/vagues/essai-automatique.md`.
 - **Lot 2**, `suite/laser` (copie `~/softlight-wt/laser`), partie du lot 1 : codé, jamais essayé sur un laser, voir `docs/vagues/laser.md`. Canevas au **format 9**. ShowNET pas écrit : attend le SDK de Laserworld.

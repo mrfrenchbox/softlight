@@ -2,7 +2,7 @@
 
 Écrite le 27 décembre 2026, à la demande de l'utilisateur. **Ce fichier fait foi pour l'ordre du travail.** L'ordre des étapes 2 à 6 est une proposition, à valider par lui. Ce qui a été décidé et fait avant : `vagues/roadmap-2026-12-24.md`. Croquis et pièges dans le code : `vagues/suite-2026-12-26.md`.
 
-**Changé le 31 décembre 2026 par l'utilisateur** : tout se code maintenant, sans attendre ses essais ; ceux-ci restent les siens (`essai-a-cocher.md`, `essais-materiel.md`). Une session code, une autre relit. **Dans `main` depuis le 31 décembre au soir**, pas encore dans une version publiée. L'ordre, une branche par lot, empilées :
+**Changé le 31 décembre 2026 par l'utilisateur** : tout se code maintenant, sans attendre ses essais ; ceux-ci restent les siens (`essai-a-cocher.md`, `essais-materiel.md`). Une session code, une autre relit. **Dans `main` depuis le 31 décembre au soir**, et dans la bêta `beta-2026-12-31`. L'ordre, une branche par lot, empilées :
 
 | Lot | Quoi | Étape ci-dessous | État |
 |---|---|---|---|
@@ -10,7 +10,7 @@
 | 2 | Laser comme sortie de projection | 3 | Codé, sauf ShowNET (attend le SDK de Laserworld) : `vagues/laser.md` |
 | 3 | Éditeur de projecteurs et packs à partager | nouveau | Codé, jamais essayé sur un vrai projecteur : `vagues/projecteurs.md` |
 | 4 | Téléphone et contrôleur, sans matériel | 4 | Essayé sans matériel, trois défauts corrigés : `vagues/telephone-et-controleur.md` |
-| 5 | NDI, puis Spout et Syphon | 5 | Les trois codés, dans les deux sens. NDI essayé avec le vrai sur un ordinateur, Spout sur un Windows 11 virtuel, Syphon sur un Mac virtuel (image juste, 19 images par seconde seulement) : `vagues/ndi.md`, `vagues/spout-et-syphon.md` |
+| 5 | NDI, puis Spout et Syphon | 5 | Les trois codés, dans les deux sens. NDI essayé avec le vrai sur un ordinateur, Spout sur un Windows 11 virtuel, Syphon sur un Mac virtuel (image juste, vitesse à mesurer sur un vrai Mac) : `vagues/ndi.md`, `vagues/spout-et-syphon.md` |
 | 6 | Voir le show en 3D | 6 | Vue 3D en direct dans softlight : `vagues/vue-3d.md`. Export MVR codé, jamais ouvert dans BlenderDMX : `vagues/voir-en-3d.md` |
 
 **Le constat du 27 décembre** : presque tout est codé, presque rien n'est essayé. Au 27 décembre : 2 252 tests réussis, mais aucun compte rendu à l'écran, aucun retour de testeur, et plusieurs fonctions jamais essayées sur du vrai matériel. La suite commence donc par essayer et écouter, pas par ajouter.
