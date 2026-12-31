@@ -34,6 +34,7 @@
 - **Spout, softlight vers softlight, Windows 11** : 59,8 images par seconde en Full HD, couleurs exactes, bon sens, noir reçu en 10 ms.
 - **Avec les programmes d'exemple de Spout** : dans les deux sens, image juste.
 - **softlight entier sur Windows 11** : le show démo s'ouvre, une sortie part en Spout et un autre programme la lit (bonne image, noir au bouton « Noir ») ; une source Spout s'ajoute et se joue (« En direct · 1920 × 1080 »).
+- **Installateur Windows** essayé sur ce même Windows : copie, raccourcis, lancement, vue 3D avec une scène.
 - **Un défaut trouvé et corrigé ainsi** : le noir de fin n'arrivait pas. L'image était annoncée avant d'être écrite.
 - **NDI** : son essai est maintenant `cargo run --release -p sl-share --example share_trial -- ndi both`.
 - **Attend du matériel** : une vraie carte graphique, deux cartes dans un même PC, Resolume, MadMapper, OBS.
