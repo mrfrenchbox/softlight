@@ -41,7 +41,7 @@ Ensuite `ndi_output.rs` : le noir d'urgence et la fin.
 
 ## Vérifié, vu, à essayer
 
-- **Par des tests** : TESTS. `clippy` sans avertissement, la version Windows compile ; `sl-ndi` compile aussi pour Mac.
+- **Par des tests** : 2 446 réussis, 0 raté, 13 à la demande (2 428 après le lot 4). `clippy` sans avertissement, la version Windows compile ; `sl-ndi` compile aussi pour Mac.
 - **Avec un faux NDI**, fait d'après les en-têtes publics du vrai et chargé de la même façon : aller et retour sur la vraie carte graphique, noir compris.
 - **Mesuré** : une sortie Full HD coûte 0,11 ms par image à la fenêtre ; 300 images reçues sur 300. Le travail de compression du vrai NDI n'est pas compté.
 - **Show démo public** joué en entier : 0 défaut.
