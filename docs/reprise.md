@@ -1,8 +1,15 @@
 # Reprendre le projet
 
-État au 27 décembre 2026. À lire au début d'une nouvelle discussion, après `CLAUDE.md`. À mettre à jour (ou à effacer) quand ce n'est plus vrai.
+État au 31 décembre 2026. À lire au début d'une nouvelle discussion, après `CLAUDE.md`. À mettre à jour (ou à effacer) quand ce n'est plus vrai.
 
 ## Où on en est
+
+**31 décembre 2026 : tout se code, sans attendre les essais** (décision de l'utilisateur). Ordre et état des lots : le tableau en haut de `docs/roadmap.md`. Une branche par lot, empilées, enregistrées sur le PC seulement : l'envoi sur GitHub attend son oui, `main` et les versions publiées aussi. Une autre session relit.
+
+- **Lot 1**, `suite/essai-automatique` (copie `~/softlight-wt/essai-automatique`) : fait, voir `docs/vagues/essai-automatique.md`.
+- **Attend l'utilisateur** : `docs/essai-a-cocher.md` (un quart d'heure à l'écran) et `docs/essais-materiel.md`.
+
+La suite de cette page date du 27 décembre.
 
 **Tout est dans `main` depuis le 26 décembre 2026**, à la demande de l'utilisateur (« mets tout à jour ») : la nuit et la suite du 25 décembre (`nuit/…`, `suite/finitions`), fusionnées en une fois pour pouvoir revenir en arrière d'un seul coup. `main` d'avant : `001a130`. Contrôle complet avant la fusion : 2 117 tests réussis, 0 échec, `clippy` sans avertissement, la version Windows compile.
 

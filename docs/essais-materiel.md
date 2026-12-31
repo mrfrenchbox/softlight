@@ -1,0 +1,16 @@
+# Ce qui reste à essayer sur le vrai matériel
+
+Tenue à jour à chaque lot. Le code et ses tests n'attendent pas ces essais ; eux seuls disent si ça marche en vrai. Noter la date et ce qui a été vu dans la dernière colonne.
+
+| Matériel | Essai | Vu |
+|---|---|---|
+| Boîtier Sunlite, sous Linux | débranché puis rebranché trois fois pendant que la lumière tourne : elle revient seule | |
+| PAR LED | les couleurs, l'intensité, le strobe ; le noir l'éteint, UV compris s'il en a | |
+| Lyre | pan et tilt dans le bon sens, gobos et couleurs bien nommés ; le noir éteint sans la faire bouger | |
+| Tubes LED | le premier pixel est du bon côté, l'image suit leur place | |
+| Laser, en DMX ou Art-Net | type « Laser ShowNET » : comparer chaque canal à la notice, **faisceau vers un mur** ; interrupteur laser, puis le noir | |
+| Téléphone | la page de la télécommande par le QR code ; l'appli Android | |
+| Contrôleur MIDI | un bouton lance une scène, un curseur règle une intensité, les voyants suivent | |
+| MadMapper, avec un collègue | le lien OSC, dans les deux sens | |
+| PC Windows et Mac | la bêta s'installe, se lance, ouvre le show démo | |
+| Vidéoprojecteur | une sortie en plein écran, le trapèze, deux heures sans arrêt | |

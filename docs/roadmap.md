@@ -2,7 +2,18 @@
 
 Écrite le 27 décembre 2026, à la demande de l'utilisateur. **Ce fichier fait foi pour l'ordre du travail.** L'ordre des étapes 2 à 6 est une proposition, à valider par lui. Ce qui a été décidé et fait avant : `vagues/roadmap-2026-12-24.md`. Croquis et pièges dans le code : `vagues/suite-2026-12-26.md`.
 
-**Le constat** : presque tout est codé, presque rien n'est essayé. Au 27 décembre : 2 252 tests réussis, mais aucun compte rendu à l'écran, aucun retour de testeur, et plusieurs fonctions jamais essayées sur du vrai matériel. La suite commence donc par essayer et écouter, pas par ajouter.
+**Changé le 31 décembre 2026 par l'utilisateur** : tout se code maintenant, sans attendre ses essais ; ceux-ci restent les siens (`essai-a-cocher.md`, `essais-materiel.md`). Une session code, une autre relit. L'ordre, une branche par lot, empilées :
+
+| Lot | Quoi | Étape ci-dessous | État |
+|---|---|---|---|
+| 1 | Essai automatique du show complet | 1 | Codé : `vagues/essai-automatique.md` |
+| 2 | Laser comme sortie de projection | 3 | À faire |
+| 3 | Éditeur de projecteurs et packs à partager | nouveau | À faire |
+| 4 | Téléphone et contrôleur, sans matériel | 4 | À faire |
+| 5 | NDI, puis Spout et Syphon | 5 | À faire |
+| 6 | Voir le show en 3D | 6 | À faire, dépend du lot 3 |
+
+**Le constat du 27 décembre** : presque tout est codé, presque rien n'est essayé. Au 27 décembre : 2 252 tests réussis, mais aucun compte rendu à l'écran, aucun retour de testeur, et plusieurs fonctions jamais essayées sur du vrai matériel. La suite commence donc par essayer et écouter, pas par ajouter.
 
 ## Le cap
 
@@ -36,7 +47,7 @@ Une étape à la fois pour le code. Le croquis d'une étape peut se préparer pe
 4. Corriger dans cet ordre : plantage ou noir, show abîmé, fonction qui ne marche pas, gêne.
 5. Publier une bêta corrigée, avec son accord.
 
-Rien de nouveau ne se code pendant cette étape. Seule exception, avec son accord : la fenêtre « Donner mon avis » (étape 2).
+~~Rien de nouveau ne se code pendant cette étape.~~ Règle levée par l'utilisateur le 31 décembre.
 
 ## 2. Ouvrir aux testeurs
 
@@ -135,6 +146,6 @@ Proposition, à valider :
 ## Plus tard, ou si des testeurs le demandent
 
 - Petites idées en attente d'un oui : retard du son, alerte de batterie, schéma de la manette, limite de flashs, test canal par canal (`vagues/propositions-2026-12-25.md`, section 7).
-- Import d'Open Fixture Library, de QLC+ et de plans MVR ; éditeur de projecteurs.
+- Import de plans MVR. (L'éditeur de projecteurs et les imports d'Open Fixture Library et de QLC+ sont devenus le lot 3.)
 - Éditeur de matériaux, commandes au clavier, blocs qui réagissent à la caméra, lyres qui suivent une personne, contrôleur sur mesure, éditeur de nœuds.
 - App Mac signée : demande un compte développeur Apple payant.
