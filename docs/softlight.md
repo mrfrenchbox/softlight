@@ -734,7 +734,7 @@ Si rien n'arrive, le pare-feu bloque sans doute le port (UDP) :
 |---|---|---|
 | `/softlight/tempo` 120.0 | le tempo change (Tap, BPM tapé, son, horloge MIDI), 10 fois par seconde au plus. Quand softlight mène seul, il le redit toutes les 2 secondes, pour un programme lancé après lui | le tempo est réglé. Il est laissé de côté tant que le tempo suit le son de cet ordinateur ou une horloge MIDI |
 | `/softlight/downbeat` | un Tap place le premier temps de la mesure | le premier temps est placé au moment où le message arrive ; le tempo ne bouge pas |
-| `/softlight/scene` 3 | une scène est lancée, quelle que soit la façon (clic, Go, enchaînement auto, timeline, MIDI, téléphone, manette, IA) | la scène 3 est lancée (la troisième de la liste des scènes). `/softlight/scene/3` marche aussi |
+| `/softlight/scene` 3 | une scène est lancée, quelle que soit la façon (clic, Go, enchaînement auto, timeline, MIDI, téléphone, manette, IA) | la scène 3 est lancée (la troisième de la liste des scènes). `/softlight/scene/3` marche aussi, pour un bouton : 0, envoyé au relâché, ne relance rien |
 | `/softlight/color` 1.0 0.5 0.0 | une couleur est donnée à la main (palettes, inspecteur, téléphone, manette, MIDI) | tous les projecteurs qui prennent une couleur la prennent, réglée à la main jusqu'à la scène suivante, comme « Tout » sur le téléphone |
 
 - Le tempo va de 20 à 300, les scènes se comptent à partir de 1, la couleur est faite de trois nombres de 0 à 1 (ou de 0 à 255).
@@ -744,7 +744,7 @@ Si rien n'arrive, le pare-feu bloque sans doute le port (UDP) :
 
 ### Avec MadMapper
 
-D'après sa documentation, MadMapper écoute sur le port 8010 et renvoie sur le port 8011, réglages qu'il garde tant qu'on ne les change pas. Pas encore essayé avec un vrai MadMapper.
+Tout est sur une page à donner à un collègue : [fiche-madmapper.md](fiche-madmapper.md). MadMapper écoute sur le port 8010 ou 8000 selon les versions et renvoie sur le port 8011 : regarde dans ses préférences, « OSC / MIDI ». Pas encore essayé avec un vrai MadMapper.
 
 - **MadMapper suit softlight** : dans MadMapper, crée un contrôle OSC pour chaque message de softlight et relie-le au réglage voulu. Par exemple `/softlight/tempo` au BPM, `/softlight/color` à la couleur d'un matériau, `/softlight/scene` au choix de la scène. Le plus simple est l'apprentissage de MadMapper, pendant que softlight envoie (lance une scène, tape le tempo).
 - **softlight suit MadMapper** : coche le renvoi (« Handle Feedback ») sur ces contrôles. MadMapper envoie alors leurs changements à son port de renvoi (8011), là où softlight écoute. Seuls les contrôles créés à la main renvoient.

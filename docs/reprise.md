@@ -9,6 +9,7 @@
 - **Lot 1**, `suite/essai-automatique` (copie `~/softlight-wt/essai-automatique`) : fait, voir `docs/vagues/essai-automatique.md`.
 - **Lot 2**, `suite/laser` (copie `~/softlight-wt/laser`), partie du lot 1 : codé, jamais essayé sur un laser, voir `docs/vagues/laser.md`. Canevas au **format 9**. ShowNET pas écrit : attend le SDK de Laserworld.
 - **Lot 3**, `suite/projecteurs` (copie `~/softlight-wt/projecteurs`), partie du lot 2 : codé, voir `docs/vagues/projecteurs.md`. Fichier de show au **format 5** (patch) : mettre le PC et le Mac à jour ensemble.
+- **Lot 4**, `suite/telephone-et-controleur` (copie `~/softlight-wt/telephone`), partie du lot 3 : voir `docs/vagues/telephone-et-controleur.md`. Fiche pour un collègue : `docs/fiche-madmapper.md`.
 - **Attend l'utilisateur** : `docs/essai-a-cocher.md` (un quart d'heure à l'écran) et `docs/essais-materiel.md`.
 
 La suite de cette page date du 27 décembre.

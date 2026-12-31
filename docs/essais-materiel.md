@@ -14,7 +14,7 @@ Tenue à jour à chaque lot. Le code et ses tests n'attendent pas ces essais ; e
 | Laser, en DMX ou Art-Net | type « Laser ShowNET » : comparer chaque canal à la notice, **faisceau vers un mur** ; interrupteur laser, puis le noir | |
 | Laser, comme sortie de projection (boîtier Helios, Ether Dream, LaserCube ou IDN) | **d'abord sans laser au bout, ou la clé sur arrêt** : « Chercher » trouve le boîtier. Puis faisceau vers un mur, à 20 % : un cercle est rond et stable ; le noir, puis le câble débranché, l'éteignent net et il ne se rallume pas seul ; rien ne passe dans une zone interdite ; un texte court se lit | |
 | Téléphone | la page de la télécommande par le QR code ; l'appli Android | |
-| Contrôleur MIDI | un bouton lance une scène, un curseur règle une intensité, les voyants suivent | |
-| MadMapper, avec un collègue | le lien OSC, dans les deux sens | |
+| Contrôleur MIDI | un bouton lance une scène, un curseur règle une intensité, les voyants suivent ; débranché puis rebranché sur une autre prise USB, il marche encore | |
+| MadMapper, avec un collègue | `docs/fiche-madmapper.md`, son tableau « Vérifier » | |
 | PC Windows et Mac | la bêta s'installe, se lance, ouvre le show démo | |
 | Vidéoprojecteur | une sortie en plein écran, le trapèze, deux heures sans arrêt | |
