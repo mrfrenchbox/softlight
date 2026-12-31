@@ -32,7 +32,7 @@ impl Made {
 
 impl Reach for Made {
     fn devices(&self, _: &Path) -> Vec<Device> {
-        let list = vec![Device { name: "Mire".to_owned(), place: String::new(), opened_by: String::new() }];
+        let list = vec![Device { way: Way::Plugged, name: "Mire".to_owned(), place: String::new(), opened_by: String::new() }];
         if self.there.load(Ordering::SeqCst) { list } else { Vec::new() }
     }
 
@@ -61,7 +61,7 @@ fn ffmpeg() -> Option<PathBuf> {
 }
 
 fn wanted(size: Option<(u32, u32)>) -> Wanted {
-    Wanted { name: "Mire".to_owned(), place: String::new(), size }
+    Wanted { way: Way::Plugged, name: "Mire".to_owned(), place: String::new(), size }
 }
 
 fn until(what: &str, mut done: impl FnMut() -> bool) {

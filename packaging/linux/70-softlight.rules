@@ -1,6 +1,7 @@
-# softlight — boîtier Sunlite SIUDI-DMX OUT (USB 0962:1000)
+# softlight — boîtier Sunlite SIUDI-DMX OUT (USB 0962:1000) et boîtiers
+# laser Helios (1209:e500) et LaserCube (1fc9:04d8)
 #
-# softlight pilote ce boîtier en USB brut (nusb / libusb, pas de port COM) :
+# softlight pilote ces boîtiers en USB brut (nusb / libusb, pas de port COM) :
 # il faut pouvoir ouvrir le nœud /dev/bus/usb/… en écriture. Sans cette
 # règle l'appareil appartient à root et le boîtier n'est pas visible.
 #
@@ -18,3 +19,5 @@
 # une ligne avec son idProduct.
 
 SUBSYSTEM=="usb", ATTR{idVendor}=="0962", ATTR{idProduct}=="1000", TAG+="uaccess"
+SUBSYSTEM=="usb", ATTR{idVendor}=="1209", ATTR{idProduct}=="e500", TAG+="uaccess"
+SUBSYSTEM=="usb", ATTR{idVendor}=="1fc9", ATTR{idProduct}=="04d8", TAG+="uaccess"

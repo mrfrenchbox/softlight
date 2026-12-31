@@ -105,7 +105,7 @@ fn destination(ui: &mut Ui, choice: Choice, next: &mut Choice, typed: &mut Optio
     if wrong {
         ui.colored_label(theme::WARN, "Une adresse comme 192.168.1.20 (127.0.0.1 : cet ordinateur).");
     }
-    let hint = "MadMapper écoute sur le port 8010, un autre softlight sur le port qu'il écoute (8011). Une adresse qui finit par .255 envoie à tous les ordinateurs du réseau.";
+    let hint = "MadMapper écoute sur le port 8010 ou 8000 (dans ses préférences, OSC / MIDI), un autre softlight sur le port qu'il écoute (8011). Une adresse qui finit par .255 envoie à tous les ordinateurs du réseau.";
     ui.label(RichText::new(hint).small().color(theme::TEXT_FAINT));
 }
 

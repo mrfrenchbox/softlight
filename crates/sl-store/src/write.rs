@@ -15,7 +15,8 @@ use crate::{APPLICATION_ID, SCHEMA_VERSION, ShowFile, StoreError};
 /// The tables of format `SCHEMA_VERSION`. A type's `id` and a mode's
 /// `position` are their indexes in their lists, which fixtures refer to
 /// (`type_id`, `mode`); other `position` columns keep list orders. `fine`
-/// is 0 or 1, `home` a resting value on 0..=65535, `cell` 0 for the whole
+/// is 0 or 1 (`fine_slot`: where the fine byte sits when it does not follow
+/// the coarse one), `home` a resting value on 0..=65535, `cell` 0 for the whole
 /// fixture or a pixel's number; `meta` holds the master level and the
 /// network card.
 pub const SCHEMA: &str = "
@@ -24,7 +25,7 @@ CREATE TABLE fixture_types (id INTEGER PRIMARY KEY, manufacturer TEXT NOT NULL, 
 CREATE TABLE modes (type_id INTEGER NOT NULL, position INTEGER NOT NULL, name TEXT NOT NULL, PRIMARY KEY (type_id, position));
 CREATE TABLE channels (type_id INTEGER NOT NULL, mode INTEGER NOT NULL, position INTEGER NOT NULL,
     attribute TEXT NOT NULL, offset INTEGER NOT NULL, fine INTEGER NOT NULL, home INTEGER NOT NULL,
-    cell INTEGER NOT NULL, PRIMARY KEY (type_id, mode, position));
+    cell INTEGER NOT NULL, fine_slot INTEGER, PRIMARY KEY (type_id, mode, position));
 CREATE TABLE fixtures (id INTEGER PRIMARY KEY, position INTEGER NOT NULL UNIQUE, name TEXT NOT NULL,
     type_id INTEGER NOT NULL, mode INTEGER NOT NULL, universe INTEGER, channel INTEGER,
     x REAL NOT NULL, y REAL NOT NULL);
@@ -71,9 +72,14 @@ fn write_types(tx: &Transaction<'_>, show: &ShowData) -> Result<(), StoreError> 
             let mode_index = to_sql(mode_index)?;
             tx.execute("INSERT INTO modes (type_id, position, name) VALUES (?1, ?2, ?3)", params![type_id, mode_index, mode.name])?;
             for (position, channel) in mode.channels.iter().enumerate() {
+                let (fine, fine_slot) = match channel.resolution {
+                    Resolution::Coarse => (false, None),
+                    Resolution::Fine => (true, None),
+                    Resolution::Split(slot) => (true, Some(slot)),
+                };
                 tx.execute(
-                    "INSERT INTO channels (type_id, mode, position, attribute, offset, fine, home, cell) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
-                    params![type_id, mode_index, to_sql(position)?, attribute_name(&channel.attribute), channel.offset, channel.resolution == Resolution::Fine, channel.home.raw(), channel.cell],
+                    "INSERT INTO channels (type_id, mode, position, attribute, offset, fine, home, cell, fine_slot) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
+                    params![type_id, mode_index, to_sql(position)?, attribute_name(&channel.attribute), channel.offset, fine, channel.home.raw(), channel.cell, fine_slot],
                 )?;
             }
         }

@@ -168,6 +168,14 @@ fn toolbar(ui: &mut Ui, show: &Show, patch: &sl_show::Show, state: &mut PatchVie
         if clicked {
             crate::fixture_delete::request(ui.ctx(), show.selection.iter().copied());
         }
+        ui.separator();
+        let export = ui.button(format!("{} Exporter en 3D", icon::CUBE)).on_hover_text("Le plan des projecteurs en fichier MVR, à ouvrir dans BlenderDMX pour voir le show en 3D. La hauteur de chacun se règle dans l'inspecteur, section « En 3D »");
+        if export.clicked() {
+            crate::export_3d::export_with_dialog(ui.ctx());
+        }
+        if ui.button(format!("{} Vue 3D", icon::CUBE_FOCUS)).on_hover_text(crate::view_3d::TIP).clicked() {
+            crate::view_3d::ask(ui.ctx());
+        }
     });
 }
 

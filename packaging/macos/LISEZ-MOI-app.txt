@@ -24,6 +24,7 @@ VIDEOS
 OU SONT LES CHOSES
 - Tes materiaux ISF : ~/Library/Application Support/softlight/materiaux
   (un show enregistre garde aussi une copie de ses materiaux).
+- Tes projecteurs : ~/Library/Application Support/softlight/projecteurs
 - Mode d'emploi : mode-d-emploi.md, a cote de ce fichier.
 - Ce qu'il faut verifier sur un Mac : verification-mac.md.
 
@@ -39,7 +40,7 @@ PILOTER SOFTLIGHT AVEC CLAUDE (pont sl-mcp, deja dans l'app)
 3. L'IA peut declencher le noir d'urgence, jamais le lever.
 
 METTRE A JOUR
-- Remplace softlight.app par la nouvelle. Tes materiaux restent.
+- Remplace softlight.app par la nouvelle. Tes materiaux et tes projecteurs restent.
 
 LICENCE
 - softlight est un logiciel libre et gratuit, meme pour les prestations

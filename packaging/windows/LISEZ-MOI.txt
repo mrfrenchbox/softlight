@@ -9,14 +9,16 @@ INSTALLER
   clique "Executer", ou "Informations complementaires" puis "Executer
   quand meme".
 - Mettre a jour : relance l'installateur d'un zip plus recent. Tes shows
-  et tes materiaux restent comme tu les as laisses.
+  tes materiaux et tes projecteurs restent comme tu les as laisses.
 - Tout enlever : supprime le dossier %LOCALAPPDATA%\Programs\softlight
-  (garde d'abord son dossier "materiaux") et les deux raccourcis.
+  (garde d'abord ses dossiers "materiaux" et "projecteurs") et les deux
+  raccourcis.
 
 SANS INSTALLER
 - Copie ce dossier ou tu veux (bureau, cle USB...), puis double-clique
   sur softlight.exe.
-- Garde ensemble softlight.exe et les dossiers "demo" et "materiaux".
+- Garde ensemble softlight.exe et les dossiers "demo", "packs" et
+  "materiaux".
 
 CE QU'IL Y A DEDANS
 - Tous les materiaux et effets du logiciel sont dans le programme.
@@ -39,7 +41,7 @@ BOITIERS DMX USB
 PROJECTEURS SANS FICHIER GDTF
 - Le dossier gdtf contient des fiches ecrites d'apres la notice du
   fabricant (par exemple le Varytec Hero Spot 90, modes 6 et 16 canaux).
-  Onglet Lyres > Ajouter des projecteurs > Fichier GDTF...
+  Onglet Lyres > Ajouter des projecteurs > Fichier...
 
 VIDEOS
 - Le HAP (HAP, HAP Alpha, HAP Q) est lu par softlight sans rien d'autre :

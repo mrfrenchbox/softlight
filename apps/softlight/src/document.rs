@@ -82,7 +82,11 @@ pub const PART: &str = "canevas";
 /// 8 (27 December 2026): the angle of a surface turned by hand
 /// (`Surface::turn`). An older softlight would show its picture straight,
 /// then drop the angle on its next save.
-pub const FORMAT: u32 = 8;
+/// 9 (31 December 2026): lasers as projection outputs (`OutputKind::Laser`,
+/// `Output::laser`) and laser drawings (`SavedOrigin::Laser`), which an
+/// older softlight cannot read. The same format adds how each fixture is
+/// fixed (`Element::mount`; absent before: hung at 4 m).
+pub const FORMAT: u32 = 9;
 
 /// The canvas as read back.
 #[derive(Debug, Deserialize)]
@@ -235,6 +239,8 @@ enum SavedOrigin {
     UserMaterial(PathBuf),
     /// An image or video file, by its path.
     File(PathBuf),
+    /// Lines for a laser: a shape, a text, or an ILDA file by its path.
+    Laser(crate::laser_media::Drawing),
 }
 
 /// The show's canvas as text: to compare with what was saved. `scenes`
@@ -485,6 +491,7 @@ fn saved_media(media: &Media, materials: &Path) -> SavedMedia {
     let origin = match &media.source {
         Source::File(path) => SavedOrigin::File(path.clone()),
         Source::Camera(input) => SavedOrigin::File(crate::camera::stand_in(input)),
+        Source::Laser(laser) => SavedOrigin::Laser(laser.drawing.clone()),
         Source::Shader(shader) => match &shader.origin {
             Origin::BuiltIn(name) => SavedOrigin::BuiltIn((*name).to_owned()),
             // By its path in the materials folder: the show then finds it

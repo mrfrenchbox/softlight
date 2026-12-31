@@ -1,0 +1,46 @@
+name: "💡 Proposer un projecteur / Propose a fixture"
+description: "Partage la fiche d'un projecteur faite avec softlight. / Share a fixture sheet made with softlight."
+title: "Projecteur : "
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Dans softlight : **Éditeur de projecteurs**, puis **Préparer un pack**. Glisse le fichier `.zip` ci-dessous.
+
+        In softlight: **Éditeur de projecteurs**, then **Préparer un pack**. Drop the `.zip` file below.
+  - type: input
+    id: projecteur
+    attributes:
+      label: "Quel projecteur ? / Which fixture?"
+      description: "Marque et modèle exacts, comme sur l'étiquette. / Exact brand and model, as on the label."
+    validations:
+      required: true
+  - type: textarea
+    id: pack
+    attributes:
+      label: "Le pack (.zip) / The pack (.zip)"
+      description: "Glisse le fichier ici. / Drop the file here."
+    validations:
+      required: true
+  - type: dropdown
+    id: essaye
+    attributes:
+      label: "Essayé sur le vrai projecteur ? / Tried on the real fixture?"
+      options:
+        - "Oui, tous les canaux / Yes, every channel"
+        - "En partie / Partly"
+        - "Non, d'après la notice / No, from the manual"
+    validations:
+      required: true
+  - type: textarea
+    id: details
+    attributes:
+      label: "Des détails ? / Any details? (facultatif / optional)"
+      description: "Modes essayés, lien vers la notice, ce qui reste douteux. / Modes tried, link to the manual, doubts."
+  - type: checkboxes
+    id: droits
+    attributes:
+      label: "Le droit de partager / The right to share"
+      options:
+        - label: "J'ai fait cette fiche moi-même et je la partage sous la licence écrite dans le pack. Ce n'est pas le fichier d'un fabricant. / I made this sheet myself and share it under the licence written in the pack. It is not a manufacturer's file."
+          required: true

@@ -6,7 +6,10 @@
 //! `search_done`.
 //!
 //! Called by `files.rs`: `alert_missing` once a show or a recovery copy is
-//! opened, `search_missing` when the alert's folder button is clicked.
+//! opened, `search_missing` when one of the alert's search buttons is
+//! clicked.
+
+use std::path::PathBuf;
 
 use super::{Deferred, Question};
 use crate::missing_files::{self, Found, Missing};
@@ -27,16 +30,16 @@ impl crate::DesignApp {
         }
     }
 
-    /// The alert's folder button: ask for the folder and search it, both
-    /// once the lock is released. Not in Live mode, which opens no file
+    /// The alert's search buttons: search `folder` (the show's own), or ask
+    /// which and search it, once the lock is released. Not in Live mode, which opens no file
     /// dialog: the alert then stays, and the status bar says why.
-    pub(super) fn search_missing(&mut self, missing: Missing) {
+    pub(super) fn search_missing(&mut self, missing: Missing, folder: Option<PathBuf>) {
         if !self.file_action_allowed() {
             self.files.question = Some(Question::Missing(missing));
             return;
         }
         let materials = self.show.materials_dir.clone();
-        self.defer(Deferred::Search { missing, materials });
+        self.defer(Deferred::Search { missing, materials, folder });
     }
 
     /// The folder dialog was cancelled: the alert comes back as it was.
@@ -57,6 +60,9 @@ impl crate::DesignApp {
     }
 }
 
+/// Choices told on the status line, at most.
+const MOST_NOTES: usize = 2;
+
 /// The status line after a search.
 fn report(found: &Found) -> String {
     let mut parts = Vec::new();
@@ -73,6 +79,7 @@ fn report(found: &Found) -> String {
     if still > 0 {
         parts.push(format!("{still} toujours introuvable(s)"));
     }
+    parts.extend(found.notes.iter().take(MOST_NOTES).cloned());
     parts.extend(found.errors.iter().map(|e| format!("copie impossible, {e}")));
     parts.join(" · ")
 }
@@ -88,9 +95,10 @@ mod tests {
             media: vec![("a.mp4".into(), "b/a.mp4".into())],
             still: Missing { materials: vec!["eclair.fs".to_owned()], media: Vec::new() },
             errors: Vec::new(),
+            notes: vec!["2 fichiers « a.mp4 », pris : b/a.mp4".to_owned()],
         };
         let line = report(&found);
-        assert!(line.contains("1 matériau(x) retrouvé(s)") && line.contains("1 image(s) ou vidéo(s)") && line.contains("1 toujours introuvable(s)"), "{line}");
+        assert!(line.contains("1 matériau(x) retrouvé(s)") && line.contains("1 image(s) ou vidéo(s)") && line.contains("1 toujours introuvable(s)") && line.contains("pris : b/a.mp4"), "{line}");
         assert!(report(&Found::default()).starts_with("Rien retrouvé"));
     }
 }

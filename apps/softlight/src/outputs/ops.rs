@@ -60,6 +60,9 @@ pub fn run(ctx: &egui::Context, show: &mut Show, action: OutputAction) {
         OutputAction::SetKind(index, kind) => {
             if let Some(output) = show.outputs.get_mut(index) {
                 output.set_kind(kind);
+                if kind == OutputKind::Laser {
+                    crate::laser_media::add_built_ins(&mut show.library);
+                }
             }
         }
         OutputAction::EdgesFromOverlap(index) => {
@@ -93,7 +96,12 @@ pub fn duplicate(show: &mut Show, index: usize) {
     copy.region = copy.region.translate(egui::Vec2::splat(COPY_SHIFT));
     copy.destination = Destination::Preview;
     copy.awaited_screen = None;
+    (copy.ndi, copy.local) = (false, false);
     copy.locked = false;
+    // A box is driven by one output.
+    if let Some(laser) = &mut copy.laser {
+        laser.device = None;
+    }
     show.outputs.push(copy);
     show.focus = Focus::Output(show.outputs.len() - 1);
 }

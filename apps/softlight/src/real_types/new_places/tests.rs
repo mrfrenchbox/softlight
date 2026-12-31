@@ -174,3 +174,35 @@ fn ranges_that_start_elsewhere_or_are_named_otherwise_are_another_use() {
     fine.functions = Functions::new(functions);
     assert!(same_use(long.as_ref(), Some(&fine)));
 }
+
+/// Replaces the type of `rig` with `corrected`, and says what is left of
+/// fixture 0's values, by the mirror then by the undo history's way.
+fn corrected(fixture_type: FixtureType) -> Vec<(Attribute, f32)> {
+    let (mut show, mut patch) = rig();
+    let before = patch.patch().clone();
+    patch.apply(Command::ReplaceType { index: builtin::types().len(), fixture_type, modes: Vec::new() }).unwrap();
+    let places = NewPlaces::between(&show.elements, &before, patch.patch());
+    let kept: Vec<Attribute> = VALUES.iter().filter_map(|(a, _)| places.setting(Setting::Attr(0, *a))).filter_map(|s| if let Setting::Attr(_, a) = s { Some(a) } else { None }).collect();
+    sync(&mut show, &patch);
+    let mut left = attributes(&show.live);
+    assert_eq!(kept.iter().copied().collect::<std::collections::BTreeSet<_>>(), left.iter().map(|(a, _)| *a).collect(), "undone the same way");
+    left.sort_by_key(|(a, _)| a.index());
+    left
+}
+
+fn sorted(mut values: Vec<(Attribute, f32)>) -> Vec<(Attribute, f32)> {
+    values.sort_by_key(|(a, _)| a.index());
+    values
+}
+
+#[test]
+fn a_corrected_type_keeps_the_values_of_the_channels_still_in_their_place() {
+    // A gobo's name corrected: the same channel.
+    let mut ty = two_modes();
+    ty.modes[0].channels[4].functions = Functions::new(vec![function("Gobo1", 0, &[("Ouvert", 0), ("Étoiles", 61)])]);
+    assert_eq!(corrected(ty), sorted(VALUES.to_vec()));
+    // The zoom was a focus, in truth: its value is for another thing.
+    let mut ty = two_modes();
+    ty.modes[0].channels[3].attribute = Real::Focus;
+    assert_eq!(corrected(ty), sorted(VALUES.iter().copied().filter(|(a, _)| *a != Attribute::Zoom).collect()));
+}

@@ -1,22 +1,25 @@
-//! Choosing a camera or a capture card: the « Ajouter une caméra » menu, in
-//! the Médias tab and in the media grid, and the inspector's settings of one
+//! Choosing a camera, a capture card or a source of another program (NDI,
+//! Spout, Syphon): the « Ajouter une caméra » menu, in the Médias tab and in the media grid, and the inspector's settings of one
 //! that is in the library (device, size, what shows once it is cut), with
 //! how it is doing (`layers`).
 //!
-//! The devices of the computer are looked for each time a list opens, on a
-//! thread of their own: the system may take a second to answer. What was
-//! found stays in egui's memory, for every list (never saved).
+//! The devices of the computer and the sources of other programs are looked for
+//! each time a list opens, on a thread of their own: they may take a second
+//! or two to answer. What was found stays in egui's memory, for every list
+//! (never saved).
 //!
 //! Drawn every frame it is shown, on the window's thread.
 
+use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};
 
 use egui::{RichText, Ui};
 use egui_phosphor::regular as icon;
-use sl_video::{LiveDevice, LiveStatus, WantedDevice};
+use sl_share::Way;
+use sl_video::{LiveDevice, LiveStatus, LiveWay, WantedDevice};
 
 use crate::assets::cameras::CameraState;
-use crate::camera::{CameraInput, SIZES, WhenCut, trouble};
+use crate::camera::{CameraInput, SIZES, WhenCut, kind, trouble};
 use crate::layers::Layers;
 use crate::media::Media;
 use crate::model::Show;
@@ -34,8 +37,17 @@ struct Devices(Arc<Mutex<Found>>);
 #[derive(Debug, Clone, Default)]
 struct Found {
     list: Vec<LiveDevice>,
+    /// Why no source of that way can be seen.
+    without: BTreeMap<Way, String>,
     /// A thread is looking.
     looking: bool,
+}
+
+impl Found {
+    /// The devices of that way.
+    fn by(&self, way: LiveWay) -> impl Iterator<Item = &LiveDevice> {
+        self.list.iter().filter(move |device| device.way == way)
+    }
 }
 
 impl Devices {
@@ -55,8 +67,24 @@ impl Devices {
         let (found, ctx) = (Arc::clone(&self.0), ctx.clone());
         // Left to itself: it only reads a list, and ends.
         let started = std::thread::Builder::new().name("softlight caméras".to_owned()).spawn(move || {
-            let list = sl_video::live_devices(crate::assets::ffmpeg());
-            *lock(&found) = Found { list, looking: false };
+            let mut list = sl_video::live_devices(crate::assets::ffmpeg());
+            {
+                // The cameras at once; the sources seen last time stay
+                // until the other programs have answered.
+                let mut found = lock(&found);
+                list.extend(found.list.iter().filter(|device| device.way != LiveWay::Plugged).cloned());
+                found.list.clone_from(&list);
+            }
+            ctx.request_repaint();
+            list.retain(|device| device.way == LiveWay::Plugged);
+            let mut without = BTreeMap::new();
+            for way in Way::ALL.into_iter().filter(|way| way.exists_here()) {
+                match way.sources() {
+                    Ok(names) => list.extend(names.into_iter().map(|name| LiveDevice::shared(way.live(), name))),
+                    Err(why) => drop(without.insert(way, why)),
+                }
+            }
+            *lock(&found) = Found { list, without, looking: false };
             ctx.request_repaint();
         });
         if started.is_err() {
@@ -70,6 +98,37 @@ impl Devices {
 fn name_in(device: &LiveDevice, list: &[LiveDevice]) -> String {
     let same = list.iter().filter(|d| d.name == device.name).count();
     if same > 1 && !device.place.is_empty() { format!("{} ({})", device.name, device.place) } else { device.name.clone() }
+}
+
+/// The sources of other programs, or why there are none, under the cameras
+/// of a list; `line` draws one.
+fn shared(ui: &mut Ui, found: &Found, ways: &[Way], mut line: impl FnMut(&mut Ui, &LiveDevice)) {
+    for way in ways {
+        shared_by(ui, found, *way, &mut line);
+    }
+}
+
+/// The ways this computer has.
+fn ways_here() -> Vec<Way> {
+    Way::ALL.into_iter().filter(|way| way.exists_here()).collect()
+}
+
+fn shared_by(ui: &mut Ui, found: &Found, way: Way, line: &mut impl FnMut(&mut Ui, &LiveDevice)) {
+    ui.separator();
+    let title = match way {
+        Way::Ndi => "Sur le réseau (NDI)".to_owned(),
+        Way::Local => format!("Un autre logiciel de cet ordinateur ({})", way.name()),
+    };
+    ui.label(RichText::new(title).small().color(theme::TEXT_MUTED));
+    found.by(way.live()).for_each(|device| line(ui, device));
+    if found.by(way.live()).next().is_none() {
+        let text = match found.without.get(&way) {
+            _ if found.looking => "Recherche des sources…".to_owned(),
+            Some(why) => format!("{why}."),
+            None => "Aucune source trouvée. Lance-la, puis rouvre cette liste.".to_owned(),
+        };
+        ui.label(RichText::new(text).color(theme::TEXT_FAINT));
+    }
 }
 
 /// What a list says when it has no device to show.
@@ -92,17 +151,22 @@ pub fn add_menu(ui: &mut Ui, show: &mut Show) -> Option<usize> {
     let menu = ui.menu_button(format!("{}  Ajouter une caméra", icon::PLUS), |ui| {
         ui.set_width(MENU_WIDTH);
         let found = devices.found();
-        for device in &found.list {
+        for device in found.by(LiveWay::Plugged) {
             if ui.button(format!("{}  {}", icon::VIDEO_CAMERA, name_in(device, &found.list))).clicked() {
                 chosen = Some(show.add_camera(device));
             }
         }
-        if found.list.is_empty() {
+        if found.by(LiveWay::Plugged).next().is_none() {
             nothing_found(ui, found.looking);
         }
         ui.label(RichText::new("Webcam, carte de capture (HDMI, SDI), caméra virtuelle d'un téléphone ou d'un autre logiciel (OBS…).").small().color(theme::TEXT_FAINT));
+        shared(ui, &found, &ways_here(), |ui, device| {
+            if ui.button(format!("{}  {}", icon::BROADCAST, device.name)).clicked() {
+                chosen = Some(show.add_camera(device));
+            }
+        });
     });
-    if menu.response.on_hover_text("Met une caméra de cet ordinateur dans la médiathèque").clicked() {
+    if menu.response.on_hover_text("Met une caméra, ou l'image d'un autre logiciel, dans la médiathèque").clicked() {
         devices.look(ui.ctx());
     }
     chosen
@@ -111,7 +175,7 @@ pub fn add_menu(ui: &mut Ui, show: &mut Show) -> Option<usize> {
 /// The settings of a camera of the library, in its inspector.
 pub fn camera_section(ui: &mut Ui, show: &mut Show, media: usize, layers: &Layers) {
     let Some(input) = show.library.get(media).and_then(Media::camera).cloned() else { return };
-    section_header(ui, "Caméra", None);
+    section_header(ui, kind(input.device.way), None);
     let chosen = settings(ui, &input, layers.camera_state(&input));
     if chosen != input {
         show.set_camera(media, chosen);
@@ -120,25 +184,27 @@ pub fn camera_section(ui: &mut Ui, show: &mut Show, media: usize, layers: &Layer
 
 /// How the camera is doing, then its settings as changed.
 fn settings(ui: &mut Ui, input: &CameraInput, state: Option<&CameraState>) -> CameraInput {
-    state_line(ui, state);
+    state_line(ui, input.device.way, state);
     let device = device_row(ui, &input.device);
-    let device = size_row(ui, &device);
+    // A source of another program is taken as it is sent.
+    let device = if device.way == LiveWay::Plugged { size_row(ui, &device) } else { device };
     let when_cut = cut_row(ui, input.when_cut);
     ui.label(RichText::new("Allumée tant qu'elle se voit, ici ou sur une surface, et gardée prête tant que « Vidéo » est envoyée. Son son n'est pas repris.").small().color(theme::TEXT_FAINT));
     CameraInput { device, when_cut }
 }
 
-fn state_line(ui: &mut Ui, state: Option<&CameraState>) {
+fn state_line(ui: &mut Ui, way: LiveWay, state: Option<&CameraState>) {
+    let starting = if way == LiveWay::Plugged { "Démarrage de la caméra…" } else { "Recherche de la source…" };
     let (text, color) = match state {
         Some(CameraState { status: LiveStatus::Playing, rate, size }) => {
             let size = size.map_or_else(String::new, |(w, h)| format!("{w} × {h} · "));
             (format!("{}  En direct · {size}{rate:.0} img/s", icon::VIDEO_CAMERA), theme::OK)
         }
-        Some(state) => match trouble(&state.status) {
+        Some(state) => match trouble(&state.status, way) {
             Some(why) => (format!("{}  Pas d'image : {why}. softlight réessaie tout seul.", icon::WARNING), theme::DANGER),
-            None => ("Démarrage de la caméra…".to_owned(), theme::TEXT_MUTED),
+            None => (starting.to_owned(), theme::TEXT_MUTED),
         },
-        None => ("Démarrage de la caméra…".to_owned(), theme::TEXT_MUTED),
+        None => (starting.to_owned(), theme::TEXT_MUTED),
     };
     ui.label(RichText::new(text).color(color));
 }
@@ -151,24 +217,26 @@ fn row(ui: &mut Ui, label: &str, controls: impl FnOnce(&mut Ui)) {
     });
 }
 
-/// The device, among those of this computer.
+/// The device, among those of this computer and what other programs send.
 fn device_row(ui: &mut Ui, now: &Arc<WantedDevice>) -> Arc<WantedDevice> {
     let devices = Devices::of(ui.ctx());
     let mut chosen = Arc::clone(now);
     row(ui, "Appareil", |ui| {
         let list = egui::ComboBox::from_id_salt("caméra-appareil").width(LIST_WIDTH).selected_text(&now.name).truncate().show_ui(ui, |ui| {
             let found = devices.found();
-            for device in &found.list {
-                let current = device.name == now.name && device.place == now.place;
+            let mut line = |ui: &mut Ui, device: &LiveDevice| {
+                let current = device.way == now.way && device.name == now.name && device.place == now.place;
                 if ui.selectable_label(current, name_in(device, &found.list)).clicked() && !current {
-                    chosen = Arc::new(WantedDevice { name: device.name.clone(), place: device.place.clone(), size: now.size });
+                    chosen = Arc::new(WantedDevice { way: device.way, name: device.name.clone(), place: device.place.clone(), size: now.size });
                 }
-            }
-            if found.list.is_empty() {
+            };
+            found.by(LiveWay::Plugged).for_each(|device| line(ui, device));
+            if found.by(LiveWay::Plugged).next().is_none() {
                 nothing_found(ui, found.looking);
             }
+            shared(ui, &found, &ways_here(), line);
         });
-        if list.response.on_hover_text("La caméra de cet ordinateur que cette entrée montre").clicked() {
+        if list.response.on_hover_text("La caméra, ou l'image d'un autre logiciel, que cette entrée montre").clicked() {
             devices.look(ui.ctx());
         }
     });
@@ -218,7 +286,7 @@ mod tests {
     /// The devices found, with no thread to look for others.
     fn found(ctx: &egui::Context, list: &[(&str, &str)]) {
         let list = list.iter().map(|(name, place)| LiveDevice::made_up(name, place)).collect();
-        *lock(&Devices::of(ctx).0) = Found { list, looking: true };
+        *lock(&Devices::of(ctx).0) = Found { list, without: BTreeMap::new(), looking: true };
     }
 
     fn press(at: Pos2, pressed: bool) -> Vec<Event> {
@@ -274,8 +342,20 @@ mod tests {
         found(&ctx, &[("Webcam", ""), ("Carte HDMI", "3-1")]);
         let mut input = CameraInput::of(&LiveDevice::made_up("Webcam", ""));
         click_on(&ctx, &["Automatique", "1920 × 1080", "Garder", "Ne rien montrer", "Webcam", "Carte HDMI"], |ui| input = settings(ui, &input, None));
-        let wanted = WantedDevice { name: "Carte HDMI".into(), place: "3-1".into(), size: Some((1920, 1080)) };
+        let wanted = WantedDevice { way: LiveWay::Plugged, name: "Carte HDMI".into(), place: "3-1".into(), size: Some((1920, 1080)) };
         assert_eq!(input, CameraInput { device: Arc::new(wanted), when_cut: WhenCut::Nothing });
+    }
+
+    #[test]
+    fn a_source_of_the_network_joins_the_library_from_the_same_menu() {
+        let ctx = egui::Context::default();
+        found(&ctx, &[("Webcam", "")]);
+        lock(&Devices::of(&ctx).0).list.push(LiveDevice::shared(LiveWay::Ndi, "PC-REGIE (Scène)".into()));
+        let mut show = Show::empty(Path::new("pas-de-materiaux"));
+        let mut chosen = None;
+        click_on(&ctx, &["Ajouter une caméra", "PC-REGIE"], |ui| chosen = add_menu(ui, &mut show).or(chosen));
+        let device = &show.library[chosen.unwrap()].camera().unwrap().device;
+        assert_eq!((device.way, device.name.as_str()), (LiveWay::Ndi, "PC-REGIE (Scène)"));
     }
 
     #[test]
@@ -288,10 +368,19 @@ mod tests {
     fn images_of_the_camera_menu_and_its_settings() {
         let mut show = Show::empty(Path::new("pas-de-materiaux"));
         let at = Pos2::new(60.0, 22.0);
-        crate::off_screen::picture("camera-menu", Vec2::new(360.0, 200.0), &[press(at, true), press(at, false)], |ui| {
-            found(ui.ctx(), &[("Webcam C920", "3-1"), ("Webcam C920", "3-2"), ("USB Video (carte HDMI)", "4-1")]);
-            add_menu(ui, &mut show);
-        });
+        for (name, sources, no_ndi) in [("camera-menu", vec!["PC-REGIE (Scène)"], None), ("camera-menu-sans-ndi", vec![], Some("NDI n'est pas installé sur cet ordinateur (ndi.video)"))] {
+            crate::off_screen::picture(name, Vec2::new(360.0, 260.0), &[press(at, true), press(at, false)], |ui| {
+                found(ui.ctx(), &[("Webcam C920", "3-1"), ("Webcam C920", "3-2"), ("USB Video (carte HDMI)", "4-1")]);
+                {
+                    let devices = Devices::of(ui.ctx());
+                    let mut found = lock(&devices.0);
+                    found.list.extend(sources.iter().map(|name| LiveDevice::shared(LiveWay::Ndi, (*name).to_owned())));
+                    found.without.extend(no_ndi.map(|why| (Way::Ndi, why.to_owned())));
+                    found.looking = false;
+                }
+                add_menu(ui, &mut show);
+            });
+        }
         let input = CameraInput::of(&LiveDevice::made_up("Webcam C920", "3-1"));
         let state = |status, size| CameraState { status, rate: 29.8, size };
         for (name, state) in [
@@ -303,5 +392,9 @@ mod tests {
                 settings(ui, &input, Some(&state));
             });
         }
+        let source = CameraInput::of(&LiveDevice::shared(LiveWay::Ndi, "PC-REGIE (Scène)".into()));
+        crate::off_screen::picture("ndi-absent", Vec2::new(360.0, 200.0), &[], |ui| {
+            settings(ui, &source, Some(&state(LiveStatus::Absent, None)));
+        });
     }
 }

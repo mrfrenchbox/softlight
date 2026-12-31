@@ -4,9 +4,10 @@
 # Pose le dossier « softlight » (à côté de ce fichier) dans
 # ~/.local/Programs/softlight, avec un lanceur dans le menu des
 # applications et la commande « softlight ». Relancé avec une version plus
-# récente, il met à jour ; le dossier « materiaux » n'est pas touché.
+# récente, il met à jour ; tes dossiers « materiaux » et « projecteurs » ne
+# sont pas touchés.
 #
-# Seul l'accès au boîtier Sunlite demande le mot de passe administrateur
+# Seul l'accès aux boîtiers USB (Sunlite, lasers) demande le mot de passe administrateur
 # (une règle dans /etc/udev/rules.d), et seulement si on répond oui.
 
 set -Eeuo pipefail
@@ -50,9 +51,10 @@ if ! command -v ffmpeg >/dev/null 2>&1; then
     echo "  Arch, CachyOS : sudo pacman -S ffmpeg      Debian, Ubuntu : sudo apt install ffmpeg"
 fi
 
-if [ ! -e "$RULE" ] && [ -t 0 ]; then
+# Une règle d'avant ne connaît pas les boîtiers laser : la proposer encore.
+if ! cmp -s "$TARGET/70-softlight.rules" "$RULE" && [ -t 0 ]; then
     echo
-    read -r -p "As-tu un boîtier Sunlite SIUDI-DMX OUT ? Autoriser son accès demande ton mot de passe. [o/N] " answer
+    read -r -p "As-tu un boîtier Sunlite SIUDI-DMX OUT, ou un boîtier laser Helios ou LaserCube en USB ? Autoriser son accès demande ton mot de passe. [o/N] " answer
     if [[ "$answer" == [oOyY]* ]]; then
         sudo install -m 644 "$TARGET/70-softlight.rules" "$RULE"
         # L'ancien nom passait trop tard : sans effet.

@@ -1,0 +1,29 @@
+# Tests et relecture automatique (clippy) sur un PC de GitHub : à la main
+# (onglet Actions, « Run workflow »), à chaque envoi sur main et à chaque
+# étiquette v* (une version). Rien n'est publié d'ici.
+name: Vérifications
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - name: Bibliothèques du système
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libasound2-dev libudev-dev libxcb1-dev libxkbcommon-dev libclang-dev pkg-config ffmpeg
+      - name: Rust (version de rust-toolchain.toml)
+        run: rustup toolchain install "$(sed -n 's/^channel *= *"\(.*\)"/\1/p' rust-toolchain.toml)" --profile minimal --component clippy
+      - uses: Swatinem/rust-cache@v2
+      - name: Clippy
+        run: cargo clippy --workspace --all-targets -- -D warnings
+      - name: Tests
+        run: cargo test --workspace --no-fail-fast

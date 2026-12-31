@@ -38,9 +38,71 @@ pub fn attribute(gdtf: &str) -> Attribute {
     }
 }
 
+/// The GDTF name of a softlight attribute: `attribute` reads it back as
+/// the same one.
+#[must_use]
+pub fn name(attribute: &Attribute) -> &str {
+    match attribute {
+        Attribute::Dimmer => "Dimmer",
+        Attribute::Shutter => "Shutter1",
+        Attribute::Pan => "Pan",
+        Attribute::Tilt => "Tilt",
+        Attribute::PanTiltSpeed => "PositionMSpeed",
+        Attribute::Red => "ColorAdd_R",
+        Attribute::Green => "ColorAdd_G",
+        Attribute::Blue => "ColorAdd_B",
+        Attribute::White => "ColorAdd_W",
+        Attribute::Amber => "ColorAdd_A",
+        Attribute::Cto => "CTO",
+        Attribute::ColorWheel => "Color1",
+        Attribute::Gobo1 => "Gobo1",
+        Attribute::Gobo1Rotation => "Gobo1Pos",
+        Attribute::Gobo2 => "Gobo2",
+        Attribute::Prism => "Prism1",
+        Attribute::PrismRotation => "Prism1Pos",
+        Attribute::Iris => "Iris",
+        Attribute::Frost => "Frost1",
+        Attribute::Zoom => "Zoom",
+        Attribute::Focus => "Focus1",
+        Attribute::Control => "Control1",
+        Attribute::Other(name) => name,
+    }
+}
+
+/// The feature a GDTF attribute belongs to (« Position.PanTilt »): how
+/// other consoles sort it. What is not recognised goes to `Control`.
+#[must_use]
+pub fn feature(gdtf: &str) -> &'static str {
+    let starts = |starts: &[&str]| starts.iter().any(|s| gdtf.starts_with(s));
+    match gdtf {
+        "Dimmer" => "Dimmer.Dimmer",
+        "Pan" | "Tilt" => "Position.PanTilt",
+        _ if starts(&["ColorAdd_", "ColorSub_", "ColorRGB_"]) => "Color.RGB",
+        _ if starts(&["Color", "CTO", "CTC", "CTB", "HSB_", "CIE_"]) => "Color.Color",
+        _ if starts(&["Gobo", "Animation"]) => "Gobo.Gobo",
+        _ if starts(&["Blade", "Shaper"]) => "Shapers.Shapers",
+        _ if starts(&["Zoom", "Focus"]) => "Focus.Focus",
+        _ if starts(&["Shutter", "Strobe", "Iris", "Frost", "Prism", "Effects"]) => "Beam.Beam",
+        _ => "Control.Control",
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_written_name_is_read_back_as_the_same_attribute() {
+        use Attribute as A;
+        for a in [A::Dimmer, A::Shutter, A::Pan, A::Tilt, A::PanTiltSpeed, A::Red, A::Green, A::Blue, A::White, A::Amber, A::Cto, A::ColorWheel, A::Gobo1, A::Gobo1Rotation, A::Gobo2, A::Prism, A::PrismRotation, A::Iris, A::Frost, A::Zoom, A::Focus, A::Control, A::Other("ColorAdd_UV".to_owned())] {
+            assert_eq!(attribute(name(&a)), a);
+        }
+    }
+
+    #[test]
+    fn an_attribute_goes_to_the_feature_consoles_sort_it_in() {
+        assert_eq!(["Pan", "ColorAdd_UV", "Color1WheelSpin", "Gobo2Pos", "Shutter1Strobe", "Ventilation"].map(feature), ["Position.PanTilt", "Color.RGB", "Color.Color", "Gobo.Gobo", "Beam.Beam", "Control.Control"]);
+    }
 
     #[test]
     fn common_gdtf_names_map_to_softlight_attributes() {

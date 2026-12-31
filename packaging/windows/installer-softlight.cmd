@@ -7,6 +7,7 @@ rem
 rem Dossiers utilises :
 rem   %LOCALAPPDATA%\Programs\softlight             le programme
 rem   %LOCALAPPDATA%\Programs\softlight\materiaux   tes materiaux ISF
+rem   %LOCALAPPDATA%\Programs\softlight\projecteurs tes fiches de projecteurs
 rem   bureau et menu Demarrer                       un raccourci "softlight"
 rem
 rem Rien n'est jamais efface, et un materiau deja la n'est pas remplace : tu

@@ -21,6 +21,11 @@ software, written in Rust, for Windows, macOS (Apple Silicon) and Linux.
 - **Video**: surfaces to warp, cut out and blend, on several full-screen
   outputs. HAP is read directly, other formats through ffmpeg. Cameras and
   capture cards play like any other media.
+- **Sharing pictures** with other programs, both ways: NDI (to be installed),
+  Spout on Windows, Syphon on a Mac.
+- **Laser projection**: texts, drawings and ILDA files, with zones to keep dark
+  (Helios, Ether Dream, LaserCube, IDN).
+- **Live 3D view** of the fixtures, and an MVR export for BlenderDMX.
 - **Shader materials** (ISF), built in or your own, reloaded when you save them.
 - **Scenes, cues and tempo**: tap, MIDI clock or detected from the sound.
 - **Timelines**: one per song, following the music, the tempo or a timecode
@@ -29,11 +34,12 @@ software, written in Rust, for Windows, macOS (Apple Silicon) and Linux.
   MadMapper or another computer, and an optional MCP server for an AI.
 - **DMX outputs**: Art-Net, sACN and several USB boxes.
 - **Safety**: emergency blackout, a Live mode that locks the plan, undo and a
-  backup copy every minute. DMX lasers stay off until you switch them on.
+  backup copy every minute. Lasers stay off until you switch them on.
 
 Among the USB boxes, only the Sunlite SIUDI-DMX OUT has been tried on real
 hardware. MIDI controllers, lasers, timecode and the OSC link have not been
-tried on real hardware yet. Reports are very welcome.
+tried on real hardware yet. Spout has only been tried on a virtual Windows PC,
+NDI on a single computer, and Syphon not with another program yet. Reports are very welcome.
 
 ## Download
 
@@ -74,7 +80,7 @@ modified version, you must share its source under the same licence. Credits:
 
 softlight réunit la lumière DMX, le pixel mapping et la vidéo projetée dans un
 seul logiciel libre et gratuit, y compris pour les prestations payées. Il suit
-aussi des timelines calées sur la musique, lit une caméra, pilote des lasers DMX
+aussi des timelines calées sur la musique, lit une caméra, pilote des lasers
 et se commande en MIDI, à la manette, au téléphone ou par OSC.
 
 **C'est une bêta, encore loin d'une version finie.** Les ajouts et corrections

@@ -50,7 +50,7 @@ impl crate::DesignApp {
             self.patch_view.add = Some(add_fixtures::AddDialog::new(&self.patch, kind));
         }
         self.follow_conversions(ui.ctx());
-        if let Some(message) = add_fixtures::add_dialog(ui.ctx(), &mut self.patch_view.add, &mut self.show, &mut self.patch) {
+        if let Some(message) = add_fixtures::add_dialog(ui.ctx(), &mut self.patch_view.add, &mut self.show, &mut self.patch, &mut self.panels.fixtures.library) {
             self.patch_view.message = Some(message);
         }
         match file_action {
@@ -64,6 +64,7 @@ impl crate::DesignApp {
             Some(bars::BarAction::AskBeforeDeleting(ask)) => self.files.ask_before_deleting(ask),
             Some(bars::BarAction::Remote) => self.remote_view.open = true,
             Some(bars::BarAction::Osc) => self.osc_view.open = true,
+            Some(bars::BarAction::Feedback) => self.feedback.open = true,
             Some(bars::BarAction::AllowAi(allowed)) => {
                 if let Err(why) = self.ai.allow(allowed) {
                     self.files.tell(why, true);
@@ -145,7 +146,8 @@ impl crate::DesignApp {
         egui::Panel::bottom("bottom").resizable(true).default_size(BOTTOM_HEIGHT).frame(panel_frame()).show(ui, |ui| {
             self.panels.timelines.songs.hear(self.sound.song_trouble(&self.show));
             self.panels.timelines.timecode.see(&self.timecode, &self.listen.devices.inputs);
-            panels::bottom_panel(ui, &mut self.show, &mut self.panels, &self.frames);
+            let mut around = crate::fixture_editor::Around { patch: &mut self.patch, dmx_on: self.dmx.is_on() };
+            panels::bottom_panel(ui, &mut self.show, &mut self.panels, &self.frames, &mut around);
             self.follow_timecode_choice();
         });
     }

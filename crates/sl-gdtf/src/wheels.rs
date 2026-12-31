@@ -131,6 +131,20 @@ pub fn xyy_to_srgb(text: &str) -> Option<[u8; 3]> {
     Some(linear.map(|c| encode(c / peak)))
 }
 
+/// An sRGB colour as a GDTF one (« x,y,Y »), its light counted in percent
+/// of white; `None` for black, which is no colour of light. The way back
+/// (`xyy_to_srgb`) gives the same hue at full brightness.
+#[must_use]
+pub fn srgb_to_xyy(color: [u8; 3]) -> Option<String> {
+    let [r, g, b] = color.map(|c| {
+        let c = f64::from(c) / 255.0;
+        if c <= 0.040_45 { c / 12.92 } else { ((c + 0.055) / 1.055).powf(2.4) }
+    });
+    let (x, y, z) = (0.4124 * r + 0.3576 * g + 0.1805 * b, 0.2126 * r + 0.7152 * g + 0.0722 * b, 0.0193 * r + 0.1192 * g + 0.9505 * b);
+    let sum = x + y + z;
+    (sum > 0.0).then(|| format!("{:.6},{:.6},{:.4}", x / sum, y / sum, y * 100.0))
+}
+
 /// A linear 0..=1 value as an 8-bit sRGB one.
 fn encode(linear: f64) -> u8 {
     let c = if linear <= 0.003_130_8 { 12.92 * linear } else { 1.055 * linear.powf(1.0 / 2.4) - 0.055 };
@@ -152,6 +166,14 @@ mod tests {
         assert!(blue[2] == 255 && blue[0] < 30, "{blue:?}");
         assert_eq!(xyy_to_srgb("rouge"), None);
         assert_eq!(xyy_to_srgb("0.5,0"), None);
+    }
+
+    #[test]
+    fn a_colour_goes_and_comes_back() {
+        for color in [[255, 0, 0], [0, 255, 0], [0, 0, 255], [255, 255, 255], [255, 191, 0], [255, 105, 180], [13, 200, 255]] {
+            assert_eq!(srgb_to_xyy(color).and_then(|c| xyy_to_srgb(&c)), Some(color));
+        }
+        assert_eq!(srgb_to_xyy([0, 0, 0]), None);
     }
 
     #[test]

@@ -9,12 +9,16 @@
 //! volume, or any controller's CC 7, would move the whole light. Their
 //! old assignments are left out, each with a warning.
 //!
+//! A controller's name saved on Linux with the number the system gave it
+//! that day loses that number (`sl_midi::ports::without_number`).
+//!
 //! Called when a show is opened (`document.rs`) and when another show's
 //! assignments are imported (`import.rs`), off the application's lock.
 
 use serde_json::Value;
 use sl_midi::behaviour::Behaviour;
 use sl_midi::control::{ControlKey, ControlKind};
+use sl_midi::ports::without_number;
 
 use super::{Assignment, ControlRef, DeviceSetting, MAX_ASSIGNMENTS, MAX_DEVICES, MidiMap};
 use crate::midi::targets::{Drives, MidiTarget};
@@ -59,10 +63,11 @@ impl MidiMap {
     fn read_assignments(&mut self, entries: Vec<Value>, warnings: &mut Vec<String>) {
         let mut unreadable = 0;
         for entry in entries {
-            let Ok(assignment) = serde_json::from_value::<Assignment>(entry) else {
+            let Ok(mut assignment) = serde_json::from_value::<Assignment>(entry) else {
                 unreadable += 1;
                 continue;
             };
+            assignment.control.device = assignment.control.device.map(|name| without_number(&name).to_owned());
             if assignment.control.key().is_none() || self.for_target(&assignment.target.key).is_some() {
                 unreadable += 1;
             } else if assignment.control.device.is_none() && guarded(&assignment.target.drives) {
@@ -79,7 +84,8 @@ impl MidiMap {
     fn read_devices(&mut self, entries: Vec<Value>, warnings: &mut Vec<String>) {
         let mut unreadable = 0;
         for entry in entries {
-            match serde_json::from_value::<DeviceSetting>(entry) {
+            let read = serde_json::from_value::<DeviceSetting>(entry).map(|device| DeviceSetting { name: without_number(&device.name).to_owned(), ..device });
+            match read {
                 Ok(device) if !self.devices.iter().any(|d| d.name == device.name) => self.devices.push(device),
                 _ => unreadable += 1,
             }
@@ -260,6 +266,18 @@ mod tests {
         // Not a list at all: nothing taken, and said.
         assert!(MidiMap::read(Some(serde_json::json!(5)), serde_json::json!({ "a": 1 }), &mut warnings).assignments.is_empty());
         assert_eq!(warnings.len(), 6, "{warnings:?}");
+    }
+
+    #[test]
+    fn a_controller_saved_with_linux_s_number_is_the_same_controller() {
+        let mut map = MidiMap::default();
+        map.assign(MidiTarget::master(), cc("nano:nano MIDI 1 28:0", 7), Behaviour::Direct, name);
+        map.set_on("nano:nano MIDI 1 28:0", false);
+        let mut warnings = Vec::new();
+        let back = MidiMap::read(Some(serde_json::to_value(&map).unwrap()), serde_json::Value::Null, &mut warnings);
+        assert_eq!(back.assignments[0].control, cc("nano:nano MIDI 1", 7));
+        assert!(!back.is_on("nano:nano MIDI 1"));
+        assert!(warnings.is_empty());
     }
 
     #[test]

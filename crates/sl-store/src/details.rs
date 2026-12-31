@@ -55,16 +55,26 @@ fn physical_columns(span: Option<Span>) -> (Option<f64>, Option<f64>) {
     span.map_or((None, None), |s| (Some(f64::from(s.from)), Some(f64::from(s.to))))
 }
 
+/// A text as it is stored: cut to what is read back (`MAX_TEXT`). A maker's
+/// file may hold a name of any length; the show saved with it must open.
+fn stored(text: &str) -> &str {
+    let mut end = text.len().min(MAX_TEXT);
+    while !text.is_char_boundary(end) {
+        end -= 1;
+    }
+    &text[..end]
+}
+
 /// Writes the wheels and channel functions of one type.
 pub fn write(tx: &Transaction<'_>, type_id: i64, fixture_type: &FixtureType) -> Result<(), StoreError> {
     for (position, wheel) in fixture_type.wheels.iter().enumerate() {
         let position = to_sql(position)?;
-        tx.execute("INSERT INTO wheels (type_id, position, name) VALUES (?1, ?2, ?3)", params![type_id, position, wheel.name])?;
+        tx.execute("INSERT INTO wheels (type_id, position, name) VALUES (?1, ?2, ?3)", params![type_id, position, stored(&wheel.name)])?;
         for (slot_position, slot) in wheel.slots.iter().enumerate() {
             let [red, green, blue] = slot.color.map_or([None; 3], |c| c.map(Some));
             tx.execute(
                 "INSERT INTO wheel_slots (type_id, wheel, position, name, red, green, blue, image) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
-                params![type_id, position, to_sql(slot_position)?, slot.name, red, green, blue, slot.image.as_ref().map(|i| &i.0[..])],
+                params![type_id, position, to_sql(slot_position)?, stored(&slot.name), red, green, blue, slot.image.as_ref().map(|i| &i.0[..])],
             )?;
         }
     }
@@ -85,14 +95,14 @@ fn write_function(tx: &Transaction<'_>, (type_id, mode, channel): (i64, i64, i64
     tx.execute(
         "INSERT INTO channel_functions (type_id, mode, channel, position, name, attribute, dmx_from, dmx_to, dmx_default, physical_from, physical_to, unit, wheel, depends_on)
          VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14)",
-        params![type_id, mode, channel, position, f.name, f.attribute, f.range.from, f.range.to, f.default, physical_from, physical_to, f.unit.key(), f.wheel, f.depends_on],
+        params![type_id, mode, channel, position, stored(&f.name), stored(&f.attribute), f.range.from, f.range.to, f.default, physical_from, physical_to, f.unit.key(), f.wheel, f.depends_on.as_deref().map(stored)],
     )?;
     for (set_position, set) in f.sets.iter().enumerate() {
         let (physical_from, physical_to) = physical_columns(set.physical);
         tx.execute(
             "INSERT INTO channel_sets (type_id, mode, channel, function, position, name, dmx_from, dmx_to, physical_from, physical_to, slot)
              VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)",
-            params![type_id, mode, channel, position, to_sql(set_position)?, set.name, set.range.from, set.range.to, physical_from, physical_to, set.slot],
+            params![type_id, mode, channel, position, to_sql(set_position)?, stored(&set.name), set.range.from, set.range.to, physical_from, physical_to, set.slot],
         )?;
     }
     Ok(())

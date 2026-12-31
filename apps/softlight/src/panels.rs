@@ -38,7 +38,7 @@ pub enum BottomPanel {
     Library,
     /// Not written yet: a code editor for materials.
     CodeEditor,
-    /// Not written yet: making a fixture type absent from libraries.
+    /// Fixture types and packs: made, corrected, tried (`fixture_editor`).
     FixtureEditor,
     /// The levels of one universe as they go out, channel by channel.
     DmxMonitor,
@@ -70,7 +70,7 @@ impl BottomPanel {
             Self::ControlList => "Liste de contrôle",
             Self::Library => "Bibliothèque",
             Self::CodeEditor => "Éditeur de matériaux (code)",
-            Self::FixtureEditor => "Éditeur de fixtures",
+            Self::FixtureEditor => "Éditeur de projecteurs",
             Self::DmxMonitor => "Moniteur DMX",
             Self::Notes => "Notes",
         }
@@ -104,11 +104,13 @@ pub struct PanelState {
     universe: u16,
     /// The big timelines' panel.
     pub timelines: crate::timelines_ui::TimelinesPanel,
+    /// The fixture editor and the library.
+    pub fixtures: crate::fixture_editor::FixtureEditor,
 }
 
 impl Default for PanelState {
     fn default() -> Self {
-        Self { current: BottomPanel::Scenes, universe: 1, timelines: crate::timelines_ui::TimelinesPanel::default() }
+        Self { current: BottomPanel::Scenes, universe: 1, timelines: crate::timelines_ui::TimelinesPanel::default(), fixtures: crate::fixture_editor::FixtureEditor::default() }
     }
 }
 
@@ -142,9 +144,14 @@ pub fn chooser(ui: &mut Ui, state: &mut PanelState) {
 
 /// The bottom panel: its menu, then the panel chosen.
 /// `frames`: what is computed for the DMX output right now (at the end of
-/// the previous frame, by `DesignApp::send_dmx`).
-pub fn bottom_panel(ui: &mut Ui, show: &mut Show, state: &mut PanelState, frames: &sl_engine::Frames) {
+/// the previous frame, by `DesignApp::send_dmx`). `around`: what the
+/// fixture editor needs besides.
+pub fn bottom_panel(ui: &mut Ui, show: &mut Show, state: &mut PanelState, frames: &sl_engine::Frames, around: &mut crate::fixture_editor::Around<'_>) {
     chooser(ui, state);
+    if state.current != BottomPanel::FixtureEditor {
+        // The channels are only tried while their faders are in sight.
+        show.channel_test = None;
+    }
     ui.separator();
     match state.current {
         BottomPanel::Scenes => crate::scenes_ui::bottom_panel(ui, show),
@@ -176,14 +183,7 @@ pub fn bottom_panel(ui: &mut Ui, show: &mut Show, state: &mut PanelState, frames
                 "Écrire ses propres matériaux en GLSL, compatible ISF : prévu (voir docs/creer-des-effets.md).",
             );
         }
-        BottomPanel::FixtureEditor => {
-            empty_state(
-                ui,
-                icon::LIGHTNING,
-                "Éditeur de fixtures",
-                "Créer un projecteur absent des bibliothèques : prévu à l'étape 1.",
-            );
-        }
+        BottomPanel::FixtureEditor => crate::fixture_editor::panel(ui, show, &mut state.fixtures, around),
     }
 }
 

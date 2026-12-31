@@ -11,7 +11,8 @@
 //! operations, up to 32 × 32 cells with a soft edge), and with a soft edge
 //! each vertex measures its distance to every edge. A quad skips the
 //! clipping against its shape, and cells away from every hole skip the
-//! holes.
+//! holes. The shape and the holes are first cut into one strip per column,
+//! so a cell never meets the whole of an outline of thousands of points.
 
 use egui::{Pos2, Rect};
 use geo::{BooleanOps, Coord, LineString, MultiPolygon, Polygon};
@@ -43,11 +44,14 @@ pub fn build(surface: &Surface) -> StageMesh {
     let hole_bounds: Vec<Rect> = surface.cutouts.iter().map(|c| Rect::from_points(&c.points)).collect();
     let edges = Edges::of(surface, &outline);
     let mut mesh = StageMesh::default();
-    for row in 0..cells {
-        for col in 0..cells {
+    for col in 0..cells {
+        let column = strip(cell_rect(col, 0, cells).union(cell_rect(col, cells - 1, cells)));
+        let region = if whole_square { None } else { Some(region.intersection(&column)) };
+        let holes = holes.intersection(&column);
+        for row in 0..cells {
             let cell = cell_rect(col, row, cells);
-            let square = MultiPolygon::new(vec![polygon(&[cell.left_top(), cell.right_top(), cell.right_bottom(), cell.left_bottom()])]);
-            let inside = if whole_square { square } else { square.intersection(&region) };
+            let square = rectangle(cell);
+            let inside = region.as_ref().map_or_else(|| square.clone(), |region| square.intersection(region));
             let pieces = if hole_bounds.iter().any(|b| b.intersects(cell)) { inside.difference(&holes) } else { inside };
             for piece in &pieces {
                 add_piece(&mut mesh, piece, &|uv| StagePoint {
@@ -103,6 +107,16 @@ fn cell_rect(col: usize, row: usize, cells: usize) -> Rect {
     #[allow(clippy::cast_precision_loss)] // grid indices are tiny
     let min = Pos2::new(col as f32 * step, row as f32 * step);
     Rect::from_min_size(min, egui::Vec2::splat(step))
+}
+
+/// The column `area` of the grid, half as wide again: where an outline is
+/// cut to it falls outside the column's cells, which see it as it was.
+fn strip(area: Rect) -> MultiPolygon<f64> {
+    rectangle(area.expand(area.width() / 4.0))
+}
+
+fn rectangle(r: Rect) -> MultiPolygon<f64> {
+    MultiPolygon::new(vec![polygon(&[r.left_top(), r.right_top(), r.right_bottom(), r.left_bottom()])])
 }
 
 fn polygon(points: &[Pos2]) -> Polygon<f64> {
@@ -181,6 +195,34 @@ mod tests {
         surface.cutouts.push(Cutout { points: vec![Pos2::new(0.1, 0.1), Pos2::new(0.3, 0.1), Pos2::new(0.3, 0.3), Pos2::new(0.1, 0.3)] });
         let mesh = drawn(&surface);
         assert!((area(&mesh) - (50.0 - 4.0)).abs() < 0.01, "area {}", area(&mesh));
+    }
+
+    /// A closed wavy line of 900 points around the middle, crossing many
+    /// cells of the grid.
+    fn wavy(radius: f32) -> Vec<Pos2> {
+        let turn = |i: u16| f32::from(i) / 900.0 * std::f32::consts::TAU;
+        (0..900).map(turn).map(|a| Pos2::new(0.5, 0.5) + egui::Vec2::angled(a) * (radius + 0.04 * (a * 40.0).sin())).collect()
+    }
+
+    /// What a closed line surrounds.
+    fn surrounded(points: &[Pos2]) -> f32 {
+        points.iter().zip(points.iter().cycle().skip(1)).map(|(a, b)| a.x * b.y - b.x * a.y).sum::<f32>().abs() / 2.0
+    }
+
+    #[test]
+    fn a_detailed_cutout_removes_exactly_its_area() {
+        let hole = wavy(0.3);
+        let mut quad = square_surface();
+        quad.cutouts.push(Cutout { points: hole.clone() });
+        let expected = 100.0 * (1.0 - surrounded(&hole));
+        assert!((area(&drawn(&quad)) - expected).abs() < 0.02, "{} for {expected}", area(&drawn(&quad)));
+        // A detailed outline too, larger than its hole.
+        let outline: Vec<Pos2> = wavy(0.45).into_iter().map(|p| p * 10.0).collect();
+        let mut free = Surface::new("Libre", Shape::Polygon(outline.clone()));
+        let bounds = free.shape.bounds();
+        free.cutouts.push(Cutout { points: hole.clone() });
+        let expected = surrounded(&outline) - surrounded(&hole) * bounds.area();
+        assert!((area(&drawn(&free)) - expected).abs() < 0.02, "{} for {expected}", area(&drawn(&free)));
     }
 
     #[test]

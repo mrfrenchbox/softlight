@@ -33,6 +33,8 @@ use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
 use crate::dialogs::Intent;
+use crate::export_3d::{Exported, Plan};
+use crate::fixture_library::{Done, Work};
 use crate::media;
 use crate::media_add::{Gathered, gather};
 use crate::missing_files::{self, Found, Missing};
@@ -53,7 +55,9 @@ pub enum Ask {
     ImportSvg,
     /// Write every surface to an SVG file.
     ExportSvg,
-    /// Pick a GDTF file for the add dialog.
+    /// Write the plan's fixtures to an MVR file (`export_3d.rs`).
+    ExportPlan,
+    /// Pick a fixture sheet (GDTF or another program's) for the add dialog.
     Gdtf,
     /// Pick a show file and take its MIDI assignments.
     ImportMidi,
@@ -89,7 +93,7 @@ impl Rules {
             && match asked {
                 Ask::ImportSvg | Ask::Song => self.layout_editable,
                 Ask::Gdtf => self.patch_editable && self.add_dialog_open,
-                Ask::ExportSvg | Ask::ImportMidi | Ask::AddFiles | Ask::AddFolder => true,
+                Ask::ExportSvg | Ask::ExportPlan | Ask::ImportMidi | Ask::AddFiles | Ask::AddFolder => true,
             }
     }
 
@@ -124,12 +128,17 @@ pub enum Deferred {
     /// Remove the recovery copy at `path`, written for a show that was
     /// saved or replaced meanwhile (`DesignApp::finish_recovery`).
     DiscardCopy { path: PathBuf },
-    /// « Fichier GDTF… »: ask which, and read it.
+    /// « Fichier… » of the add dialog: ask which fixture sheet, and read
+    /// it.
     Gdtf,
+    /// Something with the fixture library's files (`fixture_library.rs`).
+    Library(Work),
     /// Ask which SVG file, and read its drawing.
     ImportSvg,
     /// Ask where, and write `text` (the surfaces as SVG) there.
     ExportSvg { text: String },
+    /// Ask where, and write the plan as an MVR file there.
+    ExportPlan(Plan),
     /// Ask which show file, and read its MIDI assignments.
     ImportMidi,
     /// Ask which sound file a big timeline plays.
@@ -141,9 +150,10 @@ pub enum Deferred {
     /// Look for images and videos in what was dropped on the window;
     /// in its folders too, if they may be read (`folders`).
     Dropped { paths: Vec<PathBuf>, folders: bool },
-    /// The alert's folder button: ask which folder, look in it for what
-    /// `missing` lists, and copy the materials found into `materials`.
-    Search { missing: Missing, materials: PathBuf },
+    /// The alert's search buttons: look for what `missing` lists in
+    /// `folder` (`None`: ask which), and copy the materials found into
+    /// `materials`.
+    Search { missing: Missing, materials: PathBuf, folder: Option<PathBuf> },
 }
 
 /// What a piece of work gave, to apply under the lock.
@@ -158,12 +168,16 @@ pub enum Outcome {
     Recovery { path: PathBuf, snapshot: Snapshot, written: Result<(), String> },
     /// A recovery copy that is nobody's any more could not be removed: why.
     CopyNotDiscarded(String),
-    /// The GDTF file picked, and what reading it gave.
-    Gdtf { path: PathBuf, read: Result<sl_gdtf::Description, String> },
+    /// The fixture sheet picked, and what reading it gave.
+    Gdtf { path: PathBuf, read: Result<Box<sl_library::Sheet>, String> },
+    /// What a work on the fixture library gave.
+    Library(Done),
     /// The SVG file picked: the name for its surfaces, and its drawing.
     SvgRead { name: String, read: Result<svg::Drawing, svg::SvgError> },
     /// The surfaces were written at this path, or why they could not be.
     SvgExported(Result<PathBuf, String>),
+    /// The plan was written, or why it could not be.
+    PlanExported(Result<Exported, String>),
     /// The show file picked, and its MIDI assignments.
     MidiRead { path: PathBuf, read: Result<crate::midi::import::Imported, String> },
     /// The sound file picked; it is read in the background afterwards.
@@ -277,10 +291,11 @@ impl Deferred {
             // Removed: nothing more to say.
             Self::DiscardCopy { path } => session::discard_copy(&path).err().map(|e| Outcome::CopyNotDiscarded(e.to_string())),
             Self::Gdtf => {
-                let path = chooser.open("Fichier GDTF", &["gdtf"])?;
-                let read = sl_gdtf::read_file(&path).map_err(|e| e.to_string());
+                let path = chooser.open("Fiche de projecteur", &sl_library::EXTENSIONS)?;
+                let read = sl_library::read_file(&path).map(Box::new).map_err(|e| e.to_string());
                 Some(Outcome::Gdtf { path, read })
             }
+            Self::Library(work) => work.run(chooser, crate::data_paths::fixtures()).map(Outcome::Library),
             Self::ImportSvg => {
                 let path = chooser.open("SVG", &["svg"])?;
                 let (name, read) = svg::read_file(&path);
@@ -291,6 +306,7 @@ impl Deferred {
                 let written = std::fs::write(&path, text).map_err(|e| e.to_string());
                 Some(Outcome::SvgExported(written.map(|()| path)))
             }
+            Self::ExportPlan(plan) => plan.export(chooser, &[crate::data_paths::fixtures(), crate::data_paths::packs()]).map(Outcome::PlanExported),
             Self::ImportMidi => {
                 let path = chooser.open(SHOW_FILES, &[session::EXTENSION])?;
                 let read = crate::midi::import::read(&path);
@@ -298,12 +314,12 @@ impl Deferred {
             }
             Self::Song => chooser.open("Fichier son", &crate::timelines_ui::songs::EXTENSIONS).map(Outcome::SongPicked),
             Self::AddFiles => {
-                let paths = chooser.open_several("Images et vidéos", &[&media::IMAGE_FILES[..], &media::VIDEO_FILES[..]].concat());
+                let paths = chooser.open_several("Images, vidéos et dessins laser", &[&media::IMAGE_FILES[..], &media::VIDEO_FILES[..], &crate::laser_media::LASER_FILES[..]].concat());
                 (!paths.is_empty()).then(|| Outcome::MediaGathered(gather(&paths, true)))
             }
             Self::AddFolder => chooser.folder("Dossier à ajouter, avec ses sous-dossiers").map(|folder| Outcome::MediaGathered(gather(&[folder], true))),
             Self::Dropped { paths, folders } => Some(Outcome::MediaGathered(gather(&paths, folders))),
-            Self::Search { missing, materials } => match chooser.folder("Dossier où chercher les fichiers qui manquent") {
+            Self::Search { missing, materials, folder } => match folder.or_else(|| chooser.folder("Dossier où chercher les fichiers qui manquent")) {
                 Some(folder) => Some(Outcome::Searched(missing_files::search(&missing, &folder, &materials))),
                 None => Some(Outcome::SearchCancelled(missing)),
             },
@@ -363,6 +379,7 @@ impl crate::DesignApp {
     /// the rules allow it (Live opens no file dialog, and says so in the
     /// status bar; the GDTF button belongs to the add dialog).
     pub(crate) fn collect_asked(&mut self, ctx: &egui::Context) {
+        self.collect_library_work();
         for asked in take_asked(ctx) {
             let rules = Rules {
                 layout_editable: self.show.layout_editable(),
@@ -389,6 +406,14 @@ impl crate::DesignApp {
                     let text = svg::export(&self.show.surfaces, self.show.stage.size());
                     self.defer(Deferred::ExportSvg { text });
                 }
+                Ask::ExportPlan => {
+                    let plan = Plan::of(&self.show, self.patch.patch());
+                    if plan.is_empty() {
+                        self.files.tell("Aucun projecteur patché sur le plan : rien à exporter en 3D", true);
+                    } else {
+                        self.defer(Deferred::ExportPlan(plan));
+                    }
+                }
             }
         }
     }
@@ -407,6 +432,7 @@ impl crate::DesignApp {
             Outcome::Recovery { path, snapshot, written } => self.finish_recovery(path, &snapshot, written),
             Outcome::CopyNotDiscarded(e) => self.files.tell(format!("copie de secours non supprimée : {e}"), true),
             Outcome::Gdtf { path, read } => self.gdtf_picked(&path, read),
+            Outcome::Library(done) => self.library_done(done),
             Outcome::SvgRead { name, read } => {
                 // Checked again: the rule is the show's, not the dialog's.
                 if self.show.layout_editable() {
@@ -416,6 +442,10 @@ impl crate::DesignApp {
             }
             Outcome::SvgExported(Ok(path)) => self.files.tell(format!("Surfaces exportées : {}", path.display()), false),
             Outcome::SvgExported(Err(e)) => self.files.tell(format!("export SVG impossible : {e}"), true),
+            Outcome::PlanExported(exported) => {
+                let (text, error) = crate::export_3d::message(&exported);
+                self.files.tell(text, error);
+            }
             Outcome::MidiRead { path, read } => {
                 let (text, error) = crate::midi::import::apply(&mut self.show, &path, read);
                 self.files.tell(text, error);
@@ -428,18 +458,18 @@ impl crate::DesignApp {
     }
 
     /// The GDTF file picked for the add dialog: its type joins the patch,
-    /// if the dialog is still open and the patch may change.
-    fn gdtf_picked(&mut self, path: &Path, read: Result<sl_gdtf::Description, String>) {
+    /// if the dialog is still open and the patch may change. A maker's
+    /// GDTF file also joins the fixture library, as it is: the next show
+    /// finds it there, and the 3D export takes its shape.
+    fn gdtf_picked(&mut self, path: &Path, read: Result<Box<sl_library::Sheet>, String>) {
         if !self.show.patch_editable() {
             return;
         }
         if let Some(dialog) = self.patch_view.add.as_mut() {
-            if let Ok(read) = &read {
-                // How far and how fast it turns: kept with the show once
-                // fixtures of this type are added (`motion::adopt_pending`).
-                self.show.motion_live.file_read(&read.fixture_type.manufacturer, &read.fixture_type.name, read.motion);
+            if let Ok(sheet) = &read {
+                self.panels.fixtures.library.ask(Work::Keep { path: path.to_owned(), fixture_type: sheet.fixture_type.clone() });
             }
-            self.patch_view.message = Some(crate::add_fixtures::gdtf_read(path, read, dialog, &mut self.patch));
+            self.patch_view.message = Some(crate::add_fixtures::sheet_read(path, read, dialog, &mut self.show, &mut self.patch));
         }
     }
 }
@@ -533,16 +563,25 @@ mod tests {
         let (stick, mine) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
         std::fs::write(stick.path().join("vague.fs"), "la vague").unwrap();
         let missing = Missing { materials: vec!["vague.fs".to_owned(), "eclair.fs".to_owned()], media: Vec::new() };
-        let search = Deferred::Search { missing: missing.clone(), materials: mine.path().to_path_buf() };
+        let search = Deferred::Search { missing: missing.clone(), materials: mine.path().to_path_buf(), folder: None };
         let (app, asked, free) = served(App { deferred: vec![search], applied: Vec::new() }, Some(stick.path().to_path_buf()));
         assert_eq!(asked.len(), 1);
         assert_eq!(free, [true], "the dialog and the reading of the folder do not hold the lock");
         assert!(app.applied[0].starts_with("Searched("), "{:?}", app.applied);
         assert_eq!(std::fs::read_to_string(mine.path().join("vague.fs")).unwrap(), "la vague");
         // No folder picked: the alert comes back with the same list.
-        let search = Deferred::Search { missing: missing.clone(), materials: mine.path().to_path_buf() };
+        let search = Deferred::Search { missing: missing.clone(), materials: mine.path().to_path_buf(), folder: None };
         let (app, _, _) = served(App { deferred: vec![search], applied: Vec::new() }, None);
-        assert_eq!(app.applied, [format!("{:?}", Outcome::SearchCancelled(missing))]);
+        assert_eq!(app.applied, [format!("{:?}", Outcome::SearchCancelled(missing.clone()))]);
+        // The show's own folder: searched below too, and nothing is asked.
+        let show = tempfile::tempdir().unwrap();
+        std::fs::create_dir_all(show.path().join("medias/fs")).unwrap();
+        std::fs::write(show.path().join("medias/fs/Eclair.fs"), "l'éclair").unwrap();
+        let search = Deferred::Search { missing, materials: mine.path().to_path_buf(), folder: Some(show.path().to_path_buf()) };
+        let (app, asked, _) = served(App { deferred: vec![search], applied: Vec::new() }, None);
+        assert!(asked.is_empty(), "{asked:?}");
+        assert!(app.applied[0].starts_with("Searched("), "{:?}", app.applied);
+        assert_eq!(std::fs::read_to_string(mine.path().join("eclair.fs")).unwrap(), "l'éclair");
     }
 
     #[test]
@@ -550,7 +589,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         std::fs::write(dir.path().join("Lave.MP4"), "").unwrap();
         let (app, asked, free) = served(App { deferred: vec![Deferred::AddFiles], applied: Vec::new() }, Some(dir.path().join("Lave.MP4")));
-        assert_eq!(asked, [r#"ouvrir Images et vidéos ["png", "jpg", "jpeg", "mp4", "mov", "avi", "mkv", "webm", "m4v"]"#]);
+        assert_eq!(asked, [r#"ouvrir Images, vidéos et dessins laser ["png", "jpg", "jpeg", "mp4", "mov", "avi", "mkv", "webm", "m4v", "ild"]"#]);
         assert!(app.applied[0].starts_with("MediaGathered(") && app.applied[0].contains("Lave.MP4"), "{:?}", app.applied);
         assert_eq!(free, [true]);
         let (app, asked, free) = served(App { deferred: vec![Deferred::AddFolder], applied: Vec::new() }, Some(dir.path().to_path_buf()));
@@ -654,8 +693,9 @@ mod tests {
         // Applied: the dialog says why, the patch is untouched.
         let mut patch = sl_show::Show::new();
         let types = patch.patch().types.len();
+        let mut show = crate::model::Show::empty(Path::new("pas-de-materiaux"));
         let mut dialog = crate::add_fixtures::AddDialog::new(&patch, crate::model::Kind::MovingHead);
-        let (message, error) = crate::add_fixtures::gdtf_read(&path, read, &mut dialog, &mut patch);
+        let (message, error) = crate::add_fixtures::sheet_read(&path, read, &mut dialog, &mut show, &mut patch);
         assert!(error && message.contains("lyre.gdtf"), "{message}");
         assert_eq!(patch.patch().types.len(), types);
     }
@@ -681,7 +721,7 @@ mod tests {
         // Only the dialogs are refused: the rule does not lean on the
         // layout's or the patch's own locks.
         let rules = Rules { layout_editable: true, patch_editable: true, add_dialog_open: true, file_dialogs: false };
-        for asked in [Ask::ImportSvg, Ask::ExportSvg, Ask::Gdtf, Ask::ImportMidi, Ask::Song, Ask::AddFiles, Ask::AddFolder] {
+        for asked in [Ask::ImportSvg, Ask::ExportSvg, Ask::ExportPlan, Ask::Gdtf, Ask::ImportMidi, Ask::Song, Ask::AddFiles, Ask::AddFolder] {
             assert!(!rules.allow(asked), "{asked:?}");
         }
         let mut show = crate::model::Show::empty(Path::new("pas-de-materiaux"));

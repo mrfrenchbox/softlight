@@ -71,6 +71,8 @@ pub enum BarAction {
     Remote,
     /// « Lien OSC… » in the ☰ menu.
     Osc,
+    /// « Donner mon avis… » in the ☰ menu.
+    Feedback,
 }
 
 /// What the ☰ menu's « Annuler » and « Refaire » would undo and redo: the
@@ -209,7 +211,7 @@ fn left_side(ui: &mut Ui, show: &mut Show, steps: Steps<'_>, labels: Labels, lef
     let mut file = None;
     ui.menu_button(icon::LIST, |ui| {
         let step = history_entries(ui, steps);
-        file = step.or(file_menu(ui, allowed).map(BarAction::File)).or(ask_entry(ui, steps.ask_before_deleting)).or(ai_entry(ui, steps.ai_allowed)).or(remote_entry(ui, steps.remote_on)).or(osc_entry(ui, steps.osc_on));
+        file = step.or(file_menu(ui, allowed).map(BarAction::File)).or(ask_entry(ui, steps.ask_before_deleting)).or(ai_entry(ui, steps.ai_allowed)).or(view_3d_entry(ui)).or(remote_entry(ui, steps.remote_on)).or(osc_entry(ui, steps.osc_on)).or(feedback_entry(ui));
     });
     if !labels.short {
         ui.label(RichText::new("softlight").strong().size(15.0).color(theme::TEXT));
@@ -303,6 +305,16 @@ fn ai_entry(ui: &mut Ui, allowed: bool) -> Option<BarAction> {
     entry.changed().then_some(BarAction::AllowAi(ticked))
 }
 
+/// The ☰ menu's « Vue 3D… »: opens its window (`view_3d.rs`), no order for
+/// the application.
+fn view_3d_entry(ui: &mut Ui) -> Option<BarAction> {
+    if ui.button("Vue 3D…").on_hover_text(crate::view_3d::TIP).clicked() {
+        crate::view_3d::ask(ui.ctx());
+        ui.close();
+    }
+    None
+}
+
 /// The ☰ menu's « Télécommande sur téléphone… »: opens its window
 /// (`remote_window.rs`), ticked while phones may come.
 fn remote_entry(ui: &mut Ui, on: bool) -> Option<BarAction> {
@@ -323,6 +335,16 @@ fn osc_entry(ui: &mut Ui, on: bool) -> Option<BarAction> {
         ui.close();
     }
     clicked.then_some(BarAction::Osc)
+}
+
+/// The ☰ menu's « Donner mon avis… »: opens its window (`feedback.rs`).
+fn feedback_entry(ui: &mut Ui) -> Option<BarAction> {
+    ui.separator();
+    let clicked = ui.button("Donner mon avis…").on_hover_text("Une idée, un problème, un essai de matériel : une phrase suffit").clicked();
+    if clicked {
+        ui.close();
+    }
+    clicked.then_some(BarAction::Feedback)
 }
 
 /// What « Autoriser l'IA » allows, on hover.
@@ -351,12 +373,12 @@ fn dmx_button(ui: &mut Ui, state: DmxState, short: bool) -> bool {
 /// on their screens, orange when on but no output has a screen yet.
 /// `short`: « Vidéo » alone, its icon and colour saying the state.
 fn video_button(ui: &mut Ui, show: &mut Show, short: bool) {
-    let shown = crate::outputs::outputs_on_screens(show);
+    let shown = crate::outputs::outputs_sent(show);
     let said = |full: &str| if short { "Vidéo".to_owned() } else { full.to_owned() };
     let (text, fill, color, hint) = match (show.video_on, shown) {
         (false, _) => (format!("{} {}", icon::PAUSE, said("Vidéo arrêtée")), theme::BG_CARD, theme::TEXT, "Aucune sortie n'est affichée sur les écrans. Cliquer pour envoyer chaque sortie sur son écran (écran choisi dans l'inspecteur de la sortie, onglet Sorties)."),
-        (true, 0) => (format!("{} {}", icon::WARNING, said("Vidéo : aucun écran")), theme::WARN, theme::BG_CANVAS, "La vidéo est envoyée, mais aucune sortie n'a d'écran : choisis-en un dans l'inspecteur d'une sortie (onglet Sorties). Cliquer pour arrêter."),
-        (true, _) => (format!("{} {}", icon::PROJECTOR_SCREEN, said("Vidéo envoyée")), theme::OK, theme::BG_CANVAS, "Les sorties sont affichées sur leurs écrans. Cliquer pour les retirer des écrans (Échap sur une sortie retire celle-ci seulement)."),
+        (true, 0) => (format!("{} {}", icon::WARNING, said("Vidéo : aucun écran")), theme::WARN, theme::BG_CANVAS, "La vidéo est envoyée, mais aucune sortie n'a d'écran : choisis-en un dans l'inspecteur d'une sortie (onglet Sorties), ou envoie-la à un autre logiciel. Cliquer pour arrêter."),
+        (true, _) => (format!("{} {}", icon::PROJECTOR_SCREEN, said("Vidéo envoyée")), theme::OK, theme::BG_CANVAS, "Les sorties sont affichées sur leurs écrans, ou envoyées à d'autres logiciels. Cliquer pour les arrêter (Échap sur une sortie retire celle-ci seulement)."),
     };
     let hint = if show.video_on && shown > 0 { format!("{hint}\n{shown} sortie(s) affichée(s).") } else { hint.to_owned() };
     let button = ui.add(egui::Button::new(RichText::new(text).color(color)).fill(fill)).on_hover_text(hint);
@@ -678,7 +700,6 @@ pub fn status_bar(ui: &mut Ui, show: &Show, fps: f32, limit: &mut Option<u32>, f
             let (rate, hint) = frame_rate_text(fps, links.slowed_behind);
             let rate = egui::Label::new(rate.small()).sense(Sense::click());
             performances |= ui.add(rate).on_hover_cursor(egui::CursorIcon::PointingHand).on_hover_text(hint).clicked();
-            ui.label(RichText::new(file.0).small().color(file.1));
             let selected = show.selection.len();
             if selected > 0 {
                 ui.label(
@@ -687,6 +708,9 @@ pub fn status_bar(ui: &mut Ui, show: &Show, fps: f32, limit: &mut Option<u32>, f
                         .color(theme::TEXT_MUTED),
                 );
             }
+            // Last, in the room left: a long message is cut, whole on hover,
+            // instead of being written over the lights on the left.
+            ui.add(egui::Label::new(RichText::new(file.0).small().color(file.1)).truncate());
         });
     });
     performances

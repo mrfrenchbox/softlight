@@ -4,9 +4,9 @@
 //! |---|---|---|
 //! | `/softlight/tempo` | one number, 20 to 300 | the tempo, in BPM |
 //! | `/softlight/scene` | one whole number, 1 and up | launch that scene |
-//! | `/softlight/scene/N` | none (or anything) | launch scene N |
+//! | `/softlight/scene/N` | none, or a button: 0 is let go | launch scene N |
 //! | `/softlight/color` | three numbers (a fourth is ignored) | the main colour |
-//! | `/softlight/downbeat` | none | this is the first beat of the bar |
+//! | `/softlight/downbeat` | the same | this is the first beat of the bar |
 //!
 //! Colour numbers: decimals are 0 to 1 (MadMapper's way), whole numbers
 //! 0 to 255; a colour argument (RGBA) also works. Bundles are read
@@ -85,13 +85,20 @@ fn understand(message: &OscMessage) -> Option<Event> {
         "/tempo" => tempo(args),
         "/scene" => scene_number(args.first()?),
         "/color" => color(args),
-        "/downbeat" => Some(Event::Downbeat),
+        // A button says 1 when pressed and 0 when let go: once is enough.
+        "/downbeat" => (!let_go(args)).then_some(Event::Downbeat),
+        _ if let_go(args) => None,
         other => {
             let number = other.strip_prefix("/scene/")?;
             let number: i64 = number.parse().ok()?;
             scene_index(number)
         }
     }
+}
+
+/// Whether `args` are those of a button let go.
+fn let_go(args: &[OscType]) -> bool {
+    args.first().is_some_and(|arg| matches!(arg, OscType::Bool(false)) || number(arg) == Some(0.0))
 }
 
 /// A number argument, as a decimal; not a number is `None`.
@@ -208,6 +215,18 @@ mod tests {
         assert!(decode(&packet("/softlight/scene/0", vec![])).is_empty());
         assert!(decode(&packet("/softlight/scene/abc", vec![])).is_empty());
         assert!(decode(&packet("/softlight/scene/99999999999999999999", vec![])).is_empty());
+    }
+
+    #[test]
+    fn a_button_counts_when_pressed_not_when_let_go() {
+        for pressed in [vec![], vec![OscType::Float(1.0)], vec![OscType::Int(127)], vec![OscType::Bool(true)], vec![OscType::String("go".into())]] {
+            assert_eq!(decode(&packet("/softlight/scene/4", pressed.clone())), vec![Event::Scene(3)]);
+            assert_eq!(decode(&packet("/softlight/downbeat", pressed)), vec![Event::Downbeat]);
+        }
+        for let_go in [OscType::Float(0.0), OscType::Int(0), OscType::Bool(false)] {
+            assert!(decode(&packet("/softlight/scene/4", vec![let_go.clone()])).is_empty());
+            assert!(decode(&packet("/softlight/downbeat", vec![let_go])).is_empty());
+        }
     }
 
     #[test]

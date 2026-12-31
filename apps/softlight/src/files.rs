@@ -452,10 +452,14 @@ impl crate::DesignApp {
             (Question::Recovery { copy, show }, Answer::Recover) => self.recover(&copy, show.as_deref()),
             // The saved show stays: what it could not find is told now.
             (Question::Recovery { .. }, Answer::Ignore) => self.files.question = self.files.waiting_missing.take().map(Question::Missing),
-            (Question::Missing(missing), Answer::SearchFolder) => self.search_missing(missing),
+            (Question::Missing(missing), Answer::SearchFolder) => self.search_missing(missing, None),
+            (Question::Missing(missing), Answer::SearchNearby) => {
+                let nearby = self.files.session.path().and_then(Path::parent).map(Path::to_path_buf);
+                self.search_missing(missing, nearby);
+            }
             // Cancel, or go on without: nothing to do.
-            (Question::Unsaved(_), Answer::Cancel | Answer::Recover | Answer::Ignore | Answer::SearchFolder | Answer::Continue)
-            | (Question::Recovery { .. }, Answer::Save | Answer::DontSave | Answer::Cancel | Answer::SearchFolder | Answer::Continue)
+            (Question::Unsaved(_), Answer::Cancel | Answer::Recover | Answer::Ignore | Answer::SearchFolder | Answer::SearchNearby | Answer::Continue)
+            | (Question::Recovery { .. }, Answer::Save | Answer::DontSave | Answer::Cancel | Answer::SearchFolder | Answer::SearchNearby | Answer::Continue)
             | (Question::Missing(_), Answer::Save | Answer::DontSave | Answer::Cancel | Answer::Recover | Answer::Ignore | Answer::Continue) => {}
         }
     }
@@ -491,7 +495,7 @@ impl crate::DesignApp {
         self.follow_close_request(ctx);
         if let Some(question) = self.files.question.clone() {
             let title = self.files.session.title();
-            if let Some(answer) = crate::dialogs::ask(ctx, &question, &title, self.show.file_actions_allowed()) {
+            if let Some(answer) = crate::dialogs::ask(ctx, &question, &title, (self.show.file_actions_allowed(), self.files.session.path().is_some())) {
                 self.files.question = None;
                 self.answer(ctx, question, answer);
             }

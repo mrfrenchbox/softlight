@@ -5,15 +5,19 @@
 # (.github/workflows/mac.yml). L'installateur qui compile sur le Mac
 # (installer-softlight.command) reste pour ceux qui préfèrent.
 #
-#   packaging/macos/fabriquer-app.sh <dossier release> <dossier de sortie>
+#   packaging/macos/fabriquer-app.sh <dossier release> <dossier de sortie> [Syphon.framework]
 #
-# Les matériaux de l'utilisateur ne sont pas dans l'app : softlight les
-# range dans ~/Library/Application Support/softlight/materiaux
-# (data_paths.rs, rien n'est créé dans l'app). La démo est dans Resources.
+# Sans Syphon (fabriquer-syphon.sh), l'app marche, mais ne partage pas
+# d'image avec les autres logiciels du Mac, et le dit.
+#
+# Les matériaux et les projecteurs de l'utilisateur ne sont pas dans l'app :
+# softlight les range dans ~/Library/Application Support/softlight
+# (data_paths.rs, rien n'est créé dans l'app). La démo et les packs sont dans Resources.
 set -Eeuo pipefail
 
 BUILT="${1:?dossier de la compilation release}"
 OUT="${2:?dossier de sortie}"
+SYPHON="${3:-}"
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 APP="$OUT/softlight.app"
 # Le numéro est celui de l'espace de travail : les programmes le reprennent.
@@ -31,6 +35,15 @@ cp "$BUILT/softlight" "$BUILT/sl-test" "$BUILT/sl-mcp" "$APP/Contents/MacOS/"
 cp -R "$ROOT/apps/softlight/demo" "$APP/Contents/Resources/demo"
 # codesign n'accepte que des programmes et des liens dans MacOS.
 ln -s ../Resources/demo "$APP/Contents/MacOS/demo"
+cp -R "$ROOT/packs" "$APP/Contents/Resources/packs"
+ln -s ../Resources/packs "$APP/Contents/MacOS/packs"
+if [ -n "$SYPHON" ]; then
+    [ -f "$SYPHON/Syphon" ] || { echo "Syphon introuvable : $SYPHON" >&2; exit 1; }
+    mkdir -p "$APP/Contents/Frameworks"
+    ditto "$SYPHON" "$APP/Contents/Frameworks/Syphon.framework"
+else
+    echo "Attention : app fabriquée sans Syphon" >&2
+fi
 
 cat > "$APP/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
@@ -76,6 +89,9 @@ PLIST
 codesign --force --sign - "$APP/Contents/MacOS/sl-test"
 # sl-mcp : le pont entre une IA (Claude) et softlight, lancé par l'IA.
 codesign --force --sign - "$APP/Contents/MacOS/sl-mcp"
+if [ -n "$SYPHON" ]; then
+    codesign --force --sign - "$APP/Contents/Frameworks/Syphon.framework"
+fi
 codesign --force --sign - "$APP"
 codesign --verify --strict "$APP"
 

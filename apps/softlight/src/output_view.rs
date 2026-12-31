@@ -42,9 +42,13 @@ const HANDLES_IN_HEIGHT: f32 = 50.0;
 pub const CORNER_COLORS: [Color32; 4] = [Color32::RED, Color32::GREEN, Color32::BLUE, Color32::YELLOW];
 
 /// Draws output `output` into `target`, on black painted first: for the
-/// preview box, or any place that is not black already.
+/// preview box, or any place that is not black already. A laser's points
+/// are drawn as they are sent.
 pub fn draw(painter: &Painter, scene: &Scene<'_>, output: &Output, target: Rect) {
     painter.with_clip_rect(target).rect_filled(target, CornerRadius::ZERO, Color32::BLACK);
+    if output.kind == OutputKind::Laser {
+        return crate::laser_draw::draw_output(painter, scene.show, output, target);
+    }
     draw_on_black(painter, scene, output, target);
 }
 
@@ -114,7 +118,9 @@ pub fn draw_keystone_handles(painter: &Painter, output: &Output, target: Rect, a
         let radius = if active == Some(i) { size * 1.4 } else { size };
         painter.circle(*corner, radius, CORNER_COLORS[i], Stroke::new(2.0, Color32::WHITE));
         let inward = (middle.to_pos2() - *corner).normalized() * (size * 3.5);
-        let label = format!("{:+.0} ; {:+.0} px", moved.x, moved.y);
+        // A laser has no pixels: thousandths of its field.
+        let unit = if output.kind == OutputKind::Laser { "" } else { " px" };
+        let label = format!("{:+.0} ; {:+.0}{unit}", moved.x, moved.y);
         for (shift, color) in [(Vec2::splat(1.0), Color32::BLACK), (Vec2::ZERO, Color32::WHITE)] {
             painter.text(*corner + inward + shift, Align2::CENTER_CENTER, &label, FontId::proportional(size * 1.3), color);
         }
@@ -194,6 +200,33 @@ impl OutputMapping {
     /// From stage metres to the output's pixels.
     fn stage_to_output(&self, p: Pos2) -> Pos2 {
         self.orient(self.t.to_screen(p))
+    }
+}
+
+/// A laser output's calibration, for its lines: its picture is the square
+/// 0..1 (y down).
+pub struct LaserView {
+    mapping: OutputMapping,
+    keystone: Option<Keystoned>,
+}
+
+impl LaserView {
+    #[must_use]
+    pub fn new(output: &Output) -> Self {
+        let mapping = OutputMapping::new(output, Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0)));
+        Self { keystone: mapping.keystone(output), mapping }
+    }
+
+    /// Where a stage point is in the picture, turned and flipped.
+    #[must_use]
+    pub fn oriented(&self, p: Pos2) -> Pos2 {
+        self.mapping.stage_to_output(p)
+    }
+
+    /// Where a point of the picture is sent, its corners moved.
+    #[must_use]
+    pub fn bent(&self, p: Pos2) -> Option<Pos2> {
+        self.keystone.map_or(Some(p), |k| k.apply(p))
     }
 }
 

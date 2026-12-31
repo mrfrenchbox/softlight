@@ -4,7 +4,10 @@
 //! (`Attribute::Extra1`…), follows its GDTF name to its new rank; what the
 //! new mode has no channel for is forgotten. So a value never drives
 //! another channel than the one it was made for: « Gobo 3 » never becomes
-//! another gobo, nor a programme's value a blade. The intensity, the
+//! another gobo, nor a programme's value a blade. A type corrected in the
+//! editor (same maker, model and mode) keeps the values of every channel
+//! still at its slot, its ranges renamed or moved: it is the same channel
+//! of the same fixture, only better described. The intensity, the
 //! colour, the pixel mapping and the place belong to every fixture: they
 //! stay.
 //!
@@ -57,7 +60,9 @@ impl NewPlaces {
         for (index, element) in elements.iter().enumerate() {
             let Some((was, is)) = element.fixture.and_then(|id| Some((*was.get(&id)?, *is.get(&id)?))) else { continue };
             let change = ((was.fixture_type, was.mode), (is.fixture_type, is.mode));
-            if change.0 == change.1 {
+            // The same place in the list may hold another description
+            // (`Command::ReplaceType`).
+            if change.0 == change.1 && before.types.get(was.fixture_type) == after.types.get(is.fixture_type) {
                 continue;
             }
             let real = |patch: &Patch, fixture: &Fixture| RealType::of_fixture(patch, fixture, is_laser(patch, fixture, element.laser));
@@ -98,7 +103,8 @@ fn places(before: &RealType, after: &RealType) -> Option<Places> {
 /// Whether two types are one mode's channels, whatever else tells them
 /// apart (a laser is offered less than the same fixture that is not).
 fn same_channels(before: &RealType, after: &RealType) -> bool {
-    before.maker == after.maker && before.model == after.model && before.mode == after.mode && before.channels == after.channels && before.extras == after.extras && before.courses == after.courses
+    let same_offer = before.laser != after.laser || before.attributes == after.attributes;
+    same_offer && before.maker == after.maker && before.model == after.model && before.mode == after.mode && before.channels == after.channels && before.extras == after.extras && before.courses == after.courses
 }
 
 /// Where an attribute's values go from one type to another, if anywhere
@@ -116,7 +122,10 @@ fn place_of(attribute: Attribute, before: &RealType, after: &RealType) -> Option
         None => attribute,
     };
     let there = before.attributes.has(attribute) && after.attributes.has(to);
-    (there && same_use(before.courses.get(attribute), after.courses.get(to))).then_some(to)
+    let slot = |of: &RealType, attribute: Attribute| of.slots.get(attribute.index()).copied().flatten();
+    let same_mode = before.maker == after.maker && before.model == after.model && before.mode == after.mode;
+    let same_channel = same_mode && slot(before, attribute).is_some() && slot(before, attribute) == slot(after, to);
+    (there && (same_channel || same_use(before.courses.get(attribute), after.courses.get(to)))).then_some(to)
 }
 
 /// Whether a value does the same thing on two channels: the same functions

@@ -10,11 +10,14 @@ fn wide() -> Output {
 #[test]
 fn only_enabled_outputs_given_a_screen_count_as_shown() {
     let mut show = crate::model::Show::demo(std::path::Path::new("x"), std::path::Path::new("x"));
-    assert_eq!(outputs_on_screens(&show), 0, "the demo starts in preview");
+    assert_eq!(outputs_sent(&show), 0, "the demo starts in preview");
     show.outputs[0].destination = Destination::Monitor(1);
     show.outputs[1].destination = Destination::Window;
     show.outputs[1].enabled = false;
-    assert_eq!(outputs_on_screens(&show), 1);
+    assert_eq!(outputs_sent(&show), 1);
+    show.outputs[0].ndi = true;
+    show.outputs[0].destination = Destination::Preview;
+    assert_eq!(outputs_sent(&show), 1, "the network counts as a screen");
     assert!(!show.video_on, "nothing goes to a screen before the Vidéo button");
 }
 
@@ -300,4 +303,14 @@ fn a_locked_output_keeps_its_zone_when_its_type_changes() {
     assert!(!o.off_real_size());
     o.set_wall(LedWall { pitch_mm: 0.0, ..o.wall() });
     assert!(!o.off_real_size(), "no pitch: any size is right");
+}
+
+#[test]
+fn a_show_from_before_sharing_opens_and_one_that_does_not_use_it_is_written_as_before() {
+    let mut output = Output::new("VP", OutputKind::Projector, Rect::from_min_size(Pos2::ZERO, Vec2::new(16.0, 9.0)), (1920, 1080));
+    let text = serde_json::to_string(&output).unwrap();
+    assert!(!text.contains("ndi") && !text.contains("local"));
+    assert_eq!(serde_json::from_str::<Output>(&text).unwrap(), output);
+    (output.ndi, output.local) = (true, true);
+    assert_eq!(serde_json::from_str::<Output>(&serde_json::to_string(&output).unwrap()).unwrap(), output);
 }

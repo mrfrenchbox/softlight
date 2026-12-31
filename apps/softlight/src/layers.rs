@@ -385,7 +385,7 @@ impl Layers {
         match &media.source {
             Source::File(path) => self.pictures().and_then(|g| g.sources.images.get(path).map(|(t, _)| aspect_of(t.size)).or_else(|| g.sources.videos.aspect(path))).unwrap_or(DRAWN),
             Source::Camera(input) => self.pictures().and_then(|g| g.sources.videos.aspect(input.as_path())).unwrap_or(DRAWN),
-            Source::Shader(_) => DRAWN,
+            Source::Shader(_) | Source::Laser(_) => DRAWN,
         }
     }
 

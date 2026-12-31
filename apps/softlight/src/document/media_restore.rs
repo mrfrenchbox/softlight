@@ -12,6 +12,7 @@
 use std::path::{Component, Path, PathBuf};
 
 use super::{SavedMedia, SavedOrigin};
+use crate::laser_media::Drawing;
 use crate::material_copies::Copies;
 use crate::media::{self, Media, Origin, ShaderSource};
 use crate::missing_files::Missing;
@@ -68,6 +69,15 @@ pub(super) fn restored_media(saved: SavedMedia, materials: &Path, copies: &Copie
                 lost.missing.add_media(path);
             }
             media::from_file(path).unwrap_or_else(|| Media::from_shader(&saved.name, ShaderSource::new(Origin::File(path.clone()), String::new(), 0, None)))
+        }
+        SavedOrigin::Laser(drawing) => {
+            if let Drawing::File(path) = drawing
+                && !path.exists()
+            {
+                lost.warnings.push(format!("dessin laser introuvable : {}", path.display()));
+                lost.missing.add_media(path);
+            }
+            crate::laser_media::media_of(&saved.name, drawing.clone())
         }
     };
     media.name = saved.name;

@@ -1,0 +1,63 @@
+[package]
+name = "sl-share"
+description = "Pictures shared with other programs, live and both ways: NDI over the network, Spout on Windows, Syphon on a Mac"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+# Loads the NDI runtime (and Syphon's framework) while softlight runs, if it
+# is there.
+libloading = "0.8.9"
+sl-video = { path = "../sl-video" }
+
+# Spout: named memory and shared pictures of the graphics card.
+[target.'cfg(windows)'.dependencies]
+windows = { version = "0.62.2", features = [
+    "Win32_Foundation",
+    "Win32_Globalization",
+    "Win32_Graphics_Direct3D",
+    "Win32_Graphics_Direct3D11",
+    "Win32_Graphics_Dxgi",
+    "Win32_Graphics_Dxgi_Common",
+    "Win32_Security",
+    "Win32_System_Memory",
+    "Win32_System_Threading",
+] }
+
+# Syphon: its Objective-C classes, and the pictures they share.
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2 = "0.6.5"
+objc2-core-foundation = "0.3.2"
+objc2-foundation = "0.3.2"
+objc2-io-surface = "0.3.2"
+
+[features]
+# A made-up NDI runtime for the tests; never in softlight itself.
+fake = []
+
+[dev-dependencies]
+# Itself, with its made-up runtime.
+sl-share = { path = ".", features = ["fake"] }
+tempfile = "3.27.0"
+
+# The workspace's own lints, but for `unsafe`: these systems cannot be
+# reached without it. Refused everywhere here too, except in `ndi.rs`,
+# `spout/named.rs`, `spout/card.rs` and `syphon/raw.rs`.
+[lints.rust]
+unsafe_code = "deny"
+missing_debug_implementations = "warn"
+
+[lints.clippy]
+unwrap_used = "deny"
+expect_used = "deny"
+panic = "deny"
+todo = "warn"
+dbg_macro = "warn"
+print_stdout = "warn"
+cast_possible_truncation = "warn"
+cast_sign_loss = "warn"
+undocumented_unsafe_blocks = "deny"

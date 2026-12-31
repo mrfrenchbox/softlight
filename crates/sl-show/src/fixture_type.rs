@@ -9,7 +9,7 @@
 //! resolutions, resting values), by the patch's checks, and by the patch
 //! view and add dialog. `sl-store` saves types with the show.
 
-use crate::functions::{Functions, Wheel};
+use crate::functions::{Functions, Range, Wheel};
 
 /// What a channel controls, named after GDTF attribute families.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -68,12 +68,22 @@ pub enum Attribute {
 /// blackout act on its dimmer.
 pub const CMY_FLAGS: [&str; 3] = ["ColorSub_C", "ColorSub_M", "ColorSub_Y"];
 
+/// How the GDTF names of the light sources softlight does not mix itself
+/// begin (UV, lime, cyan…), kept as `Attribute::Other`.
+const EMITTERS: [&str; 2] = ["ColorAdd_", "ColorRGB_"];
+
 impl Attribute {
     /// Whether this attribute is light output: the master scales it and
-    /// the emergency blackout cuts it.
+    /// the emergency blackout cuts it. A source softlight does not mix
+    /// (`EMITTERS`) is one: without a dimmer before it, nothing else would
+    /// put it out.
     #[must_use]
-    pub const fn is_intensity(&self) -> bool {
-        matches!(self, Self::Dimmer | Self::Red | Self::Green | Self::Blue | Self::White | Self::Amber)
+    pub fn is_intensity(&self) -> bool {
+        match self {
+            Self::Dimmer | Self::Red | Self::Green | Self::Blue | Self::White | Self::Amber => true,
+            Self::Other(name) => EMITTERS.iter().any(|start| name.starts_with(start)),
+            _ => false,
+        }
     }
 }
 
@@ -84,6 +94,11 @@ pub enum Resolution {
     Coarse,
     /// Two channels (coarse then fine), 0..=65535.
     Fine,
+    /// Two channels that do not follow each other, 0..=65535: the coarse
+    /// one at the channel's offset, the fine one at this slot (counted
+    /// like the offset). Many moving heads send Pan, Tilt, then their two
+    /// fine channels.
+    Split(u16),
 }
 
 impl Resolution {
@@ -92,7 +107,16 @@ impl Resolution {
     pub const fn width(self) -> u16 {
         match self {
             Self::Coarse => 1,
-            Self::Fine => 2,
+            Self::Fine | Self::Split(_) => 2,
+        }
+    }
+
+    /// One DMX step on the 16-bit scale: 257 on 8 bits, 1 on 16.
+    #[must_use]
+    pub const fn step(self) -> u16 {
+        match self {
+            Self::Coarse => 257,
+            Self::Fine | Self::Split(_) => 1,
         }
     }
 }
@@ -105,7 +129,7 @@ pub struct Channel {
     pub attribute: Attribute,
     /// Slot from the fixture's address: 0 is the address itself.
     pub offset: u16,
-    /// 8 bits (one slot) or 16 bits (two slots, coarse first).
+    /// 8 bits (one slot) or 16 bits (two slots, side by side or not).
     pub resolution: Resolution,
     /// Value when nothing sets it, 0.0..=1.0 (pan and tilt rest in the
     /// middle, a shutter rests open).
@@ -120,11 +144,43 @@ pub struct Channel {
     pub functions: Functions,
 }
 
+/// The GDTF name of a function that dims.
+const DIMMER: &str = "Dimmer";
+
 impl Channel {
     /// A channel with no functions described: a built-in type's.
     #[must_use]
     pub fn plain(attribute: Attribute, offset: u16, resolution: Resolution, home: Home, cell: u16) -> Self {
         Self { attribute, offset, resolution, home, cell, functions: Functions::default() }
+    }
+
+    /// The slot of its fine byte, on 16 bits.
+    #[must_use]
+    pub const fn fine_slot(&self) -> Option<u16> {
+        match self.resolution {
+            Resolution::Coarse => None,
+            Resolution::Fine => Some(self.offset.saturating_add(1)),
+            Resolution::Split(fine) => Some(fine),
+        }
+    }
+
+    /// Where the light goes from out to full, on a dimmer that does
+    /// something else on the rest of its course (« 0 to 189: dimmer, 190
+    /// to 250: strobe », as cheap PARs often have). `None`: all along.
+    #[must_use]
+    pub fn dimming(&self) -> Option<Range> {
+        let functions = self.functions.all();
+        if self.attribute != Attribute::Dimmer || functions.len() < 2 {
+            return None;
+        }
+        let mut dimming = functions.iter().skip_while(|f| f.attribute != DIMMER).take_while(|f| f.attribute == DIMMER).map(|f| f.range);
+        let first = dimming.next()?;
+        Some(dimming.fold(first, |all, next| Range::new(all.from, all.to.max(next.to))))
+    }
+
+    /// The slots it takes, coarse then fine, counted like its offset.
+    pub fn slots(&self) -> impl Iterator<Item = u16> + use<> {
+        std::iter::once(self.offset).chain(self.fine_slot())
     }
 }
 
@@ -207,10 +263,10 @@ impl Mode {
         }
         let mut used = [false; sl_dmx::DMX_SLOTS];
         for channel in &self.channels {
-            for slot in channel.offset..channel.offset.saturating_add(channel.resolution.width()) {
+            for slot in channel.slots() {
                 let taken = used.get_mut(usize::from(slot)).ok_or(ModeError::BeyondUniverse)?;
                 if *taken {
-                    return Err(ModeError::Overlap { slot: slot + 1 });
+                    return Err(ModeError::Overlap { slot: slot.saturating_add(1) });
                 }
                 *taken = true;
             }
@@ -223,7 +279,7 @@ impl Mode {
     /// instead of wrapping to a tiny footprint.
     #[must_use]
     pub fn footprint(&self) -> u16 {
-        self.channels.iter().map(|c| c.offset.saturating_add(c.resolution.width())).max().unwrap_or(0)
+        self.channels.iter().flat_map(Channel::slots).map(|slot| slot.saturating_add(1)).max().unwrap_or(0)
     }
 
     /// The first channel driving `attribute`, if the mode has one, in
@@ -298,6 +354,21 @@ mod tests {
     }
 
     #[test]
+    fn a_fine_channel_may_sit_apart_from_its_coarse_one() {
+        // Pan, Tilt, Pan fine, Tilt fine.
+        let split = |attribute, offset, fine| Channel::plain(attribute, offset, Resolution::Split(fine), Home::HALF, 0);
+        let head = Mode { name: "M".to_owned(), channels: vec![split(Attribute::Pan, 0, 2), split(Attribute::Tilt, 1, 3)] };
+        assert_eq!((head.check(), head.footprint()), (Ok(()), 4));
+        assert_eq!(head.channels[1].slots().collect::<Vec<_>>(), [1, 3]);
+        let shared = Mode { name: "M".to_owned(), channels: vec![split(Attribute::Pan, 0, 1), split(Attribute::Tilt, 1, 3)] };
+        assert_eq!(shared.check(), Err(ModeError::Overlap { slot: 2 }));
+        let alone = Mode { name: "M".to_owned(), channels: vec![split(Attribute::Pan, 4, 4)] };
+        assert_eq!(alone.check(), Err(ModeError::Overlap { slot: 5 }), "its fine byte on itself");
+        let past = Mode { name: "M".to_owned(), channels: vec![split(Attribute::Pan, 0, 512)] };
+        assert_eq!(past.check(), Err(ModeError::BeyondUniverse));
+    }
+
+    #[test]
     fn a_fine_attribute_takes_two_channels() {
         let m = mode("Standard", &[(Attribute::Pan, Fine, Home::HALF), (Attribute::Tilt, Fine, Home::HALF), (Attribute::Dimmer, Coarse, Home::ZERO)]);
         assert_eq!(m.footprint(), 5);
@@ -312,6 +383,8 @@ mod tests {
         assert!(Attribute::Dimmer.is_intensity());
         assert!(!Attribute::Pan.is_intensity());
         assert!(!Attribute::Shutter.is_intensity());
+        assert!(Attribute::Other("ColorAdd_UV".to_owned()).is_intensity(), "a source of its own");
+        assert!(!Attribute::Other(CMY_FLAGS[0].to_owned()).is_intensity(), "a filter");
     }
 
     #[test]

@@ -95,8 +95,10 @@ impl Gpu {
         let kept = self.thumbs.get(&index).and_then(|thumb| thumb.kept);
         let shot = match &media.source {
             Source::Shader(_) => None,
-            // Drawn once: its file is not read again.
+            // Drawn once: its file is not read again. A laser drawing is
+            // drawn by the view itself.
             Source::File(_) if kept.is_some() => return,
+            Source::Laser(_) => return,
             Source::File(path) => file_shot(assets, path, media.category),
             Source::Camera(input) => seen_shot(assets, input),
         };

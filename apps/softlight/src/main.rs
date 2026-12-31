@@ -65,6 +65,7 @@ mod canvas_draw;
 mod canvas_grab;
 mod canvas_laser;
 mod capture;
+mod channel_test;
 mod curve_editor;
 mod data_paths;
 mod deferred;
@@ -74,12 +75,16 @@ mod discovery;
 mod dmx_output;
 mod dmx_routes;
 mod document;
+mod feedback;
 mod files;
 mod edit_rules;
 mod error_report;
+mod export_3d;
 mod fine_mesh;
 mod fixture_change;
 mod fixture_delete;
+mod fixture_editor;
+mod fixture_library;
 mod fixture_menu;
 mod fixture_models;
 mod fixture_palettes;
@@ -108,6 +113,10 @@ mod isf;
 mod joystick;
 mod keys;
 mod laser;
+mod laser_draw;
+mod laser_media;
+mod laser_media_ui;
+mod laser_output;
 mod laser_ui;
 mod layers;
 mod listen;
@@ -128,6 +137,7 @@ mod motion;
 mod moved;
 #[cfg(test)]
 mod off_screen;
+mod shared_output;
 mod only_one;
 mod output_delay;
 mod output_view;
@@ -158,6 +168,8 @@ mod scenes_ui;
 mod session;
 mod shell;
 mod show_timeline;
+#[cfg(test)]
+mod show_trial;
 mod sidebar;
 mod sound;
 mod sound_menu;
@@ -182,6 +194,7 @@ mod timelines_ui;
 mod video_convert;
 mod video_play;
 mod video_settings;
+mod view_3d;
 mod warp;
 mod widgets;
 
@@ -242,6 +255,10 @@ struct DesignApp {
     osc: osc::Osc,
     /// The « Lien OSC » window.
     osc_view: osc_window::OscView,
+    /// The « Vue 3D » window.
+    view_3d: view_3d::View3d,
+    /// The « Donner mon avis » window (`feedback`).
+    feedback: feedback::FeedbackView,
     /// « Source du tempo »: the tempo heard in the sound, listened to in
     /// the background.
     listen: listen::Listen,
@@ -249,6 +266,8 @@ struct DesignApp {
     sound: sound::Sound,
     /// The timecodes received, that a big timeline may follow.
     timecode: timecode::Timecodes,
+    /// The laser boxes of the « Laser » outputs.
+    lasers: laser_output::LaserLinks,
     /// The real patch: fixture types, fixtures, addresses, destinations.
     patch: sl_show::Show,
     /// The DMX output: off at launch and whenever another show is put in
@@ -307,6 +326,8 @@ struct DesignApp {
     ai: ai_bridge::Bridge,
     /// The pictures kept for the outputs shown with a delay (« Retard »).
     delays: output_delay::Delays,
+    /// The outputs sent over the network.
+    shared: shared_output::SharedOutputs,
 }
 
 /// Pace of the work done while nothing is drawn (the window minimized or
@@ -409,9 +430,12 @@ impl DesignApp {
             remote_view: remote_window::RemoteView::default(),
             osc,
             osc_view: osc_window::OscView::default(),
+            view_3d: view_3d::View3d::default(),
+            feedback: feedback::FeedbackView::default(),
             listen,
             sound,
             timecode,
+            lasers: laser_output::LaserLinks::default(),
             patch,
             dmx: dmx_output::DmxOutput::default(),
             frames: sl_engine::Frames::default(),
@@ -434,6 +458,7 @@ impl DesignApp {
             standing: frame_pace::Standing::default(),
             ai: ai_bridge::Bridge::default(),
             delays: output_delay::Delays::default(),
+            shared: shared_output::SharedOutputs::default(),
         }
     }
 
@@ -445,6 +470,7 @@ impl DesignApp {
         // The output stops (light cut, heads in place): the new show is
         // sent only once the user switches it on again.
         self.dmx.stop();
+        self.lasers.cut();
         self.show = show;
         // Le mode invité et son délai sont des réglages de cet ordinateur,
         // pas du show : on les recopie des préférences à chaque ouverture
@@ -462,6 +488,7 @@ impl DesignApp {
         self.assets = Assets::default();
         self.layers.forget_show();
         self.delays.forget();
+        self.shared.cut();
         self.midi.show_replaced();
         self.pads.show_replaced();
         self.remote.show_replaced();
@@ -522,6 +549,7 @@ impl DesignApp {
             Action::ShowAll => self.canvas.show_all(),
             Action::Help => self.palette.help_open = true,
             Action::Performances => self.perf_view.open = true,
+            Action::Feedback => self.feedback.open = true,
             Action::AddQuad => surfaces::add_surface(show, "quad"),
             Action::DrawQuad => {
                 show.tab = Tab::Surfaces;
@@ -534,6 +562,8 @@ impl DesignApp {
             Action::ToggleOutputCursor => show.aids.on_outputs = !show.aids.on_outputs,
             Action::ImportSvg => svg::import_with_dialog(ctx),
             Action::ExportSvg => svg::export_with_dialog(ctx),
+            Action::View3d => view_3d::ask(ctx),
+            Action::ExportPlan => export_3d::export_with_dialog(ctx),
             Action::Output(action) => outputs::ops::run(ctx, show, action),
             Action::DeleteFixtures => fixture_delete::request(ctx, show.selection.iter().copied()),
             // Answered above.
@@ -658,6 +688,8 @@ impl DesignApp {
         self.performances(&ctx, frame);
         self.remote_window(&ctx);
         self.osc_window(&ctx);
+        self.view_3d.window(&ctx, &self.show, &self.layers);
+        self.feedback_window(&ctx, frame);
         self.timings.lap(perf::Part::Panels);
         if !asking {
             for action in actions {
@@ -730,7 +762,9 @@ impl DesignApp {
     /// softlight ends (the playback thread is already stopped).
     fn exit(&mut self) {
         // Light cut, moving heads left in place, before the window goes.
+        self.lasers.stop();
         self.dmx.stop();
+        self.shared.stop();
         // Ended without the close question (⌘Q, logout): changes kept.
         self.keep_changes_on_exit();
     }

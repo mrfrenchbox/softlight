@@ -184,22 +184,22 @@ impl Element {
     }
 }
 
-/// Puts right the bars a file made impossible (`Bar::repaired`), when a
-/// show opens. One warning for all of them.
+/// Puts right the bars and the mounts a file made impossible
+/// (`Bar::repaired`, `Mount::repaired`), when a show opens. One warning for all of them.
 pub fn repair_bars(elements: &mut [Element]) -> Vec<String> {
     let mut repaired: Vec<String> = Vec::new();
     for element in elements.iter_mut() {
-        let right = element.bar.repaired();
+        let right = (element.bar.repaired(), element.mount.repaired());
         // A value that is not a number never equals itself: put right too.
-        if right != element.bar {
-            element.bar = right;
+        if right != (element.bar, element.mount) {
+            (element.bar, element.mount) = right;
             repaired.push(element.name.clone());
         }
     }
     match repaired.as_slice() {
         [] => Vec::new(),
-        [one] => vec![format!("« {one} » avait un angle ou une taille impossible : remis d'aplomb")],
-        [first, rest @ ..] => vec![format!("« {first} » et {} autre(s) projecteur(s) avaient un angle ou une taille impossible : remis d'aplomb", rest.len())],
+        [one] => vec![format!("« {one} » avait un angle, une taille ou une hauteur impossible : remis d'aplomb")],
+        [first, rest @ ..] => vec![format!("« {first} » et {} autre(s) projecteur(s) avaient un angle, une taille ou une hauteur impossible : remis d'aplomb", rest.len())],
     }
 }
 

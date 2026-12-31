@@ -2,18 +2,40 @@
 
 Écrite le 27 décembre 2026, à la demande de l'utilisateur. **Ce fichier fait foi pour l'ordre du travail.** L'ordre des étapes 2 à 6 est une proposition, à valider par lui. Ce qui a été décidé et fait avant : `vagues/roadmap-2026-12-24.md`. Croquis et pièges dans le code : `vagues/suite-2026-12-26.md`.
 
-**Le constat** : presque tout est codé, presque rien n'est essayé. Au 27 décembre : 2 252 tests réussis, mais aucun compte rendu à l'écran, aucun retour de testeur, et plusieurs fonctions jamais essayées sur du vrai matériel. La suite commence donc par essayer et écouter, pas par ajouter.
+**Changé le 31 décembre 2026 par l'utilisateur** : tout se code maintenant, sans attendre ses essais ; ceux-ci restent les siens (`essai-a-cocher.md`, `essais-materiel.md`). Une session code, une autre relit. L'ordre, une branche par lot, empilées :
+
+| Lot | Quoi | Étape ci-dessous | État |
+|---|---|---|---|
+| 1 | Essai automatique du show complet | 1 | Codé : `vagues/essai-automatique.md` |
+| 2 | Laser comme sortie de projection | 3 | Codé, sauf ShowNET (attend le SDK de Laserworld) : `vagues/laser.md` |
+| 3 | Éditeur de projecteurs et packs à partager | nouveau | Codé, jamais essayé sur un vrai projecteur : `vagues/projecteurs.md` |
+| 4 | Téléphone et contrôleur, sans matériel | 4 | Essayé sans matériel, trois défauts corrigés : `vagues/telephone-et-controleur.md` |
+| 5 | NDI, puis Spout et Syphon | 5 | Les trois codés, dans les deux sens. NDI essayé avec le vrai sur un ordinateur, Spout sur un Windows 11 virtuel, Syphon jamais lancé : `vagues/ndi.md`, `vagues/spout-et-syphon.md` |
+| 6 | Voir le show en 3D | 6 | Vue 3D en direct dans softlight : `vagues/vue-3d.md`. Export MVR codé, jamais ouvert dans BlenderDMX : `vagues/voir-en-3d.md` |
+
+**Le constat du 27 décembre** : presque tout est codé, presque rien n'est essayé. Au 27 décembre : 2 252 tests réussis, mais aucun compte rendu à l'écran, aucun retour de testeur, et plusieurs fonctions jamais essayées sur du vrai matériel. La suite commence donc par essayer et écouter, pas par ajouter.
+
+## Le cap
+
+**Dit par l'utilisateur le 27 décembre** : ne plus avoir besoin de MadMapper, mais pouvoir utiliser les deux ensemble pour ceux qui le veulent.
+
+- **S'en passer** : une soirée entière, préparée et jouée avec softlight seul. À faire : essayer ce qui est codé (étape 1), puis le laser (étape 3).
+- **Jouer ensemble** : le tempo, les scènes et la couleur passent déjà par le lien OSC, jamais essayé avec un vrai MadMapper. Les matériaux ISF sont au même format. Il manque l'image (étape 5).
+
+Une fonction qui sert au premier point passe avant une fonction qui sert au second.
 
 ## En un coup d'œil
 
 | Étape | But | Fini quand | Attend l'utilisateur |
 |---|---|---|---|
 | **1. Essayer et corriger** | Ce qui est codé marche en vrai | Le guide d'essai est coché, les problèmes bloquants sont corrigés | Une séance devant l'écran |
-| **2. Ouvrir aux testeurs** | Donner son avis en une minute | Trois personnes ont essayé et répondu | Son choix pour ceux sans compte GitHub, des photos de soirée |
+| **2. Ouvrir aux testeurs** | Donner son avis en une minute | Trois personnes ont essayé et répondu | Des photos de soirée |
 | **3. Laser** | Le laser comme une sortie de projection, à la MadMapper | Un dessin calé sur la déco, coupé net par le noir | Le modèle du boîtier ILDA, son avis sur un croquis |
 | **4. Téléphone et contrôleur** | Jouer sans la souris | Un show joué au téléphone et au contrôleur MIDI | Une clé de signature, le modèle du contrôleur |
-| **5. Autres sources vidéo** | NDI, Spout, caméra réseau | Sa source à lui joue sur une surface | Laquelle il a vraiment |
+| **5. Images partagées** | L'image passe entre softlight et MadMapper, dans les deux sens | Une image reçue joue sur une surface, une sortie est vue dans MadMapper | Un essai avec un collègue |
 | **6. Voir le show en 3D** | Préparer sans les projecteurs | Le plan s'ouvre dans BlenderDMX | À quoi elle servira d'abord |
+
+**Confirmé le 27 décembre** : la bêta est ouverte à tous, sans choisir les testeurs. softlight reste gratuit et n'est pas à vendre.
 
 Une étape à la fois pour le code. Le croquis d'une étape peut se préparer pendant la précédente.
 
@@ -25,7 +47,7 @@ Une étape à la fois pour le code. Le croquis d'une étape peut se préparer pe
 4. Corriger dans cet ordre : plantage ou noir, show abîmé, fonction qui ne marche pas, gêne.
 5. Publier une bêta corrigée, avec son accord.
 
-Rien de nouveau ne se code pendant cette étape, sauf la fenêtre « Donner mon avis » (étape 2) s'il dit oui.
+~~Rien de nouveau ne se code pendant cette étape.~~ Règle levée par l'utilisateur le 31 décembre.
 
 ## 2. Ouvrir aux testeurs
 
@@ -41,7 +63,7 @@ Rien de nouveau ne se code pendant cette étape, sauf la fenêtre « Donner mon 
 
 En français et en anglais, dans `.github/ISSUE_TEMPLATE/`. Ils n'apparaissent qu'une fois dans `main`, sur GitHub.
 
-### 2.2 « Donner mon avis », dans softlight (croquis, pas codé)
+### 2.2 « Donner mon avis », dans softlight (codé le 27 décembre, à essayer)
 
 Dans le menu ☰ :
 
@@ -52,17 +74,17 @@ Dans le menu ☰ :
 |  +--------------------------------------------+  |
 |  | J'aimerais pouvoir…                        |  |
 |  +--------------------------------------------+  |
-|  Joint : softlight 0.1.0, Linux    [voir tout]   |
+|  Joint : softlight 0.1.0, Linux                  |
 |                                                  |
 |  [ Copier le texte ]     [ Ouvrir sur GitHub ]   |
 +--------------------------------------------------+
 ```
 
-- **Copier le texte** : pour ceux sans compte. Le testeur le colle dans le message qu'il envoie d'habitude.
+- **Copier le texte** : pour ceux sans compte. Choisi par l'utilisateur le 27 décembre. Le testeur le colle dans le message qu'il envoie d'habitude.
 - **Ouvrir sur GitHub** : le bon formulaire, déjà rempli (les champs ont des noms fixes pour ça).
-- Pour un problème : la carte graphique et les dernières erreurs sont proposées en plus, montrées avant de partir. Jamais le show, ni le nom des fichiers sans que le testeur les voie.
-- softlight n'envoie rien tout seul. Refusé en Live : ouvrir un navigateur pendant un show est un risque.
-- Dans le code : `perf_window::report` et `error_report::file` donnent déjà ces informations ; `inspector_library.rs` sait déjà ouvrir un fichier avec le programme du système.
+- Pour un problème : la carte graphique et les dernières erreurs sont proposées en plus, montrées avant de partir, à décocher si on veut. Jamais le show.
+- softlight n'envoie rien tout seul. En Live, « Ouvrir sur GitHub » est grisé : le navigateur viendrait par-dessus le show.
+- Dans le code : `feedback.rs`. Les testeurs l'auront avec la prochaine bêta.
 
 ### 2.3 Ce que devient une demande
 
@@ -83,7 +105,7 @@ Ensuite, avec de vrais utilisateurs : la candidature à Claude for Open Source.
 
 ## 3. Laser
 
-**Décidé le 27 décembre** : une sortie de projection comme un autre écran, à travers laquelle on crée, pas un projecteur DMX de plus. Une session y est consacrée, qui commence par un croquis.
+**Décidé le 27 décembre** : le laser passe avant les images partagées (étape 5). C'est une sortie de projection comme un autre écran, à travers laquelle on crée, pas un projecteur DMX de plus. Une session y est consacrée, qui commence par un croquis.
 
 1. Réfléchir ensemble : quoi projeter d'abord, ce que devient une image une fois tracée en lignes.
 2. La sortie et la sécurité : interrupteur coupé au départ, coupure au noir et à toute erreur, jamais de point immobile à pleine puissance, zones interdites au-dessus du public.
@@ -96,11 +118,16 @@ Point de départ : `vagues/propositions-2026-12-25.md`, section 2. Le laser DMX 
 
 - **Appli Android** : codée, jamais lancée sur un téléphone. L'essayer, puis la signer.
 - **Contrôleur MIDI** : codé, jamais essayé avec un vrai contrôleur.
-- **Lien OSC avec MadMapper** : codé, jamais essayé avec MadMapper.
+- **Lien OSC avec MadMapper** : codé, jamais essayé avec MadMapper. À essayer avec un collègue, sans attendre cette étape : rien à coder.
 
-## 5. Autres sources vidéo
+## 5. Images partagées avec les autres logiciels
 
-NDI, Spout (Windows), Syphon (Mac), caméra réseau. Coder d'abord celle que l'utilisateur a, une seule. En attendant, une caméra virtuelle (OBS par exemple) les fait déjà entrer. Détail : `vagues/propositions-2026-12-25.md`, section 5.
+Spout (Windows), Syphon (Mac), NDI (réseau), dans les deux sens :
+
+- **Recevoir** : l'image de MadMapper, Resolume ou TouchDesigner joue sur une surface de softlight ; une caméra réseau aussi.
+- **Envoyer** : une sortie de softlight devient une source dans l'autre logiciel. Pas prévu avant pour Spout et Syphon ; le cahier des charges le prévoit pour NDI (4.8).
+
+**Le vrai besoin** (27 décembre) : l'utilisateur travaille avec des collègues qui ont MadMapper, sur Mac ou sur Windows selon les jours. Deux ordinateurs, donc **NDI d'abord** : il passe par le réseau et marche sur les deux. Spout et Syphon ne partagent l'image que sur un même ordinateur : ensuite, si besoin. NDI n'est pas libre : softlight ne le livre pas et ne s'en sert que s'il est déjà installé (accord de l'utilisateur, 27 décembre). En attendant, une caméra virtuelle (OBS par exemple) fait déjà entrer une image. Détail : `vagues/propositions-2026-12-25.md`, section 5.
 
 ## 6. Voir le show en 3D
 
@@ -110,6 +137,7 @@ Envoyer le plan à BlenderDMX, choisi le 25 décembre. Gros : softlight devra ga
 
 Proposition, à valider :
 
+- une soirée entière sans avoir besoin de MadMapper ;
 - trois soirées entières sans plantage ni noir, dont une sur un autre ordinateur que ceux de l'utilisateur ;
 - lancé pour de vrai sous Windows, Mac et Linux ;
 - un show enregistré s'ouvre dans toutes les versions suivantes ;
@@ -118,6 +146,6 @@ Proposition, à valider :
 ## Plus tard, ou si des testeurs le demandent
 
 - Petites idées en attente d'un oui : retard du son, alerte de batterie, schéma de la manette, limite de flashs, test canal par canal (`vagues/propositions-2026-12-25.md`, section 7).
-- Import d'Open Fixture Library, de QLC+ et de plans MVR ; éditeur de projecteurs.
+- Import de plans MVR. (L'éditeur de projecteurs et les imports d'Open Fixture Library et de QLC+ sont devenus le lot 3.)
 - Éditeur de matériaux, commandes au clavier, blocs qui réagissent à la caméra, lyres qui suivent une personne, contrôleur sur mesure, éditeur de nœuds.
 - App Mac signée : demande un compte développeur Apple payant.

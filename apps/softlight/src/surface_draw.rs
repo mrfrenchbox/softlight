@@ -39,6 +39,8 @@ pub fn draw_surfaces(painter: &Painter, scene: &Scene<'_>, selected: Option<usiz
             continue;
         }
         draw_surface(painter, scene, index);
+        let playing = scene.show.tried_on(index).unwrap_or_else(|| scene.show.output.media(Setting::SurfaceMedia(index)));
+        crate::laser_draw::draw_on_plan(painter, scene, index, playing);
         if selected == Some(index) {
             draw_selection(painter, surface, scene.t, edit && !surface.locked);
         }

@@ -3,7 +3,7 @@
 //! calibration — test pattern, rotation and flips, level, delay; for a
 //! projector, keystone, soft edges and black level (`projector`); for an
 //! LED wall, its cabinets, pitch and place in its processor's picture
-//! (`led`). The preview at the top is exactly what is sent; a projector's
+//! (`led`); for a laser, its box, speed and forbidden zones (`laser`). The preview at the top is exactly what is sent; a projector's
 //! keystone corners are dragged there (`preview`). At the bottom, the
 //! actions on the whole output, then the picture quality of every surface,
 //! for the whole show.
@@ -13,9 +13,11 @@
 //! preview draws the output's whole picture each frame, with the same
 //! code as the output windows (`output_view::draw`).
 
+mod laser;
 mod led;
 mod preview;
 mod projector;
+mod sharing;
 
 use egui::{RichText, Ui};
 use egui_phosphor::regular as icon;
@@ -48,7 +50,13 @@ pub fn output_panel(ui: &mut Ui, show: &mut Show, index: usize, layers: &Layers,
     let Some(o) = show.outputs.get_mut(index) else { return };
     ui.add(egui::TextEdit::singleline(&mut o.name).desired_width(f32::INFINITY));
     ui.checkbox(&mut o.locked, "Verrouiller le cadre sur le plan");
-    destination(ui, o, monitors, video_on, reshapable);
+    if o.kind == OutputKind::Laser {
+        laser::device(ui, show, index);
+    } else {
+        destination(ui, o, monitors, video_on, reshapable);
+        sharing::sharing(ui, o, video_on, &show.shared_outputs);
+    }
+    let Some(o) = show.outputs.get_mut(index) else { return };
     // Sizes and calibration stay fixed during a show (Live mode).
     ui.add_enabled_ui(editable, |ui| {
         match o.kind {
@@ -56,16 +64,20 @@ pub fn output_panel(ui: &mut Ui, show: &mut Show, index: usize, layers: &Layers,
                 ui.add_enabled_ui(reshapable, |ui| resolution(ui, o, monitors));
             }
             OutputKind::LedScreen => led::wall(ui, o, monitors, reshapable),
+            OutputKind::Laser => {}
         }
         calibration(ui, o, reshapable);
     });
     ui.add_enabled_ui(editable, |ui| match show.outputs.get(index).map(|o| o.kind) {
         Some(OutputKind::Projector) => projector::calibration(ui, show, index),
         Some(OutputKind::LedScreen) => led::projector_leftovers(ui, show, index),
+        Some(OutputKind::Laser) => laser::zones(ui, show, index),
         None => {}
     });
     actions(ui, show, index);
-    quality(ui, show);
+    if output.kind != OutputKind::Laser {
+        quality(ui, show);
+    }
 }
 
 /// « Vidéoprojecteur » or « Écran LED »: changes the type, keeping the
@@ -210,7 +222,8 @@ fn choose_destination(o: &mut Output, chosen: Destination, monitors: &[Monitor],
 }
 
 /// What the output does now, and its colour: shown on its screen, ready
-/// but waiting for the "Vidéo" button, or not assigned to a screen.
+/// but waiting for the "Vidéo" button, or not assigned to a screen (the
+/// network then says how it is doing, `network`).
 fn sending_state(o: &Output, video_on: bool) -> (String, egui::Color32) {
     let assigned = o.enabled && o.destination != Destination::Preview;
     match (assigned, video_on) {
@@ -292,7 +305,15 @@ fn calibration(ui: &mut Ui, o: &mut Output, reshapable: bool) {
         ui.checkbox(&mut s.flip_h, "Miroir horizontal").on_hover_text("Image retournée de gauche à droite. Rétroprojection : projecteur derrière l'écran.");
         ui.checkbox(&mut s.flip_v, "Miroir vertical").on_hover_text("Image retournée de haut en bas. Projecteur accroché à l'envers : Rotation 180°, pas un miroir.");
     });
-    slider(ui, "Luminosité", &mut s.brightness, 0.0..=1.0, "Pour égaliser des projecteurs de puissances différentes");
+    let (power, tip) = if kind == OutputKind::Laser { ("Puissance", "Ce que le laser donne au plus. Commence bas pour caler, monte ensuite.") } else { ("Luminosité", "Pour égaliser des projecteurs de puissances différentes") };
+    slider(ui, power, &mut s.brightness, 0.0..=1.0, tip);
+    if kind == OutputKind::Laser {
+        // Neither a delay nor a graphics card's picture: lines, sent at once.
+        if turned {
+            o.fit_region_to_aspect();
+        }
+        return;
+    }
     ui.horizontal(|ui| {
         label(ui, "Retard");
         ui.add(egui::DragValue::new(&mut s.latency_ms).range(0..=crate::output_delay::MAX_LATENCY_MS).clamp_existing_to_range(false).suffix(" ms")).on_hover_text(

@@ -1,8 +1,9 @@
 //! Where softlight finds the folders it reads at run time: the media of the
-//! demonstration show (`demo`) and the user's own ISF materials
-//! (`materiaux`).
+//! demonstration show (`demo`), the fixture packs that come with it
+//! (`packs`), the user's own ISF materials (`materiaux`) and fixture types
+//! (`projecteurs`).
 //!
-//! A portable copy (the release zip) keeps both folders next to the
+//! A portable copy (the release zip) keeps these folders next to the
 //! program, so it works on any computer. A program run from the project
 //! (`cargo run`, with or without `--release`) has no such folders next to
 //! it and uses the project's own: a debug build knows where it was built;
@@ -11,8 +12,8 @@
 //! A release build never carries the path of the computer it was built on,
 //! which means nothing elsewhere. A release program put where it cannot
 //! write (no `materiaux` next to it, and none can be made) keeps the user's
-//! materials in the user's own softlight folder instead; the demonstration
-//! media are then simply absent.
+//! materials and fixtures in the user's own softlight folder instead; the
+//! demonstration media and the packs are then simply absent.
 //! The answer is worked out once, the first time a show is built or opened,
 //! on the window's thread.
 
@@ -31,6 +32,18 @@ const PROJECT_MATERIALS: Option<&str> = Some(concat!(env!("CARGO_MANIFEST_DIR"),
 /// A release build does not carry the place it was built at.
 #[cfg(not(debug_assertions))]
 const PROJECT_MATERIALS: Option<&str> = None;
+/// The user's fixture types at the top of the project.
+#[cfg(debug_assertions)]
+const PROJECT_FIXTURES: Option<&str> = Some(concat!(env!("CARGO_MANIFEST_DIR"), "/../../projecteurs"));
+/// A release build does not carry the place it was built at.
+#[cfg(not(debug_assertions))]
+const PROJECT_FIXTURES: Option<&str> = None;
+/// The packs that come with softlight, at the top of the project.
+#[cfg(debug_assertions)]
+const PROJECT_PACKS: Option<&str> = Some(concat!(env!("CARGO_MANIFEST_DIR"), "/../../packs"));
+/// A release build does not carry the place it was built at.
+#[cfg(not(debug_assertions))]
+const PROJECT_PACKS: Option<&str> = None;
 /// The demonstration media, from the project's top folder.
 const SAMPLES_IN_PROJECT: &str = "apps/softlight/demo";
 /// The application's sources, from the project's top folder: with the
@@ -43,6 +56,10 @@ const LEVELS_TO_PROJECT: usize = 3;
 pub const SAMPLES_FOLDER: &str = "demo";
 /// Name of the user's materials folder next to the program.
 pub const MATERIALS_FOLDER: &str = "materiaux";
+/// Name of the user's fixture library next to the program.
+pub const FIXTURES_FOLDER: &str = "projecteurs";
+/// Name of the folder of the packs that come with softlight.
+pub const PACKS_FOLDER: &str = "packs";
 
 /// The folder holding the demonstration show's images and videos.
 #[must_use]
@@ -57,6 +74,21 @@ pub fn samples() -> &'static Path {
 pub fn materials() -> &'static Path {
     static FOUND: OnceLock<PathBuf> = OnceLock::new();
     FOUND.get_or_init(|| locate(MATERIALS_FOLDER, PROJECT_MATERIALS, MATERIALS_FOLDER, user_folder(MATERIALS_FOLDER)))
+}
+
+/// The folder holding the user's fixture library.
+#[must_use]
+pub fn fixtures() -> &'static Path {
+    static FOUND: OnceLock<PathBuf> = OnceLock::new();
+    FOUND.get_or_init(|| locate(FIXTURES_FOLDER, PROJECT_FIXTURES, FIXTURES_FOLDER, user_folder(FIXTURES_FOLDER)))
+}
+
+/// The folder holding the fixture packs that come with softlight: read
+/// only, maybe absent.
+#[must_use]
+pub fn packs() -> &'static Path {
+    static FOUND: OnceLock<PathBuf> = OnceLock::new();
+    FOUND.get_or_init(|| locate(PACKS_FOLDER, PROJECT_PACKS, PACKS_FOLDER, None))
 }
 
 /// The places one folder may be, in the order `choose` tries them.

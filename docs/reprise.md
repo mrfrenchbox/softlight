@@ -1,8 +1,21 @@
 # Reprendre le projet
 
-État au 27 décembre 2026. À lire au début d'une nouvelle discussion, après `CLAUDE.md`. À mettre à jour (ou à effacer) quand ce n'est plus vrai.
+État au 31 décembre 2026. À lire au début d'une nouvelle discussion, après `CLAUDE.md`. À mettre à jour (ou à effacer) quand ce n'est plus vrai.
 
 ## Où on en est
+
+**31 décembre 2026 : tout se code, sans attendre les essais** (décision de l'utilisateur). Ordre et état des lots : le tableau en haut de `docs/roadmap.md`. Une branche par lot, empilées, enregistrées sur le PC seulement : l'envoi sur GitHub attend son oui, `main` et les versions publiées aussi. Une autre session relit.
+
+- **Lot 1**, `suite/essai-automatique` (copie `~/softlight-wt/essai-automatique`) : fait, voir `docs/vagues/essai-automatique.md`.
+- **Lot 2**, `suite/laser` (copie `~/softlight-wt/laser`), partie du lot 1 : codé, jamais essayé sur un laser, voir `docs/vagues/laser.md`. Canevas au **format 9**. ShowNET pas écrit : attend le SDK de Laserworld.
+- **Lot 3**, `suite/projecteurs` (copie `~/softlight-wt/projecteurs`), partie du lot 2 : codé, voir `docs/vagues/projecteurs.md`. Fichier de show au **format 5** (patch) : mettre le PC et le Mac à jour ensemble.
+- **Lot 4**, `suite/telephone-et-controleur` (copie `~/softlight-wt/telephone`), partie du lot 3 : voir `docs/vagues/telephone-et-controleur.md`. Fiche pour un collègue : `docs/fiche-madmapper.md`.
+- **Lot 5**, `suite/ndi-spout-syphon` (copie `~/softlight-wt/ndi`), partie du lot 4 : NDI dans les deux sens. Voir `docs/vagues/ndi.md`.
+- **Lot 6**, `suite/voir-en-3d` (copie `~/softlight-wt/trois-d`), partie du lot 5 : le plan part en fichier MVR pour BlenderDMX. Voir `docs/vagues/voir-en-3d.md` et `docs/fiche-3d.md`.
+- **Suite des lots 5 et 6**, `suite/spout-et-syphon` (copie `~/softlight-wt/partage`), partie du lot 6, **contient tout** : Spout et Syphon à côté de NDI (`docs/vagues/spout-et-syphon.md`), vue 3D en direct (`docs/vagues/vue-3d.md`).
+- **Attend l'utilisateur** : `docs/essai-a-cocher.md` (un quart d'heure à l'écran) et `docs/essais-materiel.md`.
+
+La suite de cette page date du 27 décembre.
 
 **Tout est dans `main` depuis le 26 décembre 2026**, à la demande de l'utilisateur (« mets tout à jour ») : la nuit et la suite du 25 décembre (`nuit/…`, `suite/finitions`), fusionnées en une fois pour pouvoir revenir en arrière d'un seul coup. `main` d'avant : `001a130`. Contrôle complet avant la fusion : 2 117 tests réussis, 0 échec, `clippy` sans avertissement, la version Windows compile.
 
@@ -36,7 +49,7 @@
 
 **Bêta du 27 décembre** : étiquette `beta-2026-12-27`, Windows, Mac et Linux (`packaging/linux/`, `.github/workflows/linux.yml`), fabriquées par GitHub depuis `main`.
 
-**Prochain travail** : étape 1 de `docs/roadmap.md` (réécrite le 27 décembre), l'essai avec lui puis les corrections. Étape 2, les testeurs : trois formulaires GitHub écrits (`.github/ISSUE_TEMPLATE/`) ; la fenêtre « Donner mon avis » est un croquis (2.2) qui attend son oui. Rien de nouveau ne se code sans l'accord de l'utilisateur (`CLAUDE.md`).
+**Prochain travail** : étape 1 de `docs/roadmap.md` (réécrite le 27 décembre), l'essai avec lui puis les corrections. Étape 2 : les trois formulaires sont en ligne ; la fenêtre « Donner mon avis » (`feedback.rs`) est codée sur la branche `suite/donner-mon-avis`, vérifiée par les tests et en images, à essayer avec lui avant la fusion. Ensuite le laser, qui attend le modèle de son boîtier ILDA et ce qu'il veut projeter d'abord, puis NDI. Rien de nouveau ne se code sans l'accord de l'utilisateur (`CLAUDE.md`).
 
 **Attend l'utilisateur** :
 

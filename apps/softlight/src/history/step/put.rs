@@ -12,7 +12,7 @@
 
 use super::*;
 use crate::output_window::{Monitor, ScreenId, find_screens, wanted_screen};
-use crate::outputs::Destination;
+use crate::outputs::{Destination, OutputKind};
 
 impl Step {
     /// Whether every place it names is there, going `way`: always, unless
@@ -48,7 +48,15 @@ impl Step {
             .map(|(s, v)| Kept { setting: *s, value: v.clone(), held: show.held_by_hand(*s) })
             .collect();
         show.renumber_playing(&places);
+        let lasers = |show: &Show| show.outputs.iter().filter(|o| o.kind == OutputKind::Laser).cloned().collect::<Vec<_>>();
+        let before = show.laser_on.then(|| lasers(show));
         self.put_lists(show, way);
+        // A zone, a power or a box of before: nothing goes on lit there
+        // until a human has looked.
+        let cut = before.is_some_and(|before| before != lasers(show));
+        if cut {
+            show.cut_lasers();
+        }
         self.put_live(show, &places, way);
         for kept in std::mem::replace(&mut self.gone, dropped) {
             show.live.set(kept.setting, kept.value);
@@ -58,6 +66,7 @@ impl Step {
         self.put_parts(show, patch, way);
         let mut notes = self.put_library(show, way);
         notes.extend(self.put_screens(show, monitors, way));
+        notes.extend(cut.then(|| "réglages d'une sortie laser changés : lasers coupés, vérifie puis rallume".to_owned()));
         // Fixtures put back with the modes, the labels and the laser marks
         // they had then: the mirror of the patch is built again.
         if self.elements.is_some() || self.patch.is_some() {
@@ -167,7 +176,12 @@ impl Step {
     fn put_library(&mut self, show: &mut Show, way: Way) -> Vec<String> {
         for change in &self.media {
             if let Some(media) = show.library.get_mut(change.index) {
-                // The shader as last read stays: only the show's settings change.
+                // The shader as last read stays: only the show's settings
+                // change. A laser text is the show's own: it goes back too.
+                if media.laser().is_some() {
+                    *media = change.media.to(way).clone();
+                    continue;
+                }
                 let (source, category) = (media.source.clone(), media.category);
                 *media = change.media.to(way).clone();
                 (media.source, media.category) = (source, category);

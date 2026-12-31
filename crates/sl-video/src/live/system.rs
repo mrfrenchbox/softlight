@@ -14,7 +14,7 @@ use std::ffi::OsString;
 use std::io::BufReader;
 use std::path::Path;
 
-use super::Wanted;
+use super::{Wanted, Way};
 use crate::ffmpeg::{pipe, program};
 
 /// The size asked for when nobody chose one: every webcam has it, and it is
@@ -30,6 +30,8 @@ const LINUX_DEVICES: &str = "/sys/class/video4linux";
 /// A camera or a capture card of this computer.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Device {
+    /// How it is reached.
+    pub way: Way,
     /// Its name, as the system gives it.
     pub name: String,
     /// Where it is plugged in, in the system's own words; empty when it
@@ -44,7 +46,14 @@ impl Device {
     #[doc(hidden)]
     #[must_use]
     pub fn made_up(name: &str, place: &str) -> Self {
-        Self { name: name.to_owned(), place: place.to_owned(), opened_by: String::new() }
+        Self { way: Way::Plugged, name: name.to_owned(), place: place.to_owned(), opened_by: String::new() }
+    }
+
+    /// The source `name` of another program: known by its name alone, and
+    /// never opened by a `LiveReader`.
+    #[must_use]
+    pub fn shared(way: Way, name: String) -> Self {
+        Self { way, name, place: String::new(), opened_by: String::new() }
     }
 }
 
@@ -222,7 +231,7 @@ fn linux_device(folder: &Path) -> Option<(u32, Device)> {
     let name = line("name").filter(|name| !name.is_empty())?;
     // The USB port, such as « 1-4:1.0 »; nothing for a made-up camera.
     let place = last_name(std::fs::canonicalize(folder.join("device"))).unwrap_or_default();
-    Some((number, Device { name, place, opened_by: format!("/dev/video{number}") }))
+    Some((number, Device { way: Way::Plugged, name, place, opened_by: format!("/dev/video{number}") }))
 }
 
 /// `line` without the « [dshow @ 0x…] » it starts with.
@@ -252,7 +261,7 @@ fn directshow_devices(lines: &[String]) -> Vec<Device> {
             kept = if gives.is_empty() { cameras } else { gives.contains("video") || gives.contains("none") };
             if kept {
                 // A « : » would start the name of a microphone.
-                found.push(Device { name: name.to_owned(), place: String::new(), opened_by: name.replace(':', "_") });
+                found.push(Device { way: Way::Plugged, name: name.to_owned(), place: String::new(), opened_by: name.replace(':', "_") });
             }
         }
     }
@@ -273,7 +282,7 @@ fn avfoundation_devices(lines: &[String]) -> Vec<Device> {
             && number.parse::<u32>().is_ok()
             && !name.starts_with("Capture screen")
         {
-            found.push(Device { name: name.trim().to_owned(), place: String::new(), opened_by: number.to_owned() });
+            found.push(Device { way: Way::Plugged, name: name.trim().to_owned(), place: String::new(), opened_by: number.to_owned() });
         }
     }
     found

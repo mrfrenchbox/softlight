@@ -22,7 +22,8 @@
 //! « Autres canaux » list are in `color.rs`; the palettes line of four
 //! sections in `palettes.rs`; the confirmed control commands (reset…) in
 //! `controls.rs`; a fixed fixture selected alone gets « Sur le plan »
-//! (`plan_shape.rs`: angle, length, pixel order). Since the Palettes panel
+//! (`plan_shape.rs`: angle, length, pixel order); « En 3D », folded, says
+//! how the selected fixtures are hung (`mount_section.rs`). Since the Palettes panel
 //! (`tiles_ui.rs`) plays the looks, the rows of every channel but the
 //! intensity and the shutter are kept under « Valeurs manuelles », for
 //! channel tests. A selection of lasers has them in a « Laser » section
@@ -69,6 +70,8 @@ pub(crate) mod thumbnails;
 mod palettes;
 /// « Sur le plan »: angle, length and pixel order of a fixed fixture.
 mod plan_shape;
+/// « En 3D »: height, hung or standing, for the 3D export.
+mod mount_section;
 /// What is pinned at the top: rows and sections, this computer's.
 pub mod pins;
 
@@ -129,6 +132,7 @@ pub fn fixtures_panel(ui: &mut Ui, show: &mut Show, patch: &mut sl_show::Show, p
     if let [index] = selected[..] {
         plan_shape::section(ui, show, index);
     }
+    folding_section(ui, "en-3d", "En 3D", false, None, |ui| mount_section::section(ui, show, &selected));
     section_header(ui, "Mémoriser", None);
     if ui
         .button(format!("{}  Nouvelle cue avec ces réglages", icon::LIGHTNING))

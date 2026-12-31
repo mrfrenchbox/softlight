@@ -22,8 +22,17 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - name: Compilation
         run: cargo build --release -p softlight -p sl-test -p sl-mcp
+      - name: Syphon
+        run: packaging/macos/fabriquer-syphon.sh target/release/Frameworks
+      # Aller et retour par le vrai Syphon : le seul endroit où il s'essaie
+      # sans avoir de Mac. L'exemple cherche Syphon dans ../Frameworks.
+      # S'il échoue, pas de version : l'application proposerait Syphon sans
+      # qu'il marche.
+      - name: Essai de Syphon
+        timeout-minutes: 5
+        run: cargo run --release -p sl-share --example share_trial -- local both
       - name: Application et zip
-        run: packaging/macos/fabriquer-app.sh target/release dist
+        run: packaging/macos/fabriquer-app.sh target/release dist target/release/Frameworks/Syphon.framework
       - uses: actions/upload-artifact@v4
         with:
           name: softlight-mac

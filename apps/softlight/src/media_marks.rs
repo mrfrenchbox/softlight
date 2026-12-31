@@ -78,6 +78,7 @@ fn key(media: &Media) -> String {
     match &media.source {
         Source::File(path) => format!("fichier:{}", path.to_string_lossy()),
         Source::Camera(input) => format!("camera:{}|{}", input.device.name, media.name),
+        Source::Laser(laser) => format!("laser:{:?}", laser.drawing),
         Source::Shader(shader) => match &shader.origin {
             Origin::BuiltIn(name) => format!("integre:{name}|{}", media.name),
             Origin::File(path) => format!("materiau:{}|{}", path.file_name().unwrap_or_default().to_string_lossy(), media.name),

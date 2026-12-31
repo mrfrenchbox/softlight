@@ -289,3 +289,46 @@ fn whatever_plays_in_between_no_value_ever_reaches_another_channel() {
         }
     }
 }
+
+#[test]
+fn a_forbidden_zone_undone_cuts_the_lasers() {
+    use crate::outputs::{OutputKind, Zone, ops};
+    let mut bench = Bench::demo();
+    ops::run(&egui::Context::default(), &mut bench.show, ops::OutputAction::SetKind(1, OutputKind::Laser));
+    assert!(bench.look());
+    let mut laser = bench.show.outputs[1].laser_box();
+    laser.zones.push(Zone::LOW);
+    bench.show.outputs[1].laser = Some(laser);
+    assert!(bench.look());
+    bench.show.light_lasers();
+    assert!(bench.show.laser_on);
+    let zones = bench.show.outputs[1].laser_box().zones.len();
+    bench.undo();
+    assert!(bench.show.outputs[1].laser_box().zones.len() < zones);
+    assert!(!bench.show.laser_on);
+}
+
+#[test]
+fn the_words_of_a_laser_text_and_a_laser_output_are_undone_and_redone() {
+    use crate::laser_media::{Drawing, media_of};
+    use crate::outputs::{OutputKind, ops};
+    let mut bench = Bench::demo();
+    let kind = bench.show.outputs[1].kind;
+    ops::run(&egui::Context::default(), &mut bench.show, ops::OutputAction::SetKind(1, OutputKind::Laser));
+    assert!(bench.look());
+    bench.show.library.push(media_of("Texte", Drawing::Text("AVANT".to_owned())));
+    let index = bench.show.library.len() - 1;
+    assert!(bench.look());
+    bench.show.library[index].source = media_of("Texte", Drawing::Text("APRÈS".to_owned())).source;
+    assert!(bench.look());
+    let words = |bench: &Bench| bench.show.library[index].laser().map(|l| l.drawing.clone());
+    bench.undo();
+    assert_eq!(words(&bench), Some(Drawing::Text("AVANT".to_owned())));
+    bench.redo();
+    assert_eq!(words(&bench), Some(Drawing::Text("APRÈS".to_owned())));
+    bench.undo();
+    bench.undo();
+    bench.undo();
+    assert_eq!(bench.show.outputs[1].kind, kind);
+    assert!(bench.show.library.iter().all(|m| m.laser().is_none()), "the drawings go with the output that brought them");
+}

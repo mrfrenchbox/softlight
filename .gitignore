@@ -7,12 +7,14 @@
 !/spikes/gdtf-import/Generic@RGBW8@test.gdtf
 
 # Built portable zips (packaging/New-ReleaseZip.ps1 builds into
-# target-portable/ and writes into release/) and the user's own materials:
-# not source
+# target-portable/ and writes into release/) and the user's own materials
+# and fixtures: not source
 /target-portable/
 /release/
 /materiaux/*
 !/materiaux/.gitkeep
+/projecteurs/*
+!/projecteurs/.gitkeep
 
 # Claude: worktrees and local settings stay out, the shared settings (Ponytail plugin) are kept
 /.claude/*
