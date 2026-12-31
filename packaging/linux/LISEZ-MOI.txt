@@ -16,12 +16,13 @@ INSTALLER
 SANS INSTALLER
 - Lance ./softlight/softlight. Garde le dossier « demo » à côté.
 
-BOÎTIER SUNLITE (SIUDI-DMX OUT)
+BOÎTIERS USB : SUNLITE (SIUDI-DMX OUT), LASERS HELIOS ET LASERCUBE
 - L'installateur propose d'autoriser son accès. À la main :
      sudo cp softlight/70-softlight.rules /etc/udev/rules.d/
      sudo udevadm control --reload
   puis débranche et rebranche le boîtier.
-- « sl-test usb » (dans le dossier softlight) liste les boîtiers.
+- « sl-test usb » (dans le dossier softlight) liste les boîtiers DMX ; les boîtiers
+  laser se cherchent dans softlight (sortie « Laser », « Chercher »).
 
 VIDÉOS
 - Les vidéos HAP marchent tout de suite. Les autres (H.264, ProRes...)

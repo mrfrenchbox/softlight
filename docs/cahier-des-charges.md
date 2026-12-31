@@ -210,7 +210,7 @@ Dans cet ordre :
 2. Entrées vidéo en direct (NDI, Spout sur Windows, Syphon sur Mac, webcams, cartes de capture, caméras IP) et blocs réactifs à la caméra prêts à l'emploi.
 3. Visualiseur 3D (faisceaux, gobos, brouillard), dans un programme séparé ; calibrage des lyres dans l'espace et presets de position « point du plateau ».
 4. Suivi de personne par les lyres à partir de la caméra (s'appuie sur les points 2 et 3).
-5. Laser (Ether Dream, Helios, IDN, LaserCube ; fichiers ILDA), avec son onglet, ses surfaces laser, et piloté par les mêmes scènes et cues. Mêmes outils que pour la vidéo : dessin point par point, découpes (zones interdites, par exemple au-dessus du public) qui suivent la surface laser, et curseur visible dans le faisceau pour caler les formes sur le décor.
+5. Laser (codé le 31 décembre 2026, jamais essayé sur un laser ; sans onglet à part : une sortie « Laser » et des dessins laser posés sur les surfaces ordinaires, voir `vagues/laser.md`) : Laser (Ether Dream, Helios, IDN, LaserCube ; fichiers ILDA), avec son onglet, ses surfaces laser, et piloté par les mêmes scènes et cues. Mêmes outils que pour la vidéo : dessin point par point, découpes (zones interdites, par exemple au-dessus du public) qui suivent la surface laser, et curseur visible dans le faisceau pour caler les formes sur le décor.
 6. Contrôleur sur mesure, puis éditeur de nœuds façon TouchDesigner.
 
 ## 7. Base technique

@@ -316,6 +316,8 @@ Avec la case **Pixel mapping** de l'inspecteur (section Couleur), un projecteur 
 
 ## Lasers
 
+Deux façons de piloter un laser : **en DMX**, comme un projecteur (ci-dessous) ; ou **comme une sortie de projection**, à travers un boîtier laser (« Projeter au laser », plus bas). Le bouton « Laser » du haut commande les deux.
+
 Un laser de soirée piloté en DMX (motifs, couleurs, taille, rotation, position) s'ajoute comme un projecteur et se règle dans les scènes, les cues et les timelines comme les autres. **softlight n'est pas un dispositif de sécurité** : garde la clé ou l'arrêt d'urgence du laser à portée de main, suis sa notice et les règles du lieu, et ne vise jamais le public ni les yeux.
 
 - **L'ajouter** : Ajouter des projecteurs, puis le type intégré « Laser DMX générique » ou **Fichier GDTF…**. Le type intégré a 4 modes : compare le tableau des canaux affiché sous le formulaire avec la notice du laser (même ordre, mêmes valeurs) ; sinon, choisis un autre mode. « C'est un laser » se coche tout seul quand le nom du type contient « laser » ou que le fichier GDTF décrit un laser ; sinon, coche-le toi-même. Un laser arrive dans Fixes, dans une petite boîte sur le plan.
@@ -337,6 +339,30 @@ Un laser de soirée piloté en DMX (motifs, couleurs, taille, rotation, position
 - L'IA voit si les lasers sont allumés et règle un laser comme les autres projecteurs, mais elle ne peut jamais allumer l'interrupteur.
 
 **Le premier essai** : laser posé, faisceau vers un mur ou le plafond, personne devant, clé à portée de main. Vérifie que rien ne sort tant que l'interrupteur est coupé, puis que le laser s'éteint au noir et au master à 0, et qu'il reste éteint une fois le noir levé. Après un plantage de softlight ou de l'ordinateur, un boîtier réseau peut garder la dernière trame : c'est la clé du laser qui l'éteint à coup sûr.
+
+### Projeter au laser
+
+> Écrit et vérifié par des tests et des images le 31 décembre 2026. **Jamais essayé sur un vrai laser.**
+
+Le laser devient une sortie, à côté des vidéoprojecteurs : il trace en lignes les dessins posés sur les surfaces de sa zone.
+
+1. Onglet **Sorties**, bouton **Laser**. Un cadre carré arrive sur le plan : c'est ce que le laser peut atteindre. Place-le sur la déco.
+2. Onglet **Médias** : les dessins laser sont là (Contour de la surface, Cercle, Carré et polygones, Étoile, Ligne, Vague), avec **Texte laser** et **Ajouter** pour un fichier `.ild`. Pose-les sur une surface, comme une vidéo.
+3. L'inspecteur règle le dessin : couleur ou arc-en-ciel, défilé, apparition (il se dessine, ou une traînée), pulse, taille, angle, rotation. Tout suit le tempo, et se garde dans les scènes, les cues et les timelines.
+4. Dans l'inspecteur de la sortie, **Chercher** trouve les boîtiers branchés : Helios et LaserCube en USB, Ether Dream, LaserCube et les boîtiers IDN sur le réseau. Sans boîtier, l'aperçu montre exactement ce qui serait tracé.
+5. Cale les coins dans l'aperçu, comme le trapèze d'un vidéoprojecteur ; la mire « Grille » aide.
+6. Le bouton **Laser**, en haut, l'allume, après la même question que pour un laser DMX.
+
+- **Le faisceau est coupé** au lancement, à l'ouverture d'un show, au noir, au master à 0, si softlight se fige, et dès qu'un boîtier ne répond plus : dans ce dernier cas, tous les lasers sont coupés et il faut les rallumer à la main. Un boîtier branché pendant que le laser est allumé reste éteint : coupe puis rallume.
+- **Une sortie neuve est à 20 % de puissance** (« Puissance »). Un faisceau immobile n'est jamais envoyé à pleine puissance.
+- **Zones interdites** : le faisceau n'y va jamais. Le bouton propose le tiers du bas du champ. Elles restent en place quand tu bouges les coins. Aucune n'est posée d'office.
+- **Vitesse** : le nombre de points par seconde que les miroirs savent suivre, d'après la notice du laser (« 30K » : 30 000).
+- **Scintillement** : plus il y a de traits, moins le dessin est retracé souvent. L'inspecteur dit combien de fois par seconde, et prévient avant que l'œil le voie. Un texte court vaut mieux qu'une phrase.
+- Un trait n'est pas une image : les effets, le cadrage, la fusion, les bords adoucis et les couleurs de l'image n'y changent rien. L'opacité, les découpes, les masques et la déformation de la surface, oui. Un vidéoprojecteur ne montre pas les dessins laser.
+- **Laser avec ShowNET** : pas encore. Le programme de Laserworld pour s'y brancher n'est pas libre, il faut le lui demander. Un tel laser se pilote en DMX, ou par son entrée ILDA avec un des boîtiers ci-dessus.
+- **Linux** : un boîtier USB demande une autorisation, que l'installateur propose (`70-softlight.rules`).
+
+**softlight n'est pas un dispositif de sécurité.** Les zones interdites et les coupures sont des aides ; la clé, l'arrêt d'urgence et les réglages du laser restent la vraie protection.
 
 ## Envoyer le DMX
 
@@ -840,6 +866,7 @@ La règle de priorité du cahier des charges (4.9) : ce que tu règles à la mai
 - Depuis le 26 novembre 2026, le patch est au **format 4** (les fonctions, plages nommées et roues des fichiers GDTF, avec les images des gobos : le show reste complet sur une autre machine, sans le fichier GDTF) et le canevas au **format 5** (les palettes). Les anciens shows s'ouvrent et envoient le même DMX ; leurs types gardent leurs curseurs en pour cent. Un softlight plus ancien refuse un show enregistré par cette version : **mets à jour le PC et le Mac ensemble.**
 - Depuis le 26 décembre 2026, le canevas est au **format 7** : tubes tournés et étirés, banques, enchaînement auto, cues tenues, boutons de la manette, lasers, caméras, volume du son des vidéos et grandes timelines. Un softlight plus ancien (dont les versions d'essai Windows du 20 décembre et Mac du 25 décembre) refuse un show enregistré par cette version, au lieu d'en effacer une partie sans rien dire : **mets à jour le PC et le Mac ensemble.** Les shows enregistrés avant s'ouvrent avec tout ce qu'ils contiennent.
 - Depuis le 27 décembre 2026, le canevas est au **format 8** (les surfaces tournées à la main). La bêta du 26 décembre refuse un show enregistré par cette version : **mets tous tes ordinateurs à jour ensemble.** Les shows d'avant s'ouvrent ici avec tout ce qu'ils contiennent.
+- Depuis le 31 décembre 2026, le canevas est au **format 9** (sorties et dessins laser). Les bêtas de décembre refusent un show enregistré par cette version : **mets tous tes ordinateurs à jour ensemble.** Les shows d'avant s'ouvrent ici avec tout ce qu'ils contiennent.
 - Les shows plus anciens s'ouvrent normalement : spots et wash arrivent dans Lyres, avec leur profil, et le plateau fait 20 × 12 m.
 - Un show abîmé ou modifié à la main est remis d'aplomb à l'ouverture (timeline trop longue, clé de timeline impossible, groupe absent, taille de plateau impossible, projecteur à une position impossible ramené à 0, profil inconnu lu comme spot hybride), et un message dit ce qui a été corrigé.
 

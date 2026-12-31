@@ -46,7 +46,7 @@ pub fn open(id: String) -> Open {
 fn in_french(error: &laser_dac::Error) -> String {
     use laser_dac::Error as E;
     match error {
-        E::PermissionDenied(_) if cfg!(target_os = "linux") => "Linux refuse l'accès au boîtier USB : il faut une règle udev (voir l'aide « Laser »)".to_owned(),
+        E::PermissionDenied(_) if cfg!(target_os = "linux") => "Linux refuse l'accès au boîtier USB : installe la règle 70-softlight.rules (LISEZ-MOI.txt), puis rebranche-le".to_owned(),
         E::PermissionDenied(_) => "l'accès au boîtier est refusé".to_owned(),
         E::Disconnected(_) | E::Stopped => "boîtier introuvable ou débranché".to_owned(),
         E::InvalidConfig(why) => format!("réglage refusé par le boîtier : {why}"),

@@ -7,6 +7,7 @@
 **31 décembre 2026 : tout se code, sans attendre les essais** (décision de l'utilisateur). Ordre et état des lots : le tableau en haut de `docs/roadmap.md`. Une branche par lot, empilées, enregistrées sur le PC seulement : l'envoi sur GitHub attend son oui, `main` et les versions publiées aussi. Une autre session relit.
 
 - **Lot 1**, `suite/essai-automatique` (copie `~/softlight-wt/essai-automatique`) : fait, voir `docs/vagues/essai-automatique.md`.
+- **Lot 2**, `suite/laser` (copie `~/softlight-wt/laser`), partie du lot 1 : codé, jamais essayé sur un laser, voir `docs/vagues/laser.md`. Canevas au **format 9**. ShowNET pas écrit : attend le SDK de Laserworld.
 - **Attend l'utilisateur** : `docs/essai-a-cocher.md` (un quart d'heure à l'écran) et `docs/essais-materiel.md`.
 
 La suite de cette page date du 27 décembre.

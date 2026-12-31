@@ -7,7 +7,7 @@
 | Lot | Quoi | Étape ci-dessous | État |
 |---|---|---|---|
 | 1 | Essai automatique du show complet | 1 | Codé : `vagues/essai-automatique.md` |
-| 2 | Laser comme sortie de projection | 3 | À faire |
+| 2 | Laser comme sortie de projection | 3 | Codé, sauf ShowNET (attend le SDK de Laserworld) : `vagues/laser.md` |
 | 3 | Éditeur de projecteurs et packs à partager | nouveau | À faire |
 | 4 | Téléphone et contrôleur, sans matériel | 4 | À faire |
 | 5 | NDI, puis Spout et Syphon | 5 | À faire |

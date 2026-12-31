@@ -9,6 +9,7 @@ Tenue à jour à chaque lot. Le code et ses tests n'attendent pas ces essais ; e
 | Lyre | pan et tilt dans le bon sens, gobos et couleurs bien nommés ; le noir éteint sans la faire bouger | |
 | Tubes LED | le premier pixel est du bon côté, l'image suit leur place | |
 | Laser, en DMX ou Art-Net | type « Laser ShowNET » : comparer chaque canal à la notice, **faisceau vers un mur** ; interrupteur laser, puis le noir | |
+| Laser, comme sortie de projection (boîtier Helios, Ether Dream, LaserCube ou IDN) | **d'abord sans laser au bout, ou la clé sur arrêt** : « Chercher » trouve le boîtier. Puis faisceau vers un mur, à 20 % : un cercle est rond et stable ; le noir, puis le câble débranché, l'éteignent net et il ne se rallume pas seul ; rien ne passe dans une zone interdite ; un texte court se lit | |
 | Téléphone | la page de la télécommande par le QR code ; l'appli Android | |
 | Contrôleur MIDI | un bouton lance une scène, un curseur règle une intensité, les voyants suivent | |
 | MadMapper, avec un collègue | le lien OSC, dans les deux sens | |
