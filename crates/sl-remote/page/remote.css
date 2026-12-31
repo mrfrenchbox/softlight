@@ -66,3 +66,15 @@ footer { position: fixed; inset: auto 0 0; max-width: 760px; margin: auto; paddi
 
 .ask { position: fixed; inset: 0; z-index: 5; display: grid; place-items: center; padding: 20px; background: #000a; }
 .ask > div { background: var(--card); border: 1px solid var(--edge); border-radius: 16px; padding: 20px; max-width: 380px; }
+
+/* A phone lying down: everything at the bottom on one line, or the cells
+   would have a single row left. */
+@media (orientation: landscape) and (max-height: 500px) {
+  main { padding-bottom: 88px; }
+  main, footer { max-width: none; }
+  /* Beside the camera's notch, not under it. */
+  main, footer { padding-left: max(12px, env(safe-area-inset-left)); padding-right: max(12px, env(safe-area-inset-right)); }
+  footer { display: flex; align-items: center; gap: 12px; }
+  footer > * { flex: 1; margin: 0; }
+  .row > .go { min-height: 48px; padding: 2px 12px; font-size: 20px; }
+}

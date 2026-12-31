@@ -1,7 +1,8 @@
 //! Serves the phone's page with a made-up show, to look at it in a browser
 //! without softlight: `cargo run -p sl-remote --example page` prints the
 //! address and the code, then every order received. Ctrl+C ends it. Its
-//! lasers start lit, so the page shows « Couper les lasers ».
+//! lasers start lit, so the page shows « Couper les lasers ». Another port
+//! may follow (`-- 8799`): a softlight already open holds the usual one.
 
 #![allow(clippy::print_stdout)] // a tool read in a terminal
 
@@ -10,8 +11,12 @@ use std::time::Duration;
 use sl_remote::{Event, Order, Server};
 
 fn main() -> Result<(), String> {
-    let server = Server::start(sl_remote::DEFAULT_PORT, Vec::new(), None)?;
-    println!("http://127.0.0.1:{}", sl_remote::DEFAULT_PORT);
+    let port = match std::env::args().nth(1) {
+        Some(text) => text.parse().map_err(|_| format!("« {text} » n'est pas un port"))?,
+        None => sl_remote::DEFAULT_PORT,
+    };
+    let server = Server::start(port, Vec::new(), None)?;
+    println!("http://127.0.0.1:{port}");
     println!("code {}", server.code());
     let (mut scene, mut blackout, mut auto, mut master, mut laser) = (1, false, false, 0.8, true);
     loop {
