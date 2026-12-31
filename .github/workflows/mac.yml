@@ -26,8 +26,9 @@ jobs:
         run: packaging/macos/fabriquer-syphon.sh target/release/Frameworks
       # Aller et retour par le vrai Syphon : le seul endroit où il s'essaie
       # sans avoir de Mac. L'exemple cherche Syphon dans ../Frameworks.
-      - name: Essai de Syphon (pas pour une version)
-        if: ${{ !startsWith(github.ref, 'refs/tags/v') }}
+      # S'il échoue, pas de version : l'application proposerait Syphon sans
+      # qu'il marche.
+      - name: Essai de Syphon
         timeout-minutes: 5
         run: cargo run --release -p sl-share --example share_trial -- local both
       - name: Application et zip

@@ -53,7 +53,7 @@ struct Trial {
 
 /// The show file asked for.
 fn asked() -> PathBuf {
-    std::env::var_os("SOFTLIGHT_SHOW").map_or_else(|| PathBuf::from(std::env::var_os("HOME").unwrap()).join("softlight-show-public/Show demo softlight.softlight"), PathBuf::from)
+    std::env::var_os("SOFTLIGHT_SHOW").map_or_else(|| std::env::home_dir().expect("no home folder: give SOFTLIGHT_SHOW").join("softlight-show-public/Show demo softlight.softlight"), PathBuf::from)
 }
 
 /// `name` as a file's name.

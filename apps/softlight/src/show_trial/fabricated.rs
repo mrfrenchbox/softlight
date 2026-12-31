@@ -6,7 +6,7 @@ use std::path::Path;
 
 use sl_show::{Address, Fixture, FixtureId, Position, builtin};
 
-use super::{Bench, canvas_text, checks, open, saved_and_opened};
+use super::{Bench, Opened, canvas_text, checks, open, saved_and_opened};
 use crate::fixtures::{Attribute, AttributeEffect, Wave};
 use crate::model::{Kind, Show, attr_setting};
 use crate::outputs::{LaserBox, Output, Zone};
@@ -115,4 +115,32 @@ fn a_saved_show_opens_the_same_and_playing_changes_nothing_but_what_is_live() {
         play(&mut bench, "joué", 30);
     }
     assert!(bench.show.scenes == scenes && bench.show.cues == cues, "playing changes no scene and no cue");
+}
+
+/// Files the published betas really wrote (their demonstration, three
+/// patched fixtures added), kept in `document/anciens/`: this version must
+/// open them for ever. Never a show of a user.
+#[test]
+fn the_files_of_the_published_betas_open_play_and_are_saved_again() {
+    for (name, cues) in [("beta-2026-12-26.softlight", 4), ("beta-2026-12-27.softlight", 4)] {
+        let kept = Path::new(env!("CARGO_MANIFEST_DIR")).join("src/document/anciens").join(name);
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join(name);
+        std::fs::copy(kept, &path).unwrap();
+        let Opened { mut session, show, patch, warnings, .. } = open(&path, dir.path()).unwrap();
+        // The demonstration's pictures were not there when it was saved.
+        assert!(warnings.is_empty(), "{name}: {warnings:?}");
+        assert_eq!((show.surfaces.len(), show.scenes.len(), show.cues.len()), (5, 5, cues), "{name}");
+        let names: Vec<&str> = patch.patch().fixtures.iter().map(|f| f.name.as_str()).collect();
+        assert_eq!(names, ["PAR 1", "Lyre 1", "Laser 1"], "{name}");
+        assert!(!show.laser_on && show.has_laser(), "{name}: a laser stays one, dark");
+        let mut bench = Bench::new(show, patch);
+        for scene in 0..bench.show.scenes.len() {
+            bench.show.launch_scene(scene);
+            play(&mut bench, &format!("{name}, scène {scene}"), 20);
+        }
+        let again = saved_and_opened(&mut session, &bench.show, &bench.patch, &path);
+        assert!(again.warnings.is_empty(), "{name}: {:?}", again.warnings);
+        assert_eq!(again.patch.patch(), bench.patch.patch(), "{name}");
+    }
 }

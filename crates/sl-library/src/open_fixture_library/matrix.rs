@@ -31,7 +31,9 @@ struct Pixel {
 impl Matrix {
     fn pixels(&self) -> Vec<Pixel> {
         let named = self.pixel_keys.iter().enumerate().flat_map(|(z, rows)| rows.iter().enumerate().flat_map(move |(y, row)| row.iter().enumerate().filter_map(move |(x, key)| Some(Pixel { key: key.clone()?, at: [x, y, z] }))));
-        let [across, down, deep] = self.pixel_count.unwrap_or_default();
+        // No pixel along one side is no pixel at all, however many the
+        // others say; and no side is longer than what is read.
+        let [across, down, deep] = self.pixel_count.filter(|sides| !sides.contains(&0)).unwrap_or_default().map(|side| side.min(MAX_PIXELS));
         // One line of pixels is numbered, a grid says both numbers.
         let name = move |at: [usize; 3]| {
             let [x, y, z] = at.map(|v| v + 1);

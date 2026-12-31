@@ -38,4 +38,4 @@
 - **Un défaut trouvé et corrigé ainsi** : le noir de fin n'arrivait pas. L'image était annoncée avant d'être écrite.
 - **NDI** : son essai est maintenant `cargo run --release -p sl-share --example share_trial -- ndi both`.
 - **Attend du matériel** : une vraie carte graphique, deux cartes dans un même PC, Resolume, MadMapper, OBS.
-- **Syphon** : `mac.yml` fait l'aller et retour sur un Mac de GitHub, une fois la branche envoyée. Le sens de l'image (haut et bas) est à vérifier avec un vrai logiciel.
+- **Syphon** : n'a encore **jamais tourné**. `mac.yml` fait l'aller et retour sur un Mac de GitHub, quand on lance ce travail à la main ou pour une version. S'il échoue, la version Mac n'est pas fabriquée. Le sens de l'image (haut et bas) est à vérifier avec un vrai logiciel.

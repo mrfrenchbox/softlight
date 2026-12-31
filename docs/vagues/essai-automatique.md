@@ -50,6 +50,6 @@ Les 22 images par seconde vues pendant une soirée ne sont pas reproduites ici :
 - Le son, le tempo suivi à l'oreille, les contrôleurs et le téléphone sont débranchés.
 - Une image sur quatre est calculée pendant qu'une scène joue, pour aller plus vite ; le DMX est vérifié à chaque fois.
 
-## Idée notée, pas codée
+## Idée notée, codée depuis
 
-Un show déplacé avec son dossier demande toujours où sont ses médias. softlight pourrait chercher d'abord dans le dossier du show.
+Un show déplacé avec son dossier demande toujours où sont ses médias. Depuis, le bouton « Les chercher pour moi » cherche dans le dossier du show.

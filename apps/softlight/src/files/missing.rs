@@ -60,6 +60,9 @@ impl crate::DesignApp {
     }
 }
 
+/// Choices told on the status line, at most.
+const MOST_NOTES: usize = 2;
+
 /// The status line after a search.
 fn report(found: &Found) -> String {
     let mut parts = Vec::new();
@@ -76,6 +79,7 @@ fn report(found: &Found) -> String {
     if still > 0 {
         parts.push(format!("{still} toujours introuvable(s)"));
     }
+    parts.extend(found.notes.iter().take(MOST_NOTES).cloned());
     parts.extend(found.errors.iter().map(|e| format!("copie impossible, {e}")));
     parts.join(" · ")
 }
@@ -91,9 +95,10 @@ mod tests {
             media: vec![("a.mp4".into(), "b/a.mp4".into())],
             still: Missing { materials: vec!["eclair.fs".to_owned()], media: Vec::new() },
             errors: Vec::new(),
+            notes: vec!["2 fichiers « a.mp4 », pris : b/a.mp4".to_owned()],
         };
         let line = report(&found);
-        assert!(line.contains("1 matériau(x) retrouvé(s)") && line.contains("1 image(s) ou vidéo(s)") && line.contains("1 toujours introuvable(s)"), "{line}");
+        assert!(line.contains("1 matériau(x) retrouvé(s)") && line.contains("1 image(s) ou vidéo(s)") && line.contains("1 toujours introuvable(s)") && line.contains("pris : b/a.mp4"), "{line}");
         assert!(report(&Found::default()).starts_with("Rien retrouvé"));
     }
 }

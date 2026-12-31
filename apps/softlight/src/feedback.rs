@@ -256,7 +256,7 @@ fn serve(ctx: &egui::Context, view: &mut FeedbackView, asked: Asked) {
         Asked::GitHub => {
             let (address, whole) = view.address();
             ctx.open_url(egui::OpenUrl::new_tab(address));
-            if whole { "Formulaire ouvert dans le navigateur. Rien n'est envoyé avant ton clic là-bas." } else { "Texte trop long pour remplir le formulaire : il est copié, colle-le dedans." }
+            if whole { "Formulaire ouvert dans le navigateur, déjà rempli : GitHub reçoit ce texte. Rien n'est publié avant ton clic là-bas." } else { "Texte trop long pour remplir le formulaire : il est copié, colle-le dedans." }
         }
     });
 }

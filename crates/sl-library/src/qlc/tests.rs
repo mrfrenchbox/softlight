@@ -118,3 +118,11 @@ fn what_is_not_a_definition_is_refused() {
 fn every_definition_of_the_library() {
     crate::trial::every_sheet("qxf");
 }
+
+#[test]
+fn a_sheet_that_unfolds_is_refused_and_the_usual_document_type_is_not() {
+    let sheet = |head: &str| format!("<?xml version=\"1.0\"?>{head}<FixtureDefinition><Manufacturer>M</Manufacturer><Model>P</Model><Type>Dimmer</Type><Channel Name=\"Dimmer\" Preset=\"IntensityDimmer\"/><Mode Name=\"1\"><Channel Number=\"0\">Dimmer</Channel></Mode></FixtureDefinition>");
+    assert!(parse(&sheet("<!DOCTYPE FixtureDefinition>")).is_ok());
+    let why = parse(&sheet("<!DOCTYPE FixtureDefinition [<!ENTITY a \"aaaa\">]>")).unwrap_err();
+    assert!(why.to_string().contains("entités"), "{why}");
+}

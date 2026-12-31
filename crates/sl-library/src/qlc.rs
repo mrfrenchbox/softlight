@@ -44,6 +44,11 @@ struct ChannelSheet {
 /// Reads a definition's text.
 pub fn parse(xml: &str) -> Result<Sheet, LibraryError> {
     let unreadable = |e: &dyn std::fmt::Display| LibraryError::Unreadable(format!("fiche QLC+ : {e}"));
+    // The document type its files begin with is taken, not what one can
+    // make of it: a few bytes that unfold into gigabytes.
+    if xml.contains("<!ENTITY") {
+        return Err(unreadable(&"elle contient des entités, qu'aucune vraie fiche n'utilise"));
+    }
     let options = roxmltree::ParsingOptions { allow_dtd: true, ..roxmltree::ParsingOptions::default() };
     let document = Document::parse_with_options(xml.trim_start_matches('\u{feff}'), options).map_err(|e| unreadable(&e))?;
     let fixture = document.root_element();

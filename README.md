@@ -38,7 +38,8 @@ software, written in Rust, for Windows, macOS (Apple Silicon) and Linux.
 
 Among the USB boxes, only the Sunlite SIUDI-DMX OUT has been tried on real
 hardware. MIDI controllers, lasers, timecode and the OSC link have not been
-tried on real hardware yet. Reports are very welcome.
+tried on real hardware yet. Spout has only been tried on a virtual Windows PC,
+NDI on a single computer, and Syphon not with another program yet. Reports are very welcome.
 
 ## Download
 

@@ -35,10 +35,11 @@ Un pack vient d'inconnus : tailles et nombres bornés, aucun chemin de l'archive
 - **Fichier de show : patch au format 5.** Les anciens shows s'ouvrent (testé) ; un softlight plus ancien refuse un show enregistré par celui-ci. PC et Mac à mettre à jour ensemble.
 - Corriger un type garde les valeurs des canaux restés à la même place.
 - Les projecteurs intégrés à softlight se copient, ils ne se corrigent pas.
-- Rien ne s'efface : une fiche retirée ou corrigée laisse son fichier à côté.
+- Une fiche retirée laisse son fichier à côté. Une fiche corrigée laisse à côté sa toute première version ; les versions entre les deux ne sont pas gardées.
 - Un obturateur repose sur « ouvert » dès que ses plages disent où : sinon le projecteur resterait noir.
 - Licence proposée pour un pack : CC0. Notre pack garde celle de softlight (GPLv3).
-- La Hero Spot 90 est marquée « essayée » : son mode 16 canaux a servi en soirée en décembre. Son mode 6 canaux, jamais ; la carte le dit.
+- La Hero Spot 90 n'est pas marquée « essayée » : son mode 16 canaux a servi en soirée en décembre, son mode 6 canaux jamais. La description du pack le dit.
+- « Essayer les canaux » s'arrête pour de bon dès que son panneau n'est plus là, en Live, ou à l'ouverture d'un show : il faut le relancer.
 
 ## Vérifié, vu, à essayer
 

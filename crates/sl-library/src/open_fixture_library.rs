@@ -33,6 +33,8 @@ use wheels::Wheels;
 /// Slots of a mode read at most: one more than fit, so that a mode that is
 /// too long is refused, not cut.
 const MAX_SLOTS: usize = sl_dmx::DMX_SLOTS + 1;
+/// Names of pixels' channels kept at most: far more than a real sheet has.
+const MOST_NAMES: usize = 100_000;
 
 /// An object whose order matters (`serde_json` sorts its maps).
 #[derive(Debug)]
@@ -262,7 +264,10 @@ impl<'a> Index<'a> {
             index.switching.extend(switched_by(sheet).into_iter().map(|(alias, key)| (alias.to_owned(), key.to_owned())));
         }
         for pixel in fixture.matrix.every_key() {
-            for (key, sheet) in &fixture.template_channels {
+            if index.pixels.len() + index.switching.len() > MOST_NAMES {
+                break;
+            }
+            for (key, sheet) in fixture.template_channels.iter().take(MAX_SLOTS) {
                 index.switching.extend(switched_by(sheet).into_iter().map(|(alias, key)| (alias.replace(PIXEL, &pixel), key.replace(PIXEL, &pixel))));
                 for (byte, name) in std::iter::once(key).chain(&sheet.fine_channel_aliases).enumerate() {
                     index.pixels.insert(name.replace(PIXEL, &pixel), (key, sheet, byte, pixel.clone()));

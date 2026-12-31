@@ -336,6 +336,20 @@ mod tests {
     }
 
     #[test]
+    fn a_show_whose_types_have_endless_names_still_opens() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("noms.softlight");
+        let mut show = detailed();
+        let hero = show.data.patch.types.last_mut().unwrap();
+        hero.wheels[0].name = "é".repeat(5_000);
+        hero.wheels[0].slots[0].name = "a".repeat(5_000);
+        save(&path, &show).unwrap();
+        let loaded = load(&path).unwrap();
+        let name = &loaded.data.patch.types.last().unwrap().wheels[0].name;
+        assert!(name.len() > 1_000 && show.data.patch.types.last().unwrap().wheels[0].name.starts_with(name.as_str()));
+    }
+
+    #[test]
     fn a_show_saved_before_named_ranges_opens_with_its_types_as_before() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("format3.softlight");

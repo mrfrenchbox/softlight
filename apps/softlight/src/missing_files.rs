@@ -45,7 +45,7 @@ impl Missing {
     /// The material file at `path` is missing (once per file name: variants
     /// of a material share its file).
     pub fn add_material(&mut self, path: &Path) {
-        let name = path.file_name().map_or_else(|| path.display().to_string(), |n| n.to_string_lossy().into_owned());
+        let name = file_name(path);
         if !self.materials.contains(&name) {
             self.materials.push(name);
         }
@@ -70,6 +70,19 @@ pub struct Found {
     pub still: Missing,
     /// Files found but not copied, and why.
     pub errors: Vec<String>,
+    /// Which one was taken when several files had the name.
+    pub notes: Vec<String>,
+}
+
+/// The parts of a path, whichever system it was written on: a show made on
+/// Windows opens on a Mac.
+fn parts(path: &Path) -> Vec<String> {
+    path.to_string_lossy().split(['/', '\\']).filter(|p| !p.is_empty()).map(str::to_owned).collect()
+}
+
+/// The file's own name in `path`.
+fn file_name(path: &Path) -> String {
+    parts(path).pop().unwrap_or_else(|| path.display().to_string())
 }
 
 /// Looks for what `missing` lists in `folder` (and below it), copying the
@@ -80,7 +93,7 @@ pub fn search(missing: &Missing, folder: &Path, materials: &Path) -> Found {
     let index = index_of(folder);
     let mut found = Found::default();
     for name in &missing.materials {
-        match index.get(&name.to_lowercase()) {
+        match pick(&index, Path::new(name), &mut found.notes) {
             Some(source) => match copy_in(source, materials, name) {
                 Ok(()) => found.materials.push(name.clone()),
                 Err(e) => {
@@ -92,7 +105,7 @@ pub fn search(missing: &Missing, folder: &Path, materials: &Path) -> Found {
         }
     }
     for path in &missing.media {
-        match path.file_name().and_then(|n| index.get(&n.to_string_lossy().to_lowercase())) {
+        match pick(&index, path, &mut found.notes) {
             Some(there) => found.media.push((path.clone(), there.clone())),
             None => found.still.media.push(path.clone()),
         }
@@ -124,13 +137,29 @@ pub fn apply(show: &mut Show, found: &Found) {
     }
 }
 
-/// The files under `folder` by lower-case file name, the first found
-/// (in name order) for a name. Hidden files and links are left out.
-fn index_of(folder: &Path) -> HashMap<String, PathBuf> {
-    let mut index = HashMap::new();
+/// The file for `wanted`: of those with its name, the one whose folders
+/// are the most like its own, the first (in name order) when none is; said
+/// in `notes` when there was a choice.
+fn pick<'a>(index: &'a HashMap<String, Vec<PathBuf>>, wanted: &Path, notes: &mut Vec<String>) -> Option<&'a PathBuf> {
+    let name = file_name(wanted);
+    let files = index.get(&name.to_lowercase())?;
+    let kept = parts(wanted);
+    let alike = |file: &Path| parts(file).iter().rev().zip(kept.iter().rev()).take_while(|(a, b)| a.to_lowercase() == b.to_lowercase()).count();
+    // `max_by_key` gives the last of equals: from the end, the first.
+    let best = files.iter().rev().max_by_key(|file| alike(file))?;
+    if files.len() > 1 {
+        notes.push(format!("{} fichiers « {name} », pris : {}", files.len(), best.display()));
+    }
+    Some(best)
+}
+
+/// The files under `folder` by lower-case file name, in name order. Hidden
+/// files and links are left out.
+fn index_of(folder: &Path) -> HashMap<String, Vec<PathBuf>> {
+    let mut index: HashMap<String, Vec<PathBuf>> = HashMap::new();
     for file in files_under(folder, MAX_DEPTH, MAX_ENTRIES).files {
         let Some(name) = file.file_name().map(|n| n.to_string_lossy().to_lowercase()) else { continue };
-        index.entry(name).or_insert(file);
+        index.entry(name).or_default().push(file);
     }
     index
 }
@@ -145,8 +174,13 @@ fn copy_in(source: &Path, materials: &Path, name: &str) -> std::io::Result<()> {
     // since the show opened.
     match std::fs::OpenOptions::new().write(true).create_new(true).open(&target) {
         Ok(mut to) => {
-            std::io::copy(&mut from, &mut to)?;
-            to.flush()
+            let copied = std::io::copy(&mut from, &mut to).and_then(|_| to.flush());
+            if copied.is_err() {
+                // Half a file would be taken for the whole one next time.
+                drop(to);
+                let _ = std::fs::remove_file(&target);
+            }
+            copied
         }
         Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => Ok(()),
         Err(e) => Err(e),
@@ -211,6 +245,19 @@ mod tests {
         assert_eq!(found.media, [(PathBuf::from("/disparu/clip.mp4"), stick.path().join("videos/clip.mp4"))]);
         assert_eq!(found.still, missing(&[], &["/disparu/photo.png"]));
         assert_eq!(std::fs::read_dir(mine.path()).unwrap().count(), 0, "nothing copied");
+    }
+
+    #[test]
+    fn a_show_made_on_windows_finds_its_files_and_the_right_one_of_two() {
+        let (stick, mine) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+        write(&stick.path().join("ancien/clip.mp4"), "vieille");
+        write(&stick.path().join("Projet/videos/clip.mp4"), "bonne");
+        write(&stick.path().join("seul.mp4"), "seule");
+        let paths = [r"D:\Shows\projet\videos\clip.mp4", r"D:\Shows\seul.mp4"];
+        let found = search(&missing(&[], &paths), stick.path(), mine.path());
+        assert_eq!(found.media, [(PathBuf::from(paths[0]), stick.path().join("Projet/videos/clip.mp4")), (PathBuf::from(paths[1]), stick.path().join("seul.mp4"))]);
+        assert_eq!(found.notes.len(), 1, "the choice is said: {:?}", found.notes);
+        assert!(found.notes[0].contains("2 fichiers « clip.mp4 »"));
     }
 
     #[test]

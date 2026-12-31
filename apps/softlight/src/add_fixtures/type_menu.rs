@@ -149,9 +149,10 @@ pub fn about(found: &Found) -> String {
         None => modes,
         Some(card) => {
             let by = if card.author.is_empty() { String::new() } else { format!(" de {}", card.author) };
-            let tried = if card.tested { "essayé sur le vrai matériel" } else { "pas essayé sur le vrai matériel" };
+            let tried = if card.tested { "essayé sur le vrai matériel" } else { "pas entièrement essayé sur le vrai matériel" };
             let licence = if card.licence.is_empty() { String::new() } else { format!("\nLicence {}", card.licence) };
-            format!("{modes}\nPack « {} »{by}, {tried}{licence}", card.name)
+            let about = if card.description.is_empty() { String::new() } else { format!("\n{}", card.description) };
+            format!("{modes}\nPack « {} »{by}, {tried}{about}{licence}", card.name)
         }
     }
 }
@@ -237,7 +238,7 @@ mod tests {
         let lyre = found("Hero Spot 90", None).sheet.fixture_type;
         assert!(matches("", &lyre) && matches("spot marque", &lyre) && matches("90", &lyre));
         assert!(!matches("spot 91", &lyre));
-        assert!(about(&found("X", Some("Pack"))).contains("Quelqu'un, pas essayé"));
+        assert!(about(&found("X", Some("Pack"))).contains("Quelqu'un, pas entièrement essayé"));
     }
 
     #[test]

@@ -159,3 +159,19 @@ fn sheets_that_say_nothing_usable_are_refused_with_a_reason() {
 fn every_sheet_of_the_library() {
     crate::trial::every_sheet("json");
 }
+
+/// Sheets come from strangers: a few bytes must not hold softlight.
+#[test]
+fn a_matrix_that_counts_its_pixels_in_billions_is_read_at_once() {
+    for count in ["[0, 4000000000000, 4000000000000]", "[4000000000000, 1, 1]", "[1, 1, 4000000000000]"] {
+        let sheet = format!(
+            r#"{{ "name": "Piège", "categories": ["Pixel Bar"], "matrix": {{ "pixelCount": {count} }},
+              "templateChannels": {{ "Rouge $pixelKey": {{ "capability": {{ "type": "ColorIntensity", "color": "Red" }} }} }},
+              "modes": [ {{ "name": "Tout", "channels": [ {{ "insert": "matrixChannels", "repeatFor": "eachPixelXYZ", "channelOrder": "perPixel", "templateChannels": ["Rouge $pixelKey"] }} ] }} ] }}"#
+        );
+        let began = std::time::Instant::now();
+        // Refused or cut, whichever: what counts is the answer.
+        let _ = parse(&sheet, None);
+        assert!(began.elapsed() < std::time::Duration::from_secs(5), "{count}");
+    }
+}
