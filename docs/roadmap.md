@@ -8,10 +8,10 @@
 |---|---|---|---|
 | 1 | Essai automatique du show complet | 1 | Codé : `vagues/essai-automatique.md` |
 | 2 | Laser comme sortie de projection | 3 | Codé, sauf ShowNET (attend le SDK de Laserworld) : `vagues/laser.md` |
-| 3 | Éditeur de projecteurs et packs à partager | nouveau | À faire |
+| 3 | Éditeur de projecteurs et packs à partager | nouveau | Codé, jamais essayé sur un vrai projecteur : `vagues/projecteurs.md` |
 | 4 | Téléphone et contrôleur, sans matériel | 4 | À faire |
 | 5 | NDI, puis Spout et Syphon | 5 | À faire |
-| 6 | Voir le show en 3D | 6 | À faire, dépend du lot 3 |
+| 6 | Voir le show en 3D | 6 | À faire |
 
 **Le constat du 27 décembre** : presque tout est codé, presque rien n'est essayé. Au 27 décembre : 2 252 tests réussis, mais aucun compte rendu à l'écran, aucun retour de testeur, et plusieurs fonctions jamais essayées sur du vrai matériel. La suite commence donc par essayer et écouter, pas par ajouter.
 

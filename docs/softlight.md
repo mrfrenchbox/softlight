@@ -46,11 +46,46 @@ Au lancement, softlight rouvre le dernier show. **Rien ne part tant que tu ne le
 ## Ajouter des projecteurs
 
 1. Dans l'onglet Lyres ou Fixes : **Ajouter des projecteurs** (ou vue Patch → Ajouter).
-2. Le type : intégré (gradateur, LED RGB, RGBW, lyre basique, barres LED de 8, 16 ou 32 pixels, laser DMX générique : voir « Lasers ») ou **Fichier GDTF…** (le fichier du fabricant, sur gdtf-share.com). Dans un show enregistré avant les barres LED ou le laser, ces types sont à la fin de la liste : en choisir un l'ajoute au patch.
+2. Le type : tape la marque ou le modèle dans la recherche. La liste montre d'abord ceux de ton show, puis ta bibliothèque, les packs, et à la fin les projecteurs simples de softlight (gradateur, LED RGB, RGBW, lyre basique, barres LED de 8, 16 ou 32 pixels, laser : voir « Lasers »). Ou **Fichier…** : le fichier GDTF du fabricant (sur gdtf-share.com), une fiche d'Open Fixture Library (`.json`) ou de QLC+ (`.qxf`). Ton projecteur n'est nulle part : voir « L'éditeur de projecteurs ».
 3. Mode, onglet du canevas, nombre, premier numéro, nom, puis l'adresse : **Patcher** (décoché, ils arrivent sans adresse), **Univers** et **Adresse de départ** (de 1 à 512), avec à côté les canaux pris (« 1 → 11, 11 canaux chacun ») ; « Première libre » trouve la place. Ils sont adressés à la suite et passent à l'univers suivant quand l'un est plein.
 4. **Onglet du canevas** (« Lyres » ou « Fixes ») suit le type choisi : un type avec pan ou tilt va dans Lyres ; sans pan ni tilt (PAR LED, gradateur, blinder, strobe), dans Fixes. Un clic sur l'autre bouton le fixe. Depuis la vue Patch aussi.
 5. **Groupe** : par défaut un nouveau groupe portant le nom des projecteurs. Si l'onglet a déjà un groupe de ce nom, ils le rejoignent. Tu peux aussi choisir un autre groupe de l'onglet, ou « Aucun groupe ». La ligne sous le formulaire dit où ils iront avant que tu cliques.
 6. Sur le plan, ils se rangent en rangées sur 80 % de la largeur du plateau : les lyres aux quatre cinquièmes de la profondeur, les fixes aux trois cinquièmes, les rangées suivantes vers le public. Les barres ne se touchent pas (une tous les 1,25 m). Un nouveau lot se range à la suite des projecteurs déjà posés, dans le patch ou non. Un très gros lot peut dépasser le bord du plateau.
+
+## L'éditeur de projecteurs
+
+Pour un projecteur qui n'est dans aucune liste, ou dont la fiche a une erreur. Menu du panneau du bas, **Éditeur de projecteurs**. *Pas encore essayé avec un vrai projecteur.*
+
+### Faire une fiche
+
+1. **Nouveau projecteur**, ou **Ouvrir un fichier…** (GDTF, Open Fixture Library, QLC+), ou **Copier** un projecteur du show. Partir d'une copie va plus vite.
+2. Marque, modèle, et le nom du mode (« 16 canaux »). Un projecteur a souvent plusieurs modes : le + en ajoute un.
+3. Les canaux, dans l'ordre de la notice : leur fonction, leur valeur au repos, et un **octet fin** s'il y en a un (« Pan fin »). Les flèches les déplacent.
+4. Un canal qui fait plusieurs choses (« 0-9 fermé, 10-199 strobe, 200-255 ouvert ») : clique sur son numéro, puis **Décrire des plages**. Une roue de gobos ou de couleurs : **Crans égaux**, puis le nom de chaque cran.
+5. Une barre LED : **Pixels**, avec les canaux d'un seul pixel, et **Répéter**.
+6. **Enregistrer** la met dans ta bibliothèque, proposée ensuite dans tous tes shows. **Mettre dans le show** corrige les projecteurs du show qui ont la même marque et le même modèle, sans perdre leurs réglages ; sinon le type s'ajoute au show.
+
+Une ligne orange dit ce qui manque avant d'enregistrer. **Attention : une fiche pas enregistrée est perdue si tu fermes softlight.**
+
+### Essayer les canaux
+
+**Essayer les canaux** montre un curseur par canal, envoyé directement au vrai projecteur. Pousse-les un par un et compare avec la notice : c'est le seul moyen de savoir si une fiche est juste.
+
+- Donne l'univers et l'adresse du projecteur. Tout part des valeurs de repos ; **Tout au repos** y revient.
+- Le noir et le master à 0 éteignent aussi un essai. En Live, rien de l'essai ne sort.
+- **Un laser** : coche « C'est un laser ». Il reste coupé tant que « Laser » n'est pas allumé en haut. Faisceau vers un mur.
+- Les autres projecteurs gardent ce que joue le show.
+
+### Ma bibliothèque et les packs
+
+Un **pack** est un fichier `.zip` avec une ou plusieurs fiches, et une carte : qui l'a fait, sous quelle licence, et si c'est **essayé sur le vrai matériel**.
+
+- **Importer…** : un pack reçu, ou une fiche seule. **Un dossier…** pour un pack qui n'est pas dans un `.zip`.
+- **Préparer un pack** : coche les fiches, donne un nom, enregistre. À donner à un ami, ou à proposer à tout le monde avec le formulaire « Proposer un projecteur » sur GitHub.
+- N'y mets pas le fichier d'un fabricant sans son accord.
+- Retirer une fiche ne l'efface pas : son fichier reste à côté, sous un autre nom. Une fiche corrigée garde aussi sa toute première version.
+
+Ta bibliothèque est le dossier `projecteurs`, à côté du programme (sur Mac, `~/Library/Application Support/softlight/projecteurs`). Le bouton dossier l'ouvre.
 
 ## La vue Patch
 
@@ -193,7 +228,7 @@ Avec le fichier GDTF de la lyre (celui du fabricant, ou celui de la Varytec Hero
 - **Autres** : les canaux sans attribut connu (shows automatiques, programmes pan/tilt, couteaux…), jusqu'à huit par type, avec leurs plages nommées (« Show auto 3 », « Programme PT 5 »). Ils se mémorisent dans les scènes comme les autres. Sur une sélection de plusieurs modèles, chaque canal différent a sa propre ligne (le programme d'un modèle et les couteaux d'un autre ne partagent jamais un curseur). Si un projecteur change de type ou de mode, les valeurs de ses autres canaux sont oubliées partout (scènes, cues, timelines, MIDI) : elles commanderaient un autre canal.
 - **Contrôle** (section repliée) : « Reset », « Lampe allumée »… Un clic demande confirmation (« Envoyer « Reset » à 3 projecteurs ? »), puis la commande est tenue 12 secondes et relâchée (la Hero Spot 90 veut environ 10 secondes pour un reset). Un bouton « Arrêter » la relâche tout de suite. Jamais enregistré dans une scène, une cue ou une timeline ; marche aussi en Live. Tout canal de commande (reset général, contrôle de la lampe, calibration…) passe par là, jamais par une ligne ni un effet au tempo, et une commande ne touche que son propre canal. Une commande en cours est relâchée si le projecteur quitte le patch ou change de type.
 - **Sélection de plusieurs modèles** : un clic sur « Gobo 3 » donne à chaque projecteur son propre « Gobo 3 » ; « Strobe 10 Hz » donne à chacun ses 10 Hz, ramenés à ce qu'il sait faire. Un projecteur qui n'a pas ce bouton n'est pas touché. Un curseur fait aussi bouger la fonction d'un autre modèle qui fait la même chose sous un autre nom (« Tilt » et « Tilt 1 »), au même angle. Le compte « 16/40 » dit combien de projecteurs suivent vraiment la ligne.
-- Un type ajouté avant cette version, ou sans description dans son fichier, garde ses curseurs en pour cent. Pour avoir les boutons, ajoute le type à nouveau avec **Fichier GDTF…**.
+- Un type ajouté avant cette version, ou sans description dans son fichier, garde ses curseurs en pour cent. Pour avoir les boutons, ajoute le type à nouveau avec **Fichier…**.
 
 ### Les palettes
 
@@ -221,7 +256,7 @@ Une lyre ne tourne pas plus vite que son moteur. Un effet au tempo sur le pan ou
 **Vitesse des moteurs** (en bas de la section Position, replié au départ) : pour chaque modèle de la sélection, la course et la vitesse maximale du pan et du tilt, en degrés et en degrés par seconde, avec le temps d'une course complète à comparer à la notice. Tu peux les taper ; elles sont enregistrées avec le show, pour tous les projecteurs de ce modèle, et Ctrl+Z les défait. Une ligne **Vitesse P/T** dit quel bout de ce canal est le plus rapide : **Rapide à 0** (presque toutes les lyres) ou **Rapide à 100 %** ; c'est là que les effets le tiennent. Une ligne dit d'où les valeurs viennent :
 
 - **d'après le fichier GDTF** : la course vient des valeurs physiques du pan et du tilt du fichier (celles de la fonction qui couvre la plus grande part du canal, étendues au canal entier) ; la vitesse aussi quand le fichier la donne (temps de course « RealFade » de la même fonction, ou canal de vitesse en degrés par seconde). Sinon, la vitesse prudente ci-dessous. softlight retient ce que dit le fichier quand tu ajoutes des projecteurs de ce type, pas quand tu ne fais que l'ouvrir dans la fenêtre d'ajout.
-- **course d'après le fichier, vitesse prudente par défaut** : un type lu avant cette version garde la course de son fichier. Pour que softlight relise ce que le fichier dit des vitesses, ajoute le type à nouveau avec **Fichier GDTF…**.
+- **course d'après le fichier, vitesse prudente par défaut** : un type lu avant cette version garde la course de son fichier. Pour que softlight relise ce que le fichier dit des vitesses, ajoute le type à nouveau avec **Fichier…**.
 - **valeurs prudentes par défaut** : pan 540° en 2,5 s (216 °/s), tilt 270° en 1,5 s (180 °/s). C'est plus lent que la plupart des lyres : un effet qui tient dans ces vitesses ne fait décrocher aucune lyre. Si ta lyre est plus rapide (la notice donne souvent le temps d'un pan complet), tape sa vitesse pour retrouver des effets plus vifs.
 - **réglé à la main** : **Revenir aux valeurs d'origine** reprend celles du fichier, ou les valeurs prudentes. Relire le fichier GDTF ne change pas ce que tu as tapé.
 
@@ -320,7 +355,7 @@ Deux façons de piloter un laser : **en DMX**, comme un projecteur (ci-dessous) 
 
 Un laser de soirée piloté en DMX (motifs, couleurs, taille, rotation, position) s'ajoute comme un projecteur et se règle dans les scènes, les cues et les timelines comme les autres. **softlight n'est pas un dispositif de sécurité** : garde la clé ou l'arrêt d'urgence du laser à portée de main, suis sa notice et les règles du lieu, et ne vise jamais le public ni les yeux.
 
-- **L'ajouter** : Ajouter des projecteurs, puis le type intégré « Laser DMX générique » ou **Fichier GDTF…**. Le type intégré a 4 modes : compare le tableau des canaux affiché sous le formulaire avec la notice du laser (même ordre, mêmes valeurs) ; sinon, choisis un autre mode. « C'est un laser » se coche tout seul quand le nom du type contient « laser » ou que le fichier GDTF décrit un laser ; sinon, coche-le toi-même. Un laser arrive dans Fixes, dans une petite boîte sur le plan.
+- **L'ajouter** : Ajouter des projecteurs, puis le type intégré « Laser DMX générique » ou **Fichier…**. Le type intégré a 4 modes : compare le tableau des canaux affiché sous le formulaire avec la notice du laser (même ordre, mêmes valeurs) ; sinon, choisis un autre mode. « C'est un laser » se coche tout seul quand le nom du type contient « laser » ou que le fichier GDTF décrit un laser ; sinon, coche-le toi-même. Un laser arrive dans Fixes, dans une petite boîte sur le plan.
 - **Laser Laserworld, tarm ou RTI avec ShowNET** : prends le type intégré « Laser ShowNET », en « DJ » (19 canaux, le réglage d'usine) ou « Professionnel » (34 canaux), le même que dans le ShowNET Admin Tool. Les canaux viennent des tableaux de Laserworld (firmware 2021010602).
   - Interrupteur 10 du laser sur ON, son adresse DMX sur les autres. En Art-Net : dans l'Admin Tool, « Data source for internal DMX effects » sur « ArtNet input », « Store Data », puis éteins et rallume le laser.
   - Le motif 1 est le fichier `001.ild` de la carte SD du laser, le 2 `002.ild`, etc. Un numéro sans fichier ne montre rien.
@@ -930,7 +965,7 @@ Quand softlight ne peut pas démarrer (aucune carte graphique trouvée, fenêtre
 
 ## Où sont tes matériaux
 
-Le dossier `materiaux` (tes fichiers `.fs`) et le dossier `demo` (médias du show de démo) sont cherchés **à côté du programme**. Si softlight est posé dans un dossier où il n'a pas le droit d'écrire et qu'il n'y a pas de dossier `materiaux` à côté de lui, tes matériaux vont dans ton dossier personnel de softlight (sur Windows `%APPDATA%\softlight\data\materiaux`, sur Mac `~/Library/Application Support/softlight/materiaux`) ; le bouton « Dossier » de l'onglet Médias l'ouvre. Installé sur Windows, le programme et ses matériaux sont dans `%LOCALAPPDATA%\Programs\softlight` ; une mise à jour n'y remplace et n'y efface aucun matériau. Sans dossier `demo` à côté du programme, le show de démo s'ouvre sans ses images et vidéos. Un softlight lancé depuis le projet (`cargo run`, avec ou sans `--release`) utilise les dossiers du projet : il les trouve autour de lui, dans le dossier où il a été compilé. Le programme ne garde plus en mémoire le chemin de l'ordinateur où il a été compilé.
+Le dossier `materiaux` (tes fichiers `.fs`), le dossier `projecteurs` (ta bibliothèque), le dossier `demo` (médias du show de démo) et le dossier `packs` (projecteurs livrés) sont cherchés **à côté du programme**. Si softlight est posé dans un dossier où il n'a pas le droit d'écrire et qu'il n'y a pas de dossier `materiaux` à côté de lui, tes matériaux vont dans ton dossier personnel de softlight (sur Windows `%APPDATA%\softlight\data\materiaux`, sur Mac `~/Library/Application Support/softlight/materiaux`) ; le bouton « Dossier » de l'onglet Médias l'ouvre. Installé sur Windows, le programme et ses matériaux sont dans `%LOCALAPPDATA%\Programs\softlight` ; une mise à jour n'y remplace et n'y efface aucun matériau, ni aucun projecteur de ta bibliothèque. Sans dossier `demo` à côté du programme, le show de démo s'ouvre sans ses images et vidéos. Un softlight lancé depuis le projet (`cargo run`, avec ou sans `--release`) utilise les dossiers du projet : il les trouve autour de lui, dans le dossier où il a été compilé. Le programme ne garde plus en mémoire le chemin de l'ordinateur où il a été compilé.
 
 ## Revoir l'écran sans personne devant
 

@@ -7,6 +7,9 @@ Tenue à jour à chaque lot. Le code et ses tests n'attendent pas ces essais ; e
 | Boîtier Sunlite, sous Linux | débranché puis rebranché trois fois pendant que la lumière tourne : elle revient seule | |
 | PAR LED | les couleurs, l'intensité, le strobe ; le noir l'éteint, UV compris s'il en a | |
 | Lyre | pan et tilt dans le bon sens, gobos et couleurs bien nommés ; le noir éteint sans la faire bouger | |
+| N'importe quel projecteur, avec sa notice | éditeur de projecteurs : faire sa fiche, puis « Essayer les canaux » : chaque curseur fait ce que dit la fiche ; le noir l'éteint ; « Mettre dans le show » et le jouer | |
+| Lyre dont les octets fins sont à part (pan, tilt, pan fin, tilt fin) | un mouvement lent est doux, sans à-coups | |
+| PAR qui fait gradateur et strobe sur le même canal | à 100 %, il éclaire sans clignoter | |
 | Tubes LED | le premier pixel est du bon côté, l'image suit leur place | |
 | Laser, en DMX ou Art-Net | type « Laser ShowNET » : comparer chaque canal à la notice, **faisceau vers un mur** ; interrupteur laser, puis le noir | |
 | Laser, comme sortie de projection (boîtier Helios, Ether Dream, LaserCube ou IDN) | **d'abord sans laser au bout, ou la clé sur arrêt** : « Chercher » trouve le boîtier. Puis faisceau vers un mur, à 20 % : un cercle est rond et stable ; le noir, puis le câble débranché, l'éteignent net et il ne se rallume pas seul ; rien ne passe dans une zone interdite ; un texte court se lit | |

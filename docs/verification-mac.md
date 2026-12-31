@@ -85,7 +85,7 @@ Le code a déjà été relu pour macOS et corrigé là où c'était possible san
 
 ### Lyre pilotée par boutons (fichiers GDTF, palettes)
 
-- [ ] Un show enregistré sur le PC avec la Hero Spot 90 (ajoutée par **Fichier GDTF…** depuis `gdtf-a-tester`) et des palettes s'ouvre sur le Mac sans le fichier GDTF : les pastilles de couleur, les boutons de gobos et les palettes sont là. Le Mac doit être à jour (patch au format 4, canevas au format 5).
+- [ ] Un show enregistré sur le PC avec la Hero Spot 90 (ajoutée par **Fichier…** depuis `gdtf-a-tester`) et des palettes s'ouvre sur le Mac sans le fichier GDTF : les pastilles de couleur, les boutons de gobos et les palettes sont là. Le Mac doit être à jour (patch au format 5, canevas au format 5).
 - [ ] Ajouter le BeskydBeam (`spikes/gdtf-import/samples/blenderdmx`, s'il est copié) : les vignettes des gobos s'affichent dans la ligne Gobo 1, nettes, sans ralentir l'inspecteur au premier affichage.
 - [ ] Sur la Hero Spot 90 : « Gobo 3 » met le canal 10 à 60 dans le moniteur DMX ; « Strobe » puis 10 Hz met le canal 7 vers 128 et le plan clignote ; « Fermé » éteint le faisceau sur le plan ; « Reset » demande confirmation puis tient le canal 16 à 252 pendant 12 s.
 - [ ] Une palette de couleur faite sur une LED RGB rouge, appliquée à la Hero Spot 90 : sa roue va sur « Rouge » (canal 8 à 18).
@@ -94,7 +94,7 @@ Le code a déjà été relu pour macOS et corrigé là où c'était possible san
 
 ### Effets de mouvement à la vitesse de la lyre
 
-- [ ] Hero Spot 90 relue par **Fichier GDTF…** : Position › « Vitesse des moteurs » dit « d'après le fichier GDTF », pan 540°, tilt 270°.
+- [ ] Hero Spot 90 relue par **Fichier…** : Position › « Vitesse des moteurs » dit « d'après le fichier GDTF », pan 540°, tilt 270°.
 - [ ] Effet sinus sur le pan, cycle 1 temps, amplitude au maximum, à 120 BPM : la note orange dit « cycle passé à 16 temps » ; le faisceau du plan balaie lentement, et la lyre réelle suit sans décrocher. Décocher « Adapter à la lyre » : la note prévient, le plan montre un petit mouvement, la lyre réelle s'agite.
 - [ ] Un saut de pan d'un bout à l'autre (curseur) : le faisceau du plan met environ 2,5 s à arriver, comme la lyre.
 - [ ] Le canal 5 (Vitesse P/T) reste à 0 pendant l'effet dans le moniteur DMX, sauf si tu le règles ; l'effet arrêté, il y reste jusqu'à ce que le faisceau du plan soit revenu.
