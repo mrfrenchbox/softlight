@@ -10,7 +10,7 @@
 | 2 | Laser comme sortie de projection | 3 | Codé, sauf ShowNET (attend le SDK de Laserworld) : `vagues/laser.md` |
 | 3 | Éditeur de projecteurs et packs à partager | nouveau | Codé, jamais essayé sur un vrai projecteur : `vagues/projecteurs.md` |
 | 4 | Téléphone et contrôleur, sans matériel | 4 | Essayé sans matériel, trois défauts corrigés : `vagues/telephone-et-controleur.md` |
-| 5 | NDI, puis Spout et Syphon | 5 | Les trois codés, dans les deux sens. NDI essayé avec le vrai sur un ordinateur, Spout sur un Windows 11 virtuel, Syphon jamais lancé : `vagues/ndi.md`, `vagues/spout-et-syphon.md` |
+| 5 | NDI, puis Spout et Syphon | 5 | Les trois codés, dans les deux sens. NDI essayé avec le vrai sur un ordinateur, Spout sur un Windows 11 virtuel, Syphon sur un Mac virtuel (image juste, 19 images par seconde seulement) : `vagues/ndi.md`, `vagues/spout-et-syphon.md` |
 | 6 | Voir le show en 3D | 6 | Vue 3D en direct dans softlight : `vagues/vue-3d.md`. Export MVR codé, jamais ouvert dans BlenderDMX : `vagues/voir-en-3d.md` |
 
 **Le constat du 27 décembre** : presque tout est codé, presque rien n'est essayé. Au 27 décembre : 2 252 tests réussis, mais aucun compte rendu à l'écran, aucun retour de testeur, et plusieurs fonctions jamais essayées sur du vrai matériel. La suite commence donc par essayer et écouter, pas par ajouter.

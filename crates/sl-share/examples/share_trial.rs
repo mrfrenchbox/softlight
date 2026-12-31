@@ -5,7 +5,9 @@
 //!     cargo run --release -p sl-share --example share_trial -- <ndi|local> <what>
 //!
 //! - `both`: softlight sends to itself; ends with an error if a picture is
-//!   wrong, late or not black when it must be.
+//!   wrong, late or not black when it must be. On the computers of a
+//!   build service (`CI` is set), too few pictures a second is only a
+//!   warning: they are virtual and shared, their speed says little.
 //! - `list`: the sources there are.
 //! - `send <name> <seconds>`: a moving picture, for another program: red on
 //!   the left, green on the right, a white square at the top left.
@@ -25,6 +27,11 @@ use sl_video::Pixels;
 const SIZE: (u32, u32) = (1920, 1080);
 /// How long pictures are sent, one every 60th of a second.
 const LASTS: Duration = Duration::from_secs(6);
+/// Pictures received each second, at least, out of 60 sent.
+const RATE: f32 = 50.0;
+/// The same on a build service. Fewer, and new pictures are not noticed: a
+/// still one is read again once a second.
+const RATE_ON_CI: f32 = 5.0;
 /// NDI compresses: a level comes back a little lower, blue most of all
 /// (measured with NDI 6.4: 200 comes back as 191, 255 as 240, greys within
 /// 5). The others change nothing.
@@ -125,8 +132,28 @@ fn both(way: Way) {
     assert!(sending.end().wait(Duration::from_secs(5)));
     println!("noir de fin reçu en {:?}", until("black at the end", || is(at(&receiving, 960, 540), [0; 3])));
     until("the source gone from the list", || !way.sources().unwrap().contains(&name));
-    assert!(least > 50.0, "{least}");
-    println!("tout est bon");
+    let ci = std::env::var_os("CI").is_some();
+    if least <= RATE {
+        println!("{}trop peu d'images reçues : {least:.1} par seconde au moins, {RATE} attendues", if ci { "::warning::" } else { "" });
+    }
+    assert!(least > if ci { RATE_ON_CI } else { RATE }, "{least}");
+    println!("{}", if least > RATE { "tout est bon" } else { "tout est bon, sauf la vitesse" });
+}
+
+/// What tells a slow computer from a slow way: its processors, how long a
+/// short pause really lasts, and Syphon's steps without any pause.
+fn measures(way: Way) {
+    const PAUSES: u32 = 100;
+    let start = Instant::now();
+    (0..PAUSES).for_each(|_| std::thread::sleep(Duration::from_millis(2)));
+    println!("{:?} processeurs ; une pause de 2 ms dure {:?}", std::thread::available_parallelism().map(std::num::NonZero::get), start.elapsed() / PAUSES);
+    #[cfg(target_os = "macos")]
+    if way == Way::Local {
+        let [sent, seen, read] = sl_share::syphon_stages().unwrap();
+        println!("Syphon sans pause, par image : envoyée en {sent:?}, vue en {seen:?}, lue en {read:?}");
+    }
+    #[cfg(not(target_os = "macos"))]
+    let _ = way;
 }
 
 fn send(way: Way, name: &str, seconds: u32) {
@@ -166,7 +193,10 @@ fn main() {
             _ => panic!("ndi or local?"),
         };
         match words[1..] {
-            ["both"] => both(way),
+            ["both"] => {
+                measures(way);
+                both(way);
+            }
             ["list"] => println!("{:?}", way.sources()),
             ["send", name, seconds] => send(way, name, seconds.parse().unwrap()),
             ["read", name, file] => read(way, name, file),

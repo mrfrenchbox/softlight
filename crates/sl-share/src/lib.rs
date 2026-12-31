@@ -39,6 +39,9 @@ pub use broadcast::{Broadcast, BroadcastState, Ending, Shot};
 pub use ndi::Ndi;
 pub use port::Order;
 pub use reader::{ShareReader, sources_of};
+#[cfg(target_os = "macos")]
+#[doc(hidden)]
+pub use syphon::stages as syphon_stages;
 
 /// Where to get what NDI needs, for the user.
 pub const WHERE: &str = "ndi.video";

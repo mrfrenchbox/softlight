@@ -27,7 +27,7 @@ jobs:
       # Aller et retour par le vrai Syphon : le seul endroit où il s'essaie
       # sans avoir de Mac. L'exemple cherche Syphon dans ../Frameworks.
       # S'il échoue, pas de version : l'application proposerait Syphon sans
-      # qu'il marche.
+      # qu'il marche. La vitesse seule n'est ici qu'un avertissement.
       - name: Essai de Syphon
         timeout-minutes: 5
         run: cargo run --release -p sl-share --example share_trial -- local both

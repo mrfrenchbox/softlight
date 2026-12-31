@@ -1,6 +1,6 @@
 # Suite du lot 5 : Spout et Syphon, à côté de NDI
 
-31 décembre 2026, branche `suite/spout-et-syphon`, partie de `suite/voir-en-3d`. Écrit pour être relu. Demandé par l'utilisateur : les trois, au choix. **Spout essayé sur un vrai Windows 11** (machine virtuelle, sans vraie carte graphique). **Syphon n'a jamais tourné** : il compile seulement.
+31 décembre 2026, branche `suite/spout-et-syphon`, partie de `suite/voir-en-3d`. Écrit pour être relu. Demandé par l'utilisateur : les trois, au choix. **Spout essayé sur un vrai Windows 11** (machine virtuelle, sans vraie carte graphique). **Syphon essayé sur un Mac de GitHub** (virtuel) : l'image est juste, la vitesse trop basse et pas encore expliquée.
 
 | | Où | Entre |
 |---|---|---|
@@ -38,4 +38,7 @@
 - **Un défaut trouvé et corrigé ainsi** : le noir de fin n'arrivait pas. L'image était annoncée avant d'être écrite.
 - **NDI** : son essai est maintenant `cargo run --release -p sl-share --example share_trial -- ndi both`.
 - **Attend du matériel** : une vraie carte graphique, deux cartes dans un même PC, Resolume, MadMapper, OBS.
-- **Syphon** : n'a encore **jamais tourné**. `mac.yml` fait l'aller et retour sur un Mac de GitHub, quand on lance ce travail à la main ou pour une version. S'il échoue, la version Mac n'est pas fabriquée. Le sens de l'image (haut et bas) est à vérifier avec un vrai logiciel.
+- **Syphon, softlight vers softlight, sur un Mac de GitHub** (virtuel) : couleurs exactes, bon sens, noir d'urgence reçu en 20 ms, noir de fin reçu, source retirée de la liste. **Vitesse : 19 images par seconde en Full HD sur 60 envoyées.** Cause inconnue : Mac virtuel ou vrai défaut. Ce n'est pas la boucle principale de l'essai : Syphon n'y passe que pour la liste des sources.
+- **Pour le savoir**, l'essai affiche maintenant la durée de chaque étape de Syphon sans aucune pause, et la durée réelle d'une pause de 2 ms. Étapes courtes et pauses longues : c'est la machine. Étapes longues : c'est Syphon ou softlight.
+- `mac.yml` fait cet aller et retour à la main ou pour une version. Une image fausse, un noir qui manque ou moins de 5 images par seconde : pas de version Mac. Entre 5 et 50 : un avertissement seulement sur GitHub, une erreur sur un vrai Mac.
+- **À essayer sur un vrai Mac** : la vitesse, et le sens de l'image (haut et bas) avec un autre logiciel.

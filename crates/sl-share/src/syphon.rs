@@ -14,7 +14,7 @@ mod raw;
 
 use std::time::{Duration, Instant};
 
-use crate::port::{Heard, Inlet, Outlet, Received, Sent};
+use crate::port::{Heard, Inlet, Order, Outlet, Received, Sent};
 use raw::{Client, Described, Server, Syphon};
 
 /// Between two looks at a source: a new picture is seen this late at most.
@@ -61,6 +61,56 @@ impl Outlet for Server {
 /// What reads the Syphon source of that name.
 pub fn inlet(source: &str) -> Result<Box<dyn Inlet>, String> {
     Ok(Box::new(Receiver { syphon: Syphon::here()?, wanted: source.to_owned(), client: None, read: None }))
+}
+
+/// How many pictures `stages` sends.
+const TIMED: u32 = 120;
+
+/// How long each step takes for Full HD pictures, one after the other on one
+/// thread, without a single pause: what Syphon and this Mac can do, whatever
+/// the threads' waits add. For the trial (`share_trial`).
+///
+/// # Errors
+/// Syphon is missing, or no picture comes through.
+pub fn stages() -> Result<[Duration; 3], String> {
+    let syphon = Syphon::here()?;
+    let server = Server::new(&syphon, "softlight - mesure").ok_or("macOS refuse de partager l'image")?;
+    let client = Client::new(&syphon, &server.described()).ok_or("la source ne se lit pas")?;
+    let size = (1920, 1080);
+    let data = vec![100; size.0 as usize * size.1 as usize * 4];
+    let picture = Sent { size, stride: size.0 * 4, order: Order::Bgrx, data: &data };
+    let mut copied = Vec::new();
+    let mut steps = [Duration::ZERO; 3];
+    let until = Instant::now() + Duration::from_secs(20);
+    let mut done = 0;
+    while done < TIMED {
+        if Instant::now() > until {
+            return Err(format!("{done} images seulement sont passées en 20 s"));
+        }
+        let start = Instant::now();
+        if !server.publish(&picture) {
+            return Err("une image n'est pas partie".to_owned());
+        }
+        let published = Instant::now();
+        while !client.has_new_frame() && published.elapsed() < STILL {
+            std::thread::yield_now();
+        }
+        let seen = Instant::now();
+        let read = client.give(&mut |picture| {
+            picture.copy(&mut copied);
+        });
+        // `None`: the source has not told the client where its picture is
+        // yet.
+        if let Some(read) = read {
+            read?;
+            let times = [published - start, seen - published, seen.elapsed()];
+            for (step, time) in steps.iter_mut().zip(times) {
+                *step += time / TIMED;
+            }
+            done += 1;
+        }
+    }
+    Ok(steps)
 }
 
 struct Receiver {
