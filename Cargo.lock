@@ -4656,6 +4656,7 @@ dependencies = [
  "pollster",
  "qrcodegen",
  "rfd",
+ "rosc",
  "serde",
  "serde_json",
  "sl-audio",

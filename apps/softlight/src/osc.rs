@@ -64,6 +64,10 @@ const TEMPO_STEP: f32 = 0.01;
 const ECHO: f64 = 1.0;
 /// The same for the first beat of the bar, which comes back every bar.
 const DOWNBEAT_ECHO: f64 = 0.25;
+/// An echo may come back rounded: a tempo to one decimal, a colour's
+/// numbers to two.
+const TEMPO_ROUNDED: f32 = 0.06;
+const COLOR_ROUNDED: u8 = 2;
 /// Messages told kept to know their echoes.
 const ECHOES_KEPT: usize = 32;
 
@@ -399,7 +403,16 @@ impl Osc {
     /// Whether `event` is what softlight told a moment ago, coming back.
     fn is_echo(&self, event: &Event, now: f64) -> bool {
         let window = if *event == Event::Downbeat { DOWNBEAT_ECHO } else { ECHO };
-        self.told.iter().any(|(told, at)| told == event && (0.0..window).contains(&(now - at)))
+        self.told.iter().any(|(told, at)| comes_back_as(told, event) && (0.0..window).contains(&(now - at)))
+    }
+}
+
+/// Whether `event` may be `told` sent back, rounded on the way.
+fn comes_back_as(told: &Event, event: &Event) -> bool {
+    match (told, event) {
+        (Event::Tempo(told), Event::Tempo(back)) => (told - back).abs() < TEMPO_ROUNDED,
+        (Event::Color(told), Event::Color(back)) => told.iter().zip(back).all(|(t, b)| t.abs_diff(*b) <= COLOR_ROUNDED),
+        _ => told == event,
     }
 }
 

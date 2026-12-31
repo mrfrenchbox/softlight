@@ -2,6 +2,8 @@
 //! show tells, what it does of what comes, who leads, echoes, and a port
 //! already taken.
 
+mod madmapper;
+
 use std::path::Path;
 use std::time::Duration;
 
