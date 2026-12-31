@@ -251,8 +251,9 @@ fn send(shared: &Shared, sender: &mut dyn Outlet) -> bool {
         // NDI hands a picture to the network after the call: closed at once,
         // the source would sometimes take its last black with it, and the
         // other program would keep the picture before.
+        // Spout does not tell who reads: the same, to be sure.
         for _ in 0..LAST_BLACKS {
-            if !matches!(sender.watchers(), Some(1..)) {
+            if sender.watchers() == Some(0) {
                 break;
             }
             std::thread::sleep(LAST_STEP);
@@ -344,7 +345,7 @@ mod tests {
         broadcast.black((2, 1));
         assert!(wait(|| seen.lock().unwrap().orders.len() == 2));
         assert!(broadcast.end().wait(Duration::from_secs(2)));
-        assert_eq!(seen.lock().unwrap().orders, [Order::Bgrx; 3], "picture, black, last black");
+        assert_eq!(seen.lock().unwrap().orders, [Order::Bgrx; 3 + LAST_BLACKS as usize], "picture, black, last blacks");
     }
 
     #[test]

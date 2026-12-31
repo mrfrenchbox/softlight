@@ -30,4 +30,4 @@
 
 ## Tout le travail de cette branche
 
-2 486 tests réussis, 0 raté, 14 à la demande. `clippy` sans avertissement, la version Windows compile et se lance.
+2 503 tests réussis, 0 raté, 14 à la demande (après la relecture). `clippy` sans avertissement, la version Windows compile et se lance.

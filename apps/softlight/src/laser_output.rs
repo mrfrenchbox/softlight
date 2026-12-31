@@ -26,6 +26,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
 use sl_laser::boxes::{self, Found};
+use sl_laser::guard::Zone;
 use sl_laser::link::{Link, LinkState, Open, Order};
 
 use crate::model::Show;
@@ -121,7 +122,7 @@ pub struct LaserLinks {
     /// The switch at the last tick.
     was_on: bool,
     /// The forbidden zones each output had at the last tick.
-    zones: BTreeMap<u64, usize>,
+    zones: BTreeMap<u64, Vec<Zone>>,
     open: Box<dyn Fn(&str) -> Open + Send>,
 }
 
@@ -179,14 +180,15 @@ impl LaserLinks {
         show.laser_boxes.states = states;
     }
 
-    /// A forbidden zone taken away, whatever did it, cuts every laser: the
-    /// beam goes there again only once a human lights them.
+    /// A forbidden zone taken away, moved or made smaller, whatever did it,
+    /// cuts every laser: the beam goes there again only once a human lights
+    /// them. One added or made larger does not.
     fn keep_zones(&mut self, show: &mut Show) {
-        let now: BTreeMap<u64, usize> = show.outputs.iter().filter(|o| o.kind == OutputKind::Laser).map(|o| (o.id, o.laser_box().zones.len())).collect();
-        let fewer = now.iter().any(|(id, count)| self.zones.get(id).is_some_and(|before| count < before));
+        let now: BTreeMap<u64, Vec<Zone>> = show.outputs.iter().filter(|o| o.kind == OutputKind::Laser).map(|o| (o.id, o.laser_box().zones.iter().map(|z| z.in_field()).collect())).collect();
+        let opened = now.iter().any(|(id, zones)| self.zones.get(id).is_some_and(|before| before.iter().any(|old| !zones.iter().any(|new| new.covers(old)))));
         self.zones = now;
-        if fewer && show.laser_on {
-            show.laser_boxes.cut_because = Some("Une zone interdite a été enlevée : tous les lasers sont coupés. Vérifie, puis rallume.".to_owned());
+        if opened && show.laser_on {
+            show.laser_boxes.cut_because = Some("Une zone interdite a été enlevée, déplacée ou réduite : tous les lasers sont coupés. Vérifie, puis rallume.".to_owned());
             show.cut_lasers();
         }
     }

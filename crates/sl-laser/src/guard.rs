@@ -34,6 +34,12 @@ impl Zone {
         (self.low[0]..=self.high[0]).contains(&at[0]) && (self.low[1]..=self.high[1]).contains(&at[1])
     }
 
+    /// Whether all of `other` is in it.
+    #[must_use]
+    pub fn covers(&self, other: &Self) -> bool {
+        self.holds(other.low) && self.holds(other.high)
+    }
+
     /// Its outline, to cut lines with (`clip`).
     #[must_use]
     pub fn outline(&self) -> Vec<XY> {

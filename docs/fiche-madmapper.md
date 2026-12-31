@@ -47,6 +47,7 @@ Menu ☰, **Lien OSC : MadMapper, autres PC…**
 NDI installé sur les deux ordinateurs (ndi.video) :
 
 - **softlight vers MadMapper** : inspecteur d'une sortie, « Envoyer aussi en NDI », puis « Vidéo ». Dans MadMapper, la source est « ordinateur (softlight - nom de la sortie) ».
+- Garde softlight visible à l'écran : réduit, son image se fige. Le noir d'urgence passe quand même, et l'image revient quand tu rouvres la fenêtre.
 - **MadMapper vers softlight** : une sortie NDI dans MadMapper, puis dans softlight « Ajouter une caméra », « Sur le réseau (NDI) ».
 
 ## Si rien n'arrive

@@ -156,6 +156,16 @@ fn a_forbidden_zone_taken_away_cuts_the_lasers() {
     show.light_lasers();
     show.outputs[0].laser.as_mut().unwrap().zones.push(crate::outputs::Zone::LOW);
     assert!(until(&mut links, &mut show, |_| fake.lit.load(Ordering::SeqCst)));
+    // Made larger, nothing; smaller or moved, cut.
+    let bottom = |show: &mut Show, top: f32| show.outputs[0].laser.as_mut().unwrap().zones[0].top = top;
+    bottom(&mut show, 0.5);
+    links.follow(&mut show);
+    assert!(show.laser_on);
+    bottom(&mut show, 0.6);
+    links.follow(&mut show);
+    assert!(!show.laser_on, "the beam could go where it could not");
+    show.light_lasers();
+    assert!(until(&mut links, &mut show, |_| fake.lit.load(Ordering::SeqCst)));
     // Another show in place: the box goes dark without waiting.
     links.cut();
     assert!((0..200).any(|_| {
