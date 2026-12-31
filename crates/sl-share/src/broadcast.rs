@@ -19,6 +19,10 @@ use crate::port::{Order, Outlet, Sent};
 const COUNT: Duration = Duration::from_millis(200);
 /// Between two tries when the way is missing or refuses.
 const RETRY: Duration = Duration::from_secs(2);
+/// The black sent again before a source that is read closes, and the time
+/// each has to leave.
+const LAST_BLACKS: u8 = 3;
+const LAST_STEP: Duration = Duration::from_millis(60);
 
 /// A picture whose bytes are read on the broadcasts' threads: they may still
 /// be in the graphics card's memory.
@@ -223,6 +227,16 @@ fn send(shared: &Shared, sender: &mut dyn Outlet) {
     }
     if let Some(size) = size {
         send_black(sender, size, &mut black);
+        // NDI hands a picture to the network after the call: closed at once,
+        // the source would sometimes take its last black with it, and the
+        // other program would keep the picture before.
+        for _ in 0..LAST_BLACKS {
+            if !matches!(sender.watchers(), Some(1..)) {
+                break;
+            }
+            std::thread::sleep(LAST_STEP);
+            send_black(sender, size, &mut black);
+        }
     }
 }
 
