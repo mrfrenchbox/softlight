@@ -75,6 +75,9 @@ pub struct RealType {
     /// The resting value of each attribute's channel, on the 16-bit scale,
     /// by `Attribute::index` (0 where it has none).
     homes: [u16; 24],
+    /// The first DMX slot of each attribute's channel, by
+    /// `Attribute::index`: what tells the same channel described better.
+    slots: [Option<u16>; 24],
     /// How it makes colour.
     pub color: ColorSystem,
     /// Where the DMX sends its intensity and colour, cell by cell, and how
@@ -117,11 +120,15 @@ impl RealType {
         let courses = courses::Courses::of(mode, &fixture_type.wheels, attributes);
         let attributes = if laser { crate::laser::offered(attributes, &courses) } else { attributes };
         let extras = crate::patch_bridge::extra_channels(mode);
-        let mut homes = [0; 24];
+        let (mut homes, mut slots) = ([0; 24], [None; 24]);
         for attribute in attributes.iter() {
+            let channel = crate::patch_bridge::real_of(attribute, &extras).and_then(|real| mode.channel(&real));
+            if let Some(slot) = slots.get_mut(attribute.index()) {
+                *slot = channel.map(|c| c.offset);
+            }
             // The shutter rests open when its file says where (constat 2).
             let open = (attribute == Attribute::Strobe).then_some(courses.shutter_open).flatten();
-            let home = open.or_else(|| crate::patch_bridge::real_of(attribute, &extras).and_then(|real| mode.channel(&real)).map(|c| c.home.raw()));
+            let home = open.or_else(|| channel.map(|c| c.home.raw()));
             if let (Some(home), Some(slot)) = (home, homes.get_mut(attribute.index())) {
                 *slot = home;
             }
@@ -134,6 +141,7 @@ impl RealType {
             look: look_of(mode),
             attributes,
             homes,
+            slots,
             color: channels::color_system(mode),
             light: crate::patch_bridge::light::Layout::of(mode),
             others: channels::other_channels(mode).into_iter().filter(|n| (n != "Control" || courses.controls.is_empty()) && !extras.iter().any(|e| matches!(e, Real::Other(x) if x == n))).collect(),

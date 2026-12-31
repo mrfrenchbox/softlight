@@ -45,6 +45,13 @@ pub enum Command {
     AddType(FixtureType),
     /// Removes the last fixture type, if no fixture uses it.
     RemoveLastType,
+    /// Puts another description in the place of type `index`, for every
+    /// fixture that uses it. `modes`: those that change mode with it (by
+    /// their number, an index in the new type); the others keep theirs.
+    /// Refused when one of them would not fit where it is any more
+    /// (checked as for `AddFixture`), or would have no mode. Values stay,
+    /// as for `SetMode`.
+    ReplaceType { index: usize, fixture_type: FixtureType, modes: Vec<(FixtureId, usize)> },
     /// Replaces the network card and every destination, once checked.
     SetOutputs(OutputSettings),
     /// Several changes as one: all applied, or none.
@@ -110,15 +117,12 @@ impl Show {
             }
             Command::SetMaster(level) => Ok(Command::SetMaster(std::mem::replace(&mut self.master, unit(level)))),
             Command::AddType(fixture_type) => {
-                // The same rule the show file's reader applies: a type
-                // accepted here can always be saved and opened again.
-                if let Some((mode, why)) = fixture_type.modes.iter().find_map(|m| m.check().err().map(|why| (m.name.clone(), why))) {
-                    return Err(PatchError::BrokenMode { mode, why });
-                }
+                check_modes(&fixture_type)?;
                 self.patch.types.push(fixture_type);
                 Ok(Command::RemoveLastType)
             }
             Command::RemoveLastType => self.remove_last_type(),
+            Command::ReplaceType { index, fixture_type, modes } => self.replace_type(index, fixture_type, &modes),
             Command::SetOutputs(settings) => {
                 settings.check()?;
                 Ok(Command::SetOutputs(std::mem::replace(&mut self.outputs, settings)))
@@ -152,6 +156,27 @@ impl Show {
         Ok(Command::AddType(removed))
     }
 
+    /// Every fixture of the type is checked against the patch as it would
+    /// be: two neighbours of the type may both grow.
+    fn replace_type(&mut self, index: usize, fixture_type: FixtureType, modes: &[(FixtureId, usize)]) -> Result<Command, PatchError> {
+        check_modes(&fixture_type)?;
+        let mut patch = self.patch.clone();
+        let place = patch.types.get_mut(index).ok_or(PatchError::UnknownType(index))?;
+        let previous = std::mem::replace(place, fixture_type);
+        let mut before = Vec::new();
+        for (id, mode) in modes {
+            let fixture = patch.fixtures.iter_mut().find(|f| f.id == *id && f.fixture_type == index).ok_or(PatchError::UnknownFixture(*id))?;
+            before.push((*id, std::mem::replace(&mut fixture.mode, *mode)));
+        }
+        for fixture in patch.fixtures.iter().filter(|f| f.fixture_type == index) {
+            patch.check(fixture)?;
+        }
+        self.patch = patch;
+        // Last change first: a number given twice goes back to its first.
+        before.reverse();
+        Ok(Command::ReplaceType { index, fixture_type: previous, modes: before })
+    }
+
     /// Applies every command, or none: on the first refusal, those already
     /// applied are undone in reverse order.
     fn execute_all(&mut self, commands: Vec<Command>) -> Result<Command, PatchError> {
@@ -180,5 +205,14 @@ impl Show {
         if let Some(slot) = self.patch.fixtures.iter_mut().find(|f| f.id == fixture.id) {
             *slot = fixture;
         }
+    }
+}
+
+/// The same rule the show file's reader applies: a type accepted here can
+/// always be saved and opened again.
+fn check_modes(fixture_type: &FixtureType) -> Result<(), PatchError> {
+    match fixture_type.modes.iter().find_map(|m| m.check().err().map(|why| (m.name.clone(), why))) {
+        Some((mode, why)) => Err(PatchError::BrokenMode { mode, why }),
+        None => Ok(()),
     }
 }

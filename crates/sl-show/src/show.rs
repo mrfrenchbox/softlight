@@ -190,6 +190,7 @@ mod tests {
             Command::SetMaster(0.3),
             Command::AddType(builtin::types().remove(builtin::RGB)),
             Command::RemoveLastType,
+            Command::ReplaceType { index: builtin::RGBW, fixture_type: two_modes(4, 6), modes: vec![(FixtureId(3), 0), (FixtureId(3), 1)] },
             Command::SetOutputs(OutputSettings { routes: vec![sl_engine::Route { universe: 1, target }], ..OutputSettings::default() }),
             Command::RemoveFixture(FixtureId(1)),
             Command::RemoveFixture(FixtureId(9)),
@@ -218,6 +219,33 @@ mod tests {
         show.apply(Command::RemoveFixture(FixtureId(1))).unwrap();
         show.apply(Command::RemoveLastType).unwrap();
         assert_eq!(show.patch.types.len(), builtin::types().len());
+    }
+
+    /// A type of two modes, of so many 8-bit channels each.
+    fn two_modes(first: usize, second: usize) -> crate::FixtureType {
+        let of = |name: &str, count: usize| crate::fixture_type::mode(name, &vec![(Attribute::Dimmer, crate::Resolution::Coarse, crate::fixture_type::Home::ZERO); count]);
+        crate::FixtureType { manufacturer: "Essai".to_owned(), name: "Deux modes".to_owned(), modes: vec![of("A", first), of("B", second)], wheels: Vec::new() }
+    }
+
+    #[test]
+    fn a_type_is_replaced_under_its_fixtures_when_they_all_still_fit() {
+        let mut show = Show::new();
+        show.apply(Command::AddType(two_modes(3, 5))).unwrap();
+        let index = show.patch.types.len() - 1;
+        for (id, channel) in [(1, 1), (2, 6)] {
+            show.apply(Command::AddFixture(Fixture { fixture_type: index, ..rgb(id, channel) })).unwrap();
+        }
+        show.apply(set_red(1, 0.5)).unwrap();
+        let replace = |fixture_type, modes| Command::ReplaceType { index, fixture_type, modes };
+        let before = show.data();
+        assert_eq!(show.apply(replace(two_modes(6, 6), Vec::new())), Err(PatchError::Overlap { id: FixtureId(1), with: FixtureId(2) }));
+        assert!(matches!(show.apply(replace(crate::FixtureType { modes: Vec::new(), ..two_modes(1, 1) }, Vec::new())), Err(PatchError::UnknownMode { .. })));
+        assert_eq!(show.apply(Command::ReplaceType { index: 99, fixture_type: two_modes(1, 1), modes: Vec::new() }), Err(PatchError::UnknownType(99)));
+        assert_eq!(show.apply(replace(two_modes(3, 5), vec![(FixtureId(9), 1)])), Err(PatchError::UnknownFixture(FixtureId(9))));
+        assert_eq!(show.data(), before, "refused: nothing changed");
+        show.apply(replace(two_modes(6, 5), vec![(FixtureId(1), 1)])).unwrap();
+        assert_eq!((show.patch.types[index].clone(), show.patch.fixtures[0].mode, show.patch.fixtures[1].mode), (two_modes(6, 5), 1, 0));
+        assert_eq!(red(&show, 1), Some(0.5), "values stay");
     }
 
     #[test]
