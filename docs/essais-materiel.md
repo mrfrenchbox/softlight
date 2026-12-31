@@ -16,7 +16,7 @@ Tenue à jour à chaque lot. Le code et ses tests n'attendent pas ces essais ; e
 | Téléphone | la page de la télécommande par le QR code ; l'appli Android | |
 | Contrôleur MIDI | un bouton lance une scène, un curseur règle une intensité, les voyants suivent ; débranché puis rebranché sur une autre prise USB, il marche encore | |
 | MadMapper, avec un collègue | `docs/fiche-madmapper.md`, son tableau « Vérifier » | |
-| NDI, installé sur deux ordinateurs | « Envoyer aussi en NDI » : l'image arrive dans MadMapper ou OBS, à la bonne taille, sans saccade ; Ctrl+B : noir tout de suite ; l'autre sens par « Ajouter une caméra » ; source coupée puis relancée : elle revient | |
+| NDI, installé sur deux ordinateurs | « Envoyer aussi en NDI » : l'image arrive dans MadMapper ou OBS, à la bonne taille, sans saccade ; Ctrl+B : noir tout de suite ; l'autre sens par « Ajouter une caméra » ; source coupée puis relancée : elle revient | 31 décembre 2026, un seul ordinateur, essai automatique (NDI 6.4) : 60 images par seconde en Full HD, noir reçu en 2 ms, bleu vif un peu baissé par NDI. Reste : avec un autre logiciel, et deux ordinateurs |
 | BlenderDMX, sur un ordinateur avec Blender | `docs/fiche-3d.md` : chaque projecteur est à sa place et à sa hauteur ; couleurs, pan et tilt suivent softlight dans le bon sens ; le noir éteint tout | |
 | PC Windows et Mac | la bêta s'installe, se lance, ouvre le show démo | |
 | Vidéoprojecteur | une sortie en plein écran, le trapèze, deux heures sans arrêt | |

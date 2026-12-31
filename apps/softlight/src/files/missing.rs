@@ -6,7 +6,10 @@
 //! `search_done`.
 //!
 //! Called by `files.rs`: `alert_missing` once a show or a recovery copy is
-//! opened, `search_missing` when the alert's folder button is clicked.
+//! opened, `search_missing` when one of the alert's search buttons is
+//! clicked.
+
+use std::path::PathBuf;
 
 use super::{Deferred, Question};
 use crate::missing_files::{self, Found, Missing};
@@ -27,16 +30,16 @@ impl crate::DesignApp {
         }
     }
 
-    /// The alert's folder button: ask for the folder and search it, both
-    /// once the lock is released. Not in Live mode, which opens no file
+    /// The alert's search buttons: search `folder` (the show's own), or ask
+    /// which and search it, once the lock is released. Not in Live mode, which opens no file
     /// dialog: the alert then stays, and the status bar says why.
-    pub(super) fn search_missing(&mut self, missing: Missing) {
+    pub(super) fn search_missing(&mut self, missing: Missing, folder: Option<PathBuf>) {
         if !self.file_action_allowed() {
             self.files.question = Some(Question::Missing(missing));
             return;
         }
         let materials = self.show.materials_dir.clone();
-        self.defer(Deferred::Search { missing, materials });
+        self.defer(Deferred::Search { missing, materials, folder });
     }
 
     /// The folder dialog was cancelled: the alert comes back as it was.

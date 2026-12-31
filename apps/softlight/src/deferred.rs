@@ -150,9 +150,10 @@ pub enum Deferred {
     /// Look for images and videos in what was dropped on the window;
     /// in its folders too, if they may be read (`folders`).
     Dropped { paths: Vec<PathBuf>, folders: bool },
-    /// The alert's folder button: ask which folder, look in it for what
-    /// `missing` lists, and copy the materials found into `materials`.
-    Search { missing: Missing, materials: PathBuf },
+    /// The alert's search buttons: look for what `missing` lists in
+    /// `folder` (`None`: ask which), and copy the materials found into
+    /// `materials`.
+    Search { missing: Missing, materials: PathBuf, folder: Option<PathBuf> },
 }
 
 /// What a piece of work gave, to apply under the lock.
@@ -318,7 +319,7 @@ impl Deferred {
             }
             Self::AddFolder => chooser.folder("Dossier à ajouter, avec ses sous-dossiers").map(|folder| Outcome::MediaGathered(gather(&[folder], true))),
             Self::Dropped { paths, folders } => Some(Outcome::MediaGathered(gather(&paths, folders))),
-            Self::Search { missing, materials } => match chooser.folder("Dossier où chercher les fichiers qui manquent") {
+            Self::Search { missing, materials, folder } => match folder.or_else(|| chooser.folder("Dossier où chercher les fichiers qui manquent")) {
                 Some(folder) => Some(Outcome::Searched(missing_files::search(&missing, &folder, &materials))),
                 None => Some(Outcome::SearchCancelled(missing)),
             },
@@ -562,16 +563,25 @@ mod tests {
         let (stick, mine) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
         std::fs::write(stick.path().join("vague.fs"), "la vague").unwrap();
         let missing = Missing { materials: vec!["vague.fs".to_owned(), "eclair.fs".to_owned()], media: Vec::new() };
-        let search = Deferred::Search { missing: missing.clone(), materials: mine.path().to_path_buf() };
+        let search = Deferred::Search { missing: missing.clone(), materials: mine.path().to_path_buf(), folder: None };
         let (app, asked, free) = served(App { deferred: vec![search], applied: Vec::new() }, Some(stick.path().to_path_buf()));
         assert_eq!(asked.len(), 1);
         assert_eq!(free, [true], "the dialog and the reading of the folder do not hold the lock");
         assert!(app.applied[0].starts_with("Searched("), "{:?}", app.applied);
         assert_eq!(std::fs::read_to_string(mine.path().join("vague.fs")).unwrap(), "la vague");
         // No folder picked: the alert comes back with the same list.
-        let search = Deferred::Search { missing: missing.clone(), materials: mine.path().to_path_buf() };
+        let search = Deferred::Search { missing: missing.clone(), materials: mine.path().to_path_buf(), folder: None };
         let (app, _, _) = served(App { deferred: vec![search], applied: Vec::new() }, None);
-        assert_eq!(app.applied, [format!("{:?}", Outcome::SearchCancelled(missing))]);
+        assert_eq!(app.applied, [format!("{:?}", Outcome::SearchCancelled(missing.clone()))]);
+        // The show's own folder: searched below too, and nothing is asked.
+        let show = tempfile::tempdir().unwrap();
+        std::fs::create_dir_all(show.path().join("medias/fs")).unwrap();
+        std::fs::write(show.path().join("medias/fs/Eclair.fs"), "l'éclair").unwrap();
+        let search = Deferred::Search { missing, materials: mine.path().to_path_buf(), folder: Some(show.path().to_path_buf()) };
+        let (app, asked, _) = served(App { deferred: vec![search], applied: Vec::new() }, None);
+        assert!(asked.is_empty(), "{asked:?}");
+        assert!(app.applied[0].starts_with("Searched("), "{:?}", app.applied);
+        assert_eq!(std::fs::read_to_string(mine.path().join("eclair.fs")).unwrap(), "l'éclair");
     }
 
     #[test]

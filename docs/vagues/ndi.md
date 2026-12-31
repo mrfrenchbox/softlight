@@ -1,6 +1,6 @@
 # Lot 5 : des images par le réseau, avec NDI
 
-31 décembre 2026, branche `suite/ndi-spout-syphon`, partie de `suite/telephone-et-controleur`. Écrit pour être relu. **Jamais essayé avec le vrai NDI** : il n'est pas sur ce PC, et rien n'y a été installé.
+31 décembre 2026, branche `suite/ndi-spout-syphon`, partie de `suite/telephone-et-controleur`. Écrit pour être relu. **Essayé avec le vrai NDI 6.4 le 31 décembre**, avec l'accord de l'utilisateur, aller et retour sur ce PC. Pas encore avec un autre logiciel ni un autre ordinateur.
 
 ## Ce qui est fait et branché
 
@@ -46,4 +46,5 @@ Ensuite `ndi_output.rs` : le noir d'urgence et la fin.
 - **Mesuré** : une sortie Full HD coûte 0,11 ms par image à la fenêtre ; 300 images reçues sur 300. Le travail de compression du vrai NDI n'est pas compté.
 - **Show démo public** joué en entier : 0 défaut.
 - **Vu en images hors écran** : le menu, les réglages, la case de la sortie.
-- **Attend le vrai NDI** : voir `docs/essais-materiel.md`.
+- **Avec le vrai NDI 6.4** (`crates/sl-ndi/tests/real.rs`, à la demande) : source trouvée en 1,5 s, 60 images par seconde en Full HD, noir d'urgence reçu en 2 ms. La compression de NDI baisse un peu les couleurs vives : un bleu de 255 revient à 240.
+- **Attend un autre logiciel et un autre ordinateur** : voir `docs/essais-materiel.md`.

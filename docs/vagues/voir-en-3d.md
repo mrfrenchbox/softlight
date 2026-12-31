@@ -37,7 +37,7 @@ Mode d'emploi : `docs/fiche-3d.md`.
 
 ## Vérifié, vu, à essayer
 
-- **Par des tests** : 2 463 réussis, 0 raté, 13 à la demande (2 446 après le lot 5). `clippy` sans avertissement, la version Windows compile.
+- **Par des tests** : 2 464 réussis, 0 raté, 14 à la demande (2 446 après le lot 5). `clippy` sans avertissement, la version Windows compile.
 - **Relu par un autre programme** : `pymvr` et `pygdtf`, les lecteurs de BlenderDMX, retrouvent les 16 projecteurs d'un plan d'essai (tous les types intégrés et la Hero Spot 90), avec le bon mode et la bonne adresse. Un défaut trouvé et corrigé ainsi : un nom de fichier avec un accent n'était pas retrouvé.
 - **Refaire ce contrôle** : `SOFTLIGHT_MVR=<dossier> cargo test -p softlight export_3d` y écrit `plan.mvr`.
 - **Show démo public** joué en entier : 0 défaut.
