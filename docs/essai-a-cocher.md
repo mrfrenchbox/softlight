@@ -11,5 +11,6 @@ La machine essaie déjà tout le show démo toute seule (`docs/vagues/essai-auto
 - [ ] **Lisible** : la barre du haut, la colonne de droite et la fiche d'un projecteur se lisent sans se pencher.
 - [ ] **Carte de l'univers** (vue Patch) : elle aide, ou elle prend trop de place ?
 - [ ] **Donner mon avis** (menu ☰) : écrire un mot, « Copier le texte », le coller ailleurs.
+- [ ] **Vue 3D** (menu ☰) : elle donne une bonne idée du show ? Tourner autour à la souris est naturel ?
 - [ ] **Croquis du laser** : onglet Sorties, bouton « Laser », puis « Texte laser » dans Médias, posé sur une surface. C'est clair, sans boîtier branché ?
 - [ ] **Noir** (Ctrl+B) en plein morceau, puis encore : tout s'éteint d'un coup, tout revient.

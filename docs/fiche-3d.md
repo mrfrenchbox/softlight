@@ -1,5 +1,7 @@
 # Voir son show en 3D avec BlenderDMX
 
+Pour un repère rapide, sans rien installer : « Vue 3D », dans le menu ☰ de softlight. Cette fiche sert à préparer un show chez soi, avec un rendu plus fidèle.
+
 BlenderDMX est un module gratuit de Blender. Il montre les projecteurs en 3D et les éclaire avec ce que softlight envoie. **Pas encore essayé** : cette fiche vient de la lecture de son code, dis-nous ce qui ne va pas.
 
 ## Une fois : installer

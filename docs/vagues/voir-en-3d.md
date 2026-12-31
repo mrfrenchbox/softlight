@@ -15,7 +15,7 @@ Mode d'emploi : `docs/fiche-3d.md`.
 ## Pas fait
 
 - Les surfaces, les écrans et les structures ne sont pas dans le fichier.
-- Pas de vue 3D dans softlight : la proposition retenue était d'envoyer le plan à BlenderDMX.
+- Pas de vue 3D dans softlight dans ce lot. Faite ensuite, à la demande de l'utilisateur : `vue-3d.md`.
 - softlight ne lit pas les fichiers MVR.
 
 ## Choix faits sans l'utilisateur, à valider

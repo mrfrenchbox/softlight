@@ -9,14 +9,9 @@
 - **NDI absent** : softlight le dit en une ligne, et rien d'autre ne change. Il n'est ni livré ni téléchargé.
 - **Noir d'urgence** : il part tout de suite, sans attendre la carte graphique. Une image noire part aussi en dernier.
 
-## Pas fait : Spout et Syphon
+## Spout et Syphon
 
-Ils partagent une image entre deux logiciels du **même** ordinateur, ce que NDI fait aussi.
-
-- **Spout** (Windows) passe par la carte graphique, avec du code qui peut planter tout softlight. Essayé avec Wine sur ce PC : pas de carte graphique sans écran, donc aucun essai possible. Je n'ai pas écrit ce code à l'aveugle.
-- **Syphon** (Mac) : même raison, et il faudrait le fabriquer et le livrer dans l'application.
-
-À reprendre sur un PC Windows et sur le Mac, si NDI ne suffit pas.
+Faits ensuite, le même jour : `spout-et-syphon.md`. Depuis, `sl-ndi` s'appelle `sl-share`, `raw.rs` est `ndi.rs`, et `ndi_output.rs` est `shared_output.rs`. Cette page garde les anciens noms.
 
 ## À relire en premier
 
@@ -46,5 +41,5 @@ Ensuite `ndi_output.rs` : le noir d'urgence et la fin.
 - **Mesuré** : une sortie Full HD coûte 0,11 ms par image à la fenêtre ; 300 images reçues sur 300. Le travail de compression du vrai NDI n'est pas compté.
 - **Show démo public** joué en entier : 0 défaut.
 - **Vu en images hors écran** : le menu, les réglages, la case de la sortie.
-- **Avec le vrai NDI 6.4** (`crates/sl-ndi/tests/real.rs`, à la demande) : source trouvée en 1,5 s, 60 images par seconde en Full HD, noir d'urgence reçu en 2 ms. La compression de NDI baisse un peu les couleurs vives : un bleu de 255 revient à 240.
+- **Avec le vrai NDI 6.4** (aujourd'hui `crates/sl-share/examples/share_trial.rs`, à la main) : source trouvée en 1,5 s, 60 images par seconde en Full HD, noir d'urgence reçu en 2 ms. La compression de NDI baisse un peu les couleurs vives : un bleu de 255 revient à 240.
 - **Attend un autre logiciel et un autre ordinateur** : voir `docs/essais-materiel.md`.
