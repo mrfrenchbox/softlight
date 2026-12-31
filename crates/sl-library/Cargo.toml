@@ -1,0 +1,24 @@
+[package]
+name = "sl-library"
+description = "softlight's fixture library: packs of fixture types, and the sheets of the Open Fixture Library and of QLC+"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+roxmltree = "0.21.2"
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0.154"
+sl-dmx = { path = "../sl-dmx" }
+sl-gdtf = { path = "../sl-gdtf" }
+sl-show = { path = "../sl-show" }
+zip = { version = "9.5.1", default-features = false, features = ["deflate"] }
+
+[dev-dependencies]
+tempfile = "3.27.0"
+
+[lints]
+workspace = true

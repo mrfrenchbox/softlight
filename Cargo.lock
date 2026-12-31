@@ -4396,6 +4396,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "sl-library"
+version = "0.1.0"
+dependencies = [
+ "roxmltree 0.21.2",
+ "serde",
+ "serde_json",
+ "sl-dmx",
+ "sl-gdtf",
+ "sl-show",
+ "tempfile",
+ "zip",
+]
+
+[[package]]
 name = "sl-mcp"
 version = "0.1.0"
 dependencies = [
