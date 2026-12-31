@@ -581,6 +581,12 @@ Une webcam, une carte de capture (HDMI, SDI), ou la caméra virtuelle d'un tél�
 - Sur Mac, le système demande une fois l'autorisation d'utiliser la caméra.
 - « Caméra USB », « NDI · Caméra scène », « Spout · TouchDesigner » et « Silhouette caméra », marqués « simulée », sont des dessins qui imitent une caméra, pour préparer un show sans elle. Spout, Syphon et les caméras réseau par adresse ne sont pas lus ; un logiciel qui en fait une caméra virtuelle (OBS par exemple) les met dans la liste.
 
+### Voir le show en 3D
+
+- **Exporter** : vue Patch, « Exporter en 3D ». Le fichier MVR contient les projecteurs patchés, leur place et leur adresse. BlenderDMX, gratuit, l'ouvre et l'éclaire avec ce que softlight envoie. Pas à pas : `docs/fiche-3d.md`.
+- **Hauteur** : le plan est vu de dessus. Dans l'inspecteur, section « En 3D », règle la hauteur, « Accroché » ou « Posé », et l'angle. Sans réglage : accroché à 4 m. Cela ne change ni la lumière, ni le plan.
+- **Vraie forme** : elle vient du fichier GDTF du fabricant, gardé dans la bibliothèque quand tu l'ajoutes à un show. Sans lui, la forme est simple, et softlight le dit.
+
 ### NDI : des images par le réseau
 
 NDI fait passer une image d'un logiciel à un autre, sur un autre ordinateur du réseau ou sur le même : MadMapper, Resolume, OBS, une caméra NDI, une appli de téléphone. **softlight ne contient pas NDI** : installe-le depuis ndi.video sur chaque ordinateur. Sans lui, tout le reste marche, et softlight dit qu'il manque. Installé pendant que softlight tourne, il est trouvé sans relancer. Pas encore essayé avec le vrai NDI.
