@@ -211,7 +211,7 @@ fn left_side(ui: &mut Ui, show: &mut Show, steps: Steps<'_>, labels: Labels, lef
     let mut file = None;
     ui.menu_button(icon::LIST, |ui| {
         let step = history_entries(ui, steps);
-        file = step.or(file_menu(ui, allowed).map(BarAction::File)).or(ask_entry(ui, steps.ask_before_deleting)).or(ai_entry(ui, steps.ai_allowed)).or(remote_entry(ui, steps.remote_on)).or(osc_entry(ui, steps.osc_on)).or(feedback_entry(ui));
+        file = step.or(file_menu(ui, allowed).map(BarAction::File)).or(ask_entry(ui, steps.ask_before_deleting)).or(ai_entry(ui, steps.ai_allowed)).or(view_3d_entry(ui)).or(remote_entry(ui, steps.remote_on)).or(osc_entry(ui, steps.osc_on)).or(feedback_entry(ui));
     });
     if !labels.short {
         ui.label(RichText::new("softlight").strong().size(15.0).color(theme::TEXT));
@@ -303,6 +303,16 @@ fn ai_entry(ui: &mut Ui, allowed: bool) -> Option<BarAction> {
     let mut ticked = allowed;
     let entry = ui.checkbox(&mut ticked, "Autoriser l'IA (Claude)").on_hover_text(AI_HINT);
     entry.changed().then_some(BarAction::AllowAi(ticked))
+}
+
+/// The ☰ menu's « Vue 3D… »: opens its window (`view_3d.rs`), no order for
+/// the application.
+fn view_3d_entry(ui: &mut Ui) -> Option<BarAction> {
+    if ui.button("Vue 3D…").on_hover_text(crate::view_3d::TIP).clicked() {
+        crate::view_3d::ask(ui.ctx());
+        ui.close();
+    }
+    None
 }
 
 /// The ☰ menu's « Télécommande sur téléphone… »: opens its window
@@ -690,7 +700,6 @@ pub fn status_bar(ui: &mut Ui, show: &Show, fps: f32, limit: &mut Option<u32>, f
             let (rate, hint) = frame_rate_text(fps, links.slowed_behind);
             let rate = egui::Label::new(rate.small()).sense(Sense::click());
             performances |= ui.add(rate).on_hover_cursor(egui::CursorIcon::PointingHand).on_hover_text(hint).clicked();
-            ui.label(RichText::new(file.0).small().color(file.1));
             let selected = show.selection.len();
             if selected > 0 {
                 ui.label(
@@ -699,6 +708,9 @@ pub fn status_bar(ui: &mut Ui, show: &Show, fps: f32, limit: &mut Option<u32>, f
                         .color(theme::TEXT_MUTED),
                 );
             }
+            // Last, in the room left: a long message is cut, whole on hover,
+            // instead of being written over the lights on the left.
+            ui.add(egui::Label::new(RichText::new(file.0).small().color(file.1)).truncate());
         });
     });
     performances

@@ -200,8 +200,9 @@ fn free_name(files: &[(String, Vec<u8>)], fixture_type: &FixtureType) -> String 
 }
 
 /// Where a fixture of the plan is in the room: counted from the middle of
-/// the front edge of a stage of `stage` metres, on the floor.
-fn place(element: &Element, stage: egui::Vec2) -> Place {
+/// the front edge of a stage of `stage` metres, on the floor. The 3D view
+/// places them the same way (`view_3d/room.rs`).
+pub fn place(element: &Element, stage: egui::Vec2) -> Place {
     let (mount, fixed) = (element.mount.repaired(), element.kind == Kind::LedBar);
     Place {
         x: element.pos.x - stage.x / 2.0,

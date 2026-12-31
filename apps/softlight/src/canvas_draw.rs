@@ -309,8 +309,8 @@ pub fn draw_element(painter: &Painter, scene: &Scene<'_>, pixels: &PixelMap<'_>,
     let level = scene.show.fixture_level(index);
     let body = element_box(element, look, scene.t);
     match (element.kind, look) {
-        _ if laser => crate::canvas_laser::draw_laser(painter, scene, pixels, (index, element), body, level * strobe_gate(scene, index)),
-        (Kind::LedBar, _) => canvas_bar::draw_bar(painter, scene, pixels, (index, element), body, level * strobe_gate(scene, index)),
+        _ if laser => crate::canvas_laser::draw_laser(painter, scene, pixels, (index, element), body, level * strobe_gate(scene.show, scene.time, index)),
+        (Kind::LedBar, _) => canvas_bar::draw_bar(painter, scene, pixels, (index, element), body, level * strobe_gate(scene.show, scene.time, index)),
         (Kind::MovingHead, Look::Spot) => draw_spot(painter, scene, pixels, (index, element), rect, level),
         (Kind::MovingHead, Look::Wash) => draw_wash(painter, scene, pixels, (index, element), rect, level),
     }
@@ -335,7 +335,7 @@ pub fn draw_element(painter: &Painter, scene: &Scene<'_>, pixels: &PixelMap<'_>,
 fn draw_spot(painter: &Painter, scene: &Scene<'_>, map: &PixelMap<'_>, (index, e): (usize, &Element), rect: Rect, level: f32) {
     let center = scene.t.to_screen(e.pos);
     let color = map.fixture_color(index, e.pos);
-    let level = level * strobe_gate(scene, index);
+    let level = level * strobe_gate(scene.show, scene.time, index);
     if level > 0.01 {
         draw_beams(painter, scene, index, center, theme::dim(color, level));
     }
@@ -363,21 +363,23 @@ fn drawn(show: &Show, index: usize, attribute: Attribute) -> bool {
 /// The beam attributes the plan draws for a fixture (`drawn`): those it
 /// does not draw are open iris, no frost, no prism, no gobo.
 #[derive(Debug, Clone, Copy, PartialEq)]
-struct BeamParts {
+pub struct BeamParts {
     /// 1 = open. An iris nothing sets is drawn open: its direction (0 open
     /// or closed) depends on the fixture, unknown until channel ranges
     /// are read.
-    iris: f32,
+    pub iris: f32,
     /// Diffusion, 0..1.
-    frost: f32,
+    pub frost: f32,
     /// The beam split in three.
-    prism: bool,
+    pub prism: bool,
     /// The gobo wheel, 0 for none.
-    gobo: f32,
+    pub gobo: f32,
 }
 
-/// What `draw_beams` draws of fixture `index`.
-fn beam_parts(show: &Show, index: usize) -> BeamParts {
+/// What `draw_beams` draws of fixture `index`; the 3D view too
+/// (`view_3d/room.rs`).
+#[must_use]
+pub fn beam_parts(show: &Show, index: usize) -> BeamParts {
     let value = |a: Attribute| if drawn(show, index, a) { show.attr(index, a) } else { 0.0 };
     let set = show.output.contains(Setting::Attr(index, Attribute::Iris));
     let iris = if set && drawn(show, index, Attribute::Iris) { show.attr(index, Attribute::Iris) } else { 1.0 };
@@ -425,14 +427,16 @@ fn draw_gobo(painter: &Painter, scene: &Scene<'_>, (index, gobo): (usize, f32), 
 }
 
 /// 1 or 0: strobe chops the light at the rate the fixture's shutter gives
-/// (`Show::plan_strobe`: a patched fixture's real flashes per second).
-fn strobe_gate(scene: &Scene<'_>, index: usize) -> f32 {
-    let rate = match scene.show.plan_strobe(index) {
+/// (`Show::plan_strobe`: a patched fixture's real flashes per second), at
+/// `time` on egui's clock.
+#[must_use]
+pub fn strobe_gate(show: &Show, time: f64, index: usize) -> f32 {
+    let rate = match show.plan_strobe(index) {
         crate::real_types::Flash::Steady => return 1.0,
         crate::real_types::Flash::Dark => return 0.0,
         crate::real_types::Flash::Rate(hz) => f64::from(hz),
     };
-    if (scene.time * rate).fract() < 0.3 { 1.0 } else { 0.0 }
+    if (time * rate).fract() < 0.3 { 1.0 } else { 0.0 }
 }
 
 /// A moving head with the wash look: wider body and a soft halo around it.
@@ -442,7 +446,7 @@ fn draw_wash(painter: &Painter, scene: &Scene<'_>, map: &PixelMap<'_>, (index, e
     let radius = rect.width() / 2.0;
     let center = scene.t.to_screen(e.pos);
     let color = map.fixture_color(index, e.pos);
-    let level = level * strobe_gate(scene, index);
+    let level = level * strobe_gate(scene.show, scene.time, index);
     if level > 0.01 {
         draw_beams(painter, scene, index, center, theme::dim(color, level));
         painter.circle_filled(center, radius * 1.6, theme::dim(color, level).gamma_multiply(0.18));

@@ -106,8 +106,15 @@ fn absolute(address: Address) -> u32 {
     (u32::from(address.universe) - 1) * u32::from(sl_dmx::DMX_SLOT_COUNT) + u32::from(address.channel)
 }
 
-/// The fixture's own axes in the room (left to right, front to back, up
-/// when hung), each a unit vector.
+impl Place {
+    /// The fixture's own axes in the room (left to right, front to back, up
+    /// when hung), each a unit vector: its light goes away from the third.
+    #[must_use]
+    pub fn axes(self) -> [[f32; 3]; 3] {
+        axes(self)
+    }
+}
+
 fn axes(place: Place) -> [[f32; 3]; 3] {
     // Clockwise seen from above is the other way round for the format.
     let (turn_sin, turn_cos) = (-place.turn).to_radians().sin_cos();

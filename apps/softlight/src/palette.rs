@@ -72,6 +72,8 @@ pub enum Action {
     ImportSvg,
     /// Every surface to an SVG file picked in a dialog.
     ExportSvg,
+    /// Opens the « Vue 3D » window (`view_3d.rs`).
+    View3d,
     /// The plan's fixtures to an MVR file picked in a dialog.
     ExportPlan,
     /// What is live, kept as a new scene (Ctrl+Alt+S).
@@ -118,7 +120,7 @@ pub struct PaletteState {
 }
 
 /// The actions every show has: action, label, shortcut.
-const GENERAL: [(Action, &str, &str); 25] = [
+const GENERAL: [(Action, &str, &str); 26] = [
     (Action::NextScene, "Go : scène suivante", "G"),
     (Action::Tap, "Tap tempo", "T"),
     (Action::Undo, "Annuler", "Ctrl+Z"),
@@ -143,6 +145,7 @@ const GENERAL: [(Action, &str, &str); 25] = [
     (Action::ToggleOutputCursor, "Curseur et sélection visibles sur les sorties", "C"),
     (Action::ImportSvg, "Importer des formes SVG", ""),
     (Action::ExportSvg, "Exporter les surfaces en SVG", ""),
+    (Action::View3d, "Voir les projecteurs en 3D", ""),
     (Action::ExportPlan, "Exporter les projecteurs en 3D (MVR)", ""),
 ];
 

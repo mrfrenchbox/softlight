@@ -53,6 +53,9 @@ pub fn section(ui: &mut Ui, show: &mut Show, selected: &[usize]) {
     let differ = selected.iter().any(|i| show.elements.get(*i).is_some_and(|e| e.mount != mount));
     let note = if differ { "Réglages différents dans la sélection : ceux du premier sont montrés, ce que tu changes va à tous." } else { "Pour la vue 3D seulement : ne change ni la lumière, ni le plan." };
     ui.label(RichText::new(note).small().color(theme::TEXT_FAINT));
+    if ui.button(format!("{}  Vue 3D", icon::CUBE_FOCUS)).on_hover_text(crate::view_3d::TIP).clicked() {
+        crate::view_3d::ask(ui.ctx());
+    }
     if ui.button(format!("{}  Exporter en 3D (MVR)…", icon::CUBE)).on_hover_text("Tous les projecteurs du plan, pour BlenderDMX ou un autre programme de 3D").clicked() {
         crate::export_3d::export_with_dialog(ui.ctx());
     }

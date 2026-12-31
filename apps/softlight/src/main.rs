@@ -194,6 +194,7 @@ mod timelines_ui;
 mod video_convert;
 mod video_play;
 mod video_settings;
+mod view_3d;
 mod warp;
 mod widgets;
 
@@ -254,6 +255,8 @@ struct DesignApp {
     osc: osc::Osc,
     /// The « Lien OSC » window.
     osc_view: osc_window::OscView,
+    /// The « Vue 3D » window.
+    view_3d: view_3d::View3d,
     /// The « Donner mon avis » window (`feedback`).
     feedback: feedback::FeedbackView,
     /// « Source du tempo »: the tempo heard in the sound, listened to in
@@ -427,6 +430,7 @@ impl DesignApp {
             remote_view: remote_window::RemoteView::default(),
             osc,
             osc_view: osc_window::OscView::default(),
+            view_3d: view_3d::View3d::default(),
             feedback: feedback::FeedbackView::default(),
             listen,
             sound,
@@ -558,6 +562,7 @@ impl DesignApp {
             Action::ToggleOutputCursor => show.aids.on_outputs = !show.aids.on_outputs,
             Action::ImportSvg => svg::import_with_dialog(ctx),
             Action::ExportSvg => svg::export_with_dialog(ctx),
+            Action::View3d => view_3d::ask(ctx),
             Action::ExportPlan => export_3d::export_with_dialog(ctx),
             Action::Output(action) => outputs::ops::run(ctx, show, action),
             Action::DeleteFixtures => fixture_delete::request(ctx, show.selection.iter().copied()),
@@ -683,6 +688,7 @@ impl DesignApp {
         self.performances(&ctx, frame);
         self.remote_window(&ctx);
         self.osc_window(&ctx);
+        self.view_3d.window(&ctx, &self.show, &self.layers);
         self.feedback_window(&ctx, frame);
         self.timings.lap(perf::Part::Panels);
         if !asking {

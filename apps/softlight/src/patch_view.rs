@@ -173,6 +173,9 @@ fn toolbar(ui: &mut Ui, show: &Show, patch: &sl_show::Show, state: &mut PatchVie
         if export.clicked() {
             crate::export_3d::export_with_dialog(ui.ctx());
         }
+        if ui.button(format!("{} Vue 3D", icon::CUBE_FOCUS)).on_hover_text(crate::view_3d::TIP).clicked() {
+            crate::view_3d::ask(ui.ctx());
+        }
     });
 }
 
