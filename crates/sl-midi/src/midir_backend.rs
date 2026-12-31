@@ -1,5 +1,5 @@
 //! The computer's MIDI ports, through `midir` (WinMM on Windows,
-//! CoreMIDI on a Mac). Every listing makes a new `midir` client, so a
+//! CoreMIDI on a Mac, ALSA on Linux). Every listing makes a new `midir` client, so a
 //! device plugged in since is seen on both systems. Active sensing is
 //! ignored; the clock is kept (the tempo can follow it).
 //!
@@ -9,9 +9,7 @@
 use midir::{Ignore, MidiIO, MidiInput, MidiInputConnection, MidiInputPort, MidiOutput, MidiOutputConnection, MidiOutputPort};
 
 use crate::backend::{Backend, InputPort, OutputPort, Port, Sink};
-
-/// The name softlight gives its MIDI clients.
-const CLIENT: &str = "softlight";
+use crate::ports::{CLIENT, is_our_own, without_number};
 
 /// The system's ports, as last listed.
 #[derive(Default)]
@@ -38,13 +36,23 @@ fn refused(what: &str, why: impl std::fmt::Display) -> String {
     format!("{what} : {why}")
 }
 
+/// A port's name as softlight knows it; `None` for one that vanished, or
+/// that softlight itself opened (Linux lists those, `ports.rs`).
+fn name_of<IO: MidiIO>(io: &IO, port: &IO::Port) -> Option<String> {
+    let name = io.port_name(port).ok()?;
+    if !cfg!(target_os = "linux") {
+        return Some(name);
+    }
+    (!is_our_own(&name)).then(|| without_number(&name).to_owned())
+}
+
 /// `io`'s ports, described (`id` gives what the system knows one by),
-/// with the ports themselves. One that vanishes meanwhile is left out.
+/// with the ports themselves.
 fn listed<IO: MidiIO>(io: &IO, id: impl Fn(&IO::Port) -> String) -> (Vec<Port>, Vec<IO::Port>) {
     io.ports()
         .into_iter()
         .filter_map(|port| {
-            let name = io.port_name(&port).ok()?;
+            let name = name_of(io, &port)?;
             Some((Port { name, id: id(&port) }, port))
         })
         .unzip()
@@ -70,7 +78,7 @@ impl Backend for MidirBackend {
         let port = self.inputs.get(index).ok_or_else(|| refused("entrée", "absente"))?;
         let mut midi = MidiInput::new(CLIENT).map_err(|e| refused("entrée", e))?;
         midi.ignore(Ignore::ActiveSense);
-        if midi.port_name(port).ok().as_deref() != Some(name) {
+        if name_of(&midi, port).as_deref() != Some(name) {
             return Err(refused("entrée", "liste des ports changée"));
         }
         let connection = midi.connect(port, "softlight-in", on_bytes, sink).map_err(|e| refused("entrée non ouverte (peut-être prise par un autre logiciel)", e))?;
@@ -80,7 +88,7 @@ impl Backend for MidirBackend {
     fn open_output(&mut self, index: usize, name: &str) -> Result<Box<dyn OutputPort>, String> {
         let port = self.outputs.get(index).ok_or_else(|| refused("sortie", "absente"))?;
         let midi = MidiOutput::new(CLIENT).map_err(|e| refused("sortie", e))?;
-        if midi.port_name(port).ok().as_deref() != Some(name) {
+        if name_of(&midi, port).as_deref() != Some(name) {
             return Err(refused("sortie", "liste des ports changée"));
         }
         let connection = midi.connect(port, "softlight-out").map_err(|e| refused("sortie non ouverte (peut-être prise par un autre logiciel)", e))?;

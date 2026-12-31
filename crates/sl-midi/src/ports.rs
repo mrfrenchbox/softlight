@@ -6,9 +6,38 @@
 //! its output « CTRL » on a Mac; a Launchpad's second port is
 //! « MIDIIN2 (…) » and « MIDIOUT2 (…) » on Windows).
 //!
-//! Called by the scanning thread of `hub.rs` at each listing.
+//! Linux adds two things of its own. Its names end with the port's number
+//! (« nanoKONTROL2:nanoKONTROL2 MIDI 1 28:0 »), which depends on what was
+//! plugged in before: `without_number` takes it off, or a controller would
+//! lose its assignments from one evening to the next. And it lists every
+//! program's open ports, softlight's too: `is_our_own` leaves them out, or
+//! softlight would listen to what it sends to the controllers.
+//!
+//! Called by the scanning thread of `hub.rs` at each listing, by
+//! `midir_backend.rs`, and when a show is read (names saved on Linux before
+//! 31 December 2026 have their number).
 
 use crate::backend::Port;
+
+/// The name softlight gives its MIDI clients (`midir_backend.rs`).
+pub const CLIENT: &str = "softlight";
+
+/// `name` without the number Linux adds at its end (« 28:0 »).
+#[must_use]
+pub fn without_number(name: &str) -> &str {
+    let digits = |text: &str| !text.is_empty() && text.bytes().all(|b| b.is_ascii_digit());
+    match name.rsplit_once(' ') {
+        Some((plain, number)) if number.split_once(':').is_some_and(|(client, port)| digits(client) && digits(port)) => plain.trim_end(),
+        _ => name,
+    }
+}
+
+/// Whether a port Linux lists as `name` is one softlight opened (this one
+/// or another running beside it).
+#[must_use]
+pub fn is_our_own(name: &str) -> bool {
+    name.split_once(':').is_some_and(|(client, _)| client == CLIENT)
+}
 
 /// The names of `listed`, made unique: the second « X » is « X #2 ».
 #[must_use]
@@ -61,6 +90,22 @@ mod tests {
 
     fn names(list: &[&str]) -> Vec<String> {
         list.iter().map(|n| (*n).to_owned()).collect()
+    }
+
+    #[test]
+    fn the_number_linux_adds_is_taken_off_and_nothing_else() {
+        assert_eq!(without_number("nanoKONTROL2:nanoKONTROL2 MIDI 1 28:0"), "nanoKONTROL2:nanoKONTROL2 MIDI 1");
+        assert_eq!(without_number("Midi Through:Midi Through Port-0 14:0"), "Midi Through:Midi Through Port-0");
+        for kept in ["nanoKONTROL2", "MIDIIN2 (LPMiniMK3 MIDI)", "X-Touch 2", "Boîte 12:", "Boîte :3", "Boîte a:3", "28:0", ""] {
+            assert_eq!(without_number(kept), kept);
+        }
+    }
+
+    #[test]
+    fn softlight_s_own_ports_are_known() {
+        assert!(is_our_own("softlight:softlight-out 129:0"));
+        assert!(!is_our_own("nanoKONTROL2:nanoKONTROL2 MIDI 1 28:0"));
+        assert!(!is_our_own("softlight"), "a controller called so, on another system");
     }
 
     #[test]

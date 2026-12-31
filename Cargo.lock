@@ -4651,6 +4651,7 @@ dependencies = [
  "gethostname",
  "if-addrs",
  "image",
+ "midir",
  "naga",
  "pollster",
  "qrcodegen",

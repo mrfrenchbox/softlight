@@ -5,6 +5,8 @@
 //! give back is tested in `tests/buttons.rs`.
 
 mod buttons;
+#[cfg(target_os = "linux")]
+mod virtual_port;
 
 use std::path::Path;
 use std::sync::{Mutex, MutexGuard};
