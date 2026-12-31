@@ -4,7 +4,11 @@
 
 ## Où on en est
 
-**31 décembre 2026 : tout se code, sans attendre les essais** (décision de l'utilisateur). Ordre et état des lots : le tableau en haut de `docs/roadmap.md`. Une branche par lot, empilées, enregistrées sur le PC seulement : l'envoi sur GitHub attend son oui, `main` et les versions publiées aussi. Une autre session relit.
+**31 décembre 2026 : tout se code, sans attendre les essais** (décision de l'utilisateur). Ordre et état des lots : le tableau en haut de `docs/roadmap.md`. Une branche par lot, empilées.
+
+**Tout est dans `main` depuis le 31 décembre au soir**, à la demande de l'utilisateur, en une seule fusion (`e2fa867`). `main` d'avant : `ec4cca8`. Relu deux fois par une autre session, plus rien de bloquant. Contrôle avant la fusion : 2 503 tests réussis, 0 échec, 14 à la demande, `clippy` sans avertissement, la version Windows compile et s'ouvre sur un Windows virtuel.
+
+**Pas encore fait** : la version publiée (Windows, Mac, Linux) attend un oui à part de l'utilisateur. Avant une version Mac, l'essai Syphon de `mac.yml` doit passer. Avant une version par étiquette `v*`, la faire dépendre de `verifications.yml`.
 
 - **Lot 1**, `suite/essai-automatique` (copie `~/softlight-wt/essai-automatique`) : fait, voir `docs/vagues/essai-automatique.md`.
 - **Lot 2**, `suite/laser` (copie `~/softlight-wt/laser`), partie du lot 1 : codé, jamais essayé sur un laser, voir `docs/vagues/laser.md`. Canevas au **format 9**. ShowNET pas écrit : attend le SDK de Laserworld.

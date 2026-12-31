@@ -2,7 +2,7 @@
 
 Écrite le 27 décembre 2026, à la demande de l'utilisateur. **Ce fichier fait foi pour l'ordre du travail.** L'ordre des étapes 2 à 6 est une proposition, à valider par lui. Ce qui a été décidé et fait avant : `vagues/roadmap-2026-12-24.md`. Croquis et pièges dans le code : `vagues/suite-2026-12-26.md`.
 
-**Changé le 31 décembre 2026 par l'utilisateur** : tout se code maintenant, sans attendre ses essais ; ceux-ci restent les siens (`essai-a-cocher.md`, `essais-materiel.md`). Une session code, une autre relit. L'ordre, une branche par lot, empilées :
+**Changé le 31 décembre 2026 par l'utilisateur** : tout se code maintenant, sans attendre ses essais ; ceux-ci restent les siens (`essai-a-cocher.md`, `essais-materiel.md`). Une session code, une autre relit. **Dans `main` depuis le 31 décembre au soir**, pas encore dans une version publiée. L'ordre, une branche par lot, empilées :
 
 | Lot | Quoi | Étape ci-dessous | État |
 |---|---|---|---|
