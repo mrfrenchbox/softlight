@@ -126,7 +126,7 @@ fn finish(fixture_type: FixtureType, laser: bool, mut warnings: Vec<String>) -> 
         let why = if warnings.is_empty() { "aucun mode DMX".to_owned() } else { warnings.join(" ; ") };
         return Err(LibraryError::Unreadable(format!("aucun mode utilisable dans la fiche : {why}")));
     }
-    let written = sl_gdtf::write::write(&fixture_type, &sl_gdtf::write::About { description: String::new(), laser })?;
+    let written = sl_gdtf::write::write(&fixture_type, &sl_gdtf::write::About { laser, ..Default::default() })?;
     let read = sl_gdtf::read_bytes(&written)?;
     warnings.extend(read.warnings);
     Ok(Sheet { fixture_type: read.fixture_type, laser: read.laser, motion: read.motion, warnings })

@@ -23,6 +23,7 @@ use sl_show::{Attribute, FixtureType};
 
 use crate::GdtfError;
 use crate::attributes;
+use crate::motion::Motion;
 
 /// The shapes a mode's channels act on.
 mod geometry_tree;
@@ -30,12 +31,14 @@ mod geometry_tree;
 use geometry_tree::Tree;
 
 /// What a file says beyond the type itself.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq)]
 pub struct About {
     /// A few words on the fixture or on where the file comes from.
     pub description: String,
     /// It is a laser: read back with `Description::laser`.
     pub laser: bool,
+    /// How fast it turns, when known; how far is in its channels' courses.
+    pub motion: Motion,
 }
 
 /// The GDTF file of `fixture_type`. Refused when a mode could not be read
@@ -85,7 +88,7 @@ fn description(fixture_type: &FixtureType, about: &About) -> String {
     geometry_tree::write(&mut xml, &trees);
     xml.push_str("<DMXModes>\n");
     for ((mode, tree), mode_name) in modes.iter().zip(&trees).zip(unique(modes.iter().map(|m| m.name.as_str()))) {
-        mode_text(&mut xml, mode, tree, &mode_name, &wheel_names);
+        mode_text(&mut xml, mode, tree, &mode_name, (&wheel_names, about.motion));
     }
     xml.push_str("</DMXModes>\n<Revisions/>\n<FTPresets/>\n<Protocols/>\n</FixtureType>\n</GDTF>\n");
     xml
@@ -202,7 +205,7 @@ fn wheels_text(xml: &mut String, wheels: &[Wheel], names: &[String]) {
 
 /// One mode: the whole fixture's channels, then those of each kind of cell
 /// once, which the mode's geometry places again.
-fn mode_text(xml: &mut String, mode: &Mode, tree: &Tree, name: &str, wheels: &[String]) {
+fn mode_text(xml: &mut String, mode: &Mode, tree: &Tree, name: &str, (wheels, motion): (&[String], Motion)) {
     let _ = writeln!(xml, "<DMXMode Name=\"{}\" Description=\"\" Geometry=\"{}\">\n<DMXChannels>", escaped(name), tree.root());
     let placed = tree.channels(mode);
     // Channels others may depend on, by attribute, on their shape.
@@ -222,7 +225,7 @@ fn mode_text(xml: &mut String, mode: &Mode, tree: &Tree, name: &str, wheels: &[S
             master = if place.channel.attribute == Attribute::Dimmer { "Grand" } else { "None" },
         );
         for (function, name) in functions.iter().zip(&names) {
-            function_text(xml, function, name, place.channel.resolution, wheels, &on);
+            function_text(xml, function, (name, full_course_seconds(function, motion)), place.channel.resolution, wheels, &on);
         }
         xml.push_str("</LogicalChannel>\n</DMXChannel>\n");
     }
@@ -266,12 +269,26 @@ fn after(raw: u16, step: u16) -> Option<u16> {
     raw.checked_add(step)
 }
 
-fn function_text(xml: &mut String, function: &Function, name: &str, resolution: Resolution, wheels: &[String], on: &HashMap<&str, &str>) {
+/// How long pan or tilt takes over the whole of this function
+/// (`RealFade`); 0 when that is not known, as for every other function.
+fn full_course_seconds(function: &Function, motion: Motion) -> f32 {
+    let axis = match function.attribute.as_str() {
+        "Pan" => motion.pan,
+        "Tilt" => motion.tilt,
+        _ => return 0.0,
+    };
+    match (function.physical, axis.speed) {
+        (Some(course), Some(speed)) if speed > 0.0 => (course.to - course.from).abs() / speed,
+        _ => 0.0,
+    }
+}
+
+fn function_text(xml: &mut String, function: &Function, (name, seconds): (&str, f32), resolution: Resolution, wheels: &[String], on: &HashMap<&str, &str>) {
     let wheel = function.wheel.and_then(|w| wheels.get(usize::from(w))).map_or_else(String::new, |w| format!(" Wheel=\"{}\"", escaped(w)));
     let master = function.depends_on.as_deref().and_then(|m| master(m, on)).map_or_else(String::new, |m| format!(" ModeMaster=\"{}\"", escaped(&m)));
     let _ = writeln!(
         xml,
-        "<ChannelFunction Name=\"{}\" Attribute=\"{}\" OriginalAttribute=\"\" DMXFrom=\"{}\" Default=\"{}\"{}{wheel}{master} RealFade=\"0\">",
+        "<ChannelFunction Name=\"{}\" Attribute=\"{}\" OriginalAttribute=\"\" DMXFrom=\"{}\" Default=\"{}\"{}{wheel}{master} RealFade=\"{seconds}\">",
         escaped(name),
         escaped(&function.attribute),
         dmx(function.range.from, resolution),

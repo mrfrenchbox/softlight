@@ -4,6 +4,7 @@ use sl_show::fixture_type::{Home, mode, pixel_mode};
 use sl_show::functions::{Functions, Image, Range, Slot};
 
 use super::*;
+use crate::motion::Axis;
 use crate::{Description, read_bytes};
 
 fn again(fixture_type: &FixtureType) -> Description {
@@ -151,6 +152,18 @@ fn a_laser_is_read_back_as_one() {
     let made = one_mode(mode("M", &[(Attribute::Dimmer, Resolution::Coarse, Home::ZERO)]));
     assert!(read_bytes(&write(&made, &About { laser: true, ..About::default() }).unwrap()).unwrap().laser);
     assert!(!again(&made).laser);
+}
+
+#[test]
+fn how_far_and_how_fast_it_turns_is_kept() {
+    let turn = |attribute: &str, degrees: f32| Function { name: attribute.to_owned(), attribute: attribute.to_owned(), range: Range::new(0, u16::MAX), default: 0x8000, physical: Span::new(-degrees / 2.0, degrees / 2.0), unit: Unit::Angle, wheel: None, depends_on: None, sets: Vec::new() };
+    let mut made = one_mode(mode("M", &[(Attribute::Pan, Resolution::Fine, Home::HALF), (Attribute::Tilt, Resolution::Fine, Home::HALF)]));
+    for (channel, function) in made.modes[0].channels.iter_mut().zip([turn("Pan", 540.0), turn("Tilt", 270.0)]) {
+        channel.functions = Functions::new(vec![function]);
+    }
+    let motion = Motion { pan: Axis { degrees: Some(540.0), speed: Some(180.0) }, tilt: Axis { degrees: Some(270.0), speed: None }, speed_fast_end: None };
+    let read = read_bytes(&write(&made, &About { motion, ..About::default() }).unwrap()).unwrap();
+    assert_eq!(read.motion, motion);
 }
 
 #[test]
