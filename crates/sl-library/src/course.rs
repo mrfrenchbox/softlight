@@ -214,7 +214,8 @@ fn functions(course: &Course, attribute: &Attribute, resolution: Resolution) -> 
 
 /// Where a channel rests when the sheet does not say: in the middle for a
 /// movement, where the light gets through for a shutter, else at 0.
-fn resting(attribute: &Attribute, functions: &Functions) -> Home {
+#[must_use]
+pub fn resting(attribute: &Attribute, functions: &Functions) -> Home {
     match attribute {
         Attribute::Pan | Attribute::Tilt => Home::HALF,
         Attribute::Shutter => {

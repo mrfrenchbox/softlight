@@ -175,6 +175,22 @@ fn a_channel_becomes_another_one_with_its_ranges() {
 }
 
 #[test]
+fn a_shutter_rests_open_once_its_course_says_where() {
+    let mut draft = Draft::new().modes.remove(0);
+    draft.set_attribute(at(0), "Shutter1");
+    let closed = ranges::whole("Shutter1", "Fermé");
+    draft.set_course(at(0), closed.clone());
+    assert_eq!(draft.line(at(0)).unwrap().home, Home::ZERO);
+    let course = ranges::begin_at(&ranges::split(&closed, 0, "Ouvert", Resolution::Coarse), 1, 200, Resolution::Coarse);
+    draft.set_course(at(0), course.clone());
+    assert_eq!(draft.line(at(0)).unwrap().home, Home::exact(200 * 257));
+    // Chosen by hand: it stays.
+    draft.line_mut(at(0)).unwrap().home = Home::exact(257);
+    draft.set_course(at(0), course);
+    assert_eq!(draft.line(at(0)).unwrap().home, Home::exact(257));
+}
+
+#[test]
 fn fixtures_find_their_mode_again() {
     let mut draft = Draft::of(&builtin::types()[builtin::MOVING_HEAD], false, Motion::default());
     let old = draft.modes[0].name.clone();

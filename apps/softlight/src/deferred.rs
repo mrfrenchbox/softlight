@@ -33,6 +33,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
 use crate::dialogs::Intent;
+use crate::fixture_library::{Done, Work};
 use crate::media;
 use crate::media_add::{Gathered, gather};
 use crate::missing_files::{self, Found, Missing};
@@ -53,7 +54,7 @@ pub enum Ask {
     ImportSvg,
     /// Write every surface to an SVG file.
     ExportSvg,
-    /// Pick a GDTF file for the add dialog.
+    /// Pick a fixture sheet (GDTF or another program's) for the add dialog.
     Gdtf,
     /// Pick a show file and take its MIDI assignments.
     ImportMidi,
@@ -124,8 +125,11 @@ pub enum Deferred {
     /// Remove the recovery copy at `path`, written for a show that was
     /// saved or replaced meanwhile (`DesignApp::finish_recovery`).
     DiscardCopy { path: PathBuf },
-    /// « Fichier GDTF… »: ask which, and read it.
+    /// « Fichier… » of the add dialog: ask which fixture sheet, and read
+    /// it.
     Gdtf,
+    /// Something with the fixture library's files (`fixture_library.rs`).
+    Library(Work),
     /// Ask which SVG file, and read its drawing.
     ImportSvg,
     /// Ask where, and write `text` (the surfaces as SVG) there.
@@ -158,8 +162,10 @@ pub enum Outcome {
     Recovery { path: PathBuf, snapshot: Snapshot, written: Result<(), String> },
     /// A recovery copy that is nobody's any more could not be removed: why.
     CopyNotDiscarded(String),
-    /// The GDTF file picked, and what reading it gave.
-    Gdtf { path: PathBuf, read: Result<sl_gdtf::Description, String> },
+    /// The fixture sheet picked, and what reading it gave.
+    Gdtf { path: PathBuf, read: Result<Box<sl_library::Sheet>, String> },
+    /// What a work on the fixture library gave.
+    Library(Done),
     /// The SVG file picked: the name for its surfaces, and its drawing.
     SvgRead { name: String, read: Result<svg::Drawing, svg::SvgError> },
     /// The surfaces were written at this path, or why they could not be.
@@ -277,10 +283,11 @@ impl Deferred {
             // Removed: nothing more to say.
             Self::DiscardCopy { path } => session::discard_copy(&path).err().map(|e| Outcome::CopyNotDiscarded(e.to_string())),
             Self::Gdtf => {
-                let path = chooser.open("Fichier GDTF", &["gdtf"])?;
-                let read = sl_gdtf::read_file(&path).map_err(|e| e.to_string());
+                let path = chooser.open("Fiche de projecteur", &sl_library::EXTENSIONS)?;
+                let read = sl_library::read_file(&path).map(Box::new).map_err(|e| e.to_string());
                 Some(Outcome::Gdtf { path, read })
             }
+            Self::Library(work) => work.run(chooser, crate::data_paths::fixtures()).map(Outcome::Library),
             Self::ImportSvg => {
                 let path = chooser.open("SVG", &["svg"])?;
                 let (name, read) = svg::read_file(&path);
@@ -363,6 +370,7 @@ impl crate::DesignApp {
     /// the rules allow it (Live opens no file dialog, and says so in the
     /// status bar; the GDTF button belongs to the add dialog).
     pub(crate) fn collect_asked(&mut self, ctx: &egui::Context) {
+        self.collect_library_work();
         for asked in take_asked(ctx) {
             let rules = Rules {
                 layout_editable: self.show.layout_editable(),
@@ -407,6 +415,7 @@ impl crate::DesignApp {
             Outcome::Recovery { path, snapshot, written } => self.finish_recovery(path, &snapshot, written),
             Outcome::CopyNotDiscarded(e) => self.files.tell(format!("copie de secours non supprimée : {e}"), true),
             Outcome::Gdtf { path, read } => self.gdtf_picked(&path, read),
+            Outcome::Library(done) => self.library_done(done),
             Outcome::SvgRead { name, read } => {
                 // Checked again: the rule is the show's, not the dialog's.
                 if self.show.layout_editable() {
@@ -429,17 +438,12 @@ impl crate::DesignApp {
 
     /// The GDTF file picked for the add dialog: its type joins the patch,
     /// if the dialog is still open and the patch may change.
-    fn gdtf_picked(&mut self, path: &Path, read: Result<sl_gdtf::Description, String>) {
+    fn gdtf_picked(&mut self, path: &Path, read: Result<Box<sl_library::Sheet>, String>) {
         if !self.show.patch_editable() {
             return;
         }
         if let Some(dialog) = self.patch_view.add.as_mut() {
-            if let Ok(read) = &read {
-                // How far and how fast it turns: kept with the show once
-                // fixtures of this type are added (`motion::adopt_pending`).
-                self.show.motion_live.file_read(&read.fixture_type.manufacturer, &read.fixture_type.name, read.motion);
-            }
-            self.patch_view.message = Some(crate::add_fixtures::gdtf_read(path, read, dialog, &mut self.patch));
+            self.patch_view.message = Some(crate::add_fixtures::sheet_read(path, read, dialog, &mut self.show, &mut self.patch));
         }
     }
 }
@@ -654,8 +658,9 @@ mod tests {
         // Applied: the dialog says why, the patch is untouched.
         let mut patch = sl_show::Show::new();
         let types = patch.patch().types.len();
+        let mut show = crate::model::Show::empty(Path::new("pas-de-materiaux"));
         let mut dialog = crate::add_fixtures::AddDialog::new(&patch, crate::model::Kind::MovingHead);
-        let (message, error) = crate::add_fixtures::gdtf_read(&path, read, &mut dialog, &mut patch);
+        let (message, error) = crate::add_fixtures::sheet_read(&path, read, &mut dialog, &mut show, &mut patch);
         assert!(error && message.contains("lyre.gdtf"), "{message}");
         assert_eq!(patch.patch().types.len(), types);
     }

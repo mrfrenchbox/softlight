@@ -481,6 +481,8 @@ pub struct Show {
     pub laser_on: bool,
     /// How the boxes of the « Laser » outputs are doing. Never saved.
     pub laser_boxes: crate::laser_output::LaserBoxes,
+    /// The channels tried from the fixture editor (never saved).
+    pub channel_test: Option<crate::channel_test::ChannelTest>,
     /// Mode invité activé (préférences, onglet Manettes/Interfaces) : en
     /// mode invité, la manette ne peut pas lever le noir, changer de show,
     /// toucher au patch ni quitter. Quand l'invité lâche, le show reprend
@@ -605,6 +607,7 @@ impl Show {
             video_on: false,
             laser_on: false,
             laser_boxes: crate::laser_output::LaserBoxes::default(),
+            channel_test: None,
             guest_mode: false,
             guest_auto_resume_seconds: 30.0,
             mode: Mode::Edit,

@@ -1,5 +1,5 @@
-//! Adding fixtures: a type (built in, or read from the manufacturer's GDTF
-//! file), a mode, how many, their numbers, where they start in DMX, the
+//! Adding fixtures: a type (of the show, built in, of the fixture library,
+//! or read from a file: `type_menu.rs`), a mode, how many, their numbers, where they start in DMX, the
 //! canvas tab they go to (Lyres or Fixes: it follows the type, pan or tilt
 //! giving Lyres, until the user picks one) and the group they join (a new
 //! one named like them, one of the tab's groups, or none).
@@ -21,15 +21,19 @@
 //! `MAX_COUNT`) are built when added. Live locks the patch: the dialog is
 //! greyed, with a hint, and cannot add.
 
-use std::path::Path;
-
 use egui::{Context, RichText, Ui};
 use egui_phosphor::regular as icon;
-use sl_show::{Address, Command, Fixture, FixtureId, FixtureType, Position};
+use sl_show::{Address, Fixture, FixtureId, Position};
 
+use crate::fixture_library::FixtureLibrary;
 use crate::model::{Kind, Show};
 use crate::patch_bridge::{GroupChoice, default_group, groups_in_tab, new_group_name, unique_group_name};
 use crate::theme;
+
+/// The type menu.
+pub mod type_menu;
+
+pub use type_menu::sheet_read;
 
 /// Most fixtures added at once.
 const MAX_COUNT: u32 = 512;
@@ -63,7 +67,7 @@ pub struct AddDialog {
     /// tab's group named like the fixtures, or a new one), so renaming
     /// the fixtures renames the new group too.
     group: Option<GroupChoice>,
-    /// What the last GDTF import had to say.
+    /// What the sheet the type was read from had to say.
     warnings: Vec<String>,
     /// « C'est un laser »: follows the type chosen (its name, its GDTF
     /// file), and can be changed by hand.
@@ -95,6 +99,16 @@ impl AddDialog {
         let start = Address { universe: 1, channel: 1 };
         let mut dialog = Self { fixture_type: 0, mode: 0, count: 1, first_id: next_id, name: String::new(), patched: true, start, kind, tab_chosen: false, group: None, warnings: Vec::new(), laser: false };
         dialog.choose_type(patch, fixture_type);
+        dialog
+    }
+
+    /// A dialog on the type `index` of the patch, which the fixture editor
+    /// has just put there; `laser`: it says it is one.
+    #[must_use]
+    pub fn of_type(patch: &sl_show::Show, index: usize, laser: bool) -> Self {
+        let mut dialog = Self::new(patch, Kind::LedBar);
+        dialog.choose_type(patch, index);
+        dialog.laser |= laser;
         dialog
     }
 
@@ -231,7 +245,7 @@ pub fn take_request(ctx: &Context) -> Option<Kind> {
 /// added or its window is closed. Greyed while Live locks the patch
 /// (`Show::patch_editable`), with a hint. Returns a message for the user:
 /// text, and whether it is an error.
-pub fn add_dialog(ctx: &Context, dialog: &mut Option<AddDialog>, show: &mut Show, patch: &mut sl_show::Show) -> Option<(String, bool)> {
+pub fn add_dialog(ctx: &Context, dialog: &mut Option<AddDialog>, show: &mut Show, patch: &mut sl_show::Show, library: &mut FixtureLibrary) -> Option<(String, bool)> {
     let mut current = dialog.take()?;
     let mut open = true;
     let (mut message, mut added) = (None, false);
@@ -241,7 +255,7 @@ pub fn add_dialog(ctx: &Context, dialog: &mut Option<AddDialog>, show: &mut Show
             ui.label(RichText::new(crate::edit_rules::PATCH_LOCKED).small().color(theme::TEXT_FAINT));
         }
         ui.add_enabled_ui(editable, |ui| {
-            (message, added) = contents(ui, &mut current, show, patch);
+            (message, added) = contents(ui, &mut current, show, patch, library);
         });
     });
     if open && !added {
@@ -252,8 +266,8 @@ pub fn add_dialog(ctx: &Context, dialog: &mut Option<AddDialog>, show: &mut Show
 
 /// The dialog's contents. Returns a message, and whether fixtures were
 /// added (the dialog then closes).
-fn contents(ui: &mut Ui, dialog: &mut AddDialog, show: &mut Show, patch: &mut sl_show::Show) -> (Option<(String, bool)>, bool) {
-    let (mut message, mut added) = (choose_type(ui, dialog, patch), false);
+fn contents(ui: &mut Ui, dialog: &mut AddDialog, show: &mut Show, patch: &mut sl_show::Show, library: &mut FixtureLibrary) -> (Option<(String, bool)>, bool) {
+    let (mut message, mut added) = (type_menu::row(ui, dialog, show, patch, library), false);
     settings(ui, dialog, show, patch);
     if dialog.laser
         && let Some(mode) = patch.patch().types.get(dialog.fixture_type).and_then(|t| t.modes.get(dialog.mode))
@@ -401,81 +415,13 @@ fn group_row(ui: &mut Ui, dialog: &mut AddDialog, show: &Show) {
     }
 }
 
-/// The type menu and the GDTF button. The button only asks: the file
-/// dialog opens once the frame is drawn, and the file is read, without
-/// the application's lock (`deferred.rs`); `gdtf_read` then adds the type.
-///
-/// The menu lists the patch's types, then the built-in ones it lacks (a
-/// show saved before they existed), which join it when picked. Returns why
-/// one could not, for the user.
-fn choose_type(ui: &mut Ui, dialog: &mut AddDialog, patch: &mut sl_show::Show) -> Option<(String, bool)> {
-    let mut refused = None;
-    ui.horizontal(|ui| {
-        let label = |t: &FixtureType| format!("{} — {}", t.manufacturer, t.name);
-        let types = &patch.patch().types;
-        let mut chosen = dialog.fixture_type;
-        let mut joining = None;
-        egui::ComboBox::from_id_salt("type").selected_text(types.get(chosen).map(label).unwrap_or_default()).width(320.0).show_ui(ui, |ui| {
-            for (index, fixture_type) in types.iter().enumerate() {
-                ui.selectable_value(&mut chosen, index, label(fixture_type));
-            }
-            for fixture_type in missing_built_ins(patch) {
-                if ui.selectable_label(false, label(&fixture_type)).clicked() {
-                    joining = Some(fixture_type);
-                }
-            }
-        });
-        if let Some(fixture_type) = joining {
-            refused = take_type(dialog, patch, fixture_type).err().map(|why| (why, true));
-        } else if chosen != dialog.fixture_type {
-            dialog.choose_type(patch, chosen);
-        }
-        if ui.button(format!("{} Fichier GDTF…", icon::FILE_ARROW_DOWN)).on_hover_text("Lire le fichier .gdtf du fabricant (gdtf-share.com)").clicked() {
-            crate::deferred::ask(ui.ctx(), crate::deferred::Ask::Gdtf);
-        }
-    });
-    refused
-}
-
-/// The built-in types a patch does not have, by maker and name: those that
-/// came to softlight after its show was saved. Worked out only while the
-/// type menu is open.
-fn missing_built_ins(patch: &sl_show::Show) -> Vec<FixtureType> {
-    let has = |t: &FixtureType| patch.patch().types.iter().any(|p| p.manufacturer == t.manufacturer && p.name == t.name);
-    sl_show::builtin::types().into_iter().filter(|t| !has(t)).collect()
-}
-
-/// Adds a type to the patch and picks it in the dialog.
-fn take_type(dialog: &mut AddDialog, patch: &mut sl_show::Show, fixture_type: FixtureType) -> Result<(), String> {
-    patch.apply(Command::AddType(fixture_type)).map_err(|e| e.to_string())?;
-    dialog.choose_type(patch, patch.patch().types.len().saturating_sub(1));
-    Ok(())
-}
-
-/// A GDTF file picked from the dialog was read (`read`, or why it could
-/// not be): its type joins the patch and is picked in the dialog; what the
-/// reader warned about is kept for the dialog. Returns the message for the
-/// user: text, and whether it is an error.
-pub fn gdtf_read(path: &Path, read: Result<sl_gdtf::Description, String>, dialog: &mut AddDialog, patch: &mut sl_show::Show) -> (String, bool) {
-    let description = match read {
-        Ok(description) => description,
-        Err(e) => return (format!("{} : {e}", path.display()), true),
-    };
-    let name = description.fixture_type.name.clone();
-    let laser = description.laser;
-    match patch.apply(Command::AddType(description.fixture_type)) {
-        Ok(()) => {
-            dialog.choose_type(patch, patch.patch().types.len().saturating_sub(1));
-            dialog.laser |= laser;
-            dialog.warnings = description.warnings;
-            (format!("« {name} » lu depuis {}", path.display()), false)
-        }
-        Err(e) => (e.to_string(), true),
-    }
-}
-
 #[cfg(test)]
 mod tests {
+    use std::path::Path;
+
+    use sl_show::Command;
+
+    use super::type_menu::{missing_built_ins, take_type};
     use super::*;
 
     #[test]
@@ -565,7 +511,7 @@ mod tests {
             dialog.choose_type(&patch, fixture_type);
             let mut open = Some(dialog);
             crate::off_screen::picture(name, egui::Vec2::new(760.0, 820.0), &[], |ui| {
-                add_dialog(ui.ctx(), &mut open, &mut show, &mut patch);
+                add_dialog(ui.ctx(), &mut open, &mut show, &mut patch, &mut FixtureLibrary::of(Vec::new()));
             });
         }
     }

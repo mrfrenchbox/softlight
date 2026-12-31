@@ -316,6 +316,17 @@ impl DraftMode {
         line.functions = Functions::new(renamed.collect());
     }
 
+    /// Gives the channel at `place` another course. A shutter left at 0,
+    /// where most are closed, rests open as soon as the course says where:
+    /// closed at rest, the fixture would never light.
+    pub fn set_course(&mut self, place: Place, functions: Functions) {
+        let Some(line) = self.line_mut(place) else { return };
+        line.functions = functions;
+        if line.attribute == Attribute::Shutter && line.home == Home::ZERO {
+            line.home = crate::course::resting(&line.attribute, &line.functions);
+        }
+    }
+
     fn next_id(&self) -> u32 {
         let ids = self.rows.iter().chain(self.list(true)).filter_map(|r| if let Row::Channel(l) = r { Some(l.id) } else { None });
         ids.max().map_or(0, |id| id.saturating_add(1))

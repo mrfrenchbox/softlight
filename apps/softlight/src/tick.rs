@@ -121,6 +121,7 @@ impl Ticking<'_> {
         // The laser boxes first: a dark beam waits for nothing.
         self.lasers.follow(show);
         *self.frames = patch_bridge::frames(show, self.patch, self.sampled, self.buffers);
+        crate::channel_test::apply(show, self.patch.patch(), self.frames);
         self.dmx.set_blackout(show.blackout);
         if self.dmx.is_on() {
             self.dmx.sync(self.patch.outputs(), self.frames.clone());

@@ -4665,6 +4665,7 @@ dependencies = [
  "sl-gdtf",
  "sl-hap",
  "sl-laser",
+ "sl-library",
  "sl-mcp",
  "sl-midi",
  "sl-osc",
