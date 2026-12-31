@@ -22,6 +22,13 @@ bypasses a maker's licence check: boxes that need one are listed, never driven.
 
 - **Art-Net™**: Designed by and Copyright Artistic Licence.
 
+## Laser boxes (`crates/sl-laser`)
+
+- **laser-dac**: <https://github.com/ModulaserApp/laser-dac-rs>, by Modulaser.
+  MIT licence. It talks to the Helios, Ether Dream, IDN and LaserCube boxes.
+- **libusb**: <https://libusb.info>. GNU LGPL, version 2.1 or later. Built into
+  softlight, through the crate `rusb`, for the USB boxes.
+
 ## Rust libraries
 
 Listed with their exact versions in `Cargo.lock`; each keeps its own licence.

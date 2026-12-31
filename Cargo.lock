@@ -988,6 +988,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "crossbeam-queue"
+version = "0.3.14"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "03e8bd762f7479489c70ed6c768ddca99d7296857de437a68dcb2a94365b3fae"
+dependencies = [
+ "crossbeam-utils",
+]
+
+[[package]]
 name = "crossbeam-utils"
 version = "0.8.23"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2532,6 +2541,23 @@ dependencies = [
 ]
 
 [[package]]
+name = "laser-dac"
+version = "0.14.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "ef8c8da491c1e3c29c4b7a9865b5c93767c9e6def2e55538d17ccf03d1ea38fe"
+dependencies = [
+ "bitflags 2.13.2",
+ "byteorder",
+ "crossbeam-queue",
+ "if-addrs",
+ "log",
+ "rusb",
+ "socket2 0.5.10",
+ "thiserror 1.0.69",
+ "thread-priority",
+]
+
+[[package]]
 name = "libc"
 version = "0.2.191"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2594,6 +2620,18 @@ checksum = "3c8469b4a23b962c1396b9b451dda50ef5b283e8dd309d69033475fa9b334324"
 dependencies = [
  "libc",
  "pkg-config",
+]
+
+[[package]]
+name = "libusb1-sys"
+version = "0.7.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "da050ade7ac4ff1ba5379af847a10a10a8e284181e060105bf8d86960ce9ce0f"
+dependencies = [
+ "cc",
+ "libc",
+ "pkg-config",
+ "vcpkg",
 ]
 
 [[package]]
@@ -2676,7 +2714,7 @@ dependencies = [
  "if-addrs",
  "mio",
  "socket-pktinfo",
- "socket2",
+ "socket2 0.6.5",
 ]
 
 [[package]]
@@ -4001,6 +4039,16 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "5974e397833d890f2f74963408e0d4a6cd8eda2f6a445ae06750291b5d7a997e"
 
 [[package]]
+name = "rusb"
+version = "0.9.4"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "ab9f9ff05b63a786553a4c02943b74b34a988448671001e9a27e2f0565cc05a4"
+dependencies = [
+ "libc",
+ "libusb1-sys",
+]
+
+[[package]]
 name = "rusqlite"
 version = "0.42.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -4308,7 +4356,7 @@ dependencies = [
  "arc-swap",
  "sl-dmx",
  "sl-usbdmx",
- "socket2",
+ "socket2 0.6.5",
  "thread-priority",
 ]
 
@@ -4337,6 +4385,14 @@ version = "0.1.0"
 dependencies = [
  "bcdec_rs",
  "snap",
+]
+
+[[package]]
+name = "sl-laser"
+version = "0.1.0"
+dependencies = [
+ "laser-dac",
+ "rusb",
 ]
 
 [[package]]
@@ -4543,8 +4599,18 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "ebed71a43801aa9e62b6d9a28c5b22802537920532af04b57138973e82961d26"
 dependencies = [
  "libc",
- "socket2",
+ "socket2 0.6.5",
  "windows-sys 0.61.2",
+]
+
+[[package]]
+name = "socket2"
+version = "0.5.10"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "e22376abed350d73dd1cd119b57ffccad95b4e585a7cda43e286245ce23c0678"
+dependencies = [
+ "libc",
+ "windows-sys 0.52.0",
 ]
 
 [[package]]
@@ -4593,7 +4659,7 @@ dependencies = [
  "sl-timecode",
  "sl-usbdmx",
  "sl-video",
- "socket2",
+ "socket2 0.6.5",
  "tempfile",
  "thread-priority",
  "usvg",

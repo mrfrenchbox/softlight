@@ -1,0 +1,27 @@
+[package]
+name = "sl-laser"
+description = "softlight laser engine: drawings to points, safety limits, ILDA files, and the boxes that drive a laser"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+# The open laser boxes: Helios and LaserCube (USB), Ether Dream, IDN and
+# LaserCube (network). Without its defaults, which add sound cards and, on
+# Windows, a closed Steinberg kit.
+laser-dac = { version = "0.14.3", default-features = false, features = ["usb-dacs", "network-dacs"] }
+
+# laser-dac brings libusb inside on Windows and macOS only: here too, so a
+# softlight for Linux needs nothing installed.
+[target.'cfg(target_os = "linux")'.dependencies]
+rusb = { version = "0.9", features = ["vendored"] }
+
+[dev-dependencies]
+# Its made-up Ether Dream, to try the whole way without a laser.
+laser-dac = { version = "0.14.3", default-features = false, features = ["usb-dacs", "network-dacs", "testutils"] }
+
+[lints]
+workspace = true
