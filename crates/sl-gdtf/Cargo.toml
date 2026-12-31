@@ -1,6 +1,6 @@
 [package]
 name = "sl-gdtf"
-description = "softlight's tolerant GDTF reader: fixture types from manufacturers' files (GDTF 1.0 to 1.2)"
+description = "softlight's tolerant GDTF reader, and writer: fixture types from manufacturers' files (GDTF 1.0 to 1.2)"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

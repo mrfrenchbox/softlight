@@ -1,4 +1,4 @@
-//! softlight's GDTF reader. A GDTF file is a zip archive whose
+//! softlight's GDTF reader, and writer (`write.rs`). A GDTF file is a zip archive whose
 //! `description.xml` describes a fixture type; manufacturers publish them
 //! for their fixtures (gdtf-share.com). This reader takes what softlight
 //! needs (names, modes, channels, 8/16 bits, resting values, how far and
@@ -19,6 +19,7 @@ pub mod functions;
 pub mod geometry;
 pub mod motion;
 pub mod wheels;
+pub mod write;
 
 use std::io::{Cursor, Read};
 use std::path::Path;
