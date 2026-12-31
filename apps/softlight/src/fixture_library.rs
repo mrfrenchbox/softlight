@@ -291,6 +291,29 @@ mod tests {
     }
 
     #[test]
+    fn the_packs_that_come_with_softlight_are_sound() {
+        let packs = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../packs");
+        let folders: Vec<PathBuf> = std::fs::read_dir(&packs).unwrap().map(|e| e.unwrap().path()).filter(|p| p.is_dir()).collect();
+        assert!(!folders.is_empty());
+        for folder in &folders {
+            assert!(folder.join(pack::CARD).is_file(), "{} : pas de carte", folder.display());
+            let read = pack::read(folder).unwrap();
+            assert!(read.warnings.is_empty(), "{} : {:?}", folder.display(), read.warnings);
+            assert!(!read.card.author.is_empty() && !read.card.licence.is_empty(), "{} : carte incomplète", folder.display());
+        }
+        let (found, warnings) = pack::list(&packs);
+        assert!(warnings.is_empty(), "{warnings:?}");
+        for (n, one) in found.iter().enumerate() {
+            let twice = found.iter().skip(n + 1).any(|o| same(&o.sheet.fixture_type, &one.sheet.fixture_type));
+            assert!(!twice, "deux fois {} {}", one.sheet.fixture_type.manufacturer, one.sheet.fixture_type.name);
+        }
+        // The hand-written sheet is one file in two places: the same.
+        let hero = "Varytec@Hero Spot 90@softlight.gdtf";
+        let source = packs.join("../gdtf-a-tester").join(hero);
+        assert!(std::fs::read(packs.join("softlight").join(hero)).unwrap() == std::fs::read(source).unwrap(), "copies différentes");
+    }
+
+    #[test]
     fn a_pack_goes_out_and_comes_back_in() {
         let dir = tempfile::tempdir().unwrap();
         let library = dir.path().join("projecteurs");

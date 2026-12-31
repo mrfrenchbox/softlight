@@ -29,6 +29,22 @@ bypasses a maker's licence check: boxes that need one are listed, never driven.
 - **libusb**: <https://libusb.info>. GNU LGPL, version 2.1 or later. Built into
   softlight, through the crate `rusb`, for the USB boxes.
 
+## Fixture sheets (`crates/sl-library`)
+
+softlight reads the sheets of two other projects. The readers were written in
+Rust from their public file formats; **none of their sheets is shipped**. The
+user opens the ones they have, and softlight writes them again as GDTF.
+
+- **Open Fixture Library**: <https://open-fixture-library.org>. Copyright (C)
+  2017 Florian and Felix Edelmann. MIT licence. Its own JSON format is made for
+  its site and may change.
+- **QLC+, Q Light Controller Plus** (see above), its `.qxf` definitions. Apache
+  License 2.0.
+
+Fixture types are kept as **GDTF** files, an open format (DIN SPEC 15800).
+Each pack of the `packs` folder carries its author and licence in its card,
+`pack.json`.
+
 ## Rust libraries
 
 Listed with their exact versions in `Cargo.lock`; each keeps its own licence.

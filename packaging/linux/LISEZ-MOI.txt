@@ -14,7 +14,7 @@ INSTALLER
    Tes shows et tes matériaux restent.
 
 SANS INSTALLER
-- Lance ./softlight/softlight. Garde le dossier « demo » à côté.
+- Lance ./softlight/softlight. Garde les dossiers « demo » et « packs » à côté.
 
 BOÎTIERS USB : SUNLITE (SIUDI-DMX OUT), LASERS HELIOS ET LASERCUBE
 - L'installateur propose d'autoriser son accès. À la main :

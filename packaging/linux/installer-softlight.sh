@@ -4,7 +4,8 @@
 # Pose le dossier « softlight » (à côté de ce fichier) dans
 # ~/.local/Programs/softlight, avec un lanceur dans le menu des
 # applications et la commande « softlight ». Relancé avec une version plus
-# récente, il met à jour ; le dossier « materiaux » n'est pas touché.
+# récente, il met à jour ; tes dossiers « materiaux » et « projecteurs » ne
+# sont pas touchés.
 #
 # Seul l'accès aux boîtiers USB (Sunlite, lasers) demande le mot de passe administrateur
 # (une règle dans /etc/udev/rules.d), et seulement si on répond oui.

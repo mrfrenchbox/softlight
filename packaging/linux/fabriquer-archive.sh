@@ -21,6 +21,7 @@ mkdir -p "$IN/gdtf"
 
 install -m 755 "$BUILT/softlight" "$BUILT/sl-test" "$BUILT/sl-mcp" "$IN/"
 cp -r "$ROOT/apps/softlight/demo" "$IN/demo"
+cp -r "$ROOT/packs" "$IN/packs"
 cp "$ROOT/gdtf-a-tester/"*.gdtf "$IN/gdtf/"
 cp "$ROOT/docs/softlight.md" "$IN/mode-d-emploi.md"
 # La GPL demande son texte à côté du programme.

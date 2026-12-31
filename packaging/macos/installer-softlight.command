@@ -227,6 +227,8 @@ make_app() {
     # programmes et des liens dans MacOS.
     cp -R "$BUILD/sources/apps/softlight/demo" "$APP/Contents/Resources/demo"
     ln -s ../Resources/demo "$APP/Contents/MacOS/demo"
+    cp -R "$BUILD/sources/packs" "$APP/Contents/Resources/packs"
+    ln -s ../Resources/packs "$APP/Contents/MacOS/packs"
     ln -s "$MATERIALS" "$APP/Contents/MacOS/materiaux"
     sign_app
     copy_materials

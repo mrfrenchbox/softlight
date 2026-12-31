@@ -38,7 +38,7 @@ pub enum BottomPanel {
     Library,
     /// Not written yet: a code editor for materials.
     CodeEditor,
-    /// Not written yet: making a fixture type absent from libraries.
+    /// Fixture types and packs: made, corrected, tried (`fixture_editor`).
     FixtureEditor,
     /// The levels of one universe as they go out, channel by channel.
     DmxMonitor,

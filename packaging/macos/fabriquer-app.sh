@@ -7,9 +7,9 @@
 #
 #   packaging/macos/fabriquer-app.sh <dossier release> <dossier de sortie>
 #
-# Les matériaux de l'utilisateur ne sont pas dans l'app : softlight les
-# range dans ~/Library/Application Support/softlight/materiaux
-# (data_paths.rs, rien n'est créé dans l'app). La démo est dans Resources.
+# Les matériaux et les projecteurs de l'utilisateur ne sont pas dans l'app :
+# softlight les range dans ~/Library/Application Support/softlight
+# (data_paths.rs, rien n'est créé dans l'app). La démo et les packs sont dans Resources.
 set -Eeuo pipefail
 
 BUILT="${1:?dossier de la compilation release}"
@@ -31,6 +31,8 @@ cp "$BUILT/softlight" "$BUILT/sl-test" "$BUILT/sl-mcp" "$APP/Contents/MacOS/"
 cp -R "$ROOT/apps/softlight/demo" "$APP/Contents/Resources/demo"
 # codesign n'accepte que des programmes et des liens dans MacOS.
 ln -s ../Resources/demo "$APP/Contents/MacOS/demo"
+cp -R "$ROOT/packs" "$APP/Contents/Resources/packs"
+ln -s ../Resources/packs "$APP/Contents/MacOS/packs"
 
 cat > "$APP/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>

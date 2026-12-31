@@ -78,6 +78,7 @@ try {
 
     Set-FileText (Join-Path $Installed 'materiaux\vague.fs') 'modifie par l''utilisateur'
     Set-FileText (Join-Path $Installed 'materiaux\a moi.fs') 'a moi'
+    Set-FileText (Join-Path $Installed 'projecteurs\a moi.gdtf') 'a moi'
     Set-FileText (Join-Path $Installed 'ffmpeg.exe') 'pose a la main'
     Set-FileText (Join-Path $Unzipped 'softlight\softlight.exe') 'version 2 !'
     Set-FileText (Join-Path $Unzipped 'softlight\materiaux\nouveau.fs') 'livre'
@@ -92,6 +93,7 @@ try {
     Assert-That ((Get-Content -Raw (Join-Path $Installed 'materiaux\vague.fs')) -like 'modifie*') 'un materiau modifie est garde'
     Assert-That (Test-Path (Join-Path $Installed 'materiaux\a moi.fs')) 'un materiau ajoute est garde'
     Assert-That (Test-Path (Join-Path $Installed 'materiaux\nouveau.fs')) 'un nouveau materiau est ajoute'
+    Assert-That (Test-Path (Join-Path $Installed 'projecteurs\a moi.gdtf')) 'une fiche de projecteur ajoutee est gardee'
     Assert-That (Test-Path (Join-Path $Installed 'ffmpeg.exe')) 'ffmpeg.exe pose a la main est garde'
     'tout est bon'
 } finally {
