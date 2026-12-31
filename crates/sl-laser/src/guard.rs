@@ -12,7 +12,9 @@ use crate::path::XY;
 use crate::trace::Point;
 
 /// The most of a picture's time the beam may spend lit in one place at
-/// full power: beyond, it is dimmed in proportion.
+/// full power: beyond, it is dimmed in proportion. For a stroke smaller
+/// than a place, less and less, down to nothing at `STILL`: the smaller
+/// it is, the closer to a beam that stands still.
 const MOST_SHARE: f32 = 0.2;
 /// The side of « one place », in the field (-1..1).
 const PLACE: f32 = 0.08;
@@ -58,14 +60,24 @@ pub fn guard(points: &mut [Point], zones: &[Zone]) {
     soften(points);
 }
 
+/// The side of the area a stroke covers.
+fn extent(stroke: &[Point]) -> f32 {
+    let spread = |axis: usize| {
+        let (low, high) = stroke.iter().fold((f32::MAX, f32::MIN), |(low, high), p| (low.min(p.at[axis]), high.max(p.at[axis])));
+        high - low
+    };
+    spread(0).max(spread(1))
+}
+
+/// The strokes, beam on, of a picture.
+fn strokes(points: &mut [Point]) -> impl Iterator<Item = &mut [Point]> {
+    points.chunk_by_mut(|a, b| a.is_lit() == b.is_lit()).filter(|s| s[0].is_lit())
+}
+
 /// Strokes that stay in place go off.
 fn put_out_still(points: &mut [Point]) {
-    for stroke in points.chunk_by_mut(|a, b| a.is_lit() == b.is_lit()).filter(|s| s[0].is_lit()) {
-        let spread = |axis: usize| {
-            let (low, high) = stroke.iter().fold((f32::MAX, f32::MIN), |(low, high), p| (low.min(p.at[axis]), high.max(p.at[axis])));
-            high - low
-        };
-        if spread(0).max(spread(1)) < STILL {
+    for stroke in strokes(points) {
+        if extent(stroke) < STILL {
             for p in stroke {
                 p.color = [0.0; 3];
             }
@@ -86,11 +98,14 @@ fn soften(points: &mut [Point]) {
     let around = |[x, y]: [i32; 2]| [(0, 0), (-1, 0), (0, -1), (-1, -1)].map(|(dx, dy)| count(x + dx, y + dy) + count(x + dx + 1, y + dy) + count(x + dx, y + dy + 1) + count(x + dx + 1, y + dy + 1)).into_iter().max().unwrap_or(0);
     #[allow(clippy::cast_precision_loss)] // a few thousand points
     let most = points.len() as f32 * MOST_SHARE;
-    for p in points.iter_mut().filter(|p| p.is_lit()) {
-        #[allow(clippy::cast_precision_loss)]
-        let here = around(cell(p.at)) as f32;
-        if here > most {
-            p.color = p.color.map(|c| c * most / here);
+    for stroke in strokes(points) {
+        let most = most * ((extent(stroke) - STILL) / (PLACE - STILL)).clamp(0.0, 1.0);
+        for p in stroke {
+            #[allow(clippy::cast_precision_loss)]
+            let here = around(cell(p.at)) as f32;
+            if here > most {
+                p.color = p.color.map(|c| c * most / here);
+            }
         }
     }
 }
@@ -131,6 +146,26 @@ mod tests {
             assert!(hottest(&points) <= MOST_SHARE + 0.01, "{size}: {}", hottest(&points));
             assert_eq!(points == before, size >= 0.3, "{size}: a large one is left alone");
         }
+    }
+
+    #[test]
+    fn a_drawing_shrunk_to_a_point_fades_to_nothing() {
+        let shrunk = |size: f32| {
+            let ring = [[-size, -size], [size, -size], [size, size], [-size, size]].map(|p| p.map(|c| c / 2.0));
+            let mut points = trace(&[Path::plain(&ring, WHITE, true)], Scan { speed: 30_000.0 }).points;
+            guard(&mut points, &[]);
+            hottest(&points)
+        };
+        let seen: Vec<f32> = [0.08, 0.04, 0.02, 0.01, 0.007, 0.006].map(shrunk).to_vec();
+        assert!(seen.windows(2).all(|w| w[1] < w[0]), "{seen:?}");
+        assert!(seen[3] < 0.015 && seen[4] < 0.004, "no step down at the end: {seen:?}");
+        // A small sign in a large drawing (the dot of an i) stays whole.
+        let large = Path::plain(&[[-0.8, -0.8], [0.8, -0.8], [0.8, 0.8], [-0.8, 0.8]], WHITE, true);
+        let dot = Path::plain(&[[0.0, 0.0], [0.03, 0.0]], WHITE, false);
+        let mut points = trace(&[large, dot], Scan { speed: 30_000.0 }).points;
+        let before = points.clone();
+        guard(&mut points, &[]);
+        assert!(points == before);
     }
 
     #[test]

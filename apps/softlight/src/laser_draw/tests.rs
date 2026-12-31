@@ -67,6 +67,25 @@ fn it_follows_the_mirrors_the_turns_and_the_corners() {
     assert!(close(area(&lit(&show)), [-1.0, third - 0.2, 0.0, 0.8]));
 }
 
+/// What only `sl_laser::guard` does, so that its call is never lost.
+#[test]
+fn a_wall_shrunk_to_a_point_puts_the_beam_out() {
+    let power = |side: f32| {
+        let mut show = show(Drawing::Circle);
+        show.surfaces[0] = wall("Mur", Pos2::new(10.0, 6.0), Vec2::splat(side));
+        let sent = sent(&show, &show.outputs[0]);
+        assert!(!sent.points.is_empty(), "{side}");
+        #[allow(clippy::cast_precision_loss)] // a few hundred points
+        let all = sent.points.len() as f32;
+        sent.points.iter().map(|p| p.color[1]).sum::<f32>() / all
+    };
+    let whole = power(4.0);
+    assert!(whole > 0.5, "{whole}");
+    // The field is 6 m wide: 5 cm are 0.017 of its -1..1.
+    assert!(power(0.05) < whole * 0.04, "{} of {whole}", power(0.05));
+    assert!(power(0.02) < whole * 0.005, "{} of {whole}", power(0.02));
+}
+
 #[test]
 fn nothing_goes_in_a_hole_under_a_mask_nor_in_a_forbidden_zone() {
     let mut show = show(Drawing::Line);

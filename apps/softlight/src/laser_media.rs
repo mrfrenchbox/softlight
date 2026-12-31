@@ -17,6 +17,7 @@
 //! plays one, at each tick and each time it is drawn.
 
 use std::f32::consts::TAU;
+use std::io::Read as _;
 use std::path::{Path as FilePath, PathBuf};
 use std::sync::{Arc, LazyLock};
 
@@ -302,9 +303,17 @@ impl LaserDrawing {
     }
 }
 
+/// Largest ILDA file read: minutes of a rich animation.
+const MOST_BYTES: u64 = 64 << 20;
+
 /// The pictures of the file at `path`, or why there are none, in French.
 fn read(path: &FilePath) -> Result<Vec<Vec<Path>>, String> {
-    let bytes = std::fs::read(path).map_err(|e| format!("Fichier laser illisible : {e}"))?;
+    let unreadable = |e: std::io::Error| format!("Fichier laser illisible : {e}");
+    let mut bytes = Vec::new();
+    std::fs::File::open(path).and_then(|file| file.take(MOST_BYTES + 1).read_to_end(&mut bytes)).map_err(unreadable)?;
+    if bytes.len() as u64 > MOST_BYTES {
+        return Err(format!("Fichier laser trop gros : plus de {} Mo", MOST_BYTES >> 20));
+    }
     ild::read(&bytes).map_err(|e| e.to_string())
 }
 

@@ -144,7 +144,9 @@ impl Link {
         self.0.rung.wait_timeout_while(desk, patience, |desk| !desk.closed).unwrap_or_else(PoisonError::into_inner).0.closed
     }
 
-    fn ask_closing(&self) {
+    /// Asks for the beam to be cut and the box let go, without waiting:
+    /// with several boxes, all are asked before the first is waited for.
+    pub fn ask_closing(&self) {
         self.0.desk().closing = true;
         self.0.rung.notify_all();
     }

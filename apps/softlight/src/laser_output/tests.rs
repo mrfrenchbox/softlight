@@ -141,6 +141,63 @@ fn an_output_switched_off_or_another_show_lets_the_box_go_dark() {
 }
 
 #[test]
+fn a_forbidden_zone_taken_away_cuts_the_lasers() {
+    let (fake, mut show) = (Fake::default(), show());
+    show.outputs[0].laser.as_mut().unwrap().zones.push(crate::outputs::Zone::LOW);
+    let mut links = links(&fake);
+    assert!(until(&mut links, &mut show, ready));
+    show.light_lasers();
+    assert!(until(&mut links, &mut show, |_| fake.lit.load(Ordering::SeqCst)));
+    show.outputs[0].laser.as_mut().unwrap().zones.clear();
+    links.follow(&mut show);
+    assert!(!show.laser_on && show.laser_boxes.take_cut().is_some());
+    assert!(until(&mut links, &mut show, |_| !fake.lit.load(Ordering::SeqCst)));
+    // Lit again on purpose, one more zone changes nothing.
+    show.light_lasers();
+    show.outputs[0].laser.as_mut().unwrap().zones.push(crate::outputs::Zone::LOW);
+    assert!(until(&mut links, &mut show, |_| fake.lit.load(Ordering::SeqCst)));
+    // Another show in place: the box goes dark without waiting.
+    links.cut();
+    assert!((0..200).any(|_| {
+        std::thread::sleep(Duration::from_millis(5));
+        !fake.lit.load(Ordering::SeqCst)
+    }));
+}
+
+#[test]
+fn softlight_ending_cuts_a_box_even_after_one_that_does_not_answer() {
+    /// Its first box takes longer to answer than softlight waits.
+    struct Slow;
+    impl Connection for Slow {
+        fn show(&mut self, _: &Order) -> Result<(), String> {
+            std::thread::sleep(PATIENCE * 2);
+            Ok(())
+        }
+        fn cut(&mut self) -> Result<(), String> {
+            Ok(())
+        }
+        fn check(&mut self) -> Result<(), String> {
+            Ok(())
+        }
+    }
+    let (fake, mut show) = (Fake::default(), show());
+    let mut second = Output::new_laser("Second", Pos2::new(10.0, 6.0));
+    (second.id, second.laser) = (2, Some(device("B")));
+    show.outputs.push(second);
+    let plugged = fake.clone();
+    let mut links = LaserLinks::opening(move |id| {
+        let (slow, fake) = (id == "A", plugged.clone());
+        Box::new(move |_| Ok(if slow { Box::new(Slow) as Box<dyn Connection> } else { Box::new(Plugged(fake.clone())) }))
+    });
+    let both = |show: &Show| show.outputs.iter().all(|o| show.laser_boxes.state(o) == Some(&BoxState::Ready));
+    assert!(until(&mut links, &mut show, both));
+    show.light_lasers();
+    assert!(until(&mut links, &mut show, |_| fake.lit.load(Ordering::SeqCst)));
+    links.stop();
+    assert!(!fake.lit.load(Ordering::SeqCst), "the second box was not left lit");
+}
+
+#[test]
 fn a_box_is_driven_by_one_output() {
     let mut show = show();
     let mut second = Output::new_laser("Second", Pos2::new(10.0, 6.0));

@@ -120,6 +120,8 @@ pub struct LaserLinks {
     held: BTreeMap<u64, Held>,
     /// The switch at the last tick.
     was_on: bool,
+    /// The forbidden zones each output had at the last tick.
+    zones: BTreeMap<u64, usize>,
     open: Box<dyn Fn(&str) -> Open + Send>,
 }
 
@@ -146,7 +148,7 @@ fn wanted(show: &Show) -> (BTreeMap<u64, String>, Vec<u64>) {
 
 impl LaserLinks {
     fn opening(open: impl Fn(&str) -> Open + Send + 'static) -> Self {
-        Self { held: BTreeMap::new(), was_on: false, open: Box::new(open) }
+        Self { held: BTreeMap::new(), was_on: false, zones: BTreeMap::new(), open: Box::new(open) }
     }
 
     /// Links that never reach a box, for the tests.
@@ -171,9 +173,22 @@ impl LaserLinks {
                 Err(e) => drop(states.insert(id, BoxState::Lost(format!("Impossible de piloter le boîtier : {e}")))),
             }
         }
+        self.keep_zones(show);
         self.grant(show, &mut states);
         self.send(show);
         show.laser_boxes.states = states;
+    }
+
+    /// A forbidden zone taken away, whatever did it, cuts every laser: the
+    /// beam goes there again only once a human lights them.
+    fn keep_zones(&mut self, show: &mut Show) {
+        let now: BTreeMap<u64, usize> = show.outputs.iter().filter(|o| o.kind == OutputKind::Laser).map(|o| (o.id, o.laser_box().zones.len())).collect();
+        let fewer = now.iter().any(|(id, count)| self.zones.get(id).is_some_and(|before| count < before));
+        self.zones = now;
+        if fewer && show.laser_on {
+            show.laser_boxes.cut_because = Some("Une zone interdite a été enlevée : tous les lasers sont coupés. Vérifie, puis rallume.".to_owned());
+            show.cut_lasers();
+        }
     }
 
     /// Decides which boxes may light up, and cuts every laser when one of
@@ -214,12 +229,16 @@ impl LaserLinks {
     /// Every beam cut, every box let go, without waiting.
     pub fn cut(&mut self) {
         self.held.clear();
+        self.zones.clear();
         self.was_on = false;
     }
 
     /// As `cut`, and waits a little for the beams to be cut: softlight ends.
     pub fn stop(&mut self) {
         let until = Instant::now() + PATIENCE;
+        // All at once: a box that does not answer must not keep the next
+        // one lit.
+        self.held.values().for_each(|held| held.link.ask_closing());
         for (_, held) in std::mem::take(&mut self.held) {
             if !held.link.close(until.saturating_duration_since(Instant::now())) {
                 crate::error_report::note("un boîtier laser n'a pas confirmé la coupure à la fermeture");

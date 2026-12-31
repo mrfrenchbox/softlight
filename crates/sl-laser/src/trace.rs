@@ -64,7 +64,7 @@ impl Scan {
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct Traced {
     pub points: Vec<Point>,
-    /// Lines left out, the picture being full (`MOST_POINTS`).
+    /// Lines left out, each too long for the room left (`MOST_POINTS`).
     pub left_out: usize,
 }
 
@@ -92,9 +92,10 @@ pub fn trace(paths: &[Path], scan: Scan) -> Traced {
         draw(&mut out.points, &line, scan);
         // Room is kept for the way back.
         if out.points.len() + parts_of(3.0, DARK_STEP) * 2 > MOST_POINTS {
+            // A shorter one may still fit.
             out.points.truncate(before);
-            out.left_out = waiting.len() + 1;
-            break;
+            out.left_out += 1;
+            continue;
         }
         here = line.last().map(|v| v.at);
     }
@@ -214,6 +215,18 @@ mod tests {
             let d = distance(a.at, b.at);
             if b.is_lit() { (d.max(lit), dark) } else { (lit, d.max(dark)) }
         })
+    }
+
+    #[test]
+    fn a_line_too_long_is_said_and_does_not_take_the_others_with_it() {
+        let white = [1.0; 3];
+        let zigzag: Vec<XY> = (0..200_u8).map(|i| [if i % 2 == 0 { -0.9 } else { 0.9 }, f32::from(i) / 200.0]).collect();
+        let short = Path::plain(&[[-0.5, -0.5], [0.5, -0.5]], white, false);
+        let alone = trace(&[Path::plain(&zigzag, white, false)], Scan { speed: 30_000.0 });
+        assert_eq!((alone.points.len(), alone.left_out), (0, 1));
+        let both = trace(&[Path::plain(&zigzag, white, false), short.clone()], Scan { speed: 30_000.0 });
+        assert_eq!(both.left_out, 1);
+        assert_eq!(both.points, trace(&[short], Scan { speed: 30_000.0 }).points);
     }
 
     #[test]

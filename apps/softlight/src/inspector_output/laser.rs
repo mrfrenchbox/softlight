@@ -93,6 +93,9 @@ fn drawing_line(ui: &mut Ui, show: &Show, output: &Output) {
 /// What is said of a drawing redrawn `rate` times a second, `left_out`
 /// lines being too many.
 fn verdict(rate: Option<f32>, left_out: usize) -> Option<(String, egui::Color32)> {
+    if left_out > 0 && rate.is_none() {
+        return Some((format!("{}  Dessin trop long pour un laser : rien n'est tracé. Prends un dessin plus simple, ou un texte plus court.", icon::WARNING), theme::DANGER));
+    }
     let rate = rate?;
     let often = format!("Dessin retracé {rate:.0} fois par seconde");
     Some(if left_out > 0 {

@@ -291,6 +291,24 @@ fn whatever_plays_in_between_no_value_ever_reaches_another_channel() {
 }
 
 #[test]
+fn a_forbidden_zone_undone_cuts_the_lasers() {
+    use crate::outputs::{OutputKind, Zone, ops};
+    let mut bench = Bench::demo();
+    ops::run(&egui::Context::default(), &mut bench.show, ops::OutputAction::SetKind(1, OutputKind::Laser));
+    assert!(bench.look());
+    let mut laser = bench.show.outputs[1].laser_box();
+    laser.zones.push(Zone::LOW);
+    bench.show.outputs[1].laser = Some(laser);
+    assert!(bench.look());
+    bench.show.light_lasers();
+    assert!(bench.show.laser_on);
+    let zones = bench.show.outputs[1].laser_box().zones.len();
+    bench.undo();
+    assert!(bench.show.outputs[1].laser_box().zones.len() < zones);
+    assert!(!bench.show.laser_on);
+}
+
+#[test]
 fn the_words_of_a_laser_text_and_a_laser_output_are_undone_and_redone() {
     use crate::laser_media::{Drawing, media_of};
     use crate::outputs::{OutputKind, ops};
