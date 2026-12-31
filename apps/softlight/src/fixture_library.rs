@@ -20,6 +20,7 @@ use sl_library::pack::{self, Card, Existing, Found};
 use sl_show::FixtureType;
 
 use crate::deferred::Chooser;
+use crate::export_3d::same_channels;
 use crate::threads::{Worker, lock};
 
 /// The types found, and what could not be read.
@@ -60,6 +61,10 @@ pub enum Work {
     Save { fixture_type: FixtureType, about: About, replaces: Option<PathBuf> },
     /// Ask where, and write a pack of these files there.
     Export { card: Card, files: Vec<PathBuf> },
+    /// Keep a maker's GDTF file read for a show, as it is, unless the
+    /// library has the same type already. Nothing for another program's
+    /// sheet: it says nothing a show does not keep.
+    Keep { path: PathBuf, fixture_type: FixtureType },
     /// Take a type out of the library (its file is kept aside).
     SetAside(PathBuf),
 }
@@ -114,6 +119,7 @@ impl Work {
                     Err(e) => Done::Changed(format!("pack non enregistré : {e}"), true),
                 })
             }
+            Self::Keep { path, fixture_type } => keep(library, &path, &fixture_type),
             Self::SetAside(path) => {
                 let name = path.file_stem().unwrap_or_default().to_string_lossy().into_owned();
                 Some(match pack::set_aside(&path) {
@@ -135,6 +141,17 @@ fn save(library: &Path, fixture_type: &FixtureType, about: &About, replaces: Opt
         None => pack::save(library, &pack::file_name(fixture_type), &bytes, Existing::Keep),
     };
     saved.map_err(|e| e.to_string())
+}
+
+/// Keeps the maker's file of a type in the library. `None` when there is
+/// nothing to do: another program's sheet, or a type already there.
+fn keep(library: &Path, path: &Path, fixture_type: &FixtureType) -> Option<Done> {
+    let is_gdtf = path.extension().is_some_and(|e| e.eq_ignore_ascii_case("gdtf"));
+    let there = |f: &Found| same(&f.sheet.fixture_type, fixture_type) && f.sheet.fixture_type.modes.len() == fixture_type.modes.len() && f.sheet.fixture_type.modes.iter().zip(&fixture_type.modes).all(|(a, b)| a.name == b.name && same_channels(a, b));
+    if !is_gdtf || path.starts_with(library) || pack::list(library).0.iter().any(there) {
+        return None;
+    }
+    Some(import(library, &[path.to_owned()]))
 }
 
 /// Puts packs and types in the library, and tells what came of it.

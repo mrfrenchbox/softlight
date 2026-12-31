@@ -4693,6 +4693,7 @@ dependencies = [
  "thread-priority",
  "usvg",
  "wgpu",
+ "zip",
 ]
 
 [[package]]

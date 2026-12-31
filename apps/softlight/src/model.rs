@@ -47,7 +47,7 @@ use crate::timeline::Timeline;
 // tempo, typed BPM, downbeat), `noted.rs` and `renumber.rs` (what the
 // undo history needs: what playing wrote, what plays following the
 // lists), `bar.rs` (how a fixed fixture lies on the plan: angle, size,
-// pixel order), `library.rs` (the user's materials, finding and
+// pixel order), `mount.rs` (how a fixture is fixed: height, hung or not), `library.rs` (the user's materials, finding and
 // duplicating a library entry), `groups.rs` (a group's members and area,
 // the selection in group order).
 // This file keeps the types, building a show, and the helpers that read
@@ -63,6 +63,7 @@ mod hand_state;
 mod fades;
 mod happened;
 mod library;
+mod mount;
 mod playback;
 mod rebind;
 mod recording;
@@ -77,6 +78,7 @@ mod video;
 pub use banks::{BankView, COLUMNS as BANK_COLUMNS, Cell, first_bank, is_first_bank};
 pub use bar::{Bar, normalized, repair_bars, side_signs, snapped};
 pub use crate::midi::MidiTarget;
+pub use mount::Mount;
 pub use noted::Played;
 pub use renumber::{Renumber, Renumbering};
 pub use settings::ANIMATABLE_FIXTURES;
@@ -259,6 +261,10 @@ pub struct Element {
     /// (`laser.rs`). Absent from older shows, and not written while `None`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub laser: Option<bool>,
+    /// How it is fixed in the room (`model/mount.rs`), for the 3D export.
+    /// Absent from older shows, and not written while it is the default.
+    #[serde(default, skip_serializing_if = "Mount::is_default")]
+    pub mount: Mount,
 }
 
 /// A stored look: every setting, an animation played while it runs, and
@@ -764,6 +770,7 @@ fn row(
                 fixture: None,
                 bar: Bar::DEFAULT,
                 laser: None,
+                mount: Mount::DEFAULT,
             }
         })
         .collect()

@@ -178,8 +178,8 @@ fn a_type_that_could_not_be_read_back_is_refused() {
 
 #[test]
 fn a_type_keeps_its_number() {
-    let number = identity("Varytec", "Hero Spot 90");
-    assert_eq!(number, identity("Varytec", "Hero Spot 90"));
-    assert_ne!(number, identity("Varytec", "Hero Spot 91"));
+    let number = stable_id("Varytec", "Hero Spot 90");
+    assert_eq!(number, stable_id("Varytec", "Hero Spot 90"));
+    assert_ne!(number, stable_id("Varytec", "Hero Spot 91"));
     assert_eq!(number.split('-').map(str::len).collect::<Vec<_>>(), [8, 4, 4, 4, 12]);
 }

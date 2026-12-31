@@ -3,7 +3,8 @@
 //! for their fixtures (gdtf-share.com). This reader takes what softlight
 //! needs (names, modes, channels, 8/16 bits, resting values, how far and
 //! how fast a moving head turns: `motion.rs`) and is
-//! tolerant of the older versions most files still use.
+//! tolerant of the older versions most files still use. `mvr.rs` writes a
+//! whole plan of fixtures with their GDTF files, for 3D programs.
 //!
 //! Called on the window's thread when the user picks a file with the add
 //! dialog's GDTF button (`apps/softlight/src/add_fixtures.rs`,
@@ -18,6 +19,7 @@ pub mod description;
 pub mod functions;
 pub mod geometry;
 pub mod motion;
+pub mod mvr;
 pub mod wheels;
 pub mod write;
 

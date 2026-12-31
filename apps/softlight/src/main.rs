@@ -79,6 +79,7 @@ mod feedback;
 mod files;
 mod edit_rules;
 mod error_report;
+mod export_3d;
 mod fine_mesh;
 mod fixture_change;
 mod fixture_delete;
@@ -557,6 +558,7 @@ impl DesignApp {
             Action::ToggleOutputCursor => show.aids.on_outputs = !show.aids.on_outputs,
             Action::ImportSvg => svg::import_with_dialog(ctx),
             Action::ExportSvg => svg::export_with_dialog(ctx),
+            Action::ExportPlan => export_3d::export_with_dialog(ctx),
             Action::Output(action) => outputs::ops::run(ctx, show, action),
             Action::DeleteFixtures => fixture_delete::request(ctx, show.selection.iter().copied()),
             // Answered above.

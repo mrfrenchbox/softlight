@@ -80,14 +80,14 @@ fn description(fixture_type: &FixtureType, about: &About) -> String {
         escaped(name),
         escaped(manufacturer),
         escaped(&about.description),
-        identity(manufacturer, name)
+        stable_id(manufacturer, name)
     );
     definitions(&mut xml, modes);
     wheels_text(&mut xml, wheels, &wheel_names);
     xml.push_str("<PhysicalDescriptions/>\n");
     geometry_tree::write(&mut xml, &trees);
     xml.push_str("<DMXModes>\n");
-    for ((mode, tree), mode_name) in modes.iter().zip(&trees).zip(unique(modes.iter().map(|m| m.name.as_str()))) {
+    for ((mode, tree), mode_name) in modes.iter().zip(&trees).zip(mode_names(fixture_type)) {
         mode_text(&mut xml, mode, tree, &mode_name, (&wheel_names, about.motion));
     }
     xml.push_str("</DMXModes>\n<Revisions/>\n<FTPresets/>\n<Protocols/>\n</FixtureType>\n</GDTF>\n");
@@ -95,8 +95,9 @@ fn description(fixture_type: &FixtureType, about: &About) -> String {
 }
 
 /// A type's number, always the same for the same maker and name: a type
-/// saved again stays the same fixture for the other consoles.
-fn identity(manufacturer: &str, name: &str) -> String {
+/// saved again stays the same fixture for the other consoles. Also the
+/// numbers of an MVR plan (`mvr.rs`), from other pairs of names.
+pub(crate) fn stable_id(manufacturer: &str, name: &str) -> String {
     // FNV-1a on 64 bits, twice with different starts: no secret here, only
     // a number that does not depend on the computer.
     let hash = |start: u64| manufacturer.bytes().chain([0]).chain(name.bytes()).fold(start, |h, b| (h ^ u64::from(b)).wrapping_mul(0x0000_0100_0000_01b3));
@@ -108,7 +109,7 @@ fn identity(manufacturer: &str, name: &str) -> String {
 }
 
 /// Text in an XML attribute; characters XML cannot hold are left out.
-fn escaped(text: &str) -> String {
+pub(crate) fn escaped(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
     for c in text.chars() {
         match c {
@@ -122,6 +123,13 @@ fn escaped(text: &str) -> String {
         }
     }
     out
+}
+
+/// The names the file of `fixture_type` gives to its modes, in order: as
+/// they are, with a number for one already given.
+#[must_use]
+pub fn mode_names(fixture_type: &FixtureType) -> Vec<String> {
+    unique(fixture_type.modes.iter().map(|m| m.name.as_str()))
 }
 
 /// Each name, a number added to one already given: links go by name.

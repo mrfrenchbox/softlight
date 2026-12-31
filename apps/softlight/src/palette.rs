@@ -72,6 +72,8 @@ pub enum Action {
     ImportSvg,
     /// Every surface to an SVG file picked in a dialog.
     ExportSvg,
+    /// The plan's fixtures to an MVR file picked in a dialog.
+    ExportPlan,
     /// What is live, kept as a new scene (Ctrl+Alt+S).
     StoreScene,
     /// What is live, written into the current scene (Ctrl+U).
@@ -116,7 +118,7 @@ pub struct PaletteState {
 }
 
 /// The actions every show has: action, label, shortcut.
-const GENERAL: [(Action, &str, &str); 24] = [
+const GENERAL: [(Action, &str, &str); 25] = [
     (Action::NextScene, "Go : scène suivante", "G"),
     (Action::Tap, "Tap tempo", "T"),
     (Action::Undo, "Annuler", "Ctrl+Z"),
@@ -141,6 +143,7 @@ const GENERAL: [(Action, &str, &str); 24] = [
     (Action::ToggleOutputCursor, "Curseur et sélection visibles sur les sorties", "C"),
     (Action::ImportSvg, "Importer des formes SVG", ""),
     (Action::ExportSvg, "Exporter les surfaces en SVG", ""),
+    (Action::ExportPlan, "Exporter les projecteurs en 3D (MVR)", ""),
 ];
 
 /// Every action with its label and shortcut, for the current show: the

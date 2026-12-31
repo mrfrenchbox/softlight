@@ -33,6 +33,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
 use crate::dialogs::Intent;
+use crate::export_3d::{Exported, Plan};
 use crate::fixture_library::{Done, Work};
 use crate::media;
 use crate::media_add::{Gathered, gather};
@@ -54,6 +55,8 @@ pub enum Ask {
     ImportSvg,
     /// Write every surface to an SVG file.
     ExportSvg,
+    /// Write the plan's fixtures to an MVR file (`export_3d.rs`).
+    ExportPlan,
     /// Pick a fixture sheet (GDTF or another program's) for the add dialog.
     Gdtf,
     /// Pick a show file and take its MIDI assignments.
@@ -90,7 +93,7 @@ impl Rules {
             && match asked {
                 Ask::ImportSvg | Ask::Song => self.layout_editable,
                 Ask::Gdtf => self.patch_editable && self.add_dialog_open,
-                Ask::ExportSvg | Ask::ImportMidi | Ask::AddFiles | Ask::AddFolder => true,
+                Ask::ExportSvg | Ask::ExportPlan | Ask::ImportMidi | Ask::AddFiles | Ask::AddFolder => true,
             }
     }
 
@@ -134,6 +137,8 @@ pub enum Deferred {
     ImportSvg,
     /// Ask where, and write `text` (the surfaces as SVG) there.
     ExportSvg { text: String },
+    /// Ask where, and write the plan as an MVR file there.
+    ExportPlan(Plan),
     /// Ask which show file, and read its MIDI assignments.
     ImportMidi,
     /// Ask which sound file a big timeline plays.
@@ -170,6 +175,8 @@ pub enum Outcome {
     SvgRead { name: String, read: Result<svg::Drawing, svg::SvgError> },
     /// The surfaces were written at this path, or why they could not be.
     SvgExported(Result<PathBuf, String>),
+    /// The plan was written, or why it could not be.
+    PlanExported(Result<Exported, String>),
     /// The show file picked, and its MIDI assignments.
     MidiRead { path: PathBuf, read: Result<crate::midi::import::Imported, String> },
     /// The sound file picked; it is read in the background afterwards.
@@ -298,6 +305,7 @@ impl Deferred {
                 let written = std::fs::write(&path, text).map_err(|e| e.to_string());
                 Some(Outcome::SvgExported(written.map(|()| path)))
             }
+            Self::ExportPlan(plan) => plan.export(chooser, &[crate::data_paths::fixtures(), crate::data_paths::packs()]).map(Outcome::PlanExported),
             Self::ImportMidi => {
                 let path = chooser.open(SHOW_FILES, &[session::EXTENSION])?;
                 let read = crate::midi::import::read(&path);
@@ -397,6 +405,14 @@ impl crate::DesignApp {
                     let text = svg::export(&self.show.surfaces, self.show.stage.size());
                     self.defer(Deferred::ExportSvg { text });
                 }
+                Ask::ExportPlan => {
+                    let plan = Plan::of(&self.show, self.patch.patch());
+                    if plan.is_empty() {
+                        self.files.tell("Aucun projecteur patché sur le plan : rien à exporter en 3D", true);
+                    } else {
+                        self.defer(Deferred::ExportPlan(plan));
+                    }
+                }
             }
         }
     }
@@ -425,6 +441,10 @@ impl crate::DesignApp {
             }
             Outcome::SvgExported(Ok(path)) => self.files.tell(format!("Surfaces exportées : {}", path.display()), false),
             Outcome::SvgExported(Err(e)) => self.files.tell(format!("export SVG impossible : {e}"), true),
+            Outcome::PlanExported(exported) => {
+                let (text, error) = crate::export_3d::message(&exported);
+                self.files.tell(text, error);
+            }
             Outcome::MidiRead { path, read } => {
                 let (text, error) = crate::midi::import::apply(&mut self.show, &path, read);
                 self.files.tell(text, error);
@@ -437,12 +457,17 @@ impl crate::DesignApp {
     }
 
     /// The GDTF file picked for the add dialog: its type joins the patch,
-    /// if the dialog is still open and the patch may change.
+    /// if the dialog is still open and the patch may change. A maker's
+    /// GDTF file also joins the fixture library, as it is: the next show
+    /// finds it there, and the 3D export takes its shape.
     fn gdtf_picked(&mut self, path: &Path, read: Result<Box<sl_library::Sheet>, String>) {
         if !self.show.patch_editable() {
             return;
         }
         if let Some(dialog) = self.patch_view.add.as_mut() {
+            if let Ok(sheet) = &read {
+                self.panels.fixtures.library.ask(Work::Keep { path: path.to_owned(), fixture_type: sheet.fixture_type.clone() });
+            }
             self.patch_view.message = Some(crate::add_fixtures::sheet_read(path, read, dialog, &mut self.show, &mut self.patch));
         }
     }
@@ -686,7 +711,7 @@ mod tests {
         // Only the dialogs are refused: the rule does not lean on the
         // layout's or the patch's own locks.
         let rules = Rules { layout_editable: true, patch_editable: true, add_dialog_open: true, file_dialogs: false };
-        for asked in [Ask::ImportSvg, Ask::ExportSvg, Ask::Gdtf, Ask::ImportMidi, Ask::Song, Ask::AddFiles, Ask::AddFolder] {
+        for asked in [Ask::ImportSvg, Ask::ExportSvg, Ask::ExportPlan, Ask::Gdtf, Ask::ImportMidi, Ask::Song, Ask::AddFiles, Ask::AddFolder] {
             assert!(!rules.allow(asked), "{asked:?}");
         }
         let mut show = crate::model::Show::empty(Path::new("pas-de-materiaux"));

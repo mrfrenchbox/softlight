@@ -60,6 +60,8 @@ wgpu = { version = "30.0.2", default-features = false, features = ["naga-ir", "w
 # With its made-up runtime (`sl_ndi::fake`).
 sl-ndi = { path = "../../crates/sl-ndi", features = ["fake"] }
 tempfile = "3.27.0"
+# Opens the MVR files written (`export_3d/tests.rs`), as `sl-gdtf` makes them.
+zip = { version = "9.5.1", default-features = false, features = ["deflate"] }
 # A stand-in for MadMapper (`osc/tests/madmapper.rs`).
 rosc = "0.11.4"
 

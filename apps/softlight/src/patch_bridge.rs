@@ -454,6 +454,7 @@ pub fn add(show: &mut Show, patch: &mut sl_show::Show, fixtures: Vec<Fixture>, k
             fixture: Some(fixture.id.0),
             bar: crate::model::Bar::DEFAULT,
             laser: None,
+            mount: crate::model::Mount::DEFAULT,
         });
     }
     // What their GDTF file said of the movement, now that the type is used.

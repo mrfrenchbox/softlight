@@ -84,7 +84,8 @@ pub const PART: &str = "canevas";
 /// then drop the angle on its next save.
 /// 9 (31 December 2026): lasers as projection outputs (`OutputKind::Laser`,
 /// `Output::laser`) and laser drawings (`SavedOrigin::Laser`), which an
-/// older softlight cannot read.
+/// older softlight cannot read. The same format adds how each fixture is
+/// fixed (`Element::mount`; absent before: hung at 4 m).
 pub const FORMAT: u32 = 9;
 
 /// The canvas as read back.

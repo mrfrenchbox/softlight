@@ -495,7 +495,7 @@ mod tests {
     use crate::fixtures::{BAR, SPOT, WASH};
 
     fn fixture(kind: Kind, profile: crate::fixtures::Profile) -> Element {
-        Element { name: "Projecteur".to_owned(), kind, profile, group: None, pos: Pos2::new(10.0, 6.0), address: "—".to_owned(), locked: false, fixture: None, bar: crate::model::Bar::DEFAULT, laser: None }
+        Element { name: "Projecteur".to_owned(), kind, profile, group: None, pos: Pos2::new(10.0, 6.0), address: "—".to_owned(), locked: false, fixture: None, bar: crate::model::Bar::DEFAULT, laser: None, mount: crate::model::Mount::DEFAULT }
     }
 
     #[test]
